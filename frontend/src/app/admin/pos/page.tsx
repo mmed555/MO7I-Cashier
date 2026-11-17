@@ -1,0 +1,1636 @@
+"use client";
+
+import React, { useState, useEffect, useRef } from "react";
+import Link from "next/link";
+import {
+  Search,
+  Barcode,
+  ShoppingCart,
+  Trash2,
+  Plus,
+  Minus,
+  Pause,
+  Play,
+  RotateCcw,
+  CheckCircle2,
+  Printer,
+  CreditCard,
+  Banknote,
+  Smartphone,
+  User,
+  Percent,
+  X,
+  Sparkles,
+  ArrowRight,
+  Maximize2,
+  Clock,
+  HelpCircle,
+  ReceiptText,
+  Scale,
+  DollarSign,
+  Layers,
+  FileText,
+  RefreshCw,
+  AlertTriangle,
+  Zap,
+  Coins,
+  ShieldAlert,
+  ArrowDownToLine,
+  Lock
+} from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+
+interface Product {
+  id: number;
+  name: string;
+  barcode: string;
+  sale_price: number;
+  price?: number;
+  wholesale_price?: number;
+  category?: { name: string } | string;
+  stock_quantity?: number;
+  stock?: number;
+  unit?: string;
+  is_scale_item?: boolean;
+}
+
+interface CartItem {
+  product_id: number;
+  name: string;
+  barcode: string;
+  unit_price: number;
+  original_price: number;
+  quantity: number;
+  unit: string;
+  discount_amount: number;
+  subtotal: number;
+  is_scale?: boolean;
+}
+
+export default function PosPage() {
+  // Products & Categories
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<string[]>(["الكل"]);
+  const [activeCategory, setActiveCategory] = useState("الكل");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isLoadingProducts, setIsLoadingProducts] = useState(false);
+
+  // Cart & State
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [customerName, setCustomerName] = useState("عميل نقدي");
+  const [customerId, setCustomerId] = useState<number | null>(null);
+  const [invoiceType, setInvoiceType] = useState<"retail" | "wholesale" | "delivery">("retail");
+  const [totalDiscount, setTotalDiscount] = useState(0);
+
+  // Active Shift
+  const [currentShift, setCurrentShift] = useState<any | null>(null);
+
+  // Modals & Panels
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [receiptModalOpen, setReceiptModalOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [heldInvoicesModalOpen, setHeldInvoicesModalOpen] = useState(false);
+  const [heldInvoices, setHeldInvoices] = useState<any[]>([]);
+
+  // Payment State
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "wallet" | "split" | "credit">("cash");
+  const [paidAmount, setPaidAmount] = useState<string>("");
+  const [completedInvoice, setCompletedInvoice] = useState<any | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Scale Settings
+  const [scalePrefix, setScalePrefix] = useState("20");
+
+  const barcodeInputRef = useRef<HTMLInputElement>(null);
+
+  // Module 11-G: Drawer Security, Safe-Drop & Change Request States
+  const [drawerStatus, setDrawerStatus] = useState<any | null>(null);
+  const [drawerOpenModalOpen, setDrawerOpenModalOpen] = useState(false);
+  const [drawerOpenReason, setDrawerOpenReason] = useState("change_exchange");
+  const [drawerOpenNotes, setDrawerOpenNotes] = useState("");
+  const [drawerOpenPin, setDrawerOpenPin] = useState("");
+  const [drawerOpenSubmitting, setDrawerOpenSubmitting] = useState(false);
+
+  const [safeDropModalOpen, setSafeDropModalOpen] = useState(false);
+  const [safeDropAmount, setSafeDropAmount] = useState("");
+  const [safeDropNotes, setSafeDropNotes] = useState("");
+  const [safeDropSubmitting, setSafeDropSubmitting] = useState(false);
+
+  const [changeRequestModalOpen, setChangeRequestModalOpen] = useState(false);
+  const [denominations, setDenominations] = useState<{ [key: string]: number }>({
+    "200": 0,
+    "100": 0,
+    "50": 0,
+    "20": 0,
+    "10": 0,
+    "5": 0,
+    "1": 0,
+    "0.50": 0,
+  });
+  const [changeRequestSubmitting, setChangeRequestSubmitting] = useState(false);
+
+  // Fetch Drawer Status
+  const fetchDrawerStatus = async () => {
+    try {
+      const res = await fetch("http://127.0.0.1:8001/api/treasury/drawer/status");
+      const json = await res.json();
+      if (json.success && json.data) {
+        setDrawerStatus(json.data);
+      }
+    } catch (e) {
+      console.error("Error fetching drawer status", e);
+    }
+  };
+
+  // Fetch Products
+  const fetchProducts = async () => {
+    setIsLoadingProducts(true);
+    try {
+      const res = await fetch("http://127.0.0.1:8001/api/products?per_page=100");
+      const data = await res.json();
+      const rawList = Array.isArray(data) ? data : data?.data?.data || data?.data || [];
+      if (Array.isArray(rawList) && rawList.length > 0) {
+        const fetched = rawList.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          barcode: p.barcode || "",
+          sale_price: Number(p.sale_price) || Number(p.price) || 0,
+          wholesale_price: Number(p.wholesale_price) || Number(p.sale_price) || Number(p.price) || 0,
+          category: (typeof p.category === "object" ? p.category?.name : p.category) || "عام",
+          stock: p.stock_quantity ?? p.stock ?? 50,
+          unit: p.unit || "حبة",
+          is_scale_item: Boolean(p.is_scale_item),
+        }));
+        setProducts(fetched);
+
+        // Extract unique categories
+        const cats = Array.from(new Set(fetched.map((p: any) => p.category as string))) as string[];
+        setCategories(["الكل", ...cats]);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsLoadingProducts(false);
+    }
+  };
+
+  // Fetch Current Shift
+  const fetchShift = async () => {
+    try {
+      const res = await fetch("http://127.0.0.1:8001/api/sales/shifts/current");
+      const data = await res.json();
+      if (data.status === "success") {
+        setCurrentShift(data.data);
+      }
+    } catch (err) {}
+  };
+
+  // Fetch Held Invoices
+  const fetchHeldInvoices = async () => {
+    try {
+      const res = await fetch("http://127.0.0.1:8001/api/sales/suspended");
+      const data = await res.json();
+      if (data.status === "success") {
+        setHeldInvoices(data.data || []);
+      }
+    } catch (err) {}
+  };
+
+  useEffect(() => {
+    fetchProducts();
+    fetchShift();
+    fetchHeldInvoices();
+    fetchDrawerStatus();
+    barcodeInputRef.current?.focus();
+
+    // Auto-poll drawer status every 30 seconds
+    const interval = setInterval(fetchDrawerStatus, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Check if restored invoice in localStorage
+  useEffect(() => {
+    try {
+      const restored = localStorage.getItem("restored_suspended_invoice");
+      if (restored) {
+        const parsed = JSON.parse(restored);
+        if (parsed.items_data) {
+          const items: CartItem[] = parsed.items_data.map((i: any) => ({
+            product_id: i.product_id || i.id,
+            name: i.product_name || i.name,
+            barcode: i.barcode || "",
+            unit_price: Number(i.price || i.unit_price) || 0,
+            original_price: Number(i.price || i.unit_price) || 0,
+            quantity: Number(i.quantity || i.qty) || 1,
+            unit: i.unit || "حبة",
+            discount_amount: 0,
+            subtotal: Number(i.quantity || i.qty) * Number(i.price || i.unit_price),
+          }));
+          setCart(items);
+          setCustomerName(parsed.customer_name || "عميل نقدي");
+        }
+        localStorage.removeItem("restored_suspended_invoice");
+      }
+    } catch (e) {}
+  }, []);
+
+  // Keyboard Shortcuts F1 - F12
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F1") {
+        e.preventDefault();
+        setShortcutsModalOpen((prev) => !prev);
+      } else if (e.key === "F2") {
+        e.preventDefault();
+        // Quick Cash Checkout
+        if (cart.length > 0) {
+          setPaymentMethod("cash");
+          setPaymentModalOpen(true);
+        }
+      } else if (e.key === "F3") {
+        e.preventDefault();
+        // Quick Card Checkout
+        if (cart.length > 0) {
+          setPaymentMethod("card");
+          setPaymentModalOpen(true);
+        }
+      } else if (e.key === "F4") {
+        e.preventDefault();
+        if (cart.length > 0) {
+          setPaymentMethod("split");
+          setPaymentModalOpen(true);
+        }
+      } else if (e.key === "F5") {
+        e.preventDefault();
+        barcodeInputRef.current?.focus();
+      } else if (e.key === "F8") {
+        e.preventDefault();
+        if (cart.length > 0 && confirm("هل تريد مسح السلة بالكامل؟")) {
+          setCart([]);
+        }
+      } else if (e.key === "F9") {
+        e.preventDefault();
+        handleHoldInvoice();
+      } else if (e.key === "F10") {
+        e.preventDefault();
+        handleOpenCashDrawer();
+      } else if (e.key === "Escape") {
+        setPaymentModalOpen(false);
+        setReceiptModalOpen(false);
+        setShortcutsModalOpen(false);
+        setHeldInvoicesModalOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
+
+  // Decode Scale Barcode or Regular Barcode
+  const parseBarcode = (code: string) => {
+    const trimmed = code.trim();
+    if (!trimmed) return null;
+
+    // Scale barcode: usually 13 digits starting with 20 or 21
+    if (trimmed.length === 13 && (trimmed.startsWith("20") || trimmed.startsWith("21") || trimmed.startsWith("99"))) {
+      const plu = trimmed.substring(2, 6); // 4-digit PLU
+      const valStr = trimmed.substring(6, 11); // 5-digit weight/price
+      const val = parseInt(valStr, 10) / 1000; // e.g. 1.250 kg
+
+      // Match product by PLU or partial barcode
+      const matched = products.find(
+        (p) => p.barcode.includes(plu) || String(p.id).padStart(4, "0") === plu || p.name.includes(plu)
+      );
+
+      if (matched) {
+        return {
+          product: matched,
+          qty: val,
+          isScale: true,
+        };
+      }
+    }
+
+    // Standard barcode match
+    const directMatch = products.find(
+      (p) => p.barcode === trimmed || p.name.toLowerCase().includes(trimmed.toLowerCase())
+    );
+
+    if (directMatch) {
+      return {
+        product: directMatch,
+        qty: 1,
+        isScale: false,
+      };
+    }
+
+    return null;
+  };
+
+  // Add to cart
+  const addToCart = (product: Product, customQty = 1, isScale = false) => {
+    const price = invoiceType === "wholesale" && product.wholesale_price ? product.wholesale_price : product.sale_price;
+    setCart((prev) => {
+      const existing = prev.find((i) => i.product_id === product.id);
+      if (existing) {
+        const newQty = isScale ? existing.quantity + customQty : existing.quantity + 1;
+        return prev.map((item) =>
+          item.product_id === product.id
+            ? {
+                ...item,
+                quantity: newQty,
+                subtotal: newQty * item.unit_price - item.discount_amount,
+              }
+            : item
+        );
+      }
+      return [
+        ...prev,
+        {
+          product_id: product.id,
+          name: product.name,
+          barcode: product.barcode,
+          unit_price: price,
+          original_price: price,
+          quantity: customQty,
+          unit: product.unit || "حبة",
+          discount_amount: 0,
+          subtotal: customQty * price,
+          is_scale: isScale,
+        },
+      ];
+    });
+  };
+
+  // Barcode input enter
+  const handleBarcodeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!searchQuery.trim()) return;
+
+    const parsed = parseBarcode(searchQuery);
+    if (parsed) {
+      addToCart(parsed.product, parsed.qty, parsed.isScale);
+      setSearchQuery("");
+    } else {
+      alert("لم يتم العثور على الصنف بالباركود المدخل");
+    }
+  };
+
+  // Update Cart Quantity
+  const updateQuantity = (productId: number, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) => {
+          if (item.product_id === productId) {
+            const newQty = item.quantity + delta;
+            if (newQty <= 0) return null;
+            return {
+              ...item,
+              quantity: newQty,
+              subtotal: newQty * item.unit_price - item.discount_amount,
+            };
+          }
+          return item;
+        })
+        .filter(Boolean) as CartItem[]
+    );
+  };
+
+  // Remove Item
+  const removeFromCart = (productId: number) => {
+    setCart((prev) => prev.filter((item) => item.product_id !== productId));
+  };
+
+  // Suspend Invoice (F9)
+  const handleHoldInvoice = async () => {
+    if (cart.length === 0) {
+      alert("السلة فارغة! لا يمكن تعليق فاتورة بدون أصناف.");
+      return;
+    }
+
+    try {
+      const payload = {
+        customer_name: customerName,
+        total_amount: totalAmount,
+        hold_reason: `تعليق كاشير سريع (${cart.length} صنف)`,
+        items_data: cart.map((i) => ({
+          product_id: i.product_id,
+          product_name: i.name,
+          barcode: i.barcode,
+          price: i.unit_price,
+          quantity: i.quantity,
+          unit: i.unit,
+        })),
+      };
+
+      await fetch("http://127.0.0.1:8001/api/sales/suspended", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      setCart([]);
+      fetchHeldInvoices();
+      alert("تم تعليق الفاتورة بنجاح ويمكن استرجاعها عبر زر الفواتير المعلقة أو F9");
+    } catch (e) {
+      alert("تعذر حفظ الفاتورة المعلقة");
+    }
+  };
+
+  // Open Cash Drawer (F10)
+  const handleOpenCashDrawer = () => {
+    setDrawerOpenModalOpen(true);
+  };
+
+  // Submit Drawer Open Audit Log (Module 11-G)
+  const submitDrawerOpen = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!drawerStatus?.safe?.id) {
+      alert("لم يتم العثور على درج كاشير نشط في النظام.");
+      return;
+    }
+    setDrawerOpenSubmitting(true);
+    try {
+      const res = await fetch("http://127.0.0.1:8001/api/treasury/drawer/open-log", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          safe_id: drawerStatus.safe.id,
+          reason: drawerOpenReason,
+          reason_notes: drawerOpenNotes,
+          shift_id: currentShift?.id || drawerStatus?.shift?.id || null,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setDrawerOpenModalOpen(false);
+        setDrawerOpenNotes("");
+        setDrawerOpenPin("");
+        alert("✅ تم إرسال إشارة فتح الدرج (Drawer Kick) وتوثيق العملية في سجل الأمان بنجاح.");
+      } else {
+        alert(data.message || "فشل تسجيل فتح الدرج");
+      }
+    } catch (err) {
+      alert("حدث خطأ أثناء الاتصال بالخادم");
+    } finally {
+      setDrawerOpenSubmitting(false);
+    }
+  };
+
+  // Submit Safe-Drop (Module 11-G)
+  const submitSafeDrop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountNum = parseFloat(safeDropAmount);
+    if (!amountNum || amountNum <= 0) {
+      alert("يرجى إدخال مبلغ صحيح للإخلاء");
+      return;
+    }
+    setSafeDropSubmitting(true);
+    try {
+      const res = await fetch("http://127.0.0.1:8001/api/treasury/drawer/safe-drop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from_safe_id: drawerStatus.safe.id,
+          to_safe_id: drawerStatus.main_vault?.id || null,
+          amount: amountNum,
+          shift_id: currentShift?.id || drawerStatus?.shift?.id || null,
+          notes: safeDropNotes || "إخلاء نقدية أمان (Safe-Drop)",
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSafeDropModalOpen(false);
+        setSafeDropAmount("");
+        setSafeDropNotes("");
+        fetchDrawerStatus();
+        alert(`✅ ${data.message}`);
+      } else {
+        alert(data.message || "فشل إخلاء النقدية");
+      }
+    } catch (err) {
+      alert("تعذر الاتصال بالخادم لتنفيذ الإخلاء");
+    } finally {
+      setSafeDropSubmitting(false);
+    }
+  };
+
+  // Calculate Total Change Requested
+  const totalChangeRequested = Object.entries(denominations).reduce(
+    (sum, [val, count]) => sum + parseFloat(val) * count,
+    0
+  );
+
+  // Submit Change Request (Module 11-G)
+  const submitChangeRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (totalChangeRequested <= 0) {
+      alert("يرجى اختيار فئة نقدية واحدة على الأقل لطلب الفكة");
+      return;
+    }
+    setChangeRequestSubmitting(true);
+    try {
+      const res = await fetch("http://127.0.0.1:8001/api/treasury/change-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to_safe_id: drawerStatus.safe.id,
+          shift_id: currentShift?.id || drawerStatus?.shift?.id || null,
+          denominations_breakdown: denominations,
+          total_amount: totalChangeRequested,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setChangeRequestModalOpen(false);
+        setDenominations({ "200": 0, "100": 0, "50": 0, "20": 0, "10": 0, "5": 0, "1": 0, "0.50": 0 });
+        fetchDrawerStatus();
+        alert("✅ تم إرسال إشعار طلب الفكة إلى المشرف بنجاح! سيتم إشعارك فور صرف التغذية.");
+      } else {
+        alert(data.message || "فشل إرسال طلب الفكة");
+      }
+    } catch (err) {
+      alert("حدث خطأ أثناء إرسال طلب الفكة");
+    } finally {
+      setChangeRequestSubmitting(false);
+    }
+  };
+
+  // Restore Held Invoice
+  const restoreHeld = (held: any) => {
+    if (held.items_data) {
+      const items: CartItem[] = held.items_data.map((i: any) => ({
+        product_id: i.product_id,
+        name: i.product_name || i.name,
+        barcode: i.barcode || "",
+        unit_price: Number(i.price || i.unit_price) || 0,
+        original_price: Number(i.price || i.unit_price) || 0,
+        quantity: Number(i.quantity || i.qty) || 1,
+        unit: i.unit || "حبة",
+        discount_amount: 0,
+        subtotal: Number(i.quantity || i.qty) * Number(i.price || i.unit_price),
+      }));
+      setCart(items);
+      setCustomerName(held.customer_name || "عميل نقدي");
+      setHeldInvoicesModalOpen(false);
+    }
+  };
+
+  // Calculations
+  const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+  const taxAmount = (subtotal - totalDiscount) * 0.15 / 1.15; // 15% inclusive VAT
+  const totalAmount = Math.max(0, subtotal - totalDiscount);
+  const totalItemsCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const numericPaid = parseFloat(paidAmount) || totalAmount;
+  const changeAmount = Math.max(0, numericPaid - totalAmount);
+
+  // Submit Completed Invoice
+  const handleCompleteSale = async () => {
+    if (cart.length === 0) return;
+    setIsSubmitting(true);
+
+    try {
+      const payload = {
+        invoice_type: invoiceType,
+        customer_id: customerId,
+        customer_name: customerName,
+        payment_method: paymentMethod,
+        subtotal: subtotal,
+        discount_amount: totalDiscount,
+        tax_amount: taxAmount,
+        total_amount: totalAmount,
+        paid_amount: numericPaid,
+        change_amount: changeAmount,
+        items: cart.map((i) => ({
+          product_id: i.product_id,
+          product_name: i.name,
+          barcode: i.barcode,
+          quantity: i.quantity,
+          unit: i.unit,
+          unit_price: i.unit_price,
+          discount_amount: i.discount_amount,
+          subtotal: i.subtotal,
+        })),
+      };
+
+      const res = await fetch("http://127.0.0.1:8001/api/sales/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (data.status === "success") {
+        setCompletedInvoice(data.data);
+        setPaymentModalOpen(false);
+        setReceiptModalOpen(true);
+        setCart([]);
+        setPaidAmount("");
+        fetchShift(); // refresh shift stats
+      } else {
+        alert(data.message || "تعذر إتمام عملية البيع");
+      }
+    } catch (err) {
+      // Fallback preview
+      setCompletedInvoice({
+        invoice_number: `INV-${Date.now().toString().slice(-6)}`,
+        created_at: new Date().toISOString(),
+        total_amount: totalAmount,
+        paid_amount: numericPaid,
+        change_amount: changeAmount,
+        payment_method: paymentMethod,
+        customer_name: customerName,
+        items: cart,
+      });
+      setPaymentModalOpen(false);
+      setReceiptModalOpen(true);
+      setCart([]);
+      setPaidAmount("");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const filteredProducts = products.filter((p) => {
+    const matchesCategory = activeCategory === "الكل" || p.category === activeCategory;
+    const matchesSearch =
+      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.barcode.includes(searchQuery);
+    return matchesCategory && matchesSearch;
+  });
+
+  return (
+    <div className="h-[calc(100vh-5rem)] flex flex-col gap-3">
+      {/* Top POS Action & Shift Bar */}
+      <div className="bg-white px-4 py-2.5 rounded-2xl border border-border shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+        {/* Shift & Cashier Info */}
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 bg-emerald-50 text-emerald-800 px-3 py-1.5 rounded-xl border border-emerald-100 font-bold">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+            <span>الوردية: {currentShift ? `#${currentShift.id} - ${currentShift.cashier?.name || "الكاشير"}` : "نشطة"}</span>
+          </div>
+
+          <div className="hidden sm:flex items-center gap-2 text-slate-500 bg-slate-50 px-3 py-1.5 rounded-xl border border-border">
+            <Clock className="w-4 h-4 text-slate-400" />
+            <span>{new Date().toLocaleDateString("ar-EG", { weekday: "long", day: "numeric", month: "long" })}</span>
+          </div>
+        </div>
+
+        {/* Quick Actions & Shortcuts */}
+        <div className="flex items-center gap-2">
+          {/* Price Checker Link */}
+          {/* Drawer Balance Chip */}
+          {drawerStatus?.safe && (
+            <div className={`hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-bold ${
+              drawerStatus.is_limit_exceeded
+                ? "bg-rose-50 border-rose-200 text-rose-700"
+                : "bg-slate-50 border-border text-slate-700"
+            }`}>
+              <DollarSign className="w-3.5 h-3.5" />
+              <span>نقدية الدرج: {Number(drawerStatus.current_balance).toFixed(2)} ج.م</span>
+              {drawerStatus.is_limit_exceeded && (
+                <span className="bg-rose-600 text-white text-[9px] px-1.5 py-0.5 rounded-md animate-pulse">
+                  تجاوز الحد
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Price Checker Link */}
+          <Link
+            href="/admin/sales/price-checker"
+            target="_blank"
+            className="p-2 bg-slate-50 hover:bg-slate-100 border border-border text-slate-700 rounded-xl font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="شاشة فحص الأسعار"
+          >
+            <Barcode className="w-4 h-4 text-emerald-600" />
+            <span className="hidden md:inline">فاحص الأسعار</span>
+          </Link>
+
+          {/* Change Request Button (Module 11-G) */}
+          <button
+            type="button"
+            onClick={() => setChangeRequestModalOpen(true)}
+            className="relative p-2 bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 rounded-xl font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="طلب فكة وتغذية نقدية من الخزينة الرئيسية"
+          >
+            <Coins className="w-4 h-4 text-purple-600" />
+            <span className="hidden md:inline">طلب فكة</span>
+            {(drawerStatus?.pending_change_requests_count > 0) && (
+              <span className="absolute -top-1.5 -right-1.5 bg-purple-600 text-white w-5 h-5 rounded-full text-[10px] flex items-center justify-center font-bold animate-pulse">
+                {drawerStatus.pending_change_requests_count}
+              </span>
+            )}
+          </button>
+
+          {/* Safe-Drop Button (Module 11-G) */}
+          <button
+            type="button"
+            onClick={() => {
+              setSafeDropAmount(drawerStatus?.excess_amount > 0 ? String(drawerStatus.excess_amount) : "");
+              setSafeDropModalOpen(true);
+            }}
+            className={`p-2 rounded-xl font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+              drawerStatus?.is_limit_exceeded
+                ? "bg-rose-600 hover:bg-rose-700 text-white animate-pulse shadow-md shadow-rose-500/30"
+                : "bg-slate-50 hover:bg-slate-100 border border-border text-slate-700"
+            }`}
+            title="إخلاء نقدية أمان للدرج (Safe-Drop)"
+          >
+            <ArrowDownToLine className="w-4 h-4" />
+            <span className="hidden md:inline">إخلاء الدرج</span>
+          </button>
+
+          {/* Held Invoices Button */}
+          <button
+            type="button"
+            onClick={() => setHeldInvoicesModalOpen(true)}
+            className="relative p-2 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 rounded-xl font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="الفواتير المعلقة (F9)"
+          >
+            <Pause className="w-4 h-4" />
+            <span className="hidden md:inline">المعلقة (F9)</span>
+            {heldInvoices.length > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 bg-amber-600 text-white w-5 h-5 rounded-full text-[10px] flex items-center justify-center font-bold">
+                {heldInvoices.length}
+              </span>
+            )}
+          </button>
+
+          {/* Cash Drawer F10 */}
+          <button
+            type="button"
+            onClick={handleOpenCashDrawer}
+            className="p-2 bg-slate-50 hover:bg-slate-100 border border-border text-slate-700 rounded-xl font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="فتح الخزينة (F10)"
+          >
+            <DollarSign className="w-4 h-4 text-slate-600" />
+            <span className="hidden md:inline">الدرج (F10)</span>
+          </button>
+
+          {/* Shortcuts F1 */}
+          <button
+            type="button"
+            onClick={() => setShortcutsModalOpen(true)}
+            className="p-2 bg-slate-50 hover:bg-slate-100 border border-border text-slate-700 rounded-xl font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="دليل الاختصارات (F1)"
+          >
+            <HelpCircle className="w-4 h-4 text-blue-600" />
+            <span className="hidden md:inline">مساعدة (F1)</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Safe-Drop Limit Pulsing Alert Banner (Module 11-G) */}
+      {drawerStatus?.is_limit_exceeded && (
+        <div className="bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 text-white px-4 py-2.5 rounded-2xl flex items-center justify-between shadow-lg shadow-rose-600/20 animate-pulse border border-rose-400/40">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <div className="text-xs font-black flex items-center gap-2">
+                <span>⚠️ تنبيه أمان للدرج [{drawerStatus.safe?.name_ar || "درج 1"}]: تم تجاوز سقف الأمان النقدي المسموح به!</span>
+                <span className="bg-white text-rose-700 px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-xs">
+                  فائض: {Number(drawerStatus.excess_amount).toFixed(2)} ج.م
+                </span>
+              </div>
+              <p className="text-[11px] text-rose-100 font-medium">
+                الرصيد الفعلي بالدرج ({Number(drawerStatus.current_balance).toFixed(2)} ج.م) تخطى السقف المسموح به ({Number(drawerStatus.max_balance_limit).toFixed(2)} ج.م). يرجى إيداع الفائض بالخزينة الرئيسية فوراً.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSafeDropAmount(String(drawerStatus.excess_amount));
+              setSafeDropModalOpen(true);
+            }}
+            className="bg-white hover:bg-rose-50 text-rose-700 px-4 py-2 rounded-xl font-black text-xs shadow-md transition-all shrink-0 cursor-pointer flex items-center gap-1.5"
+          >
+            <ArrowDownToLine className="w-4 h-4" />
+            إخلاء نقدية الآن
+          </button>
+        </div>
+      )}
+
+      {/* Main Split Grid */}
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
+        {/* Right Side: Products Catalog & Search (Col 7) */}
+        <div className="lg:col-span-7 flex flex-col bg-white rounded-2xl border border-border shadow-xs overflow-hidden">
+          {/* Barcode & Search Input */}
+          <div className="p-3 border-b border-border bg-slate-50/50 space-y-2">
+            <form onSubmit={handleBarcodeSubmit} className="flex gap-2">
+              <div className="relative flex-1">
+                <Barcode className="w-5 h-5 text-slate-400 absolute right-3.5 top-2.5" />
+                <input
+                  ref={barcodeInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="امسح الباركود السريع أو ابحث باسم الصنف (Enter للإضافة)..."
+                  className="w-full bg-white border border-border rounded-xl pr-11 pl-4 py-2 text-xs font-bold focus:outline-hidden focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+              <button
+                type="submit"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                إضافة
+              </button>
+            </form>
+
+            {/* Category Filter Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setActiveCategory(cat)}
+                  className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    activeCategory === cat
+                      ? "bg-emerald-600 text-white shadow-xs"
+                      : "bg-white text-slate-600 hover:bg-slate-100 border border-border"
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Products Grid */}
+          <div className="flex-1 p-3 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 content-start">
+            {isLoadingProducts ? (
+              Array.from({ length: 8 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="p-3 bg-white border border-border rounded-xl space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3 w-16" />
+                    <Skeleton className="size-4 rounded" />
+                  </div>
+                  <Skeleton className="h-4 w-full" />
+                  <Skeleton className="h-4 w-3/4" />
+                  <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
+                    <Skeleton className="h-3 w-8" />
+                    <Skeleton className="h-4 w-14" />
+                  </div>
+                </div>
+              ))
+            ) : filteredProducts.length === 0 ? (
+              <div className="col-span-full py-16 text-center text-slate-400">
+                <Barcode className="w-10 h-10 stroke-1 mx-auto mb-2 text-slate-300" />
+                <p className="text-xs font-bold">لا توجد أصناف مطابقة للبحث</p>
+              </div>
+            ) : (
+              filteredProducts.map((p) => {
+                const price = invoiceType === "wholesale" && p.wholesale_price ? p.wholesale_price : p.sale_price;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => addToCart(p)}
+                    className="p-3 bg-slate-50/70 hover:bg-emerald-50/50 hover:border-emerald-300 border border-border rounded-xl text-right flex flex-col justify-between transition-all cursor-pointer group active:scale-95"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] text-slate-400 font-mono">{p.barcode || `#${p.id}`}</span>
+                        {p.is_scale_item && (
+                          <span className="p-0.5 bg-blue-50 text-blue-600 rounded text-[9px] font-bold">
+                            <Scale className="w-3 h-3" />
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-bold text-xs text-slate-800 line-clamp-2 group-hover:text-emerald-800">
+                        {p.name}
+                      </p>
+                    </div>
+
+                    <div className="mt-3 pt-2 border-t border-border flex items-baseline justify-between">
+                      <span className="text-[10px] text-slate-400">{p.unit || "حبة"}</span>
+                      <span className="font-black text-xs text-emerald-600 font-mono">
+                        {price.toFixed(2)} ر.س
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Left Side: Cart & Payment Checkout (Col 5) */}
+        <div className="lg:col-span-5 flex flex-col bg-white rounded-2xl border border-border shadow-xs overflow-hidden">
+          {/* Cart Header */}
+          <div className="p-3 border-b border-border bg-slate-50/50 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShoppingCart className="w-4 h-4 text-emerald-600" />
+              <h3 className="font-bold text-xs text-slate-800">فاتورة المبيعات الحالية</h3>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                {totalItemsCount} قطعة
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleHoldInvoice}
+                disabled={cart.length === 0}
+                className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer"
+                title="تعليق الفاتورة (F9)"
+              >
+                <Pause className="w-3.5 h-3.5" />
+                تعليق (F9)
+              </button>
+              <button
+                type="button"
+                onClick={() => setCart([])}
+                disabled={cart.length === 0}
+                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer"
+                title="مسح السلة (F8)"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Cart Items Table / List */}
+          <div className="flex-1 overflow-y-auto divide-y divide-border">
+            {cart.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center p-8 text-center text-slate-400">
+                <ShoppingCart className="w-12 h-12 stroke-1 text-slate-300 mb-2" />
+                <p className="text-xs font-bold text-slate-600">السلة فارغة</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">امسح الباركود أو اضغط على الأصناف لإضافتها</p>
+              </div>
+            ) : (
+              cart.map((item) => (
+                <div key={item.product_id} className="p-3 hover:bg-slate-50/60 transition-colors flex items-center justify-between gap-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-xs text-slate-800 truncate">{item.name}</p>
+                    <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-500">
+                      <span>{item.unit_price.toFixed(2)} ر.س / {item.unit}</span>
+                      {item.is_scale && <span className="text-blue-600 font-bold">• ميزان</span>}
+                    </div>
+                  </div>
+
+                  {/* Quantity Controller */}
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => updateQuantity(item.product_id, -1)}
+                      className="w-6 h-6 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs transition-colors"
+                    >
+                      -
+                    </button>
+                    <span className="w-9 text-center font-black text-xs font-mono text-slate-800">
+                      {item.quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => updateQuantity(item.product_id, 1)}
+                      className="w-6 h-6 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs transition-colors"
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  {/* Total Item Price */}
+                  <div className="text-left min-w-16">
+                    <span className="font-black text-xs text-emerald-700 font-mono block">
+                      {item.subtotal.toFixed(2)} ر.س
+                    </span>
+                  </div>
+
+                  {/* Delete Item */}
+                  <button
+                    type="button"
+                    onClick={() => removeFromCart(item.product_id)}
+                    className="p-1 text-slate-300 hover:text-rose-600 transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Cart Summary & Fast Checkout Box */}
+          <div className="p-3.5 bg-slate-50 border-t border-border space-y-3">
+            {/* Quick Pricing Summary */}
+            <div className="space-y-1.5 text-xs">
+              <div className="flex justify-between text-slate-500">
+                <span>المجموع قبل الضريبة والخصم:</span>
+                <span className="font-bold text-slate-800 font-mono">{subtotal.toFixed(2)} ر.س</span>
+              </div>
+              <div className="flex justify-between text-slate-500">
+                <span>ضريبة القيمة المضافة (15%):</span>
+                <span className="font-bold text-slate-800 font-mono">{taxAmount.toFixed(2)} ر.س</span>
+              </div>
+              <div className="flex justify-between items-center pt-2 border-t border-border">
+                <span className="font-bold text-slate-800 text-sm">المجموع الكلي:</span>
+                <span className="font-black text-xl text-emerald-700 font-mono">
+                  {totalAmount.toFixed(2)} ر.س
+                </span>
+              </div>
+            </div>
+
+            {/* Fast Pay Action Buttons */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentMethod("cash");
+                  setPaymentModalOpen(true);
+                }}
+                disabled={cart.length === 0}
+                className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+              >
+                <Banknote className="w-4 h-4" />
+                دفع نقدي (F2)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentMethod("card");
+                  setPaymentModalOpen(true);
+                }}
+                disabled={cart.length === 0}
+                className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+              >
+                <CreditCard className="w-4 h-4" />
+                دفع شبكة / بطاقة (F3)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Payment Settlement Modal */}
+      {paymentModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-border shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <DollarSign className="w-5 h-5 text-emerald-600" />
+                <h3 className="font-bold text-slate-800 text-sm">تحصيل قيمة الفاتورة</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaymentModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Total Required */}
+            <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-100 text-center space-y-1">
+              <span className="text-xs font-bold text-emerald-800">المبلغ المطلوب سداده</span>
+              <div className="text-3xl font-black text-emerald-700 font-mono">
+                {totalAmount.toFixed(2)} <span className="text-sm font-bold">ر.س</span>
+              </div>
+            </div>
+
+            {/* Payment Method Selector */}
+            <div className="grid grid-cols-3 gap-2 text-xs font-bold">
+              {[
+                { id: "cash", label: "نقدي", icon: Banknote },
+                { id: "card", label: "شبكة/مدى", icon: CreditCard },
+                { id: "split", label: "مزدوج", icon: Layers },
+              ].map((m) => {
+                const Icon = m.icon;
+                const isSelected = paymentMethod === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setPaymentMethod(m.id as any)}
+                    className={`p-3 rounded-xl border flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
+                      isSelected
+                        ? "border-emerald-500 bg-emerald-50 text-emerald-800 shadow-xs"
+                        : "border-border bg-slate-50 text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span>{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Paid Amount Input */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">المبلغ المدفوع من العميل</label>
+              <input
+                type="number"
+                value={paidAmount}
+                onChange={(e) => setPaidAmount(e.target.value)}
+                placeholder={totalAmount.toFixed(2)}
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-3 text-center text-xl font-black font-mono focus:outline-hidden focus:border-emerald-500"
+                autoFocus
+              />
+            </div>
+
+            {/* Quick Change Badges */}
+            <div className="flex gap-2">
+              {[50, 100, 200, 500].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setPaidAmount(String(amt))}
+                  className="flex-1 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-bold text-slate-700 transition-colors"
+                >
+                  {amt} ر.س
+                </button>
+              ))}
+            </div>
+
+            {/* Change calculation */}
+            <div className="bg-slate-50 p-3 rounded-xl border border-border flex justify-between items-center text-xs">
+              <span className="font-bold text-slate-600">المتبقي للعميل (الباقي):</span>
+              <span className="font-black text-sm text-rose-600 font-mono">
+                {changeAmount.toFixed(2)} ر.س
+              </span>
+            </div>
+
+            {/* Submit */}
+            <button
+              type="button"
+              onClick={handleCompleteSale}
+              disabled={isSubmitting}
+              className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white py-3.5 rounded-xl font-bold text-sm shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {isSubmitting ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  جاري طباعة الفاتورة...
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4" />
+                  إتمام البيع وطباعة الإيصال (Enter)
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Receipt Modal */}
+      {receiptModalOpen && completedInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-border shadow-2xl space-y-4 text-center">
+            <div className="w-12 h-12 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded-full flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+
+            <div>
+              <h3 className="font-bold text-base text-slate-800">تم حفظ وطباعة الفاتورة!</h3>
+              <p className="text-xs text-slate-500 font-mono mt-0.5">
+                {completedInvoice.invoice_number}
+              </p>
+            </div>
+
+            {/* Receipt Summary Slip */}
+            <div className="bg-slate-50 p-4 rounded-2xl border border-border text-xs text-right space-y-2 font-mono">
+              <div className="flex justify-between">
+                <span className="text-slate-500">إجمالي الفاتورة:</span>
+                <span className="font-bold text-slate-800">{Number(completedInvoice.total_amount).toFixed(2)} ر.س</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">المدفوع:</span>
+                <span className="font-bold text-slate-800">{Number(completedInvoice.paid_amount || completedInvoice.total_amount).toFixed(2)} ر.س</span>
+              </div>
+              <div className="flex justify-between text-emerald-700 font-bold border-t border-border pt-1.5">
+                <span>الباقي للعميل:</span>
+                <span>{Number(completedInvoice.change_amount || 0).toFixed(2)} ر.س</span>
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                إعادة طباعة
+              </button>
+              <button
+                type="button"
+                onClick={() => setReceiptModalOpen(false)}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-bold text-xs transition-colors cursor-pointer"
+              >
+                فاتورة جديدة
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Held Invoices Modal */}
+      {heldInvoicesModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full border border-border shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <Pause className="w-5 h-5 text-amber-600" />
+                <h3 className="font-bold text-slate-800 text-sm">الفواتير المعلقة في النظام</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHeldInvoicesModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {heldInvoices.length === 0 ? (
+                <div className="p-8 text-center text-slate-400 text-xs">لا توجد فواتير معلقة حالياً</div>
+              ) : (
+                heldInvoices.map((h) => (
+                  <div
+                    key={h.id}
+                    className="p-3 bg-slate-50 hover:bg-amber-50/50 border border-border rounded-xl flex items-center justify-between text-xs transition-all"
+                  >
+                    <div>
+                      <p className="font-bold text-slate-800">
+                        {h.customer_name || "عميل نقدي"} <span className="font-mono text-slate-400">#{h.id}</span>
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {h.items_data?.length || 0} صنف • {Number(h.total_amount).toFixed(2)} ر.س
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => restoreHeld(h)}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <Play className="w-3 h-3 fill-current" />
+                      استرجاع
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Shortcuts Guide Modal */}
+      {shortcutsModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-border shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="w-5 h-5 text-blue-600" />
+                <h3 className="font-bold text-slate-800 text-sm">اختصارات لوحة المفاتيح السريعة (POS)</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShortcutsModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              {[
+                { key: "F1", desc: "دليل الاختصارات" },
+                { key: "F2", desc: "دفع نقدي سريع" },
+                { key: "F3", desc: "دفع بالشبكة / بطاقة" },
+                { key: "F4", desc: "دفع مزدوج / متعدد" },
+                { key: "F5", desc: "التركيز على حقل الباركود" },
+                { key: "F8", desc: "مسح السلة بالكامل" },
+                { key: "F9", desc: "تعليق / استرجاع فاتورة" },
+                { key: "F10", desc: "فتح درج النقدية" },
+                { key: "Esc", desc: "إغلاق أي نافذة منبثقة" },
+                { key: "Enter", desc: "إضافة صنف بالباركود" },
+              ].map((s) => (
+                <div key={s.key} className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-border">
+                  <span className="font-bold text-slate-600">{s.desc}</span>
+                  <kbd className="px-2 py-1 bg-white border border-slate-300 rounded-md font-mono font-bold text-slate-800 text-[11px] shadow-2xs">
+                    {s.key}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Module 11-G: 1. No-Sale Drawer Open Modal (F10) */}
+      {drawerOpenModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full border border-border shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center text-amber-700">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-800 text-sm">إذن فتح درج النقدية يدوياً بدون بيع (F10)</h3>
+                  <p className="text-[11px] text-slate-500">حركة خاضعة لسجل المراقبة والتدقيق الأمني</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOpenModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-amber-50/80 border border-amber-200/80 rounded-2xl p-3 text-xs text-amber-900 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                يُسجل النظام اسم الكاشير وتاريخ ووقت الفتح بالثانية. يرجى اختيار السبب الصحيح للفتح اليدوي لتجنب المساءلة الرقابية.
+              </p>
+            </div>
+
+            <form onSubmit={submitDrawerOpen} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1.5">سبب فتح الدرج بدون عملية بيع <span className="text-rose-500">*</span></label>
+                <select
+                  value={drawerOpenReason}
+                  onChange={(e) => setDrawerOpenReason(e.target.value)}
+                  className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2 font-bold text-slate-800 focus:outline-hidden focus:border-emerald-500"
+                >
+                  <option value="change_exchange">🪙 تبديل نقدي / فكة (Exchange Change)</option>
+                  <option value="safe_drop">🚚 تسليم نقدية للمشرف / إخلاء أمان (Safe-Drop)</option>
+                  <option value="audit_inspection">🔍 مراجعة وجرد عشوائي للرصيد (Audit Inspection)</option>
+                  <option value="customer_refund_pending">↩️ إرجاع متبقي معلق لزبون سابق</option>
+                  <option value="other">📝 سبب آخر (Other)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1.5">ملاحظات وتفاصيل إضافية</label>
+                <textarea
+                  rows={2}
+                  value={drawerOpenNotes}
+                  onChange={(e) => setDrawerOpenNotes(e.target.value)}
+                  placeholder={drawerOpenReason === "other" ? "يرجى كتابة سبب الفتح بالتفصيل..." : "ملاحظات اختيارية..."}
+                  required={drawerOpenReason === "other"}
+                  className="w-full bg-slate-50 border border-border rounded-xl p-3 text-slate-800 font-medium focus:outline-hidden focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1.5">رمز مرور الكاشير / المشرف (PIN)</label>
+                <input
+                  type="password"
+                  value={drawerOpenPin}
+                  onChange={(e) => setDrawerOpenPin(e.target.value)}
+                  placeholder="••••"
+                  maxLength={6}
+                  className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2 font-mono text-center tracking-widest text-base font-black text-slate-800 focus:outline-hidden focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpenModalOpen(false)}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold transition-colors cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={drawerOpenSubmitting}
+                  className="flex-1 bg-amber-600 hover:bg-amber-700 text-white py-2.5 rounded-xl font-bold shadow-md shadow-amber-600/20 transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {drawerOpenSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+                  فتح الدرج وتوثيق الحركة
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Module 11-G: 2. Safe-Drop Modal (إخلاء النقدية الفائضة) */}
+      {safeDropModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-border shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-rose-100 flex items-center justify-center text-rose-700">
+                  <ArrowDownToLine className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-800 text-sm">إخلاء نقدية أمان للدرج (Safe-Drop)</h3>
+                  <p className="text-[11px] text-slate-500">ترحيل فائض السيولة النقدية للخزينة الرئيسية</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSafeDropModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Quick Balance Stats */}
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2.5 bg-slate-50 rounded-xl border border-border">
+                <span className="text-[10px] text-slate-400 font-bold block">رصيد الدرج</span>
+                <span className="font-black text-slate-800 text-xs">{Number(drawerStatus?.current_balance || 0).toFixed(2)} ج.م</span>
+              </div>
+              <div className="p-2.5 bg-slate-50 rounded-xl border border-border">
+                <span className="text-[10px] text-slate-400 font-bold block">سقف الأمان</span>
+                <span className="font-black text-slate-800 text-xs">{Number(drawerStatus?.max_balance_limit || 5000).toFixed(2)} ج.م</span>
+              </div>
+              <div className="p-2.5 bg-rose-50 rounded-xl border border-rose-200 text-rose-700">
+                <span className="text-[10px] font-bold block">الفائض المقترح</span>
+                <span className="font-black text-xs">{Number(drawerStatus?.excess_amount || 0).toFixed(2)} ج.م</span>
+              </div>
+            </div>
+
+            <form onSubmit={submitSafeDrop} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">المبلغ المراد إخلاؤه (ج.م) <span className="text-rose-500">*</span></label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="1"
+                    max={drawerStatus?.current_balance || undefined}
+                    value={safeDropAmount}
+                    onChange={(e) => setSafeDropAmount(e.target.value)}
+                    placeholder="أدخل المبلغ المراد ترحيله..."
+                    required
+                    className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2.5 font-black text-slate-800 focus:outline-hidden focus:border-rose-500 text-sm"
+                  />
+                  {drawerStatus?.excess_amount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSafeDropAmount(String(drawerStatus.excess_amount))}
+                      className="absolute left-2 top-2 bg-rose-100 hover:bg-rose-200 text-rose-700 px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer"
+                    >
+                      إخلاء الفائض كاملاً
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">الخزينة المستلمة</label>
+                <div className="p-2.5 bg-slate-50 rounded-xl border border-border text-slate-600 font-bold flex items-center justify-between">
+                  <span>{drawerStatus?.main_vault?.name_ar || "الخزينة الرئيسية للمتجر"}</span>
+                  <span className="text-[10px] text-slate-400">إيداع فوري</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">ملاحظات</label>
+                <input
+                  type="text"
+                  value={safeDropNotes}
+                  onChange={(e) => setSafeDropNotes(e.target.value)}
+                  placeholder="ملاحظات الإخلاء (اختياري)..."
+                  className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2 text-slate-800 font-medium focus:outline-hidden focus:border-rose-500"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSafeDropModalOpen(false)}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold transition-colors cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={safeDropSubmitting}
+                  className="flex-1 bg-rose-600 hover:bg-rose-700 text-white py-2.5 rounded-xl font-bold shadow-md shadow-rose-600/20 transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {safeDropSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ArrowDownToLine className="w-4 h-4" />}
+                  ترحيل النقدية الآن
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Module 11-G: 3. Change Request Modal (طلب فكة وتغذية أدراج) */}
+      {changeRequestModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full border border-border shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-purple-100 flex items-center justify-center text-purple-700">
+                  <Coins className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-800 text-sm">طلب فكة وتغذية نقدية (Change Request)</h3>
+                  <p className="text-[11px] text-slate-500">تواصل سريع مع أمين الخزينة الرئيسية لتجهيز الفكة</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChangeRequestModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 font-medium">
+              حدد عدد الأوراق النقدية المطلوبة لكل فئة ليتم إرسال إشعار فوري وتغذية الدرج:
+            </p>
+
+            <form onSubmit={submitChangeRequest} className="space-y-4 text-xs">
+              {/* Denominations Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { label: "200 جنيه", val: "200" },
+                  { label: "100 جنيه", val: "100" },
+                  { label: "50 جنيه", val: "50" },
+                  { label: "20 جنيه", val: "20" },
+                  { label: "10 جنيه", val: "10" },
+                  { label: "5 جنيه", val: "5" },
+                  { label: "1 جنيه", val: "1" },
+                  { label: "0.50 قرش", val: "0.50" },
+                ].map((denom) => {
+                  const count = denominations[denom.val] || 0;
+                  const subtotal = count * parseFloat(denom.val);
+                  return (
+                    <div
+                      key={denom.val}
+                      className={`p-3 rounded-2xl border transition-all text-center ${
+                        count > 0 ? "bg-purple-50/80 border-purple-300 ring-1 ring-purple-300" : "bg-slate-50/60 border-border"
+                      }`}
+                    >
+                      <span className="font-black text-slate-800 text-xs block mb-1">{denom.label}</span>
+                      <div className="flex items-center justify-center gap-2 my-1">
+                        <button
+                          type="button"
+                          onClick={() => setDenominations((prev) => ({ ...prev, [denom.val]: Math.max(0, count - 1) }))}
+                          className="w-6 h-6 rounded-lg bg-white border border-border hover:bg-slate-100 flex items-center justify-center font-black text-slate-700 cursor-pointer text-xs"
+                        >
+                          -
+                        </button>
+                        <span className="font-mono font-black text-purple-900 w-7 text-center">{count}</span>
+                        <button
+                          type="button"
+                          onClick={() => setDenominations((prev) => ({ ...prev, [denom.val]: count + 1 }))}
+                          className="w-6 h-6 rounded-lg bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center font-black cursor-pointer text-xs"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <span className="text-[10px] text-slate-400 font-bold block">{subtotal.toFixed(1)} ج.م</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Total Requested Card */}
+              <div className="bg-purple-900 text-white rounded-2xl p-4 flex items-center justify-between shadow-lg shadow-purple-950/20">
+                <div>
+                  <span className="text-purple-300 text-xs font-bold block">إجمالي قيمة الفكة المطلوبة:</span>
+                  <span className="text-xl font-black">{totalChangeRequested.toFixed(2)} ج.م</span>
+                </div>
+                <div className="text-left">
+                  <span className="text-[11px] text-purple-200 block">إلى: {drawerStatus?.safe?.name_ar || "درج كاشير 1"}</span>
+                  <span className="text-[10px] text-purple-300">من: الخزينة الرئيسية</span>
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setChangeRequestModalOpen(false)}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold transition-colors cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={changeRequestSubmitting || totalChangeRequested <= 0}
+                  className="flex-1 bg-purple-600 hover:bg-purple-700 text-white py-2.5 rounded-xl font-bold shadow-md shadow-purple-600/20 transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {changeRequestSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Coins className="w-4 h-4" />}
+                  إرسال طلب الفكة للمشرف
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

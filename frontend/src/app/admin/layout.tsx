@@ -1,0 +1,117 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
+import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize } from "lucide-react";
+import {
+  SidebarProvider,
+  SidebarInset,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
+
+export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+  };
+
+  return (
+    <SidebarProvider defaultOpen={true}>
+      {/* 1. Composable AppSidebar Component */}
+      <AppSidebar />
+
+      {/* 2. Main Content Inset with Sidebar Header & Body */}
+      <SidebarInset className="bg-[#F8FAFC]">
+        {/* Top Header */}
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md shadow-xs lg:px-6">
+          {/* Right Section: Sidebar Trigger & Status Badges */}
+          <div className="flex items-center gap-3">
+            {/* Canonical shadcn SidebarTrigger with RTL flip */}
+            <SidebarTrigger className="text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-slate-200 rounded-lg p-1.5 size-8 shadow-2xs" />
+
+            <div className="h-4 w-px bg-slate-200" />
+
+            {/* Live Operational Status Pills */}
+            <div className="flex items-center gap-2 text-xs font-bold">
+              {/* Fullscreen Toggle Button - Global for entire system */}
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-700 hover:text-slate-900 px-3 py-1 rounded-full border border-slate-200/80 shadow-2xs transition-all cursor-pointer text-xs font-bold active:scale-95"
+                title={isFullscreen ? "إنهاء وضع الشاشة الكاملة" : "تفعيل وضع الشاشة الكاملة"}
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize className="size-3.5 text-slate-600" />
+                    <span>شاشة عادية</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize className="size-3.5 text-slate-600" />
+                    <span>شاشة كاملة</span>
+                  </>
+                )}
+              </button>
+
+              <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-800 px-3 py-1 rounded-full border border-emerald-200/70 shadow-2xs">
+                <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
+                <Wifi className="size-3.5 text-emerald-600" />
+                <span>سحابي متصل (Online)</span>
+              </span>
+
+              <span className="hidden sm:inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 px-3 py-1 rounded-full border border-amber-200/70 shadow-2xs">
+                <Clock className="size-3.5 text-amber-600" />
+                <span>الوردية #142 (صباحية)</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Left Section: Quick Cashier Action & Notifications */}
+          <div className="flex items-center gap-2.5">
+            {/* Quick POS Screen Button */}
+            <Link
+              href="/admin/pos"
+              className="group relative flex items-center gap-2 bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 hover:from-emerald-700 hover:to-teal-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/25 hover:shadow-lg hover:shadow-emerald-600/35 transition-all duration-200 active:scale-98"
+            >
+              <ShoppingCart className="size-4 transition-transform group-hover:scale-110" />
+              <span>شاشة الكاشير السريع</span>
+              <span className="bg-white/20 text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/25 mr-1 hidden sm:inline-block">
+                F1
+              </span>
+            </Link>
+
+            {/* Notification Bell */}
+            <button
+              className="relative p-2.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors border border-slate-200/80 shadow-2xs"
+              title="الإشعارات والتنبيهات"
+            >
+              <Bell className="size-4" />
+              <span className="absolute top-1.5 right-1.5 size-2 bg-rose-500 rounded-full ring-2 ring-white animate-pulse" />
+            </button>
+          </div>
+        </header>
+
+        {/* Page Content */}
+        <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
+          {children}
+        </main>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}

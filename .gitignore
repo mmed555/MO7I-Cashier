@@ -1,0 +1,64 @@
+# Dependencies
+node_modules/
+vendor/
+backend/vendor/
+frontend/node_modules/
+
+# Environment files
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env*
+!frontend/.env.example
+
+# Next.js / Frontend builds
+frontend/.next/
+frontend/out/
+frontend/build/
+.next/
+dist/
+out/
+build/
+*.tsbuildinfo
+
+# Laravel / Backend storage and logs
+backend/storage/*.key
+backend/storage/pail/
+backend/storage/framework/cache/*
+!backend/storage/framework/cache/.gitignore
+backend/storage/framework/sessions/*
+!backend/storage/framework/sessions/.gitignore
+backend/storage/framework/views/*
+!backend/storage/framework/views/.gitignore
+backend/storage/logs/*
+!backend/storage/logs/.gitignore
+backend/public/storage
+backend/public/hot
+backend/public/build
+backend/.phpunit.result.cache
+backend/.phpunit.cache/
+
+# Logs & debug
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# IDE & Tooling
+.idea/
+.vscode/
+.zed/
+.cursor/
+.kilo/
+Homestead.json
+Homestead.yaml
+_ide_helper.php
+.phpactor.json
+
+# Operating System
+.DS_Store
+Thumbs.db

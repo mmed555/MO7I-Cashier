@@ -1,0 +1,57 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class Safe extends Model
+{
+    use HasFactory, SoftDeletes;
+
+    protected $guarded = [];
+
+    protected $casts = [
+        'opening_balance' => 'decimal:2',
+        'current_balance' => 'decimal:2',
+        'min_balance_limit' => 'decimal:2',
+        'max_balance_limit' => 'decimal:2',
+        'allow_overdraft' => 'boolean',
+    ];
+
+    public function custodian()
+    {
+        return $this->belongsTo(User::class, 'custodian_id');
+    }
+
+    public function transactions()
+    {
+        return $this->hasMany(SafeTransaction::class, 'safe_id')->latest('id');
+    }
+
+    public function outgoingTransfers()
+    {
+        return $this->hasMany(SafeTransfer::class, 'from_safe_id');
+    }
+
+    public function incomingTransfers()
+    {
+        return $this->hasMany(SafeTransfer::class, 'to_safe_id');
+    }
+
+    public function vouchers()
+    {
+        return $this->hasMany(CashVoucher::class, 'safe_id');
+    }
+
+    public function expenses()
+    {
+        return $this->hasMany(Expense::class, 'safe_id');
+    }
+
+    public function drawerOpenLogs()
+    {
+        return $this->hasMany(DrawerOpenLog::class, 'safe_id');
+    }
+}

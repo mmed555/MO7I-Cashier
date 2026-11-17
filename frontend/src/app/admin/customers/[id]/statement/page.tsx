@@ -1,0 +1,436 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  FileText,
+  ArrowRight,
+  Printer,
+  Download,
+  Send,
+  Search,
+  Filter,
+  Calendar,
+  DollarSign,
+  TrendingDown,
+  TrendingUp,
+  Receipt,
+  User,
+  Phone,
+  RefreshCw,
+  Clock,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Layers,
+  Sparkles,
+  X
+} from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/ui/table-skeleton";
+
+export default function CustomerStatementPage() {
+  const params = useParams();
+  const id = params?.id;
+
+  const [statementData, setStatementData] = useState<any | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Filters
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+
+  // WhatsApp Share Modal
+  const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const fetchStatement = async () => {
+    if (!id) return;
+    setIsLoading(true);
+    try {
+      let url = `http://127.0.0.1:8001/api/customers/${id}/statement?type=${typeFilter}`;
+      if (startDate) url += `&start_date=${startDate}`;
+      if (endDate) url += `&end_date=${endDate}`;
+
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.status === "success") {
+        setStatementData(data);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchStatement();
+  }, [id, startDate, endDate, typeFilter]);
+
+  const customer = statementData?.customer;
+  const summary = statementData?.summary;
+  const ledger = statementData?.ledger || [];
+
+  // Generate formatted WhatsApp statement message
+  const generateWhatsAppMessage = () => {
+    if (!customer) return "";
+    const netBalance = Number(customer.current_balance) || 0;
+    const todayStr = new Date().toLocaleDateString("ar-EG");
+
+    return `*📄 كشف حساب مالي - سوبرماركت كاشير*
+----------------------------------
+*👤 العميل:* ${customer.name}
+*🆔 كود العميل:* ${customer.code}
+*📅 التاريخ:* ${todayStr}
+----------------------------------
+*📊 ملخص الحساب المالي:*
+- الرصيد الافتتاحي: ${Number(summary?.opening_balance || 0).toFixed(2)} ر.س
+- إجمالي المشتريات (+): ${Number(summary?.total_debit || 0).toFixed(2)} ر.س
+- إجمالي المدفوعات/المرتجع (-): ${Number(summary?.total_credit || 0).toFixed(2)} ر.س
+----------------------------------
+*🔴 صافي المديونية الحالية المستحقة:* ${netBalance.toFixed(2)} ر.س
+*📅 موعد السداد الدوري:* يوم ${customer.monthly_payment_day || 1} في الشهر
+----------------------------------
+*ملاحظة:* يرجى مراجعة إدارة الحسابات في حال وجود أي استفسار. شاكرين لتعاملكم معنا.`;
+  };
+
+  const handleCopyWhatsApp = () => {
+    navigator.clipboard.writeText(generateWhatsAppMessage());
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleOpenWhatsAppWeb = () => {
+    const phone = customer?.phone_1?.replace(/[^0-9]/g, "") || "";
+    const msg = encodeURIComponent(generateWhatsAppMessage());
+    window.open(`https://wa.me/${phone}?text=${msg}`, "_blank");
+  };
+
+  // Export to CSV / Excel
+  const handleExportCSV = () => {
+    if (!ledger.length) return;
+    const headers = ["التاريخ", "رقم المستند", "نوع الحركة", "البيان", "مدين (عليه)", "دائن (له)", "الرصيد التراكمي", "المسؤول"];
+    const rows = ledger.map((item: any) => [
+      item.date,
+      item.doc_no,
+      item.type,
+      `"${item.description || ""}"`,
+      item.debit.toFixed(2),
+      item.credit.toFixed(2),
+      item.running_balance.toFixed(2),
+      item.user,
+    ]);
+
+    const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + [headers.join(","), ...rows.map((r: any) => r.join(","))].join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `statement_${customer?.code || "customer"}_${Date.now()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  return (
+    <div className="space-y-6 pb-12">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-xs">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/admin/customers"
+            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+          >
+            <ArrowRight className="w-5 h-5" />
+          </Link>
+          <div className="w-11 h-11 bg-emerald-50 border border-emerald-100 rounded-xl flex items-center justify-center text-emerald-600">
+            <FileText className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-800">
+              كشف حساب العميل: {customer?.name || "..."}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5 font-mono">
+              كود: {customer?.code} • هاتف: {customer?.phone_1} • العنوان: {customer?.address || "غير مسجل"}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* WhatsApp Share Button */}
+          <button
+            type="button"
+            onClick={() => setIsWhatsAppModalOpen(true)}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+          >
+            <Send className="w-4 h-4" />
+            <span>إرسال بالواتساب</span>
+          </button>
+
+          {/* Export Excel */}
+          <button
+            type="button"
+            onClick={handleExportCSV}
+            className="bg-slate-50 hover:bg-slate-100 text-slate-700 border border-border px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-emerald-600" />
+            <span>تصدير Excel</span>
+          </button>
+
+          {/* Print */}
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="bg-slate-50 hover:bg-slate-100 text-slate-700 border border-border px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Printer className="w-4 h-4 text-slate-600" />
+            <span>طباعة</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Financial Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Opening Balance */}
+        <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-slate-50 text-slate-700 flex items-center justify-center shrink-0">
+            <DollarSign className="w-6 h-6" />
+          </div>
+          <div>
+            <span className="text-xs font-bold text-slate-400 block">الرصيد الافتتاحي</span>
+            <span className="text-xl font-black text-slate-800 font-mono">
+              {Number(summary?.opening_balance || 0).toFixed(2)} ر.س
+            </span>
+          </div>
+        </div>
+
+        {/* Total Debit (المشتريات +) */}
+        <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+            <TrendingDown className="w-6 h-6" />
+          </div>
+          <div>
+            <span className="text-xs font-bold text-slate-400 block">إجمالي المشتريات (مدين +)</span>
+            <span className="text-xl font-black text-rose-600 font-mono">
+              {Number(summary?.total_debit || 0).toFixed(2)} ر.س
+            </span>
+          </div>
+        </div>
+
+        {/* Total Credit (المدفوعات والمرتجع -) */}
+        <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <TrendingUp className="w-6 h-6" />
+          </div>
+          <div>
+            <span className="text-xs font-bold text-slate-400 block">إجمالي السداد والمرتجع (دائن -)</span>
+            <span className="text-xl font-black text-emerald-700 font-mono">
+              {Number(summary?.total_credit || 0).toFixed(2)} ر.س
+            </span>
+          </div>
+        </div>
+
+        {/* Net Current Balance */}
+        <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+            <Receipt className="w-6 h-6" />
+          </div>
+          <div>
+            <span className="text-xs font-bold text-slate-400 block">صافي الرصيد الحالي المستحق</span>
+            <span className="text-xl font-black text-purple-700 font-mono">
+              {Number(customer?.current_balance || 0).toFixed(2)} ر.س
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Statement Table Card */}
+      <div className="bg-white rounded-2xl border border-border shadow-xs overflow-hidden">
+        {/* Statement Filters */}
+        <div className="p-4 border-b border-border bg-slate-50/50 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Start Date */}
+            <div className="flex items-center gap-1.5">
+              <span className="font-bold text-slate-600">من:</span>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="bg-white border border-border rounded-xl px-2.5 py-1.5 text-xs font-mono focus:outline-hidden focus:border-emerald-500"
+              />
+            </div>
+
+            {/* End Date */}
+            <div className="flex items-center gap-1.5">
+              <span className="font-bold text-slate-600">إلى:</span>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="bg-white border border-border rounded-xl px-2.5 py-1.5 text-xs font-mono focus:outline-hidden focus:border-emerald-500"
+              />
+            </div>
+
+            {/* Type Filter */}
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="bg-white border border-border rounded-xl px-3 py-1.5 font-bold text-slate-700 focus:outline-hidden focus:border-emerald-500"
+            >
+              <option value="all">جميع الحركات</option>
+              <option value="invoice">فواتير مبيعات</option>
+              <option value="return">مرتجعات مبيعات</option>
+              <option value="collection">إيصالات تحصيل وسداد</option>
+            </select>
+          </div>
+
+          <span className="text-slate-400">عدد العمليات: {ledger.length} حركة</span>
+        </div>
+
+        {/* Ledger Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-right text-xs">
+            <thead className="bg-slate-50 text-slate-600 font-bold border-b border-border">
+              <tr>
+                <th className="p-3.5">التاريخ والوقت</th>
+                <th className="p-3.5">رقم المستند</th>
+                <th className="p-3.5">نوع الحركة</th>
+                <th className="p-3.5">البيان / التفاصيل</th>
+                <th className="p-3.5 text-center text-rose-700">مدين (عليه - بضاعة)</th>
+                <th className="p-3.5 text-center text-emerald-700">دائن (له - سداد/مرتجع)</th>
+                <th className="p-3.5 text-center">الرصيد التراكمي</th>
+                <th className="p-3.5 text-center">المسؤول</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border font-mono">
+              {isLoading ? (
+                <TableSkeleton columns={8} rows={6} />
+              ) : ledger.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="p-12 text-center text-slate-400 font-sans">
+                    <FileText className="w-10 h-10 stroke-1 mx-auto mb-2 text-slate-300" />
+                    لا توجد حركات مسجلة لهذا العميل خلال الفترة المحددة
+                  </td>
+                </tr>
+              ) : (
+                ledger.map((row: any) => {
+                  return (
+                    <tr key={row.id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="p-3.5 text-slate-600">{row.date}</td>
+                      <td className="p-3.5 font-bold text-slate-800">{row.doc_no}</td>
+                      <td className="p-3.5 font-sans font-bold">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] ${
+                            row.type_key === "invoice"
+                              ? "bg-blue-50 text-blue-700 border border-blue-100"
+                              : row.type_key === "collection"
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
+                              : row.type_key === "return"
+                              ? "bg-amber-50 text-amber-700 border border-amber-100"
+                              : "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {row.type}
+                        </span>
+                      </td>
+                      <td className="p-3.5 font-sans text-slate-700">{row.description}</td>
+                      <td className="p-3.5 text-center font-bold text-rose-600">
+                        {row.debit > 0 ? `${row.debit.toFixed(2)} ر.س` : "—"}
+                      </td>
+                      <td className="p-3.5 text-center font-bold text-emerald-600">
+                        {row.credit > 0 ? `${row.credit.toFixed(2)} ر.س` : "—"}
+                      </td>
+                      <td className="p-3.5 text-center font-black text-slate-800">
+                        {row.running_balance.toFixed(2)} ر.س
+                      </td>
+                      <td className="p-3.5 text-center font-sans text-slate-500">{row.user}</td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+            {/* Totals Footer */}
+            {ledger.length > 0 && (
+              <tfoot className="bg-slate-50 font-bold border-t-2 border-border text-xs">
+                <tr>
+                  <td colSpan={4} className="p-3.5 text-slate-800 font-sans">
+                    المجموع الكلي للحركات:
+                  </td>
+                  <td className="p-3.5 text-center text-rose-700 font-mono font-black">
+                    {Number(summary?.total_debit || 0).toFixed(2)} ر.س
+                  </td>
+                  <td className="p-3.5 text-center text-emerald-700 font-mono font-black">
+                    {Number(summary?.total_credit || 0).toFixed(2)} ر.س
+                  </td>
+                  <td className="p-3.5 text-center text-purple-700 font-mono font-black">
+                    {Number(customer?.current_balance || 0).toFixed(2)} ر.س
+                  </td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </div>
+
+      {/* WhatsApp Share Modal */}
+      {isWhatsAppModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full border border-border shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center">
+                  <Send className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-800 text-sm">مشاركة كشف الحساب عبر الواتساب</h3>
+                  <p className="text-[11px] text-slate-400">إرسال تقرير الحساب مباشرة إلى هاتف العميل</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsWhatsAppModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Message Preview Box */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">معاينة نص الرسالة</label>
+              <textarea
+                readOnly
+                rows={9}
+                value={generateWhatsAppMessage()}
+                className="w-full bg-slate-50 border border-border rounded-xl p-3 text-xs font-mono text-slate-800 focus:outline-hidden leading-relaxed"
+              />
+            </div>
+
+            {/* Actions */}
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleCopyWhatsApp}
+                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Copy className="w-4 h-4" />
+                <span>{copied ? "تم النسخ بنجاح!" : "نسخ النص"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenWhatsAppWeb}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+              >
+                <ExternalLink className="w-4 h-4" />
+                <span>فتح محادثة WhatsApp</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

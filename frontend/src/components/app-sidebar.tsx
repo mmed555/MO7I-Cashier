@@ -1,0 +1,525 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  LayoutDashboard,
+  ShoppingCart,
+  Package,
+  Boxes,
+  Receipt,
+  Truck,
+  Wallet,
+  Users,
+  UserCheck,
+  BarChart3,
+  Settings,
+  ChevronDown,
+  Sparkles,
+  FolderTree,
+  History,
+  Printer,
+  Calendar,
+  FileCheck2,
+  ArrowRightLeft,
+  Plus,
+  RotateCcw,
+  Layers,
+  Eye,
+  Building2,
+  Lock,
+  Scale,
+  BookOpen,
+  Search,
+  X,
+  ExternalLink,
+  LogOut,
+  Store,
+  Clock,
+} from "lucide-react";
+
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+interface NavSubItem {
+  title: string;
+  url: string;
+  icon: any;
+  badge?: string;
+}
+
+interface NavItem {
+  title: string;
+  url?: string;
+  icon: any;
+  badge?: string;
+  items?: NavSubItem[];
+}
+
+interface NavSection {
+  groupTitle: string;
+  items: NavItem[];
+}
+
+const NAVIGATION_ITEMS: NavSection[] = [
+  {
+    groupTitle: "العمليات السريعة",
+    items: [
+      {
+        title: "لوحة التحكم الرئيسية",
+        url: "/admin",
+        icon: LayoutDashboard,
+      },
+      {
+        title: "نقطة البيع (الكاشير)",
+        url: "/admin/pos",
+        icon: ShoppingCart,
+      },
+    ],
+  },
+  {
+    groupTitle: "المخزون والأصناف",
+    items: [
+      {
+        title: "إدارة المنتجات",
+        icon: Package,
+        url: "/admin/products",
+        items: [
+          { title: "دليل وقائمة الأصناف", url: "/admin/products", icon: Package },
+          { title: "إضافة صنف جديد", url: "/admin/products/new", icon: Sparkles },
+          { title: "إدارة الأقسام والتصنيفات", url: "/admin/products/categories", icon: FolderTree },
+          { title: "إدارة الباركود والموازين", url: "/admin/products/barcodes", icon: Printer },
+          { title: "سجل حركة الصنف والتدقيق", url: "/admin/products/movement", icon: History },
+          { title: "متابعة الصلاحيات والتشغيلات", url: "/admin/products/expiries", icon: Calendar },
+        ],
+      },
+      {
+        title: "إدارة المخازن والجرد",
+        icon: Boxes,
+        url: "/admin/inventory",
+        items: [
+          { title: "نظرة عامة على المخازن", url: "/admin/inventory", icon: Boxes },
+          { title: "جرد المخازن والتسويات", url: "/admin/inventory", icon: FileCheck2 },
+          { title: "التحويلات بين الفروع", url: "/admin/inventory", icon: ArrowRightLeft },
+        ],
+      },
+    ],
+  },
+  {
+    groupTitle: "المبيعات والمالية",
+    items: [
+      {
+        title: "المبيعات ونقاط البيع (POS)",
+        icon: Receipt,
+        url: "/admin/sales",
+        items: [
+          { title: "شاشة الكاشير السريع (POS)", url: "/admin/pos", icon: ShoppingCart },
+          { title: "سجل فواتير المبيعات", url: "/admin/sales", icon: Receipt },
+          { title: "فاتورة مبيعات جديدة (إدارة)", url: "/admin/sales/invoices/new", icon: Plus },
+          { title: "فواتير الوردية الحالية", url: "/admin/sales/shift-invoices", icon: Clock },
+          { title: "إدارة الفواتير المعلقة (Hold)", url: "/admin/sales/held-invoices", icon: Layers },
+          { title: "فواتير المرتجعات", url: "/admin/sales/returns", icon: RotateCcw },
+          { title: "شاشة فحص الأسعار (Kiosk)", url: "/admin/sales/price-checker", icon: Eye },
+        ],
+      },
+      {
+        title: "المشتريات والموردين",
+        icon: Truck,
+        url: "/admin/purchases",
+        items: [
+          { title: "فواتير المشتريات الواردة", url: "/admin/purchases", icon: Receipt },
+          { title: "سجل الموردين والشركات", url: "/admin/purchases", icon: Truck },
+        ],
+      },
+      {
+        title: "الخزينة والمالية والورديات",
+        icon: Wallet,
+        url: "/admin/treasury",
+        items: [
+          { title: "حسابات الخزائن والسيولة", url: "/admin/treasury", icon: Building2 },
+          { title: "سجل المصروفات النثرية", url: "/admin/treasury/expenses", icon: Receipt },
+          { title: "أمان الأدراج وطلبات الفكة", url: "/admin/treasury/drawer-security", icon: Lock },
+          { title: "تسوية وإغلاق الوردية (Z-Report)", url: "/admin/treasury/shift-closing", icon: Clock },
+        ],
+      },
+      {
+        title: "المحاسبة العامة والقوائم المالية",
+        icon: Scale,
+        url: "/admin/accounting/chart-of-accounts",
+        items: [
+          { title: "دليل وشجرة الحسابات (COA)", url: "/admin/accounting/chart-of-accounts", icon: FolderTree },
+          { title: "دفتر اليومية وسجل القيود", url: "/admin/accounting/journal", icon: BookOpen },
+          { title: "القوائم المالية الختامية", url: "/admin/accounting/statements", icon: Scale },
+        ],
+      },
+    ],
+  },
+  {
+    groupTitle: "الإدارة والتقارير",
+    items: [
+      {
+        title: "إدارة العملاء وحسابات الآجل",
+        icon: Users,
+        url: "/admin/customers",
+        items: [
+          { title: "دليل وقائمة العملاء", url: "/admin/customers", icon: Users },
+          { title: "إضافة عميل جديد", url: "/admin/customers/new", icon: Plus },
+          { title: "المدفوعات الشهرية والتحصيل", url: "/admin/customers/monthly-payments", icon: Calendar },
+          { title: "تحليلات وسلوك العملاء", url: "/admin/customers/analytics", icon: BarChart3 },
+        ],
+      },
+      {
+        title: "الموظفين والكاشيرية",
+        url: "/admin/employees",
+        icon: UserCheck,
+      },
+      {
+        title: "التقارير المالية والأرباح",
+        url: "/admin/reports",
+        icon: BarChart3,
+      },
+      {
+        title: "إعدادات النظام والفرع",
+        url: "/admin/settings",
+        icon: Settings,
+      },
+    ],
+  },
+];
+
+export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+  const pathname = usePathname();
+  const { state } = useSidebar();
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [selectedBranch, setSelectedBranch] = React.useState("الفرع الرئيسي - النرجس");
+  const isCollapsed = state === "collapsed";
+
+  // Filter sections by search query
+  const filteredSections = React.useMemo(() => {
+    if (!searchQuery.trim()) return NAVIGATION_ITEMS;
+    const q = searchQuery.toLowerCase().trim();
+
+    return NAVIGATION_ITEMS.map((section) => {
+      const items = section.items
+        .map((item) => {
+          const itemMatches = item.title.toLowerCase().includes(q);
+          const filteredChildren = item.items?.filter((sub) =>
+            sub.title.toLowerCase().includes(q)
+          );
+
+          if (itemMatches || (filteredChildren && filteredChildren.length > 0)) {
+            return {
+              ...item,
+              items: filteredChildren || item.items,
+            };
+          }
+          return null;
+        })
+        .filter(Boolean) as NavItem[];
+
+      return {
+        ...section,
+        items,
+      };
+    }).filter((section) => section.items.length > 0);
+  }, [searchQuery]);
+
+  return (
+    <Sidebar dir="rtl" side="right" collapsible="icon" className="border-slate-200 bg-white shadow-xs" {...props}>
+      {/* 1. Sticky Header */}
+      <SidebarHeader>
+        {/* Brand Bar */}
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" asChild className="hover:bg-slate-50">
+              <Link href="/admin" className={`flex items-center ${isCollapsed ? "justify-center" : "gap-3"}`}>
+                <div className="flex aspect-square size-10 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-500 text-white font-black text-lg shadow-sm shadow-emerald-600/30 ring-1 ring-emerald-400/40 shrink-0">
+                  C
+                </div>
+                {!isCollapsed && (
+                  <div className="grid flex-1 text-right text-xs leading-tight">
+                    <span className="truncate font-black text-slate-900 text-sm">
+                      سوبر ماركت الهدى
+                    </span>
+                    <span className="truncate text-[10px] font-extrabold text-emerald-700 flex items-center gap-1 mt-0.5">
+                      <Sparkles className="size-2.5 text-emerald-600" /> كاشير كلاود SaaS
+                    </span>
+                  </div>
+                )}
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+
+        {/* Branch Selector (Hidden if collapsed) */}
+        {!isCollapsed && (
+          <div className="mt-1 px-1">
+            <Select value={selectedBranch} onValueChange={setSelectedBranch}>
+              <SelectTrigger
+                icon={<Store className="size-3.5 text-emerald-600 shrink-0" />}
+                className="h-8.5 bg-slate-50 border-slate-200 text-xs font-bold text-slate-800 rounded-xl hover:bg-slate-100/70"
+              >
+                <SelectValue placeholder="اختر الفرع" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="الفرع الرئيسي - النرجس">الفرع الرئيسي - النرجس</SelectItem>
+                <SelectItem value="فرع التجمع الخامس">فرع التجمع الخامس</SelectItem>
+                <SelectItem value="المستودع المركزي">المستودع المركزي</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        {/* Search Bar (Hidden if collapsed) */}
+        {!isCollapsed && (
+          <div className="relative mt-1 px-1">
+            <Search className="size-3.5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="بحث سريع (Ctrl+K)..."
+              className="h-8.5 bg-slate-100/80 border-slate-200 text-xs font-bold text-slate-900 placeholder:text-slate-400 pr-8 pl-7 rounded-xl focus-visible:ring-emerald-500 focus-visible:bg-white"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery("")}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 rounded"
+              >
+                <X className="size-3" />
+              </button>
+            )}
+          </div>
+        )}
+      </SidebarHeader>
+
+      {/* 2. Scrollable Navigation Content */}
+      <SidebarContent>
+        {filteredSections.map((section, idx) => (
+          <SidebarGroup key={section.groupTitle + idx}>
+            {!isCollapsed ? (
+              <SidebarGroupLabel>{section.groupTitle}</SidebarGroupLabel>
+            ) : (
+              idx > 0 && <div className="w-8 h-px bg-slate-200 my-1.5 mx-auto" />
+            )}
+
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {section.items.map((item) => {
+                  const ItemIcon = item.icon;
+                  const hasChildren = item.items && item.items.length > 0;
+
+                  // 1. Single Direct Link
+                  if (!hasChildren) {
+                    const isActive = pathname === item.url;
+                    return (
+                      <SidebarMenuItem key={item.title}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={isActive}
+                          tooltip={item.title}
+                        >
+                          <Link href={item.url!}>
+                            <ItemIcon className={isActive ? "text-white" : "text-slate-500"} />
+                            {!isCollapsed && <span>{item.title}</span>}
+                          </Link>
+                        </SidebarMenuButton>
+                        {!isCollapsed && item.badge && (
+                          <SidebarMenuBadge>{item.badge}</SidebarMenuBadge>
+                        )}
+                      </SidebarMenuItem>
+                    );
+                  }
+
+                  // 2. In Collapsed Icon Mode: Direct Link with Tooltip (Clean & Uncluttered)
+                  if (isCollapsed) {
+                    const isAnyChildActive = item.items!.some(
+                      (sub) =>
+                        pathname === sub.url ||
+                        (sub.url !== "/admin/products" &&
+                          sub.url !== "/admin/inventory" &&
+                          pathname.startsWith(sub.url))
+                    );
+
+                    return (
+                      <SidebarMenuItem key={item.title}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={isAnyChildActive}
+                          tooltip={item.title}
+                        >
+                          <Link href={item.url || item.items?.[0]?.url || "#"}>
+                            <ItemIcon className={isAnyChildActive ? "text-white" : "text-slate-500"} />
+                          </Link>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  }
+
+                  // 3. In Expanded Mode: Collapsible Accordion with Submenus
+                  const isAnyChildActive = item.items!.some(
+                    (sub) =>
+                      pathname === sub.url ||
+                      (sub.url !== "/admin/products" &&
+                        sub.url !== "/admin/inventory" &&
+                        pathname.startsWith(sub.url))
+                  );
+
+                  return (
+                    <Collapsible
+                      key={item.title}
+                      asChild
+                      defaultOpen={isAnyChildActive || searchQuery.length > 0}
+                      className="group/collapsible"
+                    >
+                      <SidebarMenuItem>
+                        <CollapsibleTrigger asChild>
+                          <SidebarMenuButton
+                            tooltip={item.title}
+                            className={
+                              isAnyChildActive
+                                ? "text-emerald-900 font-extrabold bg-emerald-50 border border-emerald-200/80"
+                                : "text-slate-700 hover:bg-slate-100 hover:text-slate-900 font-bold"
+                            }
+                          >
+                            <ItemIcon className={isAnyChildActive ? "text-emerald-700" : "text-slate-500"} />
+                            <span>{item.title}</span>
+                            <ChevronDown className="mr-auto size-3.5 text-slate-400 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-180 group-data-[state=open]/collapsible:text-emerald-700" />
+                          </SidebarMenuButton>
+                        </CollapsibleTrigger>
+
+                        {item.badge && (
+                          <SidebarMenuBadge>{item.badge}</SidebarMenuBadge>
+                        )}
+
+                        <CollapsibleContent>
+                          <SidebarMenuSub>
+                            {item.items!.map((subItem) => {
+                              const SubIcon = subItem.icon;
+                              const isSubActive = pathname === subItem.url;
+
+                              return (
+                                <SidebarMenuSubItem key={subItem.title}>
+                                  <SidebarMenuSubButton
+                                    asChild
+                                    isActive={isSubActive}
+                                  >
+                                    <Link href={subItem.url}>
+                                      <SubIcon className={isSubActive ? "text-white" : "text-slate-400"} />
+                                      <span>{subItem.title}</span>
+                                    </Link>
+                                  </SidebarMenuSubButton>
+                                </SidebarMenuSubItem>
+                              );
+                            })}
+                          </SidebarMenuSub>
+                        </CollapsibleContent>
+                      </SidebarMenuItem>
+                    </Collapsible>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
+      </SidebarContent>
+
+      {/* 3. Sticky Footer */}
+      <SidebarFooter>
+        <SidebarMenu>
+          {/* Store Preview Link (Hidden if collapsed) */}
+          {!isCollapsed && (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild size="sm">
+                <Link href="/" target="_blank" className="text-slate-600 hover:text-emerald-700 hover:bg-slate-100 font-bold">
+                  <ExternalLink className="size-3.5" />
+                  <span>معاينة المتجر أونلاين</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
+
+          {/* User Profile Pill */}
+          <SidebarMenuItem>
+            {isCollapsed ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="size-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-bold text-xs ring-1 ring-emerald-500/30 shadow-2xs mx-auto cursor-pointer">
+                    م.أ
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="left" align="center" className="bg-slate-900 text-white border-slate-800 text-xs font-bold px-2.5 py-1.5 shadow-xl rounded-lg">
+                  محمد أحمد (مدير النظام)
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              <div className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200 shadow-2xs">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="relative shrink-0">
+                    <div className="size-7 rounded-lg bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-bold text-xs ring-1 ring-emerald-500/20 shadow-2xs">
+                      م.أ
+                    </div>
+                    <span className="absolute -bottom-0.5 -right-0.5 size-2 bg-emerald-500 border-2 border-white rounded-full" />
+                  </div>
+                  <div className="grid flex-1 text-right text-xs leading-tight">
+                    <span className="truncate font-bold text-slate-900 text-xs">
+                      محمد أحمد
+                    </span>
+                    <span className="truncate text-[10px] font-medium text-slate-500">
+                      مدير النظام
+                    </span>
+                  </div>
+                </div>
+
+                <Link
+                  href="/super-admin/login"
+                  title="تسجيل الخروج"
+                  className="text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-rose-50 transition-colors"
+                >
+                  <LogOut className="size-3.5" />
+                </Link>
+              </div>
+            )}
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+
+      {/* 4. Interactive Resize/Toggle Rail */}
+      <SidebarRail />
+    </Sidebar>
+  );
+}
