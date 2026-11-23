@@ -126,6 +126,85 @@ Route::prefix('accounting')->group(function () {
     Route::post('fiscal-years/lock', [\App\Http\Controllers\Api\AccountingController::class, 'lockFiscalPeriod']);
 });
 
+// Module 08 - Multi-Warehouse Management & Inventory Control APIs
+Route::prefix('inventory')->group(function () {
+    // Warehouses
+    Route::get('warehouses', [\App\Http\Controllers\Api\WarehouseController::class, 'index']);
+    Route::post('warehouses', [\App\Http\Controllers\Api\WarehouseController::class, 'store']);
+    Route::get('warehouses/{id}', [\App\Http\Controllers\Api\WarehouseController::class, 'show']);
+    Route::put('warehouses/{id}', [\App\Http\Controllers\Api\WarehouseController::class, 'update']);
+    Route::delete('warehouses/{id}', [\App\Http\Controllers\Api\WarehouseController::class, 'destroy']);
+    Route::get('warehouses/{id}/stock', [\App\Http\Controllers\Api\WarehouseController::class, 'stock']);
+    Route::get('warehouses/{id}/transactions', [\App\Http\Controllers\Api\WarehouseController::class, 'transactions']);
+
+    // Stock Balances & Ledger Transactions
+    Route::get('stock', [\App\Http\Controllers\Api\WarehouseController::class, 'allStock']);
+    Route::get('transactions', [\App\Http\Controllers\Api\WarehouseController::class, 'allTransactions']);
+    Route::post('adjust', [\App\Http\Controllers\Api\WarehouseController::class, 'adjustStock']);
+    Route::get('alerts/low-stock', [\App\Http\Controllers\Api\WarehouseController::class, 'shortageAlerts']);
+
+    // Inter-Warehouse Transfers
+    Route::get('transfers', [\App\Http\Controllers\Api\StockTransferController::class, 'index']);
+    Route::post('transfers', [\App\Http\Controllers\Api\StockTransferController::class, 'store']);
+    Route::get('transfers/{id}', [\App\Http\Controllers\Api\StockTransferController::class, 'show']);
+    Route::post('transfers/{id}/approve', [\App\Http\Controllers\Api\StockTransferController::class, 'approve']);
+    Route::post('transfers/{id}/receive', [\App\Http\Controllers\Api\StockTransferController::class, 'receive']);
+    Route::post('transfers/{id}/reject', [\App\Http\Controllers\Api\StockTransferController::class, 'reject']);
+
+    // Physical Stock Audits
+    Route::get('audits', [\App\Http\Controllers\Api\StockAuditController::class, 'index']);
+    Route::post('audits', [\App\Http\Controllers\Api\StockAuditController::class, 'store']);
+    Route::get('audits/{id}', [\App\Http\Controllers\Api\StockAuditController::class, 'show']);
+    Route::post('audits/{id}/items', [\App\Http\Controllers\Api\StockAuditController::class, 'updateItems']);
+    Route::post('audits/{id}/complete', [\App\Http\Controllers\Api\StockAuditController::class, 'complete']);
+
+    // Damaged & Expired Goods (Waste)
+    Route::get('waste/stats', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'stats']);
+    Route::get('waste', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'index']);
+    Route::post('waste', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'store']);
+    Route::get('waste/{id}', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'show']);
+    Route::put('waste/{id}/status', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'updateStatus']);
+});
+
+// Ticket 12: Promotions, Discounts, Quotations & Customer Loyalty APIs
+Route::prefix('promotions')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\PromotionController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\PromotionController::class, 'store']);
+    Route::post('/evaluate', [\App\Http\Controllers\Api\PromotionController::class, 'evaluate']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\PromotionController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\PromotionController::class, 'update']);
+    Route::delete('/{id}', [\App\Http\Controllers\Api\PromotionController::class, 'destroy']);
+    Route::post('/{id}/toggle', [\App\Http\Controllers\Api\PromotionController::class, 'toggle']);
+});
+
+Route::prefix('coupons')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\CouponController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\CouponController::class, 'store']);
+    Route::post('/validate', [\App\Http\Controllers\Api\CouponController::class, 'validateCoupon']);
+    Route::post('/redeem', [\App\Http\Controllers\Api\CouponController::class, 'redeem']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\CouponController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\CouponController::class, 'update']);
+    Route::delete('/{id}', [\App\Http\Controllers\Api\CouponController::class, 'destroy']);
+});
+
+Route::prefix('loyalty')->group(function () {
+    Route::get('/balance/{customerId}', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'balance']);
+    Route::get('/history/{customerId}', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'history']);
+    Route::post('/earn', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'earn']);
+    Route::post('/redeem', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'redeem']);
+    Route::post('/adjust', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'adjust']);
+});
+
+Route::prefix('quotations')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\PriceQuotationController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\PriceQuotationController::class, 'store']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\PriceQuotationController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\PriceQuotationController::class, 'update']);
+    Route::delete('/{id}', [\App\Http\Controllers\Api\PriceQuotationController::class, 'destroy']);
+    Route::post('/{id}/convert', [\App\Http\Controllers\Api\PriceQuotationController::class, 'convert']);
+    Route::post('/{id}/status', [\App\Http\Controllers\Api\PriceQuotationController::class, 'updateStatus']);
+});
+
 // Module 10 - HR: Employees, Attendance & Payroll APIs
 Route::prefix('employees')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\EmployeeController::class, 'index']);

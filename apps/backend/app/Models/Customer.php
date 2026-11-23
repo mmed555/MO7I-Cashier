@@ -4,10 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use App\Traits\BelongsToTenant;
 
 class Customer extends Model
 {
-    use HasFactory;
+    use HasFactory, BelongsToTenant;
 
     protected $guarded = [];
 
@@ -67,5 +68,21 @@ class Customer extends Model
     public function linkedLogs()
     {
         return $this->hasMany(LinkedCustomerLog::class, 'parent_customer_id');
+    }
+
+    /**
+     * Loyalty points transactions
+     */
+    public function loyaltyPoints()
+    {
+        return $this->hasMany(LoyaltyPoint::class, 'customer_id')->latest();
+    }
+
+    /**
+     * Price quotations
+     */
+    public function priceQuotations()
+    {
+        return $this->hasMany(PriceQuotation::class, 'customer_id')->latest();
     }
 }
