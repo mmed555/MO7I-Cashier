@@ -127,7 +127,7 @@ export default function ThemeSettingsPage() {
   }, []);
 
   const fetchGlobalSettings = () => {
-    fetch("http://localhost:8001/api/settings")
+    fetch("/api/settings")
       .then((res) => res.json())
       .then((data) => {
         if (data && Object.keys(data).length > 0) {
@@ -150,7 +150,7 @@ export default function ThemeSettingsPage() {
 
   const fetchTenants = () => {
     setLoadingTenants(true);
-    fetch("http://localhost:8001/api/tenants")
+    fetch("/api/tenants")
       .then((res) => res.json())
       .then((data) => {
         setTenants(data);
@@ -183,7 +183,7 @@ export default function ThemeSettingsPage() {
   const handleSaveGlobal = async () => {
     setSavingGlobal(true);
     try {
-      const response = await fetch("http://localhost:8001/api/settings", {
+      const response = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(globalSettings),
@@ -256,7 +256,7 @@ export default function ThemeSettingsPage() {
     if (!selectedTenant) return;
     setSavingTenant(true);
     try {
-      const response = await fetch(`http://localhost:8001/api/tenants/${selectedTenant.id}`, {
+      const response = await fetch(`/api/tenants/${selectedTenant.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

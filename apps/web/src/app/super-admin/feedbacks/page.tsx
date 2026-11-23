@@ -8,7 +8,7 @@ export default function FeedbacksPage() {
   const [feedbacks, setFeedbacks] = useState<any[]>([]);
 
   useEffect(() => {
-    fetch("http://localhost:8001/api/feedbacks")
+    fetch("/api/feedbacks")
       .then(res => res.json())
       .then(data => setFeedbacks(data));
   }, []);

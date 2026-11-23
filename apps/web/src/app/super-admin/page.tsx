@@ -7,11 +7,11 @@ export default function SuperAdminDashboard() {
   const [health, setHealth] = useState<any>(null);
 
   useEffect(() => {
-    fetch("http://localhost:8001/api/analytics")
+    fetch("/api/analytics")
       .then(res => res.json())
       .then(data => setAnalytics(data));
 
-    fetch("http://localhost:8001/api/system-health")
+    fetch("/api/system-health")
       .then(res => res.json())
       .then(data => setHealth(data));
   }, []);

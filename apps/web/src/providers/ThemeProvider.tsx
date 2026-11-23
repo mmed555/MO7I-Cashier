@@ -44,7 +44,7 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
   });
 
   useEffect(() => {
-    fetch("http://localhost:8001/api/theme/active")
+    fetch("/api/theme/active")
       .then((res) => res.json())
       .then((data) => {
         if (data && data.properties) {

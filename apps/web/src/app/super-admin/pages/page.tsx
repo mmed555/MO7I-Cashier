@@ -115,7 +115,7 @@ export default function PagesManagementPage() {
   const fetchTree = async () => {
     setLoading(true);
     try {
-      const res = await fetch("http://localhost:8001/api/system-pages?tree=true");
+      const res = await fetch("/api/system-pages?tree=true");
       if (res.ok) {
         const data = await res.json();
         setPages(data);
@@ -231,8 +231,8 @@ export default function PagesManagementPage() {
 
     try {
       const url = editingPage 
-        ? `http://localhost:8001/api/system-pages/${editingPage.id}` 
-        : "http://localhost:8001/api/system-pages";
+        ? `/api/system-pages/${editingPage.id}` 
+        : "/api/system-pages";
       const method = editingPage ? "PUT" : "POST";
 
       const res = await fetch(url, {
@@ -271,7 +271,7 @@ export default function PagesManagementPage() {
     }
 
     try {
-      const res = await fetch(`http://localhost:8001/api/system-pages/${id}`, {
+      const res = await fetch(`/api/system-pages/${id}`, {
         method: "DELETE"
       });
       if (res.ok) {

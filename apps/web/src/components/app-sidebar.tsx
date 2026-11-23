@@ -228,6 +228,22 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedBranch, setSelectedBranch] = React.useState("الفرع الرئيسي - النرجس");
   const isCollapsed = state === "collapsed";
+  const [currentUser, setCurrentUser] = React.useState<any>(null);
+
+  React.useEffect(() => {
+    try {
+      const u = localStorage.getItem("casher_user");
+      if (u) setCurrentUser(JSON.parse(u));
+    } catch {}
+  }, []);
+
+  const handleLogout = () => {
+    localStorage.removeItem("casher_token");
+    localStorage.removeItem("casher_user");
+    document.cookie = "casher_token=; path=/; max-age=0";
+    document.cookie = "casher_role=; path=/; max-age=0";
+    window.location.href = "/login";
+  };
 
   // Filter sections by search query
   const filteredSections = React.useMemo(() => {
@@ -479,11 +495,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <div className="size-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-bold text-xs ring-1 ring-emerald-500/30 shadow-2xs mx-auto cursor-pointer">
-                    م.أ
+                    {currentUser?.name ? currentUser.name.slice(0, 2) : "م.ت"}
                   </div>
                 </TooltipTrigger>
                 <TooltipContent side="left" align="center" className="bg-slate-900 text-white border-slate-800 text-xs font-bold px-2.5 py-1.5 shadow-xl rounded-lg">
-                  محمد أحمد (مدير النظام)
+                  {currentUser?.name || "مدير المتجر"} ({currentUser?.user_type === "cashier" ? "كاشير" : "مدير المتجر"})
                 </TooltipContent>
               </Tooltip>
             ) : (
@@ -491,27 +507,27 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="relative shrink-0">
                     <div className="size-7 rounded-lg bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-bold text-xs ring-1 ring-emerald-500/20 shadow-2xs">
-                      م.أ
+                      {currentUser?.name ? currentUser.name.slice(0, 2) : "م.ت"}
                     </div>
                     <span className="absolute -bottom-0.5 -right-0.5 size-2 bg-emerald-500 border-2 border-white rounded-full" />
                   </div>
                   <div className="grid flex-1 text-right text-xs leading-tight">
                     <span className="truncate font-bold text-slate-900 text-xs">
-                      محمد أحمد
+                      {currentUser?.name || "مدير المتجر"}
                     </span>
                     <span className="truncate text-[10px] font-medium text-slate-500">
-                      مدير النظام
+                      {currentUser?.user_type === "cashier" ? "كاشير مبيعات" : "مدير المتجر"}
                     </span>
                   </div>
                 </div>
 
-                <Link
-                  href="/super-admin/login"
+                <button
+                  onClick={handleLogout}
                   title="تسجيل الخروج"
-                  className="text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-rose-50 transition-colors"
+                  className="text-slate-400 hover:text-rose-600 p-1.5 rounded-md hover:bg-rose-50 transition-colors cursor-pointer"
                 >
                   <LogOut className="size-3.5" />
-                </Link>
+                </button>
               </div>
             )}
           </SidebarMenuItem>
