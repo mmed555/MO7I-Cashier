@@ -285,6 +285,11 @@ const NAVIGATION_ITEMS: NavSection[] = [
         icon: BarChart3,
       },
       {
+        title: "الأدوار ومصفوفة الصلاحيات",
+        url: "/admin/settings/roles",
+        icon: ShieldCheck,
+      },
+      {
         title: "إعدادات النظام والفرع",
         url: "/admin/settings",
         icon: Settings,

@@ -42,6 +42,7 @@ import {
   Tag
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
 
 interface Product {
   id: number;
@@ -109,6 +110,18 @@ export default function PosPage() {
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [heldInvoicesModalOpen, setHeldInvoicesModalOpen] = useState(false);
   const [heldInvoices, setHeldInvoices] = useState<any[]>([]);
+
+  // Ticket 17: Supervisor Override Modal State
+  const [supervisorOverrideModalOpen, setSupervisorOverrideModalOpen] = useState(false);
+  const [overrideActionInfo, setOverrideActionInfo] = useState<{
+    code: string;
+    name: string;
+    description: string;
+  }>({
+    code: "open_cash_drawer_manual",
+    name: "فتح درج النقدية يدوياً",
+    description: "فتح درج النقدية يدوياً بدون عملية بيع خاضع لموافقة المشرف والتدقيق",
+  });
 
   // Payment State
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "wallet" | "split" | "credit">("cash");
@@ -1697,6 +1710,23 @@ export default function PosPage() {
                 />
               </div>
 
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOverrideActionInfo({
+                      code: "open_cash_drawer_manual",
+                      name: "فتح درج النقدية يدوياً",
+                      description: "طلب إذن المشرف لفتح درج النقدية يدوياً بدون عملية بيع",
+                    });
+                    setSupervisorOverrideModalOpen(true);
+                  }}
+                  className="w-full text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-300 py-2 rounded-xl flex items-center justify-center gap-1.5 transition"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" /> طلب تفويض المشرف المباشر (PIN Override)
+                </button>
+              </div>
+
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
@@ -1932,6 +1962,22 @@ export default function PosPage() {
           </div>
         </div>
       )}
+
+      {/* Ticket 17: Global Supervisor Override Modal */}
+      <SupervisorOverrideModal
+        isOpen={supervisorOverrideModalOpen}
+        onClose={() => setSupervisorOverrideModalOpen(false)}
+        actionCode={overrideActionInfo.code}
+        actionName={overrideActionInfo.name}
+        actionDescription={overrideActionInfo.description}
+        cashierName="كاشير نقطة البيع"
+        onSuccess={(data) => {
+          alert(`✅ تم اعتماد تفويض المشرف (${data.override.supervisor_name}) بنجاح! كود الترخيص: ${data.override_token?.slice(0, 8)}`);
+          if (overrideActionInfo.code === "open_cash_drawer_manual") {
+            setDrawerOpenModalOpen(false);
+          }
+        }}
+      />
     </div>
   );
 }

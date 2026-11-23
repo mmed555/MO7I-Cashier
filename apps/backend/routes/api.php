@@ -239,6 +239,69 @@ Route::prefix('payroll')->group(function () {
     Route::post('{id}/pay', [\App\Http\Controllers\Api\PayrollController::class, 'pay']);
 });
 
+// Ticket 17: Granular Action-Level Permissions & Supervisor Overrides (RBAC)
+Route::prefix('rbac')->group(function () {
+    Route::get('actions', [\App\Http\Controllers\Api\RbacController::class, 'actions']);
+    Route::get('roles', [\App\Http\Controllers\Api\RbacController::class, 'roles']);
+    Route::post('roles', [\App\Http\Controllers\Api\RbacController::class, 'storeRole']);
+    Route::put('roles/{id}', [\App\Http\Controllers\Api\RbacController::class, 'updateRole']);
+    Route::delete('roles/{id}', [\App\Http\Controllers\Api\RbacController::class, 'destroyRole']);
+    Route::get('roles/{id}/permissions', [\App\Http\Controllers\Api\RbacController::class, 'getRolePermissions']);
+    Route::post('matrix', [\App\Http\Controllers\Api\RbacController::class, 'updateMatrix']);
+    Route::post('toggle', [\App\Http\Controllers\Api\RbacController::class, 'togglePermission']);
+    Route::post('check', [\App\Http\Controllers\Api\RbacController::class, 'checkPermission']);
+
+    // Supervisor Overrides & Fraud Guard
+    Route::post('supervisor-overrides/authorize', [\App\Http\Controllers\Api\RbacController::class, 'authorizeSupervisorOverride']);
+    Route::get('supervisor-overrides', [\App\Http\Controllers\Api\RbacController::class, 'supervisorOverrides']);
+    Route::get('fraud-alerts', [\App\Http\Controllers\Api\RbacController::class, 'fraudAlerts']);
+    Route::post('fraud-alerts/{id}/resolve', [\App\Http\Controllers\Api\RbacController::class, 'resolveFraudAlert']);
+    Route::post('shift-lockout/unlock', [\App\Http\Controllers\Api\RbacController::class, 'unlockShift']);
+});
+
+Route::prefix('permissions')->group(function () {
+    Route::get('actions', [\App\Http\Controllers\Api\PermissionController::class, 'actions']);
+    Route::get('roles', [\App\Http\Controllers\Api\PermissionController::class, 'roles']);
+    Route::post('roles', [\App\Http\Controllers\Api\PermissionController::class, 'storeRole']);
+    Route::put('roles/{id}', [\App\Http\Controllers\Api\PermissionController::class, 'updateRole']);
+    Route::delete('roles/{id}', [\App\Http\Controllers\Api\PermissionController::class, 'destroyRole']);
+    Route::get('roles/{id}/permissions', [\App\Http\Controllers\Api\PermissionController::class, 'getRolePermissions']);
+    Route::post('matrix', [\App\Http\Controllers\Api\PermissionController::class, 'updateMatrix']);
+    Route::post('toggle', [\App\Http\Controllers\Api\PermissionController::class, 'togglePermission']);
+    Route::post('check', [\App\Http\Controllers\Api\PermissionController::class, 'checkPermission']);
+    Route::post('supervisor-override', [\App\Http\Controllers\Api\PermissionController::class, 'authorizeSupervisorOverride']);
+    Route::get('supervisor-overrides', [\App\Http\Controllers\Api\PermissionController::class, 'supervisorOverrides']);
+    Route::get('fraud-alerts', [\App\Http\Controllers\Api\PermissionController::class, 'fraudAlerts']);
+});
+
+// Protected action testing routes guarded by can_action middleware
+Route::prefix('rbac-test')->group(function () {
+    Route::middleware('can_action:void_item_after_print')->post('void-item', function () {
+        return response()->json(['success' => true, 'message' => 'تم إلغاء الصنف بنجاح']);
+    });
+    Route::middleware('can_action:reprint_receipt')->post('reprint-receipt', function () {
+        return response()->json(['success' => true, 'message' => 'تم إعادة طباعة الإيصال بنجاح']);
+    });
+    Route::middleware('can_action:open_cash_drawer_manual')->post('open-drawer', function () {
+        return response()->json(['success' => true, 'message' => 'تم فتح درج النقدية بنجاح']);
+    });
+    Route::middleware('can_action:apply_custom_discount')->post('custom-discount', function () {
+        return response()->json(['success' => true, 'message' => 'تم تطبيق الخصم بنجاح']);
+    });
+    Route::middleware('can_action:view_cost_price')->get('cost-price', function () {
+        return response()->json(['success' => true, 'cost_price' => 150.00]);
+    });
+    Route::middleware('can_action:edit_completed_invoice')->post('edit-invoice', function () {
+        return response()->json(['success' => true, 'message' => 'تم تعديل الفاتورة بنجاح']);
+    });
+    Route::middleware('can_action:override_credit_limit')->post('override-credit', function () {
+        return response()->json(['success' => true, 'message' => 'تم تجاوز الحد الائتماني بنجاح']);
+    });
+    Route::middleware('can_action:delete_transaction')->delete('delete-transaction', function () {
+        return response()->json(['success' => true, 'message' => 'تم حذف المعاملة بنجاح']);
+    });
+});
+
 // Module 11 - Delivery Agents & Courier Logistics APIs
 Route::prefix('delivery')->group(function () {
     Route::get('stats', [\App\Http\Controllers\Api\DeliveryController::class, 'stats']);
