@@ -43,6 +43,7 @@ import {
   FileText,
   Warehouse,
   AlertTriangle,
+  ShieldCheck,
 } from "lucide-react";
 
 import {
@@ -251,6 +252,11 @@ const NAVIGATION_ITEMS: NavSection[] = [
         title: "التقارير المالية والأرباح",
         url: "/admin/reports",
         icon: BarChart3,
+      },
+      {
+        title: "الأدوار ومصفوفة الصلاحيات",
+        url: "/admin/settings/roles",
+        icon: ShieldCheck,
       },
       {
         title: "إعدادات النظام والفرع",

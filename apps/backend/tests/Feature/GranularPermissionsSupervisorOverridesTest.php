@@ -1,0 +1,354 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\ActionPermission;
+use App\Models\Employee;
+use App\Models\FraudAlert;
+use App\Models\Role;
+use App\Models\SupervisorOverride;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class GranularPermissionsSupervisorOverridesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected Tenant $tenant1;
+    protected Tenant $tenant2;
+    protected Role $cashierRole;
+    protected Role $supervisorRole;
+    protected Employee $cashier1;
+    protected Employee $supervisor1;
+    protected User $adminUser;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->tenant1 = Tenant::create([
+            'name' => 'Market Al-Noor',
+            'slug' => 'al-noor',
+            'owner_name' => 'Noor Owner',
+            'email' => 'noor@example.com',
+            'phone' => '01011112222',
+            'currency' => 'EGP',
+            'is_active' => true,
+            'plan_id' => 1,
+        ]);
+
+        $this->tenant2 = Tenant::create([
+            'name' => 'Store Al-Fajr',
+            'slug' => 'al-fajr',
+            'owner_name' => 'Fajr Owner',
+            'email' => 'fajr@example.com',
+            'phone' => '01033334444',
+            'currency' => 'EGP',
+            'is_active' => true,
+            'plan_id' => 1,
+        ]);
+
+        // Default system roles
+        $this->cashierRole = Role::create([
+            'name_ar' => 'كاشير مبيعات',
+            'name_en' => 'Cashier',
+            'is_active' => true,
+        ]);
+
+        $this->supervisorRole = Role::create([
+            'name_ar' => 'مشرف وردية',
+            'name_en' => 'Supervisor',
+            'is_active' => true,
+        ]);
+
+        // Cashier employee in Tenant 1
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
+        $this->cashier1 = Employee::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'EMP-0001',
+            'name' => 'أحمد كاشير',
+            'username' => 'ahmed_pos',
+            'base_salary' => 4500,
+            'role_id' => $this->cashierRole->id,
+            'status' => 'active',
+            'pin_code_hash' => Hash::make('1234'),
+        ]);
+
+        // Supervisor employee in Tenant 1
+        $this->supervisor1 = Employee::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'EMP-0002',
+            'name' => 'محمود مشرف',
+            'username' => 'mahmoud_sup',
+            'base_salary' => 7500,
+            'role_id' => $this->supervisorRole->id,
+            'job_title' => 'Shift Supervisor',
+            'status' => 'active',
+            'pin_code_hash' => Hash::make('9988'),
+            'password_hash' => Hash::make('superSecret123'),
+        ]);
+
+        // Store Admin user
+        $this->adminUser = User::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'مدير المتجر',
+            'email' => 'manager@alnoor.com',
+            'password' => Hash::make('adminPass123'),
+            'user_type' => 'admin',
+            'pin_code' => '5555',
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_can_list_action_definitions_with_all_required_fine_grained_actions(): void
+    {
+        $response = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->getJson('/api/rbac/actions');
+
+        $response->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        $codes = collect($response->json('data'))->pluck('code')->all();
+
+        $requiredActions = [
+            'void_item_after_print',
+            'reprint_receipt',
+            'open_cash_drawer_manual',
+            'apply_custom_discount',
+            'view_cost_price',
+            'edit_completed_invoice',
+            'override_credit_limit',
+            'delete_transaction',
+        ];
+
+        foreach ($requiredActions as $action) {
+            $this->assertContains($action, $codes, "Expected action {$action} to be defined.");
+        }
+    }
+
+    public function test_roles_management_and_matrix_permissions(): void
+    {
+        // 1. Create a custom role for Tenant 1
+        $createRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/roles', [
+                'name_ar' => 'رئيس الحسابات',
+                'name_en' => 'Chief Accountant',
+                'description' => 'إشراف كامل على الخزينة والحركات المالية',
+                'is_active' => true,
+            ]);
+
+        $createRes->assertStatus(201);
+        $roleId = $createRes->json('data.id');
+
+        // 2. Fetch role permissions matrix
+        $matrixRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->getJson("/api/rbac/roles/{$roleId}/permissions");
+
+        $matrixRes->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        // 3. Bulk update permissions matrix for this role
+        $updateRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/matrix', [
+                'role_id' => $roleId,
+                'permissions' => [
+                    ['action_code' => 'view_cost_price', 'is_allowed' => true],
+                    ['action_code' => 'edit_completed_invoice', 'is_allowed' => true],
+                    ['action_code' => 'delete_transaction', 'is_allowed' => false],
+                ],
+            ]);
+
+        $updateRes->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        // 4. Check single action check endpoint
+        $checkRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/check', [
+                'role_id' => $roleId,
+                'action_code' => 'view_cost_price',
+            ]);
+
+        $checkRes->assertStatus(200)
+            ->assertJsonPath('data.is_allowed', true);
+
+        // 5. Toggle single permission
+        $toggleRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/toggle', [
+                'role_id' => $roleId,
+                'action_code' => 'delete_transaction',
+                'is_allowed' => true,
+            ]);
+
+        $toggleRes->assertStatus(200)
+            ->assertJsonPath('data.is_allowed', true);
+    }
+
+    public function test_middleware_blocks_unauthorized_actions_and_returns_supervisor_override_challenge(): void
+    {
+        // Cashier attempts void_item_after_print without permission
+        $response = $this->withHeaders([
+            'X-Tenant-ID' => $this->tenant1->id,
+            'X-Employee-ID' => $this->cashier1->id,
+        ])->postJson('/api/rbac-test/void-item', [
+            'item_id' => 12,
+            'reason' => 'Customer changed mind',
+        ]);
+
+        $response->assertStatus(403)
+            ->assertJson([
+                'success' => false,
+                'code' => 'ACTION_PERMISSION_DENIED',
+                'action_code' => 'void_item_after_print',
+                'requires_supervisor_override' => true,
+            ]);
+    }
+
+    public function test_supervisor_pin_authorization_and_override_execution(): void
+    {
+        // 1. Wrong PIN is rejected
+        $failAuth = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/supervisor-overrides/authorize', [
+                'pin_code' => '0000',
+                'cashier_id' => $this->cashier1->id,
+                'action_code' => 'void_item_after_print',
+            ]);
+
+        $failAuth->assertStatus(401);
+
+        // 2. Correct Supervisor PIN is approved
+        $authRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/supervisor-overrides/authorize', [
+                'pin_code' => '9988',
+                'cashier_id' => $this->cashier1->id,
+                'action_code' => 'void_item_after_print',
+                'reason' => 'إلغاء صنف بالخطأ بطلب من العميل',
+            ]);
+
+        $authRes->assertStatus(200)
+            ->assertJson(['success' => true])
+            ->assertJsonPath('data.override.status', 'approved')
+            ->assertJsonPath('data.override.supervisor_name', 'محمود مشرف');
+
+        $overrideToken = $authRes->json('data.override_token');
+        $this->assertNotEmpty($overrideToken);
+
+        // 3. Now re-try the protected action using the supervisor override token
+        $executeRes = $this->withHeaders([
+            'X-Tenant-ID' => $this->tenant1->id,
+            'X-Employee-ID' => $this->cashier1->id,
+            'X-Supervisor-Override-Token' => $overrideToken,
+        ])->postJson('/api/rbac-test/void-item', [
+            'item_id' => 12,
+        ]);
+
+        $executeRes->assertStatus(200)
+            ->assertJson(['success' => true, 'message' => 'تم إلغاء الصنف بنجاح']);
+
+        // 4. Verify audit log entry was created
+        $this->assertDatabaseHas('supervisor_overrides', [
+            'tenant_id' => $this->tenant1->id,
+            'cashier_id' => $this->cashier1->id,
+            'action_code' => 'void_item_after_print',
+            'override_token' => $overrideToken,
+            'status' => 'approved',
+        ]);
+    }
+
+    public function test_fraud_guard_detects_excessive_overrides_and_triggers_shift_lockout(): void
+    {
+        // Execute 5 rapid supervisor overrides for the cashier
+        for ($i = 1; $i <= 4; $i++) {
+            $res = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+                ->postJson('/api/rbac/supervisor-overrides/authorize', [
+                    'pin_code' => '9988',
+                    'cashier_id' => $this->cashier1->id,
+                    'action_code' => 'open_cash_drawer_manual',
+                    'reason' => "صرف فكة إضافية {$i}",
+                ]);
+
+            $res->assertStatus(200);
+            if ($i >= 3) {
+                // Fraud guard flags suspicious frequency
+                $this->assertTrue($res->json('data.fraud_guard.is_suspicious'));
+            }
+        }
+
+        // 5th override crosses the shift lockout threshold
+        $lockoutRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/supervisor-overrides/authorize', [
+                'pin_code' => '9988',
+                'cashier_id' => $this->cashier1->id,
+                'action_code' => 'open_cash_drawer_manual',
+                'reason' => 'محاولة فتح درج خامسة',
+            ]);
+
+        $lockoutRes->assertStatus(200);
+        $this->assertTrue($lockoutRes->json('data.fraud_guard.shift_locked'));
+
+        // Next override attempt should be rejected with 423 SHIFT_LOCKED
+        $blockedRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/supervisor-overrides/authorize', [
+                'pin_code' => '9988',
+                'cashier_id' => $this->cashier1->id,
+                'action_code' => 'open_cash_drawer_manual',
+            ]);
+
+        $blockedRes->assertStatus(423)
+            ->assertJson([
+                'success' => false,
+                'code' => 'SHIFT_LOCKED',
+            ]);
+
+        // Check active fraud alerts list
+        $alertsRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->getJson('/api/rbac/fraud-alerts?resolved=false');
+
+        $alertsRes->assertStatus(200);
+        $this->assertNotEmpty($alertsRes->json('data'));
+
+        // Unlock shift
+        $unlockRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/shift-lockout/unlock', [
+                'cashier_id' => $this->cashier1->id,
+                'unlocked_by' => 'مدير النظام الرئيسي',
+            ]);
+
+        $unlockRes->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        // Cashier can now receive supervisor override again
+        $afterUnlockRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/supervisor-overrides/authorize', [
+                'pin_code' => '9988',
+                'cashier_id' => $this->cashier1->id,
+                'action_code' => 'reprint_receipt',
+                'reason' => 'طباعة إيصال بعد فك القفل',
+            ]);
+
+        $afterUnlockRes->assertStatus(200)
+            ->assertJson(['success' => true]);
+    }
+
+    public function test_tenant_isolation_on_overrides_and_roles(): void
+    {
+        // Create override in Tenant 1
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac/supervisor-overrides/authorize', [
+                'pin_code' => '9988',
+                'cashier_id' => $this->cashier1->id,
+                'action_code' => 'apply_custom_discount',
+                'reason' => 'خصم ترويجي',
+            ]);
+
+        // Tenant 2 queries overrides
+        $tenant2Res = $this->withHeaders(['X-Tenant-ID' => $this->tenant2->id])
+            ->getJson('/api/rbac/supervisor-overrides');
+
+        $tenant2Res->assertStatus(200);
+        $this->assertEmpty($tenant2Res->json('data'), 'Tenant 2 should not see Tenant 1 supervisor overrides');
+    }
+}

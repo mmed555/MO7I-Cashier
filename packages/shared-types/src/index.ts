@@ -9,3 +9,4 @@ export * from './coupon';
 export * from './loyalty';
 export * from './quotation';
 export * from './employee';
+export * from './permission';

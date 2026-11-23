@@ -62,4 +62,16 @@ class Employee extends Model
 
         return Hash::check($pin, $this->pin_code_hash);
     }
+
+    /**
+     * Check if employee has permission for a specific action
+     */
+    public function hasActionPermission(string $actionCode): bool
+    {
+        if (!$this->role) {
+            $this->load('role');
+        }
+
+        return $this->role ? $this->role->hasActionPermission($actionCode) : false;
+    }
 }
