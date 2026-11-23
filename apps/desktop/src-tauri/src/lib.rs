@@ -1,3 +1,6 @@
+pub mod printer;
+
+use printer::{EscPos, PrinterTarget, ReceiptPayload};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
@@ -26,13 +29,32 @@ fn toggle_fullscreen(window: tauri::Window) -> Result<bool, String> {
     Ok(!is_fullscreen)
 }
 
+#[tauri::command]
+fn print_receipt(target: PrinterTarget, receipt: ReceiptPayload) -> Result<(), String> {
+    let bytes = EscPos::build_receipt(&receipt);
+    printer::send_bytes(&target, &bytes)
+}
+
+#[tauri::command]
+fn print_raw_escpos(target: PrinterTarget, data: Vec<u8>) -> Result<(), String> {
+    printer::send_bytes(&target, &data)
+}
+
+#[tauri::command]
+fn open_cash_drawer(target: PrinterTarget) -> Result<(), String> {
+    printer::send_bytes(&target, EscPos::CASH_DRAWER_KICK)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .invoke_handler(tauri::generate_handler![
             get_hardware_status,
-            toggle_fullscreen
+            toggle_fullscreen,
+            print_receipt,
+            print_raw_escpos,
+            open_cash_drawer
         ])
         .setup(|app| {
             #[cfg(debug_assertions)]
