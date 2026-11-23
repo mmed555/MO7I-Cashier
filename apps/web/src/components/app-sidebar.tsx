@@ -37,6 +37,10 @@ import {
   LogOut,
   Store,
   Clock,
+  Tag,
+  Ticket,
+  Award,
+  FileText,
   Warehouse,
   AlertTriangle,
 } from "lucide-react";
@@ -190,6 +194,31 @@ const NAVIGATION_ITEMS: NavSection[] = [
           { title: "دفتر اليومية وسجل القيود", url: "/admin/accounting/journal", icon: BookOpen },
           { title: "القوائم المالية الختامية", url: "/admin/accounting/statements", icon: Scale },
         ],
+      },
+    ],
+  },
+  {
+    groupTitle: "العروض والتسويق والولاء",
+    items: [
+      {
+        title: "العروض الترويجية والخصومات",
+        url: "/admin/promotions",
+        icon: Tag,
+      },
+      {
+        title: "كوبونات وقسائم الخصم",
+        url: "/admin/coupons",
+        icon: Ticket,
+      },
+      {
+        title: "برنامج ولاء العملاء (نقاط)",
+        url: "/admin/loyalty",
+        icon: Award,
+      },
+      {
+        title: "عروض الأسعار الرسمية",
+        url: "/admin/quotations",
+        icon: FileText,
       },
     ],
   },
