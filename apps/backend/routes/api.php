@@ -388,3 +388,15 @@ Route::prefix('warranties')->group(function () {
     Route::post('/{id}/claim', [\App\Http\Controllers\Api\WarrantyController::class, 'claim']);
 });
 
+// Ticket 14: Kitchen Display System (KDS) APIs
+Route::prefix('kds')->group(function () {
+    Route::get('orders', [\App\Http\Controllers\Api\KdsController::class, 'index']);
+    Route::get('stream', [\App\Http\Controllers\Api\KdsController::class, 'stream']);
+    Route::get('stats', [\App\Http\Controllers\Api\KdsController::class, 'stats']);
+    Route::post('orders', [\App\Http\Controllers\Api\KdsController::class, 'store']);
+    Route::get('orders/{id}', [\App\Http\Controllers\Api\KdsController::class, 'show']);
+    Route::put('orders/{id}/status', [\App\Http\Controllers\Api\KdsController::class, 'updateStatus']);
+    Route::post('orders/{id}/bump', [\App\Http\Controllers\Api\KdsController::class, 'bump']);
+    Route::post('orders/{id}/recall', [\App\Http\Controllers\Api\KdsController::class, 'recall']);
+    Route::put('items/{itemId}/status', [\App\Http\Controllers\Api\KdsController::class, 'updateItemStatus']);
+});
