@@ -1,0 +1,24 @@
+{
+  "id": "MO7I-Cashier",
+  "path": "/root/github.com/mmed555/MO7I-Cashier",
+  "type": "Non-Technical / General Workspace",
+  "languages": [],
+  "frameworks": [],
+  "architecture": "Document & Research Workspace",
+  "databases": [],
+  "testFrameworks": [],
+  "codeQualityConventions": [],
+  "existingTools": [
+    "AGENTS.md"
+  ],
+  "existingSkills": [
+    "mo7i"
+  ],
+  "deployment": "Local",
+  "inspectedFiles": [
+    "skills-lock.json"
+  ],
+  "setupStatus": "INITIALIZED",
+  "lastAuditAt": "2026-11-23T04:40:35.971Z",
+  "setupVersion": "2.5.0"
+}

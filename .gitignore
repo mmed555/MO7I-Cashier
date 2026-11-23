@@ -1,23 +1,27 @@
 # Dependencies
 node_modules/
 vendor/
-backend/vendor/
-frontend/node_modules/
+apps/backend/vendor/
+apps/web/node_modules/
+packages/*/node_modules/
+
+# Turborepo
+.turbo/
 
 # Environment files
 .env
 .env.*
 !.env.example
-backend/.env
-backend/.env.*
-!backend/.env.example
-frontend/.env*
-!frontend/.env.example
+apps/backend/.env
+apps/backend/.env.*
+!apps/backend/.env.example
+apps/web/.env*
+!apps/web/.env.example
 
 # Next.js / Frontend builds
-frontend/.next/
-frontend/out/
-frontend/build/
+apps/web/.next/
+apps/web/out/
+apps/web/build/
 .next/
 dist/
 out/
