@@ -268,3 +268,31 @@ Route::prefix('purchases')->group(function () {
     Route::get('payments/{id}', [\App\Http\Controllers\Api\SupplierPaymentController::class, 'show']);
 });
 
+// Ticket 13: Maintenance, Repair Operations & Warranty Tracking APIs
+Route::get('maintenance-tickets/track/{ticketNumber}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'track']);
+Route::get('warranties/check', [\App\Http\Controllers\Api\WarrantyController::class, 'check']);
+
+Route::prefix('maintenance-tickets')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'index']);
+    Route::get('/stats', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'stats']);
+    Route::post('/', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'store']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'update']);
+    Route::delete('/{id}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'destroy']);
+    Route::post('/{id}/status', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'updateStatus']);
+    Route::post('/{id}/parts', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'addPart']);
+    Route::delete('/{id}/parts/{partId}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'removePart']);
+});
+
+Route::prefix('warranties')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\WarrantyController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\WarrantyController::class, 'store']);
+    Route::get('/policies', [\App\Http\Controllers\Api\WarrantyController::class, 'listPolicies']);
+    Route::post('/policies', [\App\Http\Controllers\Api\WarrantyController::class, 'storePolicy']);
+    Route::put('/policies/{id}', [\App\Http\Controllers\Api\WarrantyController::class, 'updatePolicy']);
+    Route::delete('/policies/{id}', [\App\Http\Controllers\Api\WarrantyController::class, 'deletePolicy']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\WarrantyController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\WarrantyController::class, 'update']);
+    Route::post('/{id}/claim', [\App\Http\Controllers\Api\WarrantyController::class, 'claim']);
+});
+

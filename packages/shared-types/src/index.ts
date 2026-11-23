@@ -10,3 +10,6 @@ export * from './loyalty';
 export * from './quotation';
 export * from './employee';
 export * from './purchasing';
+export * from './maintenance';
+export * from './warranty';
+
