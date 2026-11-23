@@ -37,6 +37,8 @@ import {
   LogOut,
   Store,
   Clock,
+  Warehouse,
+  AlertTriangle,
 } from "lucide-react";
 
 import {
@@ -133,9 +135,11 @@ const NAVIGATION_ITEMS: NavSection[] = [
         icon: Boxes,
         url: "/admin/inventory",
         items: [
-          { title: "نظرة عامة على المخازن", url: "/admin/inventory", icon: Boxes },
-          { title: "جرد المخازن والتسويات", url: "/admin/inventory", icon: FileCheck2 },
-          { title: "التحويلات بين الفروع", url: "/admin/inventory", icon: ArrowRightLeft },
+          { title: "نظرة عامة ومؤشرات", url: "/admin/inventory", icon: Boxes },
+          { title: "دليل وإدارة المخازن", url: "/admin/inventory/warehouses", icon: Warehouse },
+          { title: "التحويلات بين المخازن", url: "/admin/inventory/transfers", icon: ArrowRightLeft },
+          { title: "الجرد الفعلي والتسويات", url: "/admin/inventory/audits", icon: FileCheck2 },
+          { title: "التالف والهوالك", url: "/admin/inventory/waste", icon: AlertTriangle },
         ],
       },
     ],
