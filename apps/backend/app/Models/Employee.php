@@ -51,6 +51,11 @@ class Employee extends Model
         return $this->hasMany(PayrollRecord::class, 'employee_id');
     }
 
+    public function deliveryAgent()
+    {
+        return $this->hasOne(DeliveryAgent::class, 'employee_id');
+    }
+
     /**
      * Verify POS Quick PIN code (4-6 digits)
      */
