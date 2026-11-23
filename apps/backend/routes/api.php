@@ -239,7 +239,6 @@ Route::prefix('payroll')->group(function () {
     Route::post('{id}/pay', [\App\Http\Controllers\Api\PayrollController::class, 'pay']);
 });
 
-<<<<<<< HEAD
 // Ticket 17: Granular Action-Level Permissions & Supervisor Overrides (RBAC)
 Route::prefix('rbac')->group(function () {
     Route::get('actions', [\App\Http\Controllers\Api\RbacController::class, 'actions']);
