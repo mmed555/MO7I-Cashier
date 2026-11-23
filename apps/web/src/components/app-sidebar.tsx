@@ -43,6 +43,8 @@ import {
   FileText,
   Warehouse,
   AlertTriangle,
+  Wrench,
+  ShieldCheck,
 } from "lucide-react";
 
 import {
@@ -223,6 +225,21 @@ const NAVIGATION_ITEMS: NavSection[] = [
         title: "عروض الأسعار الرسمية",
         url: "/admin/quotations",
         icon: FileText,
+      },
+    ],
+  },
+  {
+    groupTitle: "خدمات الصيانة والضمان",
+    items: [
+      {
+        title: "الصيانة والورشة الفنية",
+        icon: Wrench,
+        url: "/admin/maintenance",
+        items: [
+          { title: "سجل تذاكر الصيانة", url: "/admin/maintenance", icon: Wrench },
+          { title: "استلام جهاز جديد", url: "/admin/maintenance/new", icon: Plus },
+          { title: "إدارة وفحص الضمانات", url: "/admin/maintenance/warranty", icon: ShieldCheck },
+        ],
       },
     ],
   },

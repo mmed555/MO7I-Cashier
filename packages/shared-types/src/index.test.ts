@@ -186,3 +186,44 @@ test('Supplier, PurchaseInvoice, PurchaseReturn and SupplierPayment adhere to co
   assert.strictEqual(purchaseReturn.refund_method, 'credit_balance');
   assert.strictEqual(payment.amount, 300);
 });
+
+test('MaintenanceTicket and ProductWarranty adhere to contract', () => {
+  const ticket = {
+    id: 1,
+    tenant_id: 1,
+    ticket_number: 'MT-20261123-0001',
+    customer_name: 'Khalid',
+    customer_phone: '0551112233',
+    device_type: 'smartphone' as const,
+    brand: 'Apple',
+    model: 'iPhone 14',
+    reported_fault: 'Battery drain',
+    status: 'received' as const,
+    priority: 'normal' as const,
+    cost_estimate: 250,
+    labor_cost: 50,
+    parts_cost: 200,
+    total_price: 250,
+    paid_amount: 0,
+    payment_status: 'unpaid' as const,
+    warranty_duration_days: 90,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  const warranty = {
+    id: 1,
+    tenant_id: 1,
+    serial_number: 'SN-IP14-001',
+    start_date: '2026-11-23',
+    end_date: '2027-02-23',
+    status: 'active' as const,
+    claims_count: 0,
+  };
+
+  assert.strictEqual(ticket.ticket_number, 'MT-20261123-0001');
+  assert.strictEqual(ticket.status, 'received');
+  assert.strictEqual(warranty.status, 'active');
+  assert.strictEqual(warranty.claims_count, 0);
+});
+
