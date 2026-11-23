@@ -49,24 +49,8 @@ export default function CustomerTrackingPortalPage({
         }
       } catch (e: any) {
         console.error(e);
-        // Fallback demo mock
-        setTicketData({
-          ticket_number: ticketNumber,
-          customer_name: "عميلنا العزيز",
-          customer_phone: "055****567",
-          device_type: "smartphone",
-          brand: "Apple",
-          model: "iPhone",
-          serial_number: "IMEI3567****",
-          status: "ready_for_pickup",
-          status_label: { ar: "الجهاز جاهز للاستلام بالفرع", en: "Ready for Pickup" },
-          reported_fault: "تفريغ شحن واستبدال بطارية أصلية",
-          cost_estimate: 280,
-          total_price: 280,
-          is_ready: true,
-          warranty_duration_days: 90,
-          created_at: new Date(Date.now() - 3600000 * 24).toISOString(),
-        });
+        setTicketData(null);
+        setErrorMsg(e.message || "لم يتم العثور على تذكرة صيانة بهذا الرقم. يرجى التأكد من الرقم والمحاولة مرة أخرى.");
       } finally {
         setIsLoading(false);
       }

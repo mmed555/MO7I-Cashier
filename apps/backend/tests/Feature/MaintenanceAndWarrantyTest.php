@@ -388,5 +388,11 @@ class MaintenanceAndWarrantyTest extends TestCase
         $ticketNumbers2 = collect($resTenant2->json('data'))->pluck('ticket_number')->toArray();
         $this->assertContains('MT-T2-0001', $ticketNumbers2);
         $this->assertNotContains('MT-T1-0001', $ticketNumbers2);
+
+        // Tenant 1 checking warranty by Tenant 2 ticket number should NOT find it
+        app()->instance('current_tenant_id', $this->tenant->id);
+        $resCheckCross = $this->getJson('/api/warranties/check?query=MT-T2-0001');
+        $resCheckCross->assertStatus(200)
+            ->assertJsonPath('found', false);
     }
 }

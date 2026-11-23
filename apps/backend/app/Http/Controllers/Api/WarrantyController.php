@@ -50,16 +50,12 @@ class WarrantyController extends Controller
             });
         }
 
-        $warranties = $query->orderBy('id', 'desc')->get();
-
-        // Dynamically update expired status if end_date has passed
         $today = Carbon::today();
-        foreach ($warranties as $w) {
-            if ($w->status === 'active' && Carbon::parse($w->end_date)->endOfDay()->lt($today)) {
-                $w->status = 'expired';
-                $w->save();
-            }
-        }
+        ProductWarranty::where('status', 'active')
+            ->whereDate('end_date', '<', $today)
+            ->update(['status' => 'expired']);
+
+        $warranties = $query->orderBy('id', 'desc')->get();
 
         return response()->json([
             'success' => true,
@@ -241,10 +237,12 @@ class WarrantyController extends Controller
         }
 
         // Fallback: Check if there's a maintenance ticket matching the serial number or ticket number
-        $ticket = MaintenanceTicket::where('serial_number', $queryStr)
-            ->orWhere('ticket_number', $queryStr)
-            ->latest('id')
-            ->first();
+        $ticket = MaintenanceTicket::where(function ($q) use ($queryStr) {
+            $q->where('serial_number', $queryStr)
+              ->orWhere('ticket_number', $queryStr);
+        })
+        ->latest('id')
+        ->first();
 
         if ($ticket && $ticket->warranty_expires_at) {
             $warrantyExpiry = Carbon::parse($ticket->warranty_expires_at)->endOfDay();
