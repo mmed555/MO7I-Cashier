@@ -31,4 +31,9 @@ class SalesInvoice extends Model
     {
         return $this->hasMany(SalesReturnsInvoice::class, 'original_invoice_id');
     }
+
+    public function deliveryOrder()
+    {
+        return $this->hasOne(DeliveryOrder::class, 'invoice_id');
+    }
 }

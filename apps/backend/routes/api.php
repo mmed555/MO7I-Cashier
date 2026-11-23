@@ -239,3 +239,33 @@ Route::prefix('payroll')->group(function () {
     Route::post('{id}/pay', [\App\Http\Controllers\Api\PayrollController::class, 'pay']);
 });
 
+// Module 11 - Delivery Agents & Courier Logistics APIs
+Route::prefix('delivery')->group(function () {
+    Route::get('stats', [\App\Http\Controllers\Api\DeliveryController::class, 'stats']);
+
+    // Agents Directory
+    Route::get('agents', [\App\Http\Controllers\Api\DeliveryController::class, 'agents']);
+    Route::post('agents', [\App\Http\Controllers\Api\DeliveryController::class, 'storeAgent']);
+    Route::get('agents/{id}', [\App\Http\Controllers\Api\DeliveryController::class, 'showAgent']);
+    Route::put('agents/{id}', [\App\Http\Controllers\Api\DeliveryController::class, 'updateAgent']);
+    Route::delete('agents/{id}', [\App\Http\Controllers\Api\DeliveryController::class, 'destroyAgent']);
+
+    // Orders & Dispatch
+    Route::get('orders', [\App\Http\Controllers\Api\DeliveryController::class, 'orders']);
+    Route::post('orders', [\App\Http\Controllers\Api\DeliveryController::class, 'storeOrder']);
+    Route::get('orders/available-invoices', [\App\Http\Controllers\Api\DeliveryController::class, 'availableInvoices']);
+    Route::get('orders/{id}', [\App\Http\Controllers\Api\DeliveryController::class, 'showOrder']);
+    Route::put('orders/{id}', [\App\Http\Controllers\Api\DeliveryController::class, 'updateOrder']);
+    Route::post('orders/{id}/assign', [\App\Http\Controllers\Api\DeliveryController::class, 'assignOrder']);
+    Route::post('orders/{id}/status', [\App\Http\Controllers\Api\DeliveryController::class, 'updateOrderStatus']);
+
+    // Cash Collection & Safe Reconciliation
+    Route::get('settlements', [\App\Http\Controllers\Api\DeliveryController::class, 'settlements']);
+    Route::post('settlements', [\App\Http\Controllers\Api\DeliveryController::class, 'settleCash']);
+
+    // Mobile Driver View
+    Route::get('driver/orders', [\App\Http\Controllers\Api\DeliveryController::class, 'driverOrders']);
+    Route::post('driver/orders/{id}/status', [\App\Http\Controllers\Api\DeliveryController::class, 'driverUpdateStatus']);
+});
+
+

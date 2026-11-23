@@ -166,6 +166,17 @@ const NAVIGATION_ITEMS: NavSection[] = [
         ],
       },
       {
+        title: "التوصيل ومناديب الدليفري",
+        icon: Truck,
+        url: "/admin/delivery",
+        items: [
+          { title: "لوحة توجيه الطلبات (Dispatcher)", url: "/admin/delivery", icon: LayoutDashboard },
+          { title: "سجل ودليل المناديب", url: "/admin/delivery/agents", icon: Users },
+          { title: "تسويات عهد النقدية والخزائن", url: "/admin/delivery/settlements", icon: Wallet },
+          { title: "بوابة السائق الميداني", url: "/delivery/driver", icon: ExternalLink },
+        ],
+      },
+      {
         title: "المشتريات والموردين",
         icon: Truck,
         url: "/admin/purchases",
