@@ -421,3 +421,34 @@ Route::prefix('digital-services')->group(function () {
     Route::put('/{id}', [\App\Http\Controllers\Api\DigitalServiceController::class, 'update']);
     Route::delete('/{id}', [\App\Http\Controllers\Api\DigitalServiceController::class, 'destroy']);
 });
+
+// Ticket 16: WhatsApp Automation & Customer Engagement APIs
+Route::prefix('whatsapp')->group(function () {
+    // Sessions & QR Pairing
+    Route::get('sessions', [\App\Http\Controllers\Api\WhatsAppController::class, 'listSessions']);
+    Route::post('sessions', [\App\Http\Controllers\Api\WhatsAppController::class, 'storeSession']);
+    Route::post('sessions/{id}/qr', [\App\Http\Controllers\Api\WhatsAppController::class, 'generateQr']);
+    Route::post('sessions/{id}/connect', [\App\Http\Controllers\Api\WhatsAppController::class, 'connectSession']);
+    Route::post('sessions/{id}/disconnect', [\App\Http\Controllers\Api\WhatsAppController::class, 'disconnectSession']);
+    Route::delete('sessions/{id}', [\App\Http\Controllers\Api\WhatsAppController::class, 'destroySession']);
+
+    // Templates
+    Route::get('templates', [\App\Http\Controllers\Api\WhatsAppController::class, 'listTemplates']);
+    Route::post('templates', [\App\Http\Controllers\Api\WhatsAppController::class, 'storeTemplate']);
+    Route::put('templates/{id}', [\App\Http\Controllers\Api\WhatsAppController::class, 'updateTemplate']);
+    Route::delete('templates/{id}', [\App\Http\Controllers\Api\WhatsAppController::class, 'destroyTemplate']);
+
+    // Direct Messages & Triggers
+    Route::post('send', [\App\Http\Controllers\Api\WhatsAppController::class, 'sendMessage']);
+    Route::post('send-invoice', [\App\Http\Controllers\Api\WhatsAppController::class, 'sendInvoiceReceipt']);
+    Route::post('send-debt-reminder', [\App\Http\Controllers\Api\WhatsAppController::class, 'sendDebtReminder']);
+
+    // Campaigns & Broadcasts
+    Route::get('campaigns', [\App\Http\Controllers\Api\WhatsAppController::class, 'listCampaigns']);
+    Route::post('campaigns', [\App\Http\Controllers\Api\WhatsAppController::class, 'storeCampaign']);
+    Route::post('campaigns/{id}/launch', [\App\Http\Controllers\Api\WhatsAppController::class, 'launchCampaign']);
+
+    // Delivery Logs & Stats
+    Route::get('logs', [\App\Http\Controllers\Api\WhatsAppController::class, 'listLogs']);
+    Route::get('stats', [\App\Http\Controllers\Api\WhatsAppController::class, 'stats']);
+});

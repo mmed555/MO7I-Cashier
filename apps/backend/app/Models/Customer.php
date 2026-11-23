@@ -22,6 +22,11 @@ class Customer extends Model
         'is_active' => 'boolean',
     ];
 
+    public function getPhoneAttribute(): ?string
+    {
+        return $this->phone_1 ?? $this->phone_2;
+    }
+
     /**
      * Parent account for family/corporate billing
      */

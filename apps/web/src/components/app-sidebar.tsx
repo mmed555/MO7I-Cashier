@@ -47,6 +47,9 @@ import {
   ShieldCheck,
   ChefHat,
   Zap,
+  MessageSquare,
+  QrCode,
+  Send,
 } from "lucide-react";
 
 import {
@@ -240,6 +243,17 @@ const NAVIGATION_ITEMS: NavSection[] = [
         title: "عروض الأسعار الرسمية",
         url: "/admin/quotations",
         icon: FileText,
+      },
+      {
+        title: "واتساب والتسويق الآلي",
+        icon: MessageSquare,
+        url: "/admin/whatsapp",
+        items: [
+          { title: "جلسات الربط والـ QR", url: "/admin/whatsapp/settings", icon: QrCode },
+          { title: "حملات البث الجماعي", url: "/admin/whatsapp/campaigns", icon: Send },
+          { title: "قوالب الرسائل الجاهزة", url: "/admin/whatsapp/templates", icon: FileText },
+          { title: "سجل الإرسال والإحصائيات", url: "/admin/whatsapp/logs", icon: History },
+        ],
       },
     ],
   },
