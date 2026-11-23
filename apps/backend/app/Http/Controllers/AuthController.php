@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
-
 use App\Models\User;
 use App\Models\OtpVerification;
 use Illuminate\Support\Facades\Hash;
@@ -16,6 +15,7 @@ class AuthController extends Controller
         $request->validate([
             'email' => 'required|email',
             'password' => 'required',
+            'device_name' => 'nullable|string|max:100',
         ]);
 
         $user = User::where('email', $request->email)->first();
@@ -41,8 +41,15 @@ class AuthController extends Controller
             return response()->json(['message' => 'تم إرسال رمز التحقق', 'requires_otp' => true]);
         }
 
-        $token = $user->createToken('auth_token')->plainTextToken;
-        return response()->json(['token' => $token, 'user' => $user]);
+        $deviceName = $request->input('device_name', 'default_client');
+        $token = $user->createToken($deviceName)->plainTextToken;
+        $user->load('tenant');
+
+        return response()->json([
+            'token' => $token,
+            'user' => $user,
+            'tenant' => $user->tenant,
+        ]);
     }
 
     public function verifyOtp(Request $request)
@@ -50,6 +57,7 @@ class AuthController extends Controller
         $request->validate([
             'email' => 'required|email',
             'otp' => 'required|digits:6',
+            'device_name' => 'nullable|string|max:100',
         ]);
 
         $user = User::where('email', $request->email)->firstOrFail();
@@ -66,7 +74,29 @@ class AuthController extends Controller
 
         $otpRecord->update(['is_used' => true]);
 
-        $token = $user->createToken('auth_token')->plainTextToken;
-        return response()->json(['token' => $token, 'user' => $user]);
+        $deviceName = $request->input('device_name', 'default_client');
+        $token = $user->createToken($deviceName)->plainTextToken;
+        $user->load('tenant');
+
+        return response()->json([
+            'token' => $token,
+            'user' => $user,
+            'tenant' => $user->tenant,
+        ]);
+    }
+
+    public function me(Request $request)
+    {
+        $user = $request->user()->load('tenant');
+        return response()->json([
+            'user' => $user,
+            'tenant' => $user->tenant,
+        ]);
+    }
+
+    public function logout(Request $request)
+    {
+        $request->user()->currentAccessToken()->delete();
+        return response()->json(['message' => 'تم تسجيل الخروج بنجاح']);
     }
 }

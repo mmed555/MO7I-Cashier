@@ -20,6 +20,11 @@ Route::post('settings', [\App\Http\Controllers\SystemSettingController::class, '
 Route::post('auth/login', [\App\Http\Controllers\AuthController::class, 'login']);
 Route::post('auth/verify-otp', [\App\Http\Controllers\AuthController::class, 'verifyOtp']);
 
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('auth/me', [\App\Http\Controllers\AuthController::class, 'me']);
+    Route::post('auth/logout', [\App\Http\Controllers\AuthController::class, 'logout']);
+});
+
 // Tenant Management APIs
 Route::apiResource('tenants', \App\Http\Controllers\TenantController::class);
 

@@ -13,9 +13,9 @@ class TenantScope implements Scope
      */
     public function apply(Builder $builder, Model $model): void
     {
-        // This will be updated later to fetch the tenant_id from the Middleware (Subdomain)
-        // For now, if there is an active tenant in the config, use it.
-        $tenantId = config('tenant.current_id');
+        $tenantId = app()->bound('current_tenant_id')
+            ? app('current_tenant_id')
+            : config('tenant.current_id');
         
         if ($tenantId) {
             $builder->where($model->getTable() . '.tenant_id', $tenantId);
