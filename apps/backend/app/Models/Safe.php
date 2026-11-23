@@ -20,9 +20,24 @@ class Safe extends Model
         'allow_overdraft' => 'boolean',
     ];
 
+    protected $appends = ['name'];
+
     public function getNameAttribute(): string
     {
-        return $this->name_ar ?? $this->code ?? '';
+        return $this->attributes['name_ar'] ?? $this->name_ar ?? $this->attributes['name_en'] ?? $this->code ?? '';
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (Safe $safe) {
+            if (isset($safe->name) && empty($safe->name_ar)) {
+                $safe->name_ar = $safe->name;
+                unset($safe->name);
+            }
+            if (empty($safe->code)) {
+                $safe->code = 'SAFE-' . strtoupper(uniqid());
+            }
+        });
     }
 
     public function custodian()

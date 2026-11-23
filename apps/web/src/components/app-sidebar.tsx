@@ -170,8 +170,12 @@ const NAVIGATION_ITEMS: NavSection[] = [
         icon: Truck,
         url: "/admin/purchases",
         items: [
-          { title: "فواتير المشتريات الواردة", url: "/admin/purchases", icon: Receipt },
-          { title: "سجل الموردين والشركات", url: "/admin/purchases", icon: Truck },
+          { title: "نظرة عامة ومؤشرات المشتريات", url: "/admin/purchases", icon: Truck },
+          { title: "تسجيل فاتورة شراء جديدة", url: "/admin/purchases/invoices/new", icon: Plus },
+          { title: "سجل فواتير المشتريات", url: "/admin/purchases/invoices", icon: Receipt },
+          { title: "مرتجعات الشراء للموردين", url: "/admin/purchases/returns", icon: RotateCcw },
+          { title: "دليل وسجل الموردين", url: "/admin/suppliers", icon: Building2 },
+          { title: "سندات صرف دفعات الموردين", url: "/admin/suppliers/payments", icon: Wallet },
         ],
       },
       {

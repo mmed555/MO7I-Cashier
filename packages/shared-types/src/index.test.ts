@@ -118,3 +118,71 @@ test('StockAudit and DamagedGoods adhere to contract', () => {
   assert.strictEqual(waste.total_cost, 100);
   assert.strictEqual(waste.reason, 'damaged');
 });
+
+test('Supplier, PurchaseInvoice, PurchaseReturn and SupplierPayment adhere to contract', () => {
+  const supplier = {
+    id: 1,
+    code: 'SUP-001',
+    name: 'Al-Baraka Food Supplies',
+    opening_balance: 5000,
+    balance_type: 'credit' as const,
+    current_balance: 5000,
+    status: 'active' as const,
+  };
+
+  const invoice = {
+    id: 1,
+    invoice_number: 'PINV-20261123-0001',
+    supplier_id: 1,
+    warehouse_id: 2,
+    invoice_date: '2026-11-23',
+    subtotal: 1000,
+    shipping_cost: 100,
+    total_amount: 1100,
+    paid_amount: 500,
+    remaining_amount: 600,
+    payment_status: 'partial' as const,
+    items: [
+      {
+        id: 1,
+        purchase_invoice_id: 1,
+        product_id: 10,
+        unit_name: 'كرتونة',
+        unit_factor: 12,
+        quantity: 10,
+        unit_price: 100,
+        subtotal: 1000,
+        landed_cost: 110,
+      },
+    ],
+  };
+
+  const purchaseReturn = {
+    id: 1,
+    return_number: 'PRET-20261123-0001',
+    purchase_invoice_id: 1,
+    supplier_id: 1,
+    warehouse_id: 2,
+    return_date: '2026-11-23',
+    total_amount: 220,
+    refund_method: 'credit_balance' as const,
+    refund_status: 'completed' as const,
+  };
+
+  const payment = {
+    id: 1,
+    payment_number: 'SPAY-20261123-0001',
+    supplier_id: 1,
+    safe_id: 1,
+    amount: 300,
+    payment_method: 'cash' as const,
+    payment_date: '2026-11-23',
+  };
+
+  assert.strictEqual(supplier.code, 'SUP-001');
+  assert.strictEqual(supplier.balance_type, 'credit');
+  assert.strictEqual(invoice.payment_status, 'partial');
+  assert.strictEqual(invoice.items[0].landed_cost, 110);
+  assert.strictEqual(purchaseReturn.refund_method, 'credit_balance');
+  assert.strictEqual(payment.amount, 300);
+});

@@ -239,3 +239,32 @@ Route::prefix('payroll')->group(function () {
     Route::post('{id}/pay', [\App\Http\Controllers\Api\PayrollController::class, 'pay']);
 });
 
+// Module 09 - Suppliers Directory & Purchasing Management APIs
+Route::prefix('suppliers')->group(function () {
+    Route::get('summary/kpis', [\App\Http\Controllers\Api\SupplierController::class, 'summaryKPIs']);
+    Route::get('/', [\App\Http\Controllers\Api\SupplierController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\SupplierController::class, 'store']);
+    Route::get('{id}', [\App\Http\Controllers\Api\SupplierController::class, 'show']);
+    Route::put('{id}', [\App\Http\Controllers\Api\SupplierController::class, 'update']);
+    Route::delete('{id}', [\App\Http\Controllers\Api\SupplierController::class, 'destroy']);
+    Route::get('{id}/statement', [\App\Http\Controllers\Api\SupplierController::class, 'statement']);
+});
+
+Route::prefix('purchases')->group(function () {
+    // Invoices
+    Route::get('invoices', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'index']);
+    Route::post('invoices', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'store']);
+    Route::post('invoices/margin-alerts', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'checkMarginAlerts']);
+    Route::get('invoices/{id}', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'show']);
+
+    // Returns
+    Route::get('returns', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'index']);
+    Route::post('returns', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'store']);
+    Route::get('returns/{id}', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'show']);
+
+    // Payments
+    Route::get('payments', [\App\Http\Controllers\Api\SupplierPaymentController::class, 'index']);
+    Route::post('payments', [\App\Http\Controllers\Api\SupplierPaymentController::class, 'store']);
+    Route::get('payments/{id}', [\App\Http\Controllers\Api\SupplierPaymentController::class, 'show']);
+});
+
