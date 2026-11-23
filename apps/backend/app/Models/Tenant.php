@@ -20,6 +20,18 @@ class Tenant extends Model
         'grace_period_expires_at' => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        static::creating(function ($tenant) {
+            if (empty($tenant->subdomain)) {
+                $tenant->subdomain = $tenant->slug ?? \Illuminate\Support\Str::slug($tenant->name ?? 'tenant');
+            }
+            if (empty($tenant->slug)) {
+                $tenant->slug = $tenant->subdomain ?? \Illuminate\Support\Str::slug($tenant->name ?? 'tenant');
+            }
+        });
+    }
+
     public function plan(): BelongsTo
     {
         return $this->belongsTo(SubscriptionPlan::class, 'plan_id');
