@@ -14,3 +14,4 @@ export * from './delivery';
 export * from './purchasing';
 export * from './maintenance';
 export * from './warranty';
+export * from './kds';

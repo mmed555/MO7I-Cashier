@@ -36,4 +36,9 @@ class SalesInvoice extends Model
     {
         return $this->hasOne(DeliveryOrder::class, 'invoice_id');
     }
+
+    public function kitchenOrder()
+    {
+        return $this->hasOne(KitchenOrder::class, 'invoice_id');
+    }
 }
