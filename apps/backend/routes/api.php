@@ -268,4 +268,60 @@ Route::prefix('delivery')->group(function () {
     Route::post('driver/orders/{id}/status', [\App\Http\Controllers\Api\DeliveryController::class, 'driverUpdateStatus']);
 });
 
+// Module 09 - Suppliers Directory & Purchasing Management APIs
+Route::prefix('suppliers')->group(function () {
+    Route::get('summary/kpis', [\App\Http\Controllers\Api\SupplierController::class, 'summaryKPIs']);
+    Route::get('/', [\App\Http\Controllers\Api\SupplierController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\SupplierController::class, 'store']);
+    Route::get('{id}', [\App\Http\Controllers\Api\SupplierController::class, 'show']);
+    Route::put('{id}', [\App\Http\Controllers\Api\SupplierController::class, 'update']);
+    Route::delete('{id}', [\App\Http\Controllers\Api\SupplierController::class, 'destroy']);
+    Route::get('{id}/statement', [\App\Http\Controllers\Api\SupplierController::class, 'statement']);
+});
+
+Route::prefix('purchases')->group(function () {
+    // Invoices
+    Route::get('invoices', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'index']);
+    Route::post('invoices', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'store']);
+    Route::post('invoices/margin-alerts', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'checkMarginAlerts']);
+    Route::get('invoices/{id}', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'show']);
+
+    // Returns
+    Route::get('returns', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'index']);
+    Route::post('returns', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'store']);
+    Route::get('returns/{id}', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'show']);
+
+    // Payments
+    Route::get('payments', [\App\Http\Controllers\Api\SupplierPaymentController::class, 'index']);
+    Route::post('payments', [\App\Http\Controllers\Api\SupplierPaymentController::class, 'store']);
+    Route::get('payments/{id}', [\App\Http\Controllers\Api\SupplierPaymentController::class, 'show']);
+});
+
+// Ticket 13: Maintenance, Repair Operations & Warranty Tracking APIs
+Route::get('maintenance-tickets/track/{ticketNumber}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'track']);
+Route::get('warranties/check', [\App\Http\Controllers\Api\WarrantyController::class, 'check']);
+
+Route::prefix('maintenance-tickets')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'index']);
+    Route::get('/stats', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'stats']);
+    Route::post('/', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'store']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'update']);
+    Route::delete('/{id}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'destroy']);
+    Route::post('/{id}/status', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'updateStatus']);
+    Route::post('/{id}/parts', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'addPart']);
+    Route::delete('/{id}/parts/{partId}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'removePart']);
+});
+
+Route::prefix('warranties')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\WarrantyController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\WarrantyController::class, 'store']);
+    Route::get('/policies', [\App\Http\Controllers\Api\WarrantyController::class, 'listPolicies']);
+    Route::post('/policies', [\App\Http\Controllers\Api\WarrantyController::class, 'storePolicy']);
+    Route::put('/policies/{id}', [\App\Http\Controllers\Api\WarrantyController::class, 'updatePolicy']);
+    Route::delete('/policies/{id}', [\App\Http\Controllers\Api\WarrantyController::class, 'deletePolicy']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\WarrantyController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\WarrantyController::class, 'update']);
+    Route::post('/{id}/claim', [\App\Http\Controllers\Api\WarrantyController::class, 'claim']);
+});
 

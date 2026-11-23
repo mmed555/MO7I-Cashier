@@ -260,7 +260,7 @@ class DeliveryController extends Controller
             ], 422);
         }
 
-        $count = DeliveryOrder::count() + 1;
+        $count = (int)DeliveryOrder::max('id') + 1;
         $orderNumber = 'DEL-' . date('Ymd') . '-' . str_pad((string)$count, 4, '0', STR_PAD_LEFT);
 
         $orderAmount = isset($validated['order_amount']) 
@@ -427,15 +427,34 @@ class DeliveryController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $order = DeliveryOrder::with('agent')->findOrFail($id);
+        $order = DeliveryOrder::findOrFail($id);
         $newStatus = $validated['status'];
 
+        if ($order->status === 'delivered') {
+            return response()->json([
+                'success' => false,
+                'message' => 'هذا الطلب تم تسليمه مسبقاً ولا يمكن تعديل حالته أو إعادة تحصيل مبلغه',
+            ], 422);
+        }
+
+        if (in_array($newStatus, ['in_transit', 'delivered']) && !$order->delivery_agent_id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن تحويل حالة الطلب إلى جارِ التوصيل أو تم التسليم دون تعيين مندوب توصيل',
+            ], 422);
+        }
+
         return DB::transaction(function () use ($order, $newStatus, $validated, $request) {
-            $agent = $order->agent;
+            $agent = $order->delivery_agent_id
+                ? DeliveryAgent::where('id', $order->delivery_agent_id)->lockForUpdate()->first()
+                : null;
             $previousStatus = $order->status;
 
-            if ($previousStatus === 'delivered' && $newStatus !== 'delivered') {
-                throw new Exception('لا يمكن تعديل حالة طلب تم تسليمه وتحصيل مبلغه بالفعل');
+            if ($previousStatus === 'delivered') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'هذا الطلب تم تسليمه مسبقاً ولا يمكن تعديل حالته أو إعادة تحصيل مبلغه',
+                ], 422);
             }
 
             $order->status = $newStatus;
@@ -607,7 +626,7 @@ class DeliveryController extends Controller
             $safeBalanceBefore = (float) $safe->current_balance;
 
             // Generate settlement number
-            $count = CourierSettlement::count() + 1;
+            $count = (int)CourierSettlement::max('id') + 1;
             $settlementNumber = 'STL-' . date('Ymd') . '-' . str_pad((string)$count, 4, '0', STR_PAD_LEFT);
             $userId = auth()->id();
 
