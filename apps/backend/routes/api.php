@@ -205,3 +205,37 @@ Route::prefix('quotations')->group(function () {
     Route::post('/{id}/status', [\App\Http\Controllers\Api\PriceQuotationController::class, 'updateStatus']);
 });
 
+// Module 10 - HR: Employees, Attendance & Payroll APIs
+Route::prefix('employees')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\EmployeeController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\EmployeeController::class, 'store']);
+    Route::post('verify-pin', [\App\Http\Controllers\Api\EmployeeController::class, 'verifyPin']);
+    Route::get('{id}', [\App\Http\Controllers\Api\EmployeeController::class, 'show']);
+    Route::put('{id}', [\App\Http\Controllers\Api\EmployeeController::class, 'update']);
+    Route::delete('{id}', [\App\Http\Controllers\Api\EmployeeController::class, 'destroy']);
+    Route::get('{id}/statement', [\App\Http\Controllers\Api\EmployeeController::class, 'statement']);
+});
+
+Route::prefix('attendance')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\AttendanceController::class, 'index']);
+    Route::post('clock-in', [\App\Http\Controllers\Api\AttendanceController::class, 'clockIn']);
+    Route::post('clock-out', [\App\Http\Controllers\Api\AttendanceController::class, 'clockOut']);
+    Route::post('manual', [\App\Http\Controllers\Api\AttendanceController::class, 'storeManual']);
+    Route::get('summary', [\App\Http\Controllers\Api\AttendanceController::class, 'summary']);
+});
+
+Route::prefix('employee-advances')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'store']);
+    Route::post('{id}/disburse', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'disburse']);
+    Route::post('{id}/reject', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'reject']);
+});
+
+Route::prefix('payroll')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\PayrollController::class, 'index']);
+    Route::post('generate', [\App\Http\Controllers\Api\PayrollController::class, 'generate']);
+    Route::get('{id}', [\App\Http\Controllers\Api\PayrollController::class, 'show']);
+    Route::post('{id}/approve', [\App\Http\Controllers\Api\PayrollController::class, 'approve']);
+    Route::post('{id}/pay', [\App\Http\Controllers\Api\PayrollController::class, 'pay']);
+});
+

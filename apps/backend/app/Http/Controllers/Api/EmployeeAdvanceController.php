@@ -1,0 +1,285 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\ChartOfAccount;
+use App\Models\Employee;
+use App\Models\EmployeeAdvance;
+use App\Models\Safe;
+use App\Services\AccountingService;
+use App\Services\TreasuryService;
+use Exception;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class EmployeeAdvanceController extends Controller
+{
+    protected TreasuryService $treasuryService;
+    protected AccountingService $accountingService;
+
+    public function __construct(TreasuryService $treasuryService, AccountingService $accountingService)
+    {
+        $this->treasuryService = $treasuryService;
+        $this->accountingService = $accountingService;
+    }
+
+    /**
+     * List employee advances with filters
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $query = EmployeeAdvance::with(['employee:id,name,code,department,job_title', 'safe:id,name', 'disbursedBy:id,name'])
+            ->latest('id');
+
+        if ($request->filled('employee_id')) {
+            $query->where('employee_id', $request->employee_id);
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        if ($request->filled('deduction_month')) {
+            $query->where('deduction_month', $request->deduction_month);
+        }
+
+        if ($request->filled('safe_id')) {
+            $query->where('safe_id', $request->safe_id);
+        }
+
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function ($q) use ($search) {
+                $q->where('advance_number', 'like', "%{$search}%")
+                  ->orWhereHas('employee', function ($empQ) use ($search) {
+                      $empQ->where('name', 'like', "%{$search}%")
+                           ->orWhere('code', 'like', "%{$search}%");
+                  });
+            });
+        }
+
+        $perPage = (int) $request->input('per_page', 25);
+        $advances = $query->paginate($perPage);
+
+        return response()->json([
+            'success' => true,
+            'data' => $advances,
+        ]);
+    }
+
+    /**
+     * Request and optionally disburse an advance
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'employee_id' => 'required|exists:employees,id',
+            'safe_id' => 'required|exists:safes,id',
+            'amount' => 'required|numeric|min:1',
+            'deduction_month' => ['required', 'string', 'regex:/^\d{4}-\d{2}$/'],
+            'request_date' => 'nullable|date',
+            'notes' => 'nullable|string',
+            'auto_disburse' => 'nullable|boolean',
+        ]);
+
+        $employee = Employee::findOrFail($validated['employee_id']);
+        $safe = Safe::findOrFail($validated['safe_id']);
+        $amount = round((float) $validated['amount'], 2);
+
+        $count = EmployeeAdvance::count() + 1;
+        $advanceNumber = 'ADV-' . date('Ym') . '-' . str_pad((string)$count, 4, '0', STR_PAD_LEFT);
+
+        return DB::transaction(function () use ($validated, $employee, $safe, $amount, $advanceNumber, $request) {
+            $advance = EmployeeAdvance::create([
+                'employee_id' => $employee->id,
+                'safe_id' => $safe->id,
+                'advance_number' => $advanceNumber,
+                'amount' => $amount,
+                'deduction_month' => $validated['deduction_month'],
+                'status' => 'pending',
+                'request_date' => $validated['request_date'] ?? now()->toDateString(),
+                'notes' => $validated['notes'] ?? null,
+            ]);
+
+            if ($request->boolean('auto_disburse')) {
+                $this->executeDisbursement($advance, $safe, $employee);
+            }
+
+            $advance->load(['employee', 'safe', 'disbursedBy']);
+
+            return response()->json([
+                'success' => true,
+                'message' => $advance->status === 'disbursed'
+                    ? 'تم تسجيل وصرف السلفة وخصمها من الخزينة بنجاح'
+                    : 'تم تسجيل طلب السلفة بنجاح وهو قيد الموافقة',
+                'data' => $advance,
+            ], 201);
+        });
+    }
+
+    /**
+     * Disburse an approved/pending advance from cash safe
+     */
+    public function disburse(int $id, Request $request): JsonResponse
+    {
+        $advance = EmployeeAdvance::with(['employee', 'safe'])->findOrFail($id);
+
+        if ($advance->status === 'disbursed' || $advance->status === 'deducted') {
+            return response()->json([
+                'success' => false,
+                'message' => 'هذه السلفة تم صرفها بالفعل مسبقاً',
+            ], 422);
+        }
+
+        if ($advance->status === 'rejected') {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن صرف سلفة تم رفضها',
+            ], 422);
+        }
+
+        $safeId = $request->input('safe_id', $advance->safe_id);
+        $safe = Safe::findOrFail($safeId);
+
+        try {
+            DB::transaction(function () use ($advance, $safe) {
+                $this->executeDisbursement($advance, $safe, $advance->employee);
+            });
+
+            $advance->refresh();
+            $advance->load(['employee', 'safe', 'disbursedBy']);
+
+            return response()->json([
+                'success' => true,
+                'message' => "تم صرف السلفة بقيمة {$advance->amount} ج.م وخصمها من خزينة ({$safe->name}) بنجاح",
+                'data' => $advance,
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'تعذر صرف السلفة: ' . $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Reject an advance request
+     */
+    public function reject(int $id, Request $request): JsonResponse
+    {
+        $advance = EmployeeAdvance::findOrFail($id);
+
+        if ($advance->status === 'disbursed' || $advance->status === 'deducted') {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن رفض سلفة تم صرفها من الخزينة بالفعل',
+            ], 422);
+        }
+
+        $advance->status = 'rejected';
+        if ($request->filled('notes')) {
+            $advance->notes = trim($advance->notes . ' | سبب الرفض: ' . $request->notes);
+        }
+        $advance->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'تم رفض طلب السلفة بنجاح',
+            'data' => $advance,
+        ]);
+    }
+
+    /**
+     * Internal disbursement execution: deduct safe and book double entry
+     */
+    protected function executeDisbursement(EmployeeAdvance $advance, Safe $safe, Employee $employee): void
+    {
+        $userId = auth()->id();
+
+        // 1. Safe Transaction Deduction via TreasuryService
+        $this->treasuryService->recordTransaction(
+            safeId: $safe->id,
+            type: 'credit', // منصرف من الخزينة
+            transactionType: 'employee_advance',
+            amount: (float) $advance->amount,
+            description: "صرف سلفة نقدية للموظف: {$employee->name} (سند رقم: {$advance->advance_number})",
+            meta: [
+                'entity_type' => 'Employee',
+                'entity_id' => $employee->id,
+                'entity_name' => $employee->name,
+                'source_document_type' => 'EmployeeAdvance',
+                'source_document_id' => $advance->id,
+                'source_document_number' => $advance->advance_number,
+                'created_by' => $userId,
+            ]
+        );
+
+        // 2. Book double-entry general ledger
+        $this->postAdvanceJournalEntry($advance, $safe, $employee, $userId);
+
+        // 3. Update status
+        $advance->status = 'disbursed';
+        $advance->safe_id = $safe->id;
+        $advance->disbursed_at = now();
+        $advance->disbursed_by = $userId;
+        $advance->save();
+    }
+
+    /**
+     * Post balanced double entry: Debit Employee Advances (1140), Credit Safe Cash (1111)
+     */
+    protected function postAdvanceJournalEntry(EmployeeAdvance $advance, Safe $safe, Employee $employee, ?int $userId): void
+    {
+        try {
+            // Find or create Employee Advances account (Asset - Debit nature)
+            $advancesAccount = ChartOfAccount::firstOrCreate(
+                ['code' => '1140'],
+                [
+                    'name_ar' => 'سلف وعهد الموظفين (Employee Advances)',
+                    'name_en' => 'Employee Advances & Receivables',
+                    'type' => 'asset',
+                    'nature' => 'debit',
+                    'level' => 3,
+                    'is_leaf' => true,
+                    'is_system' => true,
+                    'current_balance' => 0.00,
+                    'is_active' => true,
+                ]
+            );
+
+            // Find or fallback Safe Cash account (Asset - Debit nature)
+            $safeAccount = ChartOfAccount::where('code', '1111')->first()
+                ?? ChartOfAccount::where('type', 'asset')->where('is_leaf', true)->first();
+
+            if ($advancesAccount && $safeAccount) {
+                $this->accountingService->postEntry([
+                    'entry_date' => now()->toDateString(),
+                    'type' => 'automated',
+                    'source_document_type' => 'EmployeeAdvance',
+                    'source_document_id' => $advance->id,
+                    'source_document_number' => $advance->advance_number,
+                    'notes' => "قيد صرف سلفة نقدية للموظف {$employee->name} - سند رقم {$advance->advance_number}",
+                    'lines' => [
+                        [
+                            'account_id' => $advancesAccount->id,
+                            'debit' => (float) $advance->amount,
+                            'credit' => 0.00,
+                            'description' => "سلفة للموظف {$employee->name}",
+                        ],
+                        [
+                            'account_id' => $safeAccount->id,
+                            'debit' => 0.00,
+                            'credit' => (float) $advance->amount,
+                            'description' => "صرف من خزينة {$safe->name}",
+                        ],
+                    ]
+                ], $userId);
+            }
+        } catch (Exception $e) {
+            // Log but don't fail transaction if general ledger is not fully initialized
+            logger()->warning('Advance double-entry journal entry skipped or failed: ' . $e->getMessage());
+        }
+    }
+}
