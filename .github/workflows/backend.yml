@@ -68,6 +68,16 @@ jobs:
           cp .env.example .env
           php artisan key:generate
 
+      - name: Run Migrations
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: testing
+          DB_USERNAME: postgres
+          DB_PASSWORD: password
+        run: php artisan migrate:fresh -v
+
       - name: Run Backend Tests
         env:
           DB_CONNECTION: pgsql
@@ -76,4 +86,4 @@ jobs:
           DB_DATABASE: testing
           DB_USERNAME: postgres
           DB_PASSWORD: password
-        run: php artisan test --without-tty
+        run: php artisan test --without-tty -vvv
