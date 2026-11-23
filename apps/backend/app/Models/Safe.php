@@ -20,6 +20,11 @@ class Safe extends Model
         'allow_overdraft' => 'boolean',
     ];
 
+    public function getNameAttribute(): string
+    {
+        return $this->name_ar ?? $this->code ?? '';
+    }
+
     public function custodian()
     {
         return $this->belongsTo(User::class, 'custodian_id');

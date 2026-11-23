@@ -205,8 +205,14 @@ const NAVIGATION_ITEMS: NavSection[] = [
       },
       {
         title: "الموظفين والكاشيرية",
-        url: "/admin/employees",
         icon: UserCheck,
+        url: "/admin/employees",
+        items: [
+          { title: "دليل وقائمة الموظفين", url: "/admin/employees", icon: Users },
+          { title: "سجل الحضور والانصراف", url: "/admin/employees/attendance", icon: Clock },
+          { title: "مسيرات الرواتب الشهرية", url: "/admin/employees/payroll", icon: Receipt },
+          { title: "سلف ومستحقات الموظفين", url: "/admin/employees/advances", icon: Wallet },
+        ],
       },
       {
         title: "التقارير المالية والأرباح",
