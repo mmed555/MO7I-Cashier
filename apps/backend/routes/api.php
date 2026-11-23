@@ -25,6 +25,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('auth/logout', [\App\Http\Controllers\AuthController::class, 'logout']);
 });
 
+// Offline Sync APIs
+Route::post('sync/batch', [\App\Http\Controllers\Api\SyncController::class, 'batch']);
+
 // Tenant Management APIs
 Route::apiResource('tenants', \App\Http\Controllers\TenantController::class);
 
