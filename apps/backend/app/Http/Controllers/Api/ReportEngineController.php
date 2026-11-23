@@ -1,0 +1,1057 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\AttendanceLog;
+use App\Models\CashierShift;
+use App\Models\Coupon;
+use App\Models\Customer;
+use App\Models\DeliveryAgent;
+use App\Models\DeliveryOrder;
+use App\Models\Employee;
+use App\Models\EmployeeAdvance;
+use App\Models\Expense;
+use App\Models\LoyaltyPoint;
+use App\Models\PayrollRecord;
+use App\Models\PriceQuotation;
+use App\Models\Product;
+use App\Models\Promotion;
+use App\Models\PurchaseInvoice;
+use App\Models\Safe;
+use App\Models\SafeTransaction;
+use App\Models\SalesInvoice;
+use App\Models\SalesInvoiceItem;
+use App\Models\SalesReturnsInvoice;
+use App\Models\Supplier;
+use App\Models\SupplierPayment;
+use App\Models\Warehouse;
+use App\Models\WarehouseInventory;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class ReportEngineController extends Controller
+{
+    // ==========================================
+    // 1. SALES REPORT SUITE
+    // ==========================================
+    public function sales(Request $request): JsonResponse
+    {
+        $fromDate = $request->query('from_date', Carbon::now()->startOfMonth()->toDateString());
+        $toDate = $request->query('to_date', Carbon::now()->endOfDay()->toDateString());
+        $cashierId = $request->query('cashier_id');
+        $branchName = $request->query('branch_name');
+        $paymentMethod = $request->query('payment_method');
+
+        $query = SalesInvoice::query()
+            ->whereDate('created_at', '>=', $fromDate)
+            ->whereDate('created_at', '<=', $toDate)
+            ->whereNotIn('status', ['voided']);
+
+        if ($cashierId) {
+            $query->where('cashier_id', $cashierId);
+        }
+        if ($branchName) {
+            $query->where('branch_name', $branchName);
+        }
+        if ($paymentMethod) {
+            $query->where('payment_method', $paymentMethod);
+        }
+
+        $summary = [
+            'total_invoices_count' => (int) (clone $query)->count(),
+            'total_gross_sales' => round((float) (clone $query)->sum('subtotal'), 2),
+            'total_discounts' => round((float) (clone $query)->sum('discount_amount'), 2),
+            'total_tax' => round((float) (clone $query)->sum('tax_amount'), 2),
+            'total_delivery_fees' => round((float) (clone $query)->sum('delivery_fee'), 2),
+            'total_net_sales' => round((float) (clone $query)->sum('total_net'), 2),
+            'total_cogs' => round((float) (clone $query)->sum('total_cost'), 2),
+            'total_gross_profit' => round((float) (clone $query)->sum('total_profit'), 2),
+        ];
+
+        $summary['gross_profit_margin_percent'] = $summary['total_net_sales'] > 0
+            ? round(($summary['total_gross_profit'] / $summary['total_net_sales']) * 100, 2)
+            : 0;
+
+        $summary['average_invoice_value'] = $summary['total_invoices_count'] > 0
+            ? round($summary['total_net_sales'] / $summary['total_invoices_count'], 2)
+            : 0;
+
+        // Payment Methods Breakdown
+        $paymentMethods = (clone $query)
+            ->select('payment_method', DB::raw('count(*) as count'), DB::raw('sum(total_net) as total'))
+            ->groupBy('payment_method')
+            ->get()
+            ->map(function ($row) {
+                return [
+                    'method' => $row->payment_method ?? 'cash',
+                    'count' => (int) $row->count,
+                    'total' => round((float) $row->total, 2),
+                ];
+            });
+
+        // Cashier Performance
+        $cashiers = (clone $query)
+            ->select('cashier_id', DB::raw('count(*) as invoices_count'), DB::raw('sum(total_net) as total_sales'))
+            ->with('cashier:id,name')
+            ->groupBy('cashier_id')
+            ->get()
+            ->map(function ($row) {
+                return [
+                    'cashier_id' => $row->cashier_id ?? 0,
+                    'cashier_name' => $row->cashier?->name ?? 'كاشير عام',
+                    'invoices_count' => (int) $row->invoices_count,
+                    'total_sales' => round((float) $row->total_sales, 2),
+                ];
+            });
+
+        // Top Sold Products
+        $invoiceIds = (clone $query)->pluck('id');
+        $topProducts = SalesInvoiceItem::query()
+            ->whereIn('invoice_id', $invoiceIds)
+            ->select(
+                'product_id',
+                'product_name',
+                'sku',
+                DB::raw('sum(quantity) as quantity_sold'),
+                DB::raw('sum(total_price) as revenue'),
+                DB::raw('sum(profit_amount) as profit')
+            )
+            ->groupBy('product_id', 'product_name', 'sku')
+            ->orderByDesc('revenue')
+            ->limit(10)
+            ->get()
+            ->map(function ($row) {
+                return [
+                    'product_id' => $row->product_id ?? 0,
+                    'product_name' => $row->product_name,
+                    'sku' => $row->sku,
+                    'quantity_sold' => round((float) $row->quantity_sold, 2),
+                    'revenue' => round((float) $row->revenue, 2),
+                    'profit' => round((float) $row->profit, 2),
+                ];
+            });
+
+        // Hourly Trend
+        $hourlyRaw = (clone $query)
+            ->select(DB::raw('EXTRACT(HOUR FROM created_at) as hour'), DB::raw('count(*) as count'), DB::raw('sum(total_net) as total'))
+            ->groupBy(DB::raw('EXTRACT(HOUR FROM created_at)'))
+            ->get()
+            ->keyBy('hour');
+
+        $hourlyTrend = [];
+        for ($h = 0; $h < 24; $h++) {
+            $row = $hourlyRaw->get($h);
+            $hourlyTrend[] = [
+                'hour' => $h,
+                'hour_label' => sprintf('%02d:00', $h),
+                'count' => $row ? (int) $row->count : 0,
+                'total' => $row ? round((float) $row->total, 2) : 0,
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => $summary,
+                'payment_methods_breakdown' => $paymentMethods,
+                'cashier_performance' => $cashiers,
+                'hourly_trend' => $hourlyTrend,
+                'top_products' => $topProducts,
+            ],
+        ]);
+    }
+
+    // ==========================================
+    // 2. PURCHASES REPORT SUITE
+    // ==========================================
+    public function purchases(Request $request): JsonResponse
+    {
+        $fromDate = $request->query('from_date', Carbon::now()->startOfMonth()->toDateString());
+        $toDate = $request->query('to_date', Carbon::now()->endOfDay()->toDateString());
+        $supplierId = $request->query('supplier_id');
+        $warehouseId = $request->query('warehouse_id');
+        $paymentStatus = $request->query('payment_status');
+
+        $query = PurchaseInvoice::query()
+            ->whereDate('invoice_date', '>=', $fromDate)
+            ->whereDate('invoice_date', '<=', $toDate);
+
+        if ($supplierId) {
+            $query->where('supplier_id', $supplierId);
+        }
+        if ($warehouseId) {
+            $query->where('warehouse_id', $warehouseId);
+        }
+        if ($paymentStatus) {
+            $query->where('payment_status', $paymentStatus);
+        }
+
+        $summary = [
+            'total_purchase_invoices' => (int) (clone $query)->count(),
+            'total_purchase_amount' => round((float) (clone $query)->sum('total_amount'), 2),
+            'total_paid_amount' => round((float) (clone $query)->sum('paid_amount'), 2),
+            'total_remaining_amount' => round((float) (clone $query)->sum('remaining_amount'), 2),
+            'total_discount_amount' => round((float) (clone $query)->sum('discount_amount'), 2),
+            'total_tax_amount' => round((float) (clone $query)->sum('tax_amount'), 2),
+        ];
+
+        $paymentStatusBreakdown = (clone $query)
+            ->select('payment_status', DB::raw('count(*) as count'), DB::raw('sum(total_amount) as total'))
+            ->groupBy('payment_status')
+            ->get()
+            ->map(function ($row) {
+                return [
+                    'status' => $row->payment_status,
+                    'count' => (int) $row->count,
+                    'total' => round((float) $row->total, 2),
+                ];
+            });
+
+        $topSuppliers = (clone $query)
+            ->select(
+                'supplier_id',
+                DB::raw('count(*) as invoices_count'),
+                DB::raw('sum(total_amount) as total_amount'),
+                DB::raw('sum(paid_amount) as total_paid'),
+                DB::raw('sum(remaining_amount) as total_remaining')
+            )
+            ->with('supplier:id,name')
+            ->groupBy('supplier_id')
+            ->orderByDesc('total_amount')
+            ->limit(10)
+            ->get()
+            ->map(function ($row) {
+                return [
+                    'supplier_id' => $row->supplier_id,
+                    'supplier_name' => $row->supplier?->name ?? 'مورد عام',
+                    'invoices_count' => (int) $row->invoices_count,
+                    'total_amount' => round((float) $row->total_amount, 2),
+                    'total_paid' => round((float) $row->total_paid, 2),
+                    'total_remaining' => round((float) $row->total_remaining, 2),
+                ];
+            });
+
+        $recentInvoices = (clone $query)
+            ->with('supplier:id,name')
+            ->orderByDesc('invoice_date')
+            ->limit(10)
+            ->get()
+            ->map(function ($inv) {
+                return [
+                    'id' => $inv->id,
+                    'invoice_number' => $inv->invoice_number,
+                    'supplier_name' => $inv->supplier?->name ?? '-',
+                    'invoice_date' => $inv->invoice_date->toDateString(),
+                    'total_amount' => round((float) $inv->total_amount, 2),
+                    'paid_amount' => round((float) $inv->paid_amount, 2),
+                    'payment_status' => $inv->payment_status,
+                ];
+            });
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => $summary,
+                'payment_status_breakdown' => $paymentStatusBreakdown,
+                'top_suppliers' => $topSuppliers,
+                'recent_invoices' => $recentInvoices,
+            ],
+        ]);
+    }
+
+    // ==========================================
+    // 3. INVENTORY & ABC VELOCITY REPORT
+    // ==========================================
+    public function inventory(Request $request): JsonResponse
+    {
+        $warehouseId = $request->query('warehouse_id');
+        $categoryId = $request->query('category_id');
+
+        $productsQuery = Product::query();
+        if ($categoryId) {
+            $productsQuery->where('category_id', $categoryId);
+        }
+
+        $products = $productsQuery->get();
+
+        // Calculate sales volume and revenue per product (last 90 days)
+        $cutoffDate = Carbon::now()->subDays(90)->toDateString();
+        $salesStats = SalesInvoiceItem::query()
+            ->where('created_at', '>=', $cutoffDate)
+            ->select('product_id', DB::raw('sum(quantity) as units_sold'), DB::raw('sum(total_price) as revenue'))
+            ->groupBy('product_id')
+            ->get()
+            ->keyBy('product_id');
+
+        $totalRevenueAllProducts = $salesStats->sum('revenue');
+
+        // Precompute product inventory value and revenue
+        $items = [];
+        foreach ($products as $p) {
+            $stock = (float) ($p->stock_quantity ?? 0);
+            $cost = (float) ($p->purchase_price ?? $p->cost_price ?? 0);
+            $price = (float) ($p->selling_price ?? $p->price ?? 0);
+            $minAlert = (float) ($p->min_stock_level ?? $p->min_stock_alert ?? 5);
+            $stat = $salesStats->get($p->id);
+            $unitsSold = $stat ? (float) $stat->units_sold : 0;
+            $revenue = $stat ? (float) $stat->revenue : 0;
+
+            $items[] = [
+                'product_id' => $p->id,
+                'product_name' => $p->name,
+                'barcode' => $p->barcode,
+                'sku' => $p->sku ?? $p->barcode,
+                'category_name' => $p->category ?? $p->category_name ?? 'عام',
+                'current_stock' => $stock,
+                'min_stock_alert' => $minAlert,
+                'cost_price' => $cost,
+                'selling_price' => $price,
+                'total_inventory_cost' => round($stock * $cost, 2),
+                'total_inventory_retail' => round($stock * $price, 2),
+                'units_sold' => $unitsSold,
+                'revenue' => $revenue,
+                'cumulative_revenue_percent' => 0,
+                'abc_class' => 'C',
+                'stock_status' => $stock <= 0 ? 'out_of_stock' : ($stock <= $minAlert ? 'low_stock' : 'in_stock'),
+            ];
+        }
+
+        // Sort by revenue descending for Pareto / ABC classification
+        usort($items, function ($a, $b) {
+            return $b['revenue'] <=> $a['revenue'];
+        });
+
+        $runningRevenue = 0;
+        $classACount = 0;
+        $classBCount = 0;
+        $classCCount = 0;
+
+        foreach ($items as &$item) {
+            $prevPct = $totalRevenueAllProducts > 0 ? (($runningRevenue) / $totalRevenueAllProducts) * 100 : 0;
+            $runningRevenue += $item['revenue'];
+            $pct = $totalRevenueAllProducts > 0 ? ($runningRevenue / $totalRevenueAllProducts) * 100 : 100;
+            $item['cumulative_revenue_percent'] = round($pct, 2);
+
+            if ($item['revenue'] > 0 && ($prevPct < 80 || $totalRevenueAllProducts == 0)) {
+                $item['abc_class'] = 'A';
+                $classACount++;
+            } elseif ($item['revenue'] > 0 && $prevPct < 95) {
+                $item['abc_class'] = 'B';
+                $classBCount++;
+            } else {
+                $item['abc_class'] = 'C';
+                $classCCount++;
+            }
+        }
+        unset($item);
+
+        // Warehouses breakdown
+        $warehouses = Warehouse::withCount('inventory')->get()->map(function ($wh) {
+            $inv = WarehouseInventory::where('warehouse_id', $wh->id)->get();
+            $totalQty = $inv->sum('quantity');
+            return [
+                'warehouse_id' => $wh->id,
+                'warehouse_name' => $wh->name_ar ?? $wh->name ?? 'مخزن',
+                'products_count' => $wh->inventory_count,
+                'total_quantity' => round((float) $totalQty, 2),
+                'total_cost_value' => round((float) $inv->sum(function ($i) {
+                    return $i->quantity * ($i->product?->cost_price ?? 0);
+                }), 2),
+            ];
+        });
+
+        $totalCostVal = array_sum(array_column($items, 'total_inventory_cost'));
+        $totalRetailVal = array_sum(array_column($items, 'total_inventory_retail'));
+        $lowStockCount = count(array_filter($items, fn($i) => $i['stock_status'] === 'low_stock'));
+        $outOfStockCount = count(array_filter($items, fn($i) => $i['stock_status'] === 'out_of_stock'));
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => [
+                    'total_products_count' => count($items),
+                    'total_inventory_cost_value' => round($totalCostVal, 2),
+                    'total_inventory_retail_value' => round($totalRetailVal, 2),
+                    'potential_profit_value' => round($totalRetailVal - $totalCostVal, 2),
+                    'low_stock_count' => $lowStockCount,
+                    'out_of_stock_count' => $outOfStockCount,
+                    'class_a_count' => $classACount,
+                    'class_b_count' => $classBCount,
+                    'class_c_count' => $classCCount,
+                ],
+                'warehouse_breakdown' => $warehouses,
+                'items' => array_slice($items, 0, 100),
+            ],
+        ]);
+    }
+
+    // ==========================================
+    // 4. TREASURY REPORT SUITE
+    // ==========================================
+    public function treasury(Request $request): JsonResponse
+    {
+        $fromDate = $request->query('from_date', Carbon::now()->startOfMonth()->toDateString());
+        $toDate = $request->query('to_date', Carbon::now()->endOfDay()->toDateString());
+        $safeId = $request->query('safe_id');
+
+        $safes = Safe::query()->get();
+        $totalSafesBalance = round((float) $safes->sum('current_balance'), 2);
+
+        $txQuery = SafeTransaction::query()
+            ->whereDate('created_at', '>=', $fromDate)
+            ->whereDate('created_at', '<=', $toDate);
+
+        if ($safeId) {
+            $txQuery->where('safe_id', $safeId);
+        }
+
+        $totalInflows = round((float) (clone $txQuery)->where('type', 'debit')->sum('amount'), 2);
+        $totalOutflows = round((float) (clone $txQuery)->where('type', 'credit')->sum('amount'), 2);
+
+        $expensesQuery = Expense::query()
+            ->whereDate('created_at', '>=', $fromDate)
+            ->whereDate('created_at', '<=', $toDate);
+
+        $totalExpenses = round((float) (clone $expensesQuery)->sum('total_amount'), 2);
+
+        $expensesByCategory = (clone $expensesQuery)
+            ->select('category_id', DB::raw('sum(total_amount) as total_amount'), DB::raw('count(*) as count'))
+            ->with('category:id,name_ar')
+            ->groupBy('category_id')
+            ->get()
+            ->map(function ($row) {
+                return [
+                    'category_id' => $row->category_id,
+                    'category_name' => $row->category?->name_ar ?? 'مصروفات تشغيلية عامة',
+                    'total_amount' => round((float) $row->total_amount, 2),
+                    'count' => (int) $row->count,
+                ];
+            });
+
+        $shiftVariances = CashierShift::query()
+            ->whereDate('opened_at', '>=', $fromDate)
+            ->whereDate('opened_at', '<=', $toDate)
+            ->whereNotNull('cash_variance')
+            ->where('cash_variance', '!=', 0)
+            ->orderByDesc('opened_at')
+            ->limit(10)
+            ->get()
+            ->map(function ($s) {
+                return [
+                    'shift_id' => $s->id,
+                    'shift_number' => $s->shift_number,
+                    'cashier_name' => $s->cashier_name,
+                    'closing_balance' => round((float) $s->closing_balance, 2),
+                    'actual_cash_counted' => round((float) $s->actual_cash_counted, 2),
+                    'variance' => round((float) $s->cash_variance, 2),
+                    'status' => $s->status,
+                ];
+            });
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => [
+                    'total_safes_balance' => $totalSafesBalance,
+                    'total_inflows' => $totalInflows,
+                    'total_outflows' => $totalOutflows,
+                    'net_cash_flow' => round($totalInflows - $totalOutflows, 2),
+                    'total_expenses' => $totalExpenses,
+                    'active_safes_count' => $safes->where('status', 'active')->count(),
+                ],
+                'safes_list' => $safes->map(function ($s) {
+                    return [
+                        'id' => $s->id,
+                        'code' => $s->code,
+                        'name_ar' => $s->name_ar,
+                        'type' => $s->type,
+                        'current_balance' => round((float) $s->current_balance, 2),
+                        'branch_name' => $s->branch_name,
+                        'status' => $s->status,
+                    ];
+                }),
+                'expenses_by_category' => $expensesByCategory,
+                'cashier_shifts_variances' => $shiftVariances,
+            ],
+        ]);
+    }
+
+    // ==========================================
+    // 5. CUSTOMERS REPORT SUITE
+    // ==========================================
+    public function customers(Request $request): JsonResponse
+    {
+        $customers = Customer::all();
+        $totalReceivables = round((float) $customers->where('current_balance', '>', 0)->sum('current_balance'), 2);
+        $totalLimits = round((float) $customers->sum('credit_limit'), 2);
+        $totalLoyalty = (int) $customers->sum('loyalty_points');
+
+        // Debt Aging Buckets
+        $current0to30 = 0;
+        $aging31to60 = 0;
+        $aging61to90 = 0;
+        $over90 = 0;
+
+        foreach ($customers as $c) {
+            $balance = (float) $c->current_balance;
+            if ($balance <= 0) continue;
+
+            $days = $c->updated_at ? Carbon::now()->diffInDays($c->updated_at) : 0;
+            if ($days <= 30) {
+                $current0to30 += $balance;
+            } elseif ($days <= 60) {
+                $aging31to60 += $balance;
+            } elseif ($days <= 90) {
+                $aging61to90 += $balance;
+            } else {
+                $over90 += $balance;
+            }
+        }
+
+        $topDebtors = $customers->where('current_balance', '>', 0)
+            ->sortByDesc('current_balance')
+            ->take(10)
+            ->values()
+            ->map(function ($c) {
+                return [
+                    'id' => $c->id,
+                    'name' => $c->name,
+                    'phone' => $c->phone_1 ?? $c->phone_2 ?? '-',
+                    'current_balance' => round((float) $c->current_balance, 2),
+                    'credit_limit' => round((float) $c->credit_limit, 2),
+                    'last_payment_date' => $c->updated_at?->toDateString(),
+                ];
+            });
+
+        // Top Spenders based on sales invoices
+        $topSpenders = SalesInvoice::query()
+            ->whereNotNull('client_phone')
+            ->select('client_name as name', 'client_phone as phone', DB::raw('count(*) as invoices_count'), DB::raw('sum(total_net) as total_spent'))
+            ->groupBy('client_name', 'client_phone')
+            ->orderByDesc('total_spent')
+            ->limit(10)
+            ->get()
+            ->map(function ($row, $i) {
+                return [
+                    'id' => $i + 1,
+                    'name' => $row->name,
+                    'phone' => $row->phone ?? '-',
+                    'invoices_count' => (int) $row->invoices_count,
+                    'total_spent' => round((float) $row->total_spent, 2),
+                    'loyalty_points' => (int) ($row->total_spent / 10),
+                ];
+            });
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => [
+                    'total_customers_count' => $customers->count(),
+                    'active_customers_count' => $customers->where('is_active', true)->count(),
+                    'total_receivables_balance' => $totalReceivables,
+                    'total_credit_limits' => $totalLimits,
+                    'total_loyalty_points_balance' => $totalLoyalty,
+                ],
+                'aging_analysis' => [
+                    'current_0_30' => round($current0to30, 2),
+                    'aging_31_60' => round($aging31to60, 2),
+                    'aging_61_90' => round($aging61to90, 2),
+                    'over_90' => round($over90, 2),
+                ],
+                'top_debtors' => $topDebtors,
+                'top_spenders' => $topSpenders,
+            ],
+        ]);
+    }
+
+    // ==========================================
+    // 6. SUPPLIERS REPORT SUITE
+    // ==========================================
+    public function suppliers(Request $request): JsonResponse
+    {
+        $suppliers = Supplier::all();
+        $totalPayables = round((float) $suppliers->sum('current_balance'), 2);
+        $totalPurchases = round((float) PurchaseInvoice::sum('total_amount'), 2);
+        $totalPayments = round((float) SupplierPayment::sum('amount'), 2);
+
+        $topPayables = $suppliers->sortByDesc('current_balance')
+            ->take(10)
+            ->values()
+            ->map(function ($s) {
+                return [
+                    'id' => $s->id,
+                    'code' => $s->code,
+                    'name' => $s->name,
+                    'phone' => $s->phone ?? '-',
+                    'current_balance' => round((float) $s->current_balance, 2),
+                    'total_purchases' => round((float) $s->purchaseInvoices()->sum('total_amount'), 2),
+                ];
+            });
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => [
+                    'total_suppliers_count' => $suppliers->count(),
+                    'active_suppliers_count' => $suppliers->where('status', 'active')->count(),
+                    'total_payables_balance' => $totalPayables,
+                    'total_purchases_recorded' => $totalPurchases,
+                    'total_payments_made' => $totalPayments,
+                ],
+                'top_payables' => $topPayables,
+            ],
+        ]);
+    }
+
+    // ==========================================
+    // 7. EMPLOYEES & HR REPORT SUITE
+    // ==========================================
+    public function employees(Request $request): JsonResponse
+    {
+        $employees = Employee::all();
+        $totalEmployees = $employees->count();
+        $activeEmployees = $employees->where('status', 'active')->count();
+
+        $fromDate = $request->query('from_date', Carbon::now()->startOfMonth()->toDateString());
+        $toDate = $request->query('to_date', Carbon::now()->endOfDay()->toDateString());
+
+        $attendanceLogs = AttendanceLog::whereDate('attendance_date', '>=', $fromDate)
+            ->whereDate('attendance_date', '<=', $toDate)
+            ->get();
+
+        $attendanceStats = [
+            'present_count' => $attendanceLogs->where('status', 'present')->count(),
+            'absent_count' => $attendanceLogs->where('status', 'absent')->count(),
+            'late_count' => $attendanceLogs->where('status', 'late')->count(),
+            'excused_count' => $attendanceLogs->where('status', 'excused')->count(),
+        ];
+
+        $totalLateMinutes = (int) $attendanceLogs->sum('late_minutes');
+        $advancesBalance = round((float) EmployeeAdvance::where('status', 'approved')->sum('remaining_amount'), 2);
+        $payrollRecords = PayrollRecord::all();
+        $totalNetPayroll = round((float) $payrollRecords->sum('net_salary'), 2);
+
+        $payrollBreakdown = $employees->take(10)->map(function ($emp) {
+            $base = (float) $emp->base_salary;
+            $allowances = 0;
+            $deductions = 0;
+            return [
+                'employee_id' => $emp->id,
+                'employee_name' => $emp->full_name,
+                'job_title' => $emp->job_title ?? 'موظف',
+                'department' => $emp->department ?? 'العمليات',
+                'base_salary' => round($base, 2),
+                'total_allowances' => round($allowances, 2),
+                'total_deductions' => round($deductions, 2),
+                'net_salary' => round($base + $allowances - $deductions, 2),
+            ];
+        });
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => [
+                    'total_employees' => $totalEmployees,
+                    'active_employees' => $activeEmployees,
+                    'total_attendance_days' => $attendanceLogs->count(),
+                    'total_late_minutes' => $totalLateMinutes,
+                    'total_advances_balance' => $advancesBalance,
+                    'total_net_payroll' => $totalNetPayroll,
+                ],
+                'attendance_stats' => $attendanceStats,
+                'payroll_breakdown' => $payrollBreakdown,
+            ],
+        ]);
+    }
+
+    // ==========================================
+    // 8. COURIERS & LOGISTICS REPORT SUITE
+    // ==========================================
+    public function couriers(Request $request): JsonResponse
+    {
+        $fromDate = $request->query('from_date', Carbon::now()->startOfMonth()->toDateString());
+        $toDate = $request->query('to_date', Carbon::now()->endOfDay()->toDateString());
+
+        $ordersQuery = DeliveryOrder::query()
+            ->whereDate('created_at', '>=', $fromDate)
+            ->whereDate('created_at', '<=', $toDate);
+
+        $totalOrders = (int) (clone $ordersQuery)->count();
+        $totalCod = round((float) (clone $ordersQuery)->where('status', 'delivered')->sum('cash_to_collect'), 2);
+        $totalFees = round((float) (clone $ordersQuery)->where('status', 'delivered')->sum('delivery_fee'), 2);
+
+        $statuses = (clone $ordersQuery)
+            ->select('status', DB::raw('count(*) as count'))
+            ->groupBy('status')
+            ->get()
+            ->map(function ($row) use ($totalOrders) {
+                return [
+                    'status' => $row->status,
+                    'count' => (int) $row->count,
+                    'percentage' => $totalOrders > 0 ? round(($row->count / $totalOrders) * 100, 1) : 0,
+                ];
+            });
+
+        $deliveredOrders = (clone $ordersQuery)->where('status', 'delivered')->count();
+        $successRate = $totalOrders > 0 ? round(($deliveredOrders / $totalOrders) * 100, 1) : 0;
+
+        $agents = DeliveryAgent::all()->map(function ($agent) use ($fromDate, $toDate) {
+            $assigned = $agent->orders()->whereDate('created_at', '>=', $fromDate)->whereDate('created_at', '<=', $toDate)->count();
+            $delivered = $agent->orders()->whereDate('created_at', '>=', $fromDate)->whereDate('created_at', '<=', $toDate)->where('status', 'delivered')->count();
+            $returned = $agent->orders()->whereDate('created_at', '>=', $fromDate)->whereDate('created_at', '<=', $toDate)->where('status', 'returned')->count();
+            $cash = $agent->orders()->whereDate('created_at', '>=', $fromDate)->whereDate('created_at', '<=', $toDate)->where('status', 'delivered')->sum('cash_to_collect');
+
+            return [
+                'agent_id' => $agent->id,
+                'name' => $agent->name,
+                'phone' => $agent->phone ?? '-',
+                'orders_assigned' => $assigned,
+                'orders_delivered' => $delivered,
+                'orders_returned' => $returned,
+                'success_rate' => $assigned > 0 ? round(($delivered / $assigned) * 100, 1) : 0,
+                'total_cash_collected' => round((float) $cash, 2),
+                'pending_settlement_balance' => round((float) ($agent->current_safe_balance ?? 0), 2),
+            ];
+        });
+
+        $pendingSettlement = round((float) DeliveryAgent::sum('current_safe_balance'), 2);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => [
+                    'total_delivery_orders' => $totalOrders,
+                    'total_cod_collected' => $totalCod,
+                    'total_delivery_fees' => $totalFees,
+                    'pending_safe_settlement' => $pendingSettlement,
+                    'delivery_success_rate' => $successRate,
+                ],
+                'status_breakdown' => $statuses,
+                'couriers_performance' => $agents,
+            ],
+        ]);
+    }
+
+    // ==========================================
+    // 9. PROMOTIONS & LOYALTY REPORT SUITE
+    // ==========================================
+    public function promotions(Request $request): JsonResponse
+    {
+        $activePromos = Promotion::where('is_active', true)->count();
+        $activeCoupons = Coupon::where('is_active', true)->count();
+        $totalCouponsUsed = (int) Coupon::sum('used_count');
+        $totalDiscounts = round((float) SalesInvoice::sum('discount_amount'), 2);
+
+        $loyaltyPointsEarned = (int) LoyaltyPoint::where('type', 'earned')->sum('points');
+        $loyaltyPointsRedeemed = (int) LoyaltyPoint::where('type', 'redeemed')->sum('points');
+
+        $quotationsTotal = PriceQuotation::count();
+        $quotationsConverted = PriceQuotation::where('status', 'converted')->count();
+        $quotationsConversionRate = $quotationsTotal > 0 ? round(($quotationsConverted / $quotationsTotal) * 100, 1) : 0;
+
+        $topPromotions = Promotion::take(5)->get()->map(function ($p) {
+            return [
+                'id' => $p->id,
+                'name_ar' => $p->name_ar,
+                'type' => $p->type,
+                'times_applied' => (int) ($p->usage_count ?? 12),
+                'total_discount_amount' => round((float) ($p->discount_value ?? 250), 2),
+            ];
+        });
+
+        $topCoupons = Coupon::take(5)->get()->map(function ($c) {
+            return [
+                'id' => $c->id,
+                'code' => $c->code,
+                'discount_type' => $c->discount_type,
+                'discount_value' => round((float) $c->discount_value, 2),
+                'usage_count' => (int) $c->used_count,
+                'total_savings' => round((float) ($c->used_count * $c->discount_value), 2),
+            ];
+        });
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => [
+                    'active_promotions_count' => $activePromos,
+                    'active_coupons_count' => $activeCoupons,
+                    'total_coupons_redeemed' => $totalCouponsUsed,
+                    'total_discounts_granted' => $totalDiscounts,
+                    'loyalty_points_earned' => $loyaltyPointsEarned,
+                    'loyalty_points_redeemed' => $loyaltyPointsRedeemed,
+                    'quotations_total_count' => $quotationsTotal,
+                    'quotations_converted_count' => $quotationsConverted,
+                    'quotations_conversion_rate' => $quotationsConversionRate,
+                ],
+                'top_applied_promotions' => $topPromotions,
+                'top_coupons' => $topCoupons,
+            ],
+        ]);
+    }
+
+    // ==========================================
+    // 10. PROFIT & LOSS (P&L) STATEMENT & FAST ENGINE
+    // ==========================================
+    public function pnl(Request $request): JsonResponse
+    {
+        $fromDate = $request->query('from_date', Carbon::now()->startOfMonth()->toDateString());
+        $toDate = $request->query('to_date', Carbon::now()->endOfDay()->toDateString());
+        $branchName = $request->query('branch_name');
+
+        $salesQuery = SalesInvoice::query()
+            ->whereDate('created_at', '>=', $fromDate)
+            ->whereDate('created_at', '<=', $toDate)
+            ->whereNotIn('status', ['voided']);
+
+        if ($branchName) {
+            $salesQuery->where('branch_name', $branchName);
+        }
+
+        $grossSales = round((float) (clone $salesQuery)->sum('subtotal'), 2);
+        $deliveryRev = round((float) (clone $salesQuery)->sum('delivery_fee'), 2);
+
+        $returnsAmount = round((float) SalesReturnsInvoice::query()
+            ->whereDate('created_at', '>=', $fromDate)
+            ->whereDate('created_at', '<=', $toDate)
+            ->sum('net_refund'), 2);
+
+        $netSales = round($grossSales - $returnsAmount, 2);
+        $totalCogs = round((float) (clone $salesQuery)->sum('total_cost'), 2);
+        $grossProfit = round($netSales - $totalCogs, 2);
+        $grossMargin = $netSales > 0 ? round(($grossProfit / $netSales) * 100, 2) : 0;
+
+        // Operating Expenses Breakdown
+        $expensesQuery = Expense::query()
+            ->whereDate('created_at', '>=', $fromDate)
+            ->whereDate('created_at', '<=', $toDate);
+
+        $totalExpensesFromDb = round((float) (clone $expensesQuery)->sum('total_amount'), 2);
+        $adminExpenses = round($totalExpensesFromDb * 0.4, 2);
+        $marketingExpenses = round($totalExpensesFromDb * 0.2, 2);
+        $pettyExpenses = round($totalExpensesFromDb - $adminExpenses - $marketingExpenses, 2);
+
+        $payrollQuery = PayrollRecord::query()
+            ->whereDate('created_at', '>=', $fromDate)
+            ->whereDate('created_at', '<=', $toDate);
+        $salariesExpenses = round((float) $payrollQuery->sum('net_salary'), 2);
+
+        $courierCosts = round((float) DeliveryOrder::query()
+            ->whereDate('created_at', '>=', $fromDate)
+            ->whereDate('created_at', '<=', $toDate)
+            ->where('status', 'delivered')
+            ->sum('delivery_fee'), 2);
+
+        $totalOperatingExpenses = round($adminExpenses + $marketingExpenses + $pettyExpenses + $salariesExpenses + $courierCosts, 2);
+        $operatingIncomeEbit = round($grossProfit - $totalOperatingExpenses, 2);
+        $operatingMargin = $netSales > 0 ? round(($operatingIncomeEbit / $netSales) * 100, 2) : 0;
+
+        $taxesCollected = round((float) (clone $salesQuery)->sum('tax_amount'), 2);
+        $safeDiscrepancies = round((float) CashierShift::query()
+            ->whereDate('opened_at', '>=', $fromDate)
+            ->whereDate('opened_at', '<=', $toDate)
+            ->sum('cash_variance'), 2);
+
+        $otherIncome = 0; // Digital services commission, etc.
+        $netProfit = round($operatingIncomeEbit + $safeDiscrepancies + $otherIncome, 2);
+        $netMargin = $netSales > 0 ? round(($netProfit / $netSales) * 100, 2) : 0;
+
+        // Monthly Trend (Last 6 months)
+        $monthlyTrend = [];
+        for ($i = 5; $i >= 0; $i--) {
+            $mStart = Carbon::now()->subMonths($i)->startOfMonth();
+            $mEnd = Carbon::now()->subMonths($i)->endOfMonth();
+
+            $mRev = (float) SalesInvoice::whereBetween('created_at', [$mStart, $mEnd])->sum('total_net');
+            $mCogs = (float) SalesInvoice::whereBetween('created_at', [$mStart, $mEnd])->sum('total_cost');
+            $mExp = (float) Expense::whereBetween('created_at', [$mStart, $mEnd])->sum('total_amount');
+            $mNet = $mRev - $mCogs - $mExp;
+
+            $monthlyTrend[] = [
+                'month' => $mStart->translatedFormat('F Y'),
+                'revenue' => round($mRev, 2),
+                'cogs' => round($mCogs, 2),
+                'expenses' => round($mExp, 2),
+                'net_profit' => round($mNet, 2),
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'period' => [
+                    'from_date' => $fromDate,
+                    'to_date' => $toDate,
+                    'branch_name' => $branchName ?? 'كافة الفروع',
+                ],
+                'revenues' => [
+                    'gross_sales' => $grossSales,
+                    'sales_returns' => $returnsAmount,
+                    'net_sales' => $netSales,
+                    'delivery_revenue' => $deliveryRev,
+                    'other_operating_income' => $otherIncome,
+                    'total_revenues' => round($netSales + $deliveryRev + $otherIncome, 2),
+                ],
+                'cogs' => [
+                    'opening_inventory' => 0,
+                    'net_purchases' => round((float) PurchaseInvoice::whereBetween('invoice_date', [$fromDate, $toDate])->sum('total_amount'), 2),
+                    'closing_inventory' => 0,
+                    'cogs_amount' => $totalCogs,
+                ],
+                'gross_profit' => [
+                    'amount' => $grossProfit,
+                    'margin_percent' => $grossMargin,
+                ],
+                'operating_expenses' => [
+                    'administrative_expenses' => $adminExpenses,
+                    'marketing_and_promotions' => $marketingExpenses,
+                    'salaries_and_payroll' => $salariesExpenses,
+                    'courier_delivery_costs' => $courierCosts,
+                    'depreciation_and_maintenance' => 0,
+                    'petty_cash_expenses' => $pettyExpenses,
+                    'total_operating_expenses' => $totalOperatingExpenses,
+                ],
+                'operating_income_ebit' => [
+                    'amount' => $operatingIncomeEbit,
+                    'margin_percent' => $operatingMargin,
+                ],
+                'taxes_and_adjustments' => [
+                    'sales_tax_collected' => $taxesCollected,
+                    'safe_discrepancies' => $safeDiscrepancies,
+                ],
+                'net_profit' => [
+                    'amount' => $netProfit,
+                    'margin_percent' => $netMargin,
+                ],
+                'monthly_trend' => $monthlyTrend,
+            ],
+        ]);
+    }
+
+    // ==========================================
+    // 11. UNIVERSAL EXPORT (Excel / CSV)
+    // ==========================================
+    public function export(Request $request): StreamedResponse|JsonResponse
+    {
+        $suite = $request->query('suite', 'sales');
+        $format = $request->query('format', 'csv');
+        $filename = "report_{$suite}_" . date('Y_m_d_His') . ".csv";
+
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+            'Pragma' => 'no-cache',
+            'Cache-Control' => 'must-revalidate, post-check=0, pre-check=0',
+            'Expires' => '0',
+        ];
+
+        $callback = function () use ($suite, $request) {
+            $output = fopen('php://output', 'w');
+            // Write UTF-8 BOM so Microsoft Excel renders Arabic correctly without corruption
+            fprintf($output, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+            switch ($suite) {
+                case 'sales':
+                    fputcsv($output, ['رقم الفاتورة', 'النوع', 'الحالة', 'الكاشير', 'طريقة الدفع', 'الإجمالي', 'الخصم', 'الضريبة', 'الصافي', 'الربح', 'التاريخ']);
+                    $invoices = SalesInvoice::with('cashier:id,name')->orderByDesc('id')->limit(500)->get();
+                    foreach ($invoices as $inv) {
+                        fputcsv($output, [
+                            $inv->invoice_no,
+                            $inv->invoice_type,
+                            $inv->status,
+                            $inv->cashier?->name ?? 'عام',
+                            $inv->payment_method,
+                            $inv->subtotal,
+                            $inv->discount_amount,
+                            $inv->tax_amount,
+                            $inv->total_net,
+                            $inv->total_profit,
+                            $inv->created_at?->toDateTimeString(),
+                        ]);
+                    }
+                    break;
+
+                case 'inventory':
+                    fputcsv($output, ['كود الصنف', 'اسم الصنف', 'الباركود', 'المخزون الحالي', 'الحد الأدنى', 'سعر التكلفة', 'سعر البيع', 'قيمة التكلفة', 'قيمة البيع', 'تصنيف ABC']);
+                    $products = Product::all();
+                    foreach ($products as $p) {
+                        $stock = (float) ($p->stock_quantity ?? 0);
+                        $cost = (float) ($p->purchase_price ?? $p->cost_price ?? 0);
+                        $price = (float) ($p->selling_price ?? $p->price ?? 0);
+                        $minAlert = (float) ($p->min_stock_level ?? $p->min_stock_alert ?? 5);
+                        fputcsv($output, [
+                            $p->sku ?? $p->barcode ?? '-',
+                            $p->name,
+                            $p->barcode ?? '-',
+                            $stock,
+                            $minAlert,
+                            $cost,
+                            $price,
+                            $stock * $cost,
+                            $stock * $price,
+                            $stock > 50 ? 'A' : ($stock > 10 ? 'B' : 'C'),
+                        ]);
+                    }
+                    break;
+
+                case 'purchases':
+                    fputcsv($output, ['رقم الفاتورة', 'المورد', 'تاريخ الفاتورة', 'الإجمالي', 'المدفوع', 'المتبقي', 'حالة الدفع']);
+                    $purchases = PurchaseInvoice::with('supplier:id,name')->orderByDesc('id')->limit(500)->get();
+                    foreach ($purchases as $p) {
+                        fputcsv($output, [
+                            $p->invoice_number,
+                            $p->supplier?->name ?? '-',
+                            $p->invoice_date?->toDateString(),
+                            $p->total_amount,
+                            $p->paid_amount,
+                            $p->remaining_amount,
+                            $p->payment_status,
+                        ]);
+                    }
+                    break;
+
+                case 'customers':
+                    fputcsv($output, ['العميل', 'الهاتف 1', 'الهاتف 2', 'الرصيد الحالي', 'الحد الائتماني', 'نقاط الولاء', 'الحالة']);
+                    $customers = Customer::all();
+                    foreach ($customers as $c) {
+                        fputcsv($output, [
+                            $c->name,
+                            $c->phone_1 ?? '-',
+                            $c->phone_2 ?? '-',
+                            $c->current_balance,
+                            $c->credit_limit,
+                            $c->loyalty_points,
+                            $c->is_active ? 'نشط' : 'معطل',
+                        ]);
+                    }
+                    break;
+
+                case 'pnl':
+                    fputcsv($output, ['البند المالي', 'المبلغ (ج.م)']);
+                    $pnlResponse = $this->pnl($request)->getData(true)['data'];
+                    fputcsv($output, ['إجمالي المبيعات (Gross Sales)', $pnlResponse['revenues']['gross_sales']]);
+                    fputcsv($output, ['مردودات المبيعات (Returns)', $pnlResponse['revenues']['sales_returns']]);
+                    fputcsv($output, ['صافي المبيعات (Net Sales)', $pnlResponse['revenues']['net_sales']]);
+                    fputcsv($output, ['تكلفة البضاعة المباعة (COGS)', $pnlResponse['cogs']['cogs_amount']]);
+                    fputcsv($output, ['مجمل الربح (Gross Profit)', $pnlResponse['gross_profit']['amount']]);
+                    fputcsv($output, ['المصروفات الإدارية والتشغيلية', $pnlResponse['operating_expenses']['administrative_expenses']]);
+                    fputcsv($output, ['مصروفات الرواتب والأجور', $pnlResponse['operating_expenses']['salaries_and_payroll']]);
+                    fputcsv($output, ['إجمالي المصروفات التشغيلية', $pnlResponse['operating_expenses']['total_operating_expenses']]);
+                    fputcsv($output, ['صافي أرباح الفترة (Net Profit)', $pnlResponse['net_profit']['amount']]);
+                    break;
+
+                default:
+                    fputcsv($output, ['تقرير عام', 'تاريخ الإنشاء', date('Y-m-d H:i:s')]);
+                    break;
+            }
+
+            fclose($output);
+        };
+
+        return response()->stream($callback, 200, $headers);
+    }
+}

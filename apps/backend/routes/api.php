@@ -452,3 +452,19 @@ Route::prefix('whatsapp')->group(function () {
     Route::get('logs', [\App\Http\Controllers\Api\WhatsAppController::class, 'listLogs']);
     Route::get('stats', [\App\Http\Controllers\Api\WhatsAppController::class, 'stats']);
 });
+
+// Ticket 18: Comprehensive Reports & Analytics Engine
+Route::prefix('reports')->group(function () {
+    Route::get('sales', [\App\Http\Controllers\Api\ReportEngineController::class, 'sales']);
+    Route::get('purchases', [\App\Http\Controllers\Api\ReportEngineController::class, 'purchases']);
+    Route::get('inventory', [\App\Http\Controllers\Api\ReportEngineController::class, 'inventory']);
+    Route::get('treasury', [\App\Http\Controllers\Api\ReportEngineController::class, 'treasury']);
+    Route::get('customers', [\App\Http\Controllers\Api\ReportEngineController::class, 'customers']);
+    Route::get('suppliers', [\App\Http\Controllers\Api\ReportEngineController::class, 'suppliers']);
+    Route::get('employees', [\App\Http\Controllers\Api\ReportEngineController::class, 'employees']);
+    Route::get('couriers', [\App\Http\Controllers\Api\ReportEngineController::class, 'couriers']);
+    Route::get('promotions', [\App\Http\Controllers\Api\ReportEngineController::class, 'promotions']);
+    Route::get('pnl', [\App\Http\Controllers\Api\ReportEngineController::class, 'pnl']);
+    Route::get('export', [\App\Http\Controllers\Api\ReportEngineController::class, 'export']);
+});
+

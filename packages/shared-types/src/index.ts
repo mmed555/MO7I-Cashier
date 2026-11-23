@@ -17,3 +17,4 @@ export * from './warranty';
 export * from './kds';
 export * from './digital-services';
 export * from './whatsapp';
+export * from './reports';
