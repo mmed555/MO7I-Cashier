@@ -126,6 +126,46 @@ Route::prefix('accounting')->group(function () {
     Route::post('fiscal-years/lock', [\App\Http\Controllers\Api\AccountingController::class, 'lockFiscalPeriod']);
 });
 
+// Module 08 - Multi-Warehouse Management & Inventory Control APIs
+Route::prefix('inventory')->group(function () {
+    // Warehouses
+    Route::get('warehouses', [\App\Http\Controllers\Api\WarehouseController::class, 'index']);
+    Route::post('warehouses', [\App\Http\Controllers\Api\WarehouseController::class, 'store']);
+    Route::get('warehouses/{id}', [\App\Http\Controllers\Api\WarehouseController::class, 'show']);
+    Route::put('warehouses/{id}', [\App\Http\Controllers\Api\WarehouseController::class, 'update']);
+    Route::delete('warehouses/{id}', [\App\Http\Controllers\Api\WarehouseController::class, 'destroy']);
+    Route::get('warehouses/{id}/stock', [\App\Http\Controllers\Api\WarehouseController::class, 'stock']);
+    Route::get('warehouses/{id}/transactions', [\App\Http\Controllers\Api\WarehouseController::class, 'transactions']);
+
+    // Stock Balances & Ledger Transactions
+    Route::get('stock', [\App\Http\Controllers\Api\WarehouseController::class, 'allStock']);
+    Route::get('transactions', [\App\Http\Controllers\Api\WarehouseController::class, 'allTransactions']);
+    Route::post('adjust', [\App\Http\Controllers\Api\WarehouseController::class, 'adjustStock']);
+    Route::get('alerts/low-stock', [\App\Http\Controllers\Api\WarehouseController::class, 'shortageAlerts']);
+
+    // Inter-Warehouse Transfers
+    Route::get('transfers', [\App\Http\Controllers\Api\StockTransferController::class, 'index']);
+    Route::post('transfers', [\App\Http\Controllers\Api\StockTransferController::class, 'store']);
+    Route::get('transfers/{id}', [\App\Http\Controllers\Api\StockTransferController::class, 'show']);
+    Route::post('transfers/{id}/approve', [\App\Http\Controllers\Api\StockTransferController::class, 'approve']);
+    Route::post('transfers/{id}/receive', [\App\Http\Controllers\Api\StockTransferController::class, 'receive']);
+    Route::post('transfers/{id}/reject', [\App\Http\Controllers\Api\StockTransferController::class, 'reject']);
+
+    // Physical Stock Audits
+    Route::get('audits', [\App\Http\Controllers\Api\StockAuditController::class, 'index']);
+    Route::post('audits', [\App\Http\Controllers\Api\StockAuditController::class, 'store']);
+    Route::get('audits/{id}', [\App\Http\Controllers\Api\StockAuditController::class, 'show']);
+    Route::post('audits/{id}/items', [\App\Http\Controllers\Api\StockAuditController::class, 'updateItems']);
+    Route::post('audits/{id}/complete', [\App\Http\Controllers\Api\StockAuditController::class, 'complete']);
+
+    // Damaged & Expired Goods (Waste)
+    Route::get('waste/stats', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'stats']);
+    Route::get('waste', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'index']);
+    Route::post('waste', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'store']);
+    Route::get('waste/{id}', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'show']);
+    Route::put('waste/{id}/status', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'updateStatus']);
+});
+
 // Ticket 12: Promotions, Discounts, Quotations & Customer Loyalty APIs
 Route::prefix('promotions')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\PromotionController::class, 'index']);
