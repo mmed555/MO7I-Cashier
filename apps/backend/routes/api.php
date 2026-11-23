@@ -28,6 +28,10 @@ Route::middleware('auth:sanctum')->group(function () {
 // Offline Sync APIs
 Route::post('sync/batch', [\App\Http\Controllers\Api\SyncController::class, 'batch']);
 
+// Billing & Subscription Webhooks
+Route::post('webhooks/stripe', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handleStripe']);
+Route::post('webhooks/paymob', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handlePaymob']);
+
 // Tenant Management APIs
 Route::apiResource('tenants', \App\Http\Controllers\TenantController::class);
 

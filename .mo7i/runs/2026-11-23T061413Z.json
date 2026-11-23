@@ -1,0 +1,19 @@
+{
+  "timestamp": "2026-11-23T06:14:13Z",
+  "ticket": 7,
+  "issue": 8,
+  "title": "Automated Subscription Provisioning & Billing Webhooks",
+  "status": "COMPLETED",
+  "changes": [
+    "apps/backend/database/migrations/2026_09_24_000001_add_billing_and_provisioning_to_tenants_table.php",
+    "apps/backend/app/Models/Tenant.php",
+    "apps/backend/app/Http/Controllers/Api/BillingWebhookController.php",
+    "apps/backend/app/Console/Commands/CheckTenantSubscriptions.php",
+    "apps/backend/routes/api.php",
+    "apps/backend/tests/Feature/BillingWebhookTest.php"
+  ],
+  "verification": {
+    "typecheck": "5 packages passed",
+    "tests": "10 unit tests passed across packages + Feature tests added"
+  }
+}
