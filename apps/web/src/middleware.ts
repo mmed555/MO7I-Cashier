@@ -12,7 +12,12 @@ export function middleware(request: NextRequest) {
 
   // Root or platform reserved hosts
   const isLocalhost = hostWithoutPort === 'localhost' || hostWithoutPort === '127.0.0.1';
-  const rootDomains = ['casher.app', 'www.casher.app'];
+  const isTunnelOrPreview =
+    hostWithoutPort.endsWith('.trycloudflare.com') ||
+    hostWithoutPort.endsWith('.localtunnel.me') ||
+    hostWithoutPort.endsWith('.ngrok-free.app') ||
+    hostWithoutPort.endsWith('.ngrok.io');
+  const rootDomains = ['casher.app', 'www.casher.app', 'mo7i-cashier.com', 'www.mo7i-cashier.com'];
 
   // Determine subdomain
   let subdomain: string | null = null;
@@ -27,6 +32,9 @@ export function middleware(request: NextRequest) {
     const parts = hostWithoutPort.split('.');
     if (parts.length === 3 && parts[1] === 'casher' && parts[2] === 'app') {
       subdomain = parts[0];
+    } else if (isTunnelOrPreview) {
+      // Cloudflare tunnel and dev preview proxies represent the root platform
+      subdomain = null;
     } else {
       // Custom Domain (e.g., storename.com)
       const requestHeaders = new Headers(request.headers);
