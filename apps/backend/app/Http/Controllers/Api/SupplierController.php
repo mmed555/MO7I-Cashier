@@ -183,50 +183,46 @@ class SupplierController extends Controller
     {
         $supplier = Supplier::findOrFail($id);
 
-        $entries = collect();
+        $rawEntries = collect();
 
         // Opening balance
         $opening = (float) $supplier->opening_balance;
-        $runningBalance = ($supplier->balance_type === 'debit') ? -$opening : $opening;
+        $isCredit = ($supplier->balance_type === 'credit');
 
-        $entries->push([
+        $rawEntries->push([
             'date' => $supplier->created_at ? $supplier->created_at->format('Y-m-d') : date('Y-m-d'),
             'type' => 'opening_balance',
             'document_number' => 'OB-' . $supplier->code,
-            'description' => 'رصيد افتتاحي ' . ($supplier->balance_type === 'credit' ? '(دائن - مستحق للمورد)' : '(مدين - دفعة مقدمة)'),
-            'credit' => $supplier->balance_type === 'credit' ? $opening : 0.00,
-            'debit' => $supplier->balance_type === 'debit' ? $opening : 0.00,
-            'balance' => round($runningBalance, 2),
+            'description' => 'رصيد افتتاحي ' . ($isCredit ? '(دائن - مستحق للمورد)' : '(مدين - دفعة مقدمة)'),
+            'credit' => $isCredit ? $opening : 0.00,
+            'debit' => !$isCredit ? $opening : 0.00,
+            'reference_id' => $supplier->id,
         ]);
 
-        // Purchase Invoices (Increases payable / credit balance by remaining unpaid amount, or total amount with payment entry)
+        // Purchase Invoices (Increases payable / credit balance by total amount, and records immediate payments)
         $invoices = $supplier->purchaseInvoices()->oldest('invoice_date')->get();
         foreach ($invoices as $inv) {
             $total = (float) $inv->total_amount;
-            $runningBalance += $total;
-            $entries->push([
+            $rawEntries->push([
                 'date' => $inv->invoice_date->format('Y-m-d'),
                 'type' => 'purchase_invoice',
                 'document_number' => $inv->invoice_number,
                 'description' => "فاتورة شراء بضاعة رقم {$inv->invoice_number}",
                 'credit' => $total, // دائن (زيادة المديونية)
                 'debit' => 0.00,
-                'balance' => round($runningBalance, 2),
                 'reference_id' => $inv->id,
             ]);
 
             // If invoice had paid amount
             $paid = (float) $inv->paid_amount;
             if ($paid > 0) {
-                $runningBalance -= $paid;
-                $entries->push([
+                $rawEntries->push([
                     'date' => $inv->invoice_date->format('Y-m-d'),
                     'type' => 'invoice_payment',
                     'document_number' => 'PAY-' . $inv->invoice_number,
                     'description' => "دفعة مسددة فورية مع فاتورة شراء {$inv->invoice_number}",
                     'credit' => 0.00,
                     'debit' => $paid, // مدين (سداد ونقص المديونية)
-                    'balance' => round($runningBalance, 2),
                     'reference_id' => $inv->id,
                 ]);
             }
@@ -236,16 +232,14 @@ class SupplierController extends Controller
         $payments = $supplier->payments()->with('safe:id,name_ar')->oldest('payment_date')->get();
         foreach ($payments as $pay) {
             $amount = (float) $pay->amount;
-            $runningBalance -= $amount;
             $safeName = $pay->safe?->name ?? 'الخزينة';
-            $entries->push([
+            $rawEntries->push([
                 'date' => $pay->payment_date->format('Y-m-d'),
                 'type' => 'supplier_payment',
                 'document_number' => $pay->payment_number,
                 'description' => "سند صرف دفعة للمورد من [{$safeName}] - سند رقم {$pay->payment_number}",
                 'credit' => 0.00,
                 'debit' => $amount, // مدين (إنقاص المديونية)
-                'balance' => round($runningBalance, 2),
                 'reference_id' => $pay->id,
             ]);
         }
@@ -255,25 +249,32 @@ class SupplierController extends Controller
         foreach ($returns as $ret) {
             if ($ret->refund_method === 'credit_balance') {
                 $amount = (float) $ret->total_amount;
-                $runningBalance -= $amount;
-                $entries->push([
+                $rawEntries->push([
                     'date' => $ret->return_date->format('Y-m-d'),
                     'type' => 'purchase_return',
                     'document_number' => $ret->return_number,
                     'description' => "مرتجع بضاعة لمورد رقم {$ret->return_number} (إضافة لرصيد الحساب)",
                     'credit' => 0.00,
                     'debit' => $amount, // مدين (إنقاص المديونية)
-                    'balance' => round($runningBalance, 2),
                     'reference_id' => $ret->id,
                 ]);
             }
         }
 
+        // Sort chronologically ascending and compute sequential running balance
+        $sortedEntries = $rawEntries->sortBy('date')->values();
+        $runningBalance = 0.0;
+        $finalEntries = $sortedEntries->map(function ($entry) use (&$runningBalance) {
+            $runningBalance += ((float) $entry['credit'] - (float) $entry['debit']);
+            $entry['balance'] = round($runningBalance, 2);
+            return $entry;
+        });
+
         return response()->json([
             'status' => 'success',
             'data' => [
                 'supplier' => $supplier,
-                'entries' => $entries->sortBy('date')->values(),
+                'entries' => $finalEntries,
                 'closing_balance' => round($runningBalance, 2),
             ],
         ]);

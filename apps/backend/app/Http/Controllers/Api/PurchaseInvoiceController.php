@@ -235,6 +235,27 @@ class PurchaseInvoiceController extends Controller
                 $paymentStatus = 'credit';
             }
 
+            // Validate safe and check balance if payment was made
+            $safe = null;
+            if ($paidAmount > 0) {
+                if (empty($validated['safe_id'])) {
+                    return response()->json([
+                        'status' => 'error',
+                        'code' => 'SAFE_REQUIRED_FOR_PAYMENT',
+                        'message' => 'يجب تحديد الخزينة التي تم السداد منها عند تسجيل دفعة مسددة.',
+                    ], 422);
+                }
+
+                $safe = Safe::findOrFail($validated['safe_id']);
+                if (!$safe->allow_overdraft && (float) $safe->current_balance < $paidAmount) {
+                    return response()->json([
+                        'status' => 'error',
+                        'code' => 'INSUFFICIENT_SAFE_BALANCE',
+                        'message' => "رصيد الخزينة [{$safe->name}] غير كافٍ لسداد الدفعة (الرصيد: {$safe->current_balance}، المطلوب: {$paidAmount}).",
+                    ], 422);
+                }
+            }
+
             // Generate invoice number if not provided
             $invoiceNumber = $validated['invoice_number'] ?? null;
             if (empty($invoiceNumber)) {

@@ -126,24 +126,29 @@ class PurchaseReturnController extends Controller
             $supplier = Supplier::findOrFail($validated['supplier_id']);
             $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
 
-            // Verify warehouse stock availability for all items before any changes
+            // Verify warehouse stock availability for all items before any changes (aggregating duplicate product lines)
+            $requiredQuantities = [];
             foreach ($validated['items'] as $item) {
                 $qty = (float) $item['quantity'];
                 $factor = (float) ($item['unit_factor'] ?? 1.0000);
                 $baseQty = round($qty * $factor, 2);
+                $pid = (int) $item['product_id'];
+                $requiredQuantities[$pid] = round(($requiredQuantities[$pid] ?? 0.0) + $baseQty, 2);
+            }
 
+            foreach ($requiredQuantities as $productId => $totalRequiredQty) {
                 $stock = WarehouseInventory::where('warehouse_id', $warehouse->id)
-                    ->where('product_id', $item['product_id'])
+                    ->where('product_id', $productId)
                     ->first();
 
                 $availableStock = (float) ($stock?->quantity ?? 0);
-                if ($availableStock < $baseQty) {
-                    $prod = Product::find($item['product_id']);
-                    $prodName = $prod ? $prod->name : "ID: {$item['product_id']}";
+                if ($availableStock < $totalRequiredQty) {
+                    $prod = Product::find($productId);
+                    $prodName = $prod ? $prod->name : "ID: {$productId}";
                     return response()->json([
                         'status' => 'error',
                         'code' => 'INSUFFICIENT_WAREHOUSE_STOCK',
-                        'message' => "الرصيد المتوفر في المخزن للصنف [{$prodName}] هو {$availableStock}، وهو غير كافٍ لإرجاع كمية {$baseQty}.",
+                        'message' => "الرصيد المتوفر في المخزن للصنف [{$prodName}] هو {$availableStock}، وهو غير كافٍ لإرجاع إجمالي كمية {$totalRequiredQty}.",
                     ], 422);
                 }
             }
