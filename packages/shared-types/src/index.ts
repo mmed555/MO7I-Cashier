@@ -15,3 +15,4 @@ export * from './purchasing';
 export * from './maintenance';
 export * from './warranty';
 export * from './kds';
+export * from './digital-services';

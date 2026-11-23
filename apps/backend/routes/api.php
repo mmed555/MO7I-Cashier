@@ -400,3 +400,24 @@ Route::prefix('kds')->group(function () {
     Route::post('orders/{id}/recall', [\App\Http\Controllers\Api\KdsController::class, 'recall']);
     Route::put('items/{itemId}/status', [\App\Http\Controllers\Api\KdsController::class, 'updateItemStatus']);
 });
+
+// Ticket 15: Digital Services, Airtime & Utility Bills APIs
+Route::prefix('digital-wallets')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\DigitalWalletController::class, 'index']);
+    Route::get('/stats', [\App\Http\Controllers\Api\DigitalWalletController::class, 'stats']);
+    Route::post('/', [\App\Http\Controllers\Api\DigitalWalletController::class, 'store']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\DigitalWalletController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\DigitalWalletController::class, 'update']);
+    Route::delete('/{id}', [\App\Http\Controllers\Api\DigitalWalletController::class, 'destroy']);
+    Route::post('/{id}/topup', [\App\Http\Controllers\Api\DigitalWalletController::class, 'topUp']);
+});
+
+Route::prefix('digital-services')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\DigitalServiceController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\DigitalServiceController::class, 'store']);
+    Route::get('/transactions', [\App\Http\Controllers\Api\DigitalServiceController::class, 'listTransactions']);
+    Route::post('/transactions/execute', [\App\Http\Controllers\Api\DigitalServiceController::class, 'executeTransaction']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\DigitalServiceController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\DigitalServiceController::class, 'update']);
+    Route::delete('/{id}', [\App\Http\Controllers\Api\DigitalServiceController::class, 'destroy']);
+});
