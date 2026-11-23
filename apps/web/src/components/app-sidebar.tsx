@@ -50,6 +50,7 @@ import {
   MessageSquare,
   QrCode,
   Send,
+  DollarSign,
 } from "lucide-react";
 
 import {
@@ -298,9 +299,18 @@ const NAVIGATION_ITEMS: NavSection[] = [
         ],
       },
       {
-        title: "التقارير المالية والأرباح",
+        title: "التقارير والتحليلات الشاملة",
         url: "/admin/reports",
         icon: BarChart3,
+        items: [
+          { title: "قائمة الأرباح والخسائر (P&L)", url: "/admin/reports/pnl", icon: DollarSign },
+          { title: "تقرير المبيعات والكاشيرية", url: "/admin/reports/sales", icon: ShoppingCart },
+          { title: "تقرير المشتريات والموردين", url: "/admin/reports/purchases", icon: FileText },
+          { title: "المخزون وسرعة دوران ABC", url: "/admin/reports/inventory", icon: Package },
+          { title: "حركات الخزائن والسيولة", url: "/admin/reports/treasury", icon: Wallet },
+          { title: "أعمار ديون العملاء", url: "/admin/reports/customers", icon: Users },
+          { title: "أداء التوصيل والمناديب", url: "/admin/reports/couriers", icon: Truck },
+        ],
       },
       {
         title: "الأدوار ومصفوفة الصلاحيات",
