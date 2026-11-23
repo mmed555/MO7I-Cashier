@@ -3,3 +3,7 @@ export * from './product';
 export * from './invoice';
 export * from './user';
 export * from './sync';
+export * from './promotion';
+export * from './coupon';
+export * from './loyalty';
+export * from './quotation';

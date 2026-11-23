@@ -36,7 +36,10 @@ import {
   Coins,
   ShieldAlert,
   ArrowDownToLine,
-  Lock
+  Lock,
+  Ticket,
+  Award,
+  Tag
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -80,7 +83,22 @@ export default function PosPage() {
   const [customerName, setCustomerName] = useState("عميل نقدي");
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [invoiceType, setInvoiceType] = useState<"retail" | "wholesale" | "delivery">("retail");
-  const [totalDiscount, setTotalDiscount] = useState(0);
+  // Customer & Loyalty State (Ticket 12)
+  const [customersList, setCustomersList] = useState<any[]>([]);
+  const [customerLoyalty, setCustomerLoyalty] = useState<{ points: number; discountValue: number } | null>(null);
+  const [redeemedPoints, setRedeemedPoints] = useState<number>(0);
+  const [loyaltyDiscount, setLoyaltyDiscount] = useState<number>(0);
+
+  // Coupon State (Ticket 12)
+  const [couponCodeInput, setCouponCodeInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<any | null>(null);
+  const [couponDiscount, setCouponDiscount] = useState<number>(0);
+  const [couponValidating, setCouponValidating] = useState(false);
+  const [couponError, setCouponError] = useState("");
+
+  // Auto Promotion Evaluation State (Ticket 12)
+  const [appliedPromotions, setAppliedPromotions] = useState<any[]>([]);
+  const [promoDiscount, setPromoDiscount] = useState<number>(0);
 
   // Active Shift
   const [currentShift, setCurrentShift] = useState<any | null>(null);
@@ -196,17 +214,84 @@ export default function PosPage() {
     } catch (err) {}
   };
 
+  // Fetch Customers List for POS
+  const fetchCustomersList = async () => {
+    try {
+      const res = await fetch("http://127.0.0.1:8001/api/customers?per_page=100");
+      const data = await res.json();
+      if (data.status === "success") {
+        setCustomersList(data.data.data || []);
+      }
+    } catch (e) {}
+  };
+
   useEffect(() => {
     fetchProducts();
     fetchShift();
     fetchHeldInvoices();
     fetchDrawerStatus();
+    fetchCustomersList();
     barcodeInputRef.current?.focus();
 
     // Auto-poll drawer status every 30 seconds
     const interval = setInterval(fetchDrawerStatus, 30000);
     return () => clearInterval(interval);
   }, []);
+
+  // Fetch customer loyalty balance whenever selected customer changes
+  useEffect(() => {
+    if (!customerId) {
+      setCustomerLoyalty(null);
+      setRedeemedPoints(0);
+      setLoyaltyDiscount(0);
+      return;
+    }
+    fetch(`http://127.0.0.1:8001/api/loyalty/balance/${customerId}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success) {
+          setCustomerLoyalty({
+            points: data.loyalty_points,
+            discountValue: data.discount_value,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [customerId]);
+
+  // Evaluate active promotional rules whenever cart changes
+  useEffect(() => {
+    if (cart.length === 0) {
+      setAppliedPromotions([]);
+      setPromoDiscount(0);
+      return;
+    }
+
+    const currentSubtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("http://127.0.0.1:8001/api/promotions/evaluate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: cart.map((i) => ({
+              product_id: i.product_id,
+              quantity: i.quantity,
+              unit_price: i.unit_price,
+            })),
+            subtotal: currentSubtotal,
+          }),
+        });
+        const data = await res.json();
+        if (data.success) {
+          setAppliedPromotions(data.applied_promotions || []);
+          setPromoDiscount(data.total_discount || 0);
+        }
+      } catch (e) {}
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [cart]);
 
   // Check if restored invoice in localStorage
   useEffect(() => {
@@ -576,8 +661,68 @@ export default function PosPage() {
     }
   };
 
+  // Coupon & Loyalty Handlers (Ticket 12)
+  const handleApplyCoupon = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!couponCodeInput.trim()) return;
+    if (subtotal <= 0) {
+      setCouponError("يرجى إضافة أصناف إلى السلة أولاً");
+      return;
+    }
+
+    setCouponValidating(true);
+    setCouponError("");
+
+    try {
+      const res = await fetch("http://127.0.0.1:8001/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: couponCodeInput.trim(),
+          subtotal,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && data.valid) {
+        setAppliedCoupon(data);
+        setCouponDiscount(Number(data.discount) || 0);
+        setCouponCodeInput("");
+      } else {
+        setCouponError(data.message || "الكوبون غير صالح للاستخدام");
+      }
+    } catch (err) {
+      setCouponError("تعذر التحقق من صلاحية الكوبون");
+    } finally {
+      setCouponValidating(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponDiscount(0);
+    setCouponError("");
+  };
+
+  const handleRedeemPoints = (pointsToRedeem: number) => {
+    if (!customerLoyalty || pointsToRedeem <= 0) return;
+    if (pointsToRedeem > customerLoyalty.points) {
+      alert("عدد النقاط المطلوبة يتجاوز رصيد العميل");
+      return;
+    }
+    const discountVal = Math.round(pointsToRedeem * 0.1 * 100) / 100;
+    setRedeemedPoints(pointsToRedeem);
+    setLoyaltyDiscount(Math.min(subtotal, discountVal));
+  };
+
+  const handleCancelRedeemPoints = () => {
+    setRedeemedPoints(0);
+    setLoyaltyDiscount(0);
+  };
+
   // Calculations
   const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+  const totalDiscount = Math.min(subtotal, (couponDiscount || 0) + (loyaltyDiscount || 0) + (promoDiscount || 0));
   const taxAmount = (subtotal - totalDiscount) * 0.15 / 1.15; // 15% inclusive VAT
   const totalAmount = Math.max(0, subtotal - totalDiscount);
   const totalItemsCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -621,11 +766,52 @@ export default function PosPage() {
 
       const data = await res.json();
       if (data.status === "success") {
-        setCompletedInvoice(data.data);
+        const createdInvoice = data.data;
+
+        // 1. Redeem coupon usage if applied
+        if (appliedCoupon?.code) {
+          fetch("http://127.0.0.1:8001/api/coupons/redeem", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code: appliedCoupon.code, subtotal }),
+          }).catch(() => {});
+        }
+
+        // 2. Redeem loyalty points if selected
+        if (customerId && redeemedPoints > 0) {
+          fetch("http://127.0.0.1:8001/api/loyalty/redeem", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              customer_id: customerId,
+              points: redeemedPoints,
+              sales_invoice_id: createdInvoice?.id,
+              notes: `استبدال ${redeemedPoints} نقطة في فاتورة كاشير`,
+            }),
+          }).catch(() => {});
+        } else if (customerId && totalAmount > 0) {
+          // 3. Earn loyalty points automatically for spent amount
+          fetch("http://127.0.0.1:8001/api/loyalty/earn", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              customer_id: customerId,
+              amount_spent: totalAmount,
+              sales_invoice_id: createdInvoice?.id,
+              notes: `نقاط مشتريات فاتورة كاشير`,
+            }),
+          }).catch(() => {});
+        }
+
+        setCompletedInvoice(createdInvoice);
         setPaymentModalOpen(false);
         setReceiptModalOpen(true);
         setCart([]);
         setPaidAmount("");
+        setAppliedCoupon(null);
+        setCouponDiscount(0);
+        setRedeemedPoints(0);
+        setLoyaltyDiscount(0);
         fetchShift(); // refresh shift stats
       } else {
         alert(data.message || "تعذر إتمام عملية البيع");
@@ -957,6 +1143,71 @@ export default function PosPage() {
             </div>
           </div>
 
+          {/* Customer Selection & Loyalty Points Bar (Ticket 12) */}
+          <div className="p-2.5 bg-slate-50 border-b border-border space-y-2">
+            <div className="flex items-center gap-2">
+              <User className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <select
+                value={customerId || ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) {
+                    setCustomerId(null);
+                    setCustomerName("عميل نقدي");
+                  } else {
+                    const id = parseInt(val);
+                    setCustomerId(id);
+                    const found = customersList.find((c) => c.id === id);
+                    if (found) setCustomerName(found.name);
+                  }
+                }}
+                className="flex-1 bg-white border border-border rounded-lg text-xs font-bold py-1 px-2 focus:outline-hidden"
+              >
+                <option value="">عميل نقدي يومي</option>
+                {customersList.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.loyalty_points || 0} نقطة ولاء)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Loyalty Points Status & Redeem Button */}
+            {customerLoyalty && customerLoyalty.points > 0 && (
+              <div className="flex items-center justify-between bg-amber-50 border border-amber-200/80 rounded-lg p-2 text-[11px]">
+                <div className="flex items-center gap-1.5 font-bold text-amber-800">
+                  <Coins className="w-3.5 h-3.5 text-amber-600" />
+                  <span>نقاط الولاء: {customerLoyalty.points} نقطة ({customerLoyalty.discountValue} ر.س)</span>
+                </div>
+                {redeemedPoints > 0 ? (
+                  <button
+                    type="button"
+                    onClick={handleCancelRedeemPoints}
+                    className="text-rose-600 hover:text-rose-700 font-bold underline cursor-pointer"
+                  >
+                    إلغاء الخصم ({loyaltyDiscount} ر.س)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleRedeemPoints(Math.min(customerLoyalty.points, Math.ceil(subtotal * 10)))}
+                    className="bg-amber-600 hover:bg-amber-700 text-white px-2 py-0.5 rounded-md font-bold transition-colors cursor-pointer text-[10px]"
+                  >
+                    استبدال النقاط
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Applied Promotion Banner if active */}
+            {appliedPromotions.length > 0 && (
+              <div className="flex items-center gap-1.5 bg-blue-50 border border-blue-200/80 text-blue-800 rounded-lg p-2 text-[11px] font-bold">
+                <Tag className="w-3.5 h-3.5 text-blue-600" />
+                <span>عروض ترويجية نشطة: وفرت {promoDiscount.toFixed(2)} ر.س تلقائياً</span>
+              </div>
+            )}
+          </div>
+
           {/* Cart Items Table / List */}
           <div className="flex-1 overflow-y-auto divide-y divide-border">
             {cart.length === 0 ? (
@@ -1019,12 +1270,62 @@ export default function PosPage() {
 
           {/* Cart Summary & Fast Checkout Box */}
           <div className="p-3.5 bg-slate-50 border-t border-border space-y-3">
+            {/* Coupon Code Input & Applied Coupon Badge (Ticket 12) */}
+            <div className="space-y-1.5">
+              {appliedCoupon ? (
+                <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 text-emerald-800 px-2.5 py-1.5 rounded-xl text-xs font-bold">
+                  <div className="flex items-center gap-1.5">
+                    <Ticket className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>كوبون {appliedCoupon.code}: وفرت {couponDiscount.toFixed(2)} ر.س</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRemoveCoupon}
+                    className="text-slate-400 hover:text-rose-600 p-0.5 rounded cursor-pointer"
+                    title="إزالة الكوبون"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-1.5">
+                  <div className="relative flex-1">
+                    <Ticket className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="أدخل كود الكوبون..."
+                      value={couponCodeInput}
+                      onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                      className="w-full bg-white border border-border rounded-xl pr-8 pl-2 py-1.5 text-xs font-mono font-bold uppercase focus:outline-hidden focus:border-emerald-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleApplyCoupon}
+                    disabled={couponValidating || !couponCodeInput.trim() || cart.length === 0}
+                    className="bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0"
+                  >
+                    {couponValidating ? "..." : "تطبيق"}
+                  </button>
+                </div>
+              )}
+              {couponError && (
+                <p className="text-[10px] text-rose-600 font-bold">{couponError}</p>
+              )}
+            </div>
+
             {/* Quick Pricing Summary */}
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-slate-500">
                 <span>المجموع قبل الضريبة والخصم:</span>
                 <span className="font-bold text-slate-800 font-mono">{subtotal.toFixed(2)} ر.س</span>
               </div>
+              {totalDiscount > 0 && (
+                <div className="flex justify-between text-emerald-700 font-bold">
+                  <span>إجمالي الخصومات والكوبونات:</span>
+                  <span className="font-mono">-{totalDiscount.toFixed(2)} ر.س</span>
+                </div>
+              )}
               <div className="flex justify-between text-slate-500">
                 <span>ضريبة القيمة المضافة (15%):</span>
                 <span className="font-bold text-slate-800 font-mono">{taxAmount.toFixed(2)} ر.س</span>

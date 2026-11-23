@@ -126,3 +126,42 @@ Route::prefix('accounting')->group(function () {
     Route::post('fiscal-years/lock', [\App\Http\Controllers\Api\AccountingController::class, 'lockFiscalPeriod']);
 });
 
+// Ticket 12: Promotions, Discounts, Quotations & Customer Loyalty APIs
+Route::prefix('promotions')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\PromotionController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\PromotionController::class, 'store']);
+    Route::post('/evaluate', [\App\Http\Controllers\Api\PromotionController::class, 'evaluate']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\PromotionController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\PromotionController::class, 'update']);
+    Route::delete('/{id}', [\App\Http\Controllers\Api\PromotionController::class, 'destroy']);
+    Route::post('/{id}/toggle', [\App\Http\Controllers\Api\PromotionController::class, 'toggle']);
+});
+
+Route::prefix('coupons')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\CouponController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\CouponController::class, 'store']);
+    Route::post('/validate', [\App\Http\Controllers\Api\CouponController::class, 'validateCoupon']);
+    Route::post('/redeem', [\App\Http\Controllers\Api\CouponController::class, 'redeem']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\CouponController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\CouponController::class, 'update']);
+    Route::delete('/{id}', [\App\Http\Controllers\Api\CouponController::class, 'destroy']);
+});
+
+Route::prefix('loyalty')->group(function () {
+    Route::get('/balance/{customerId}', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'balance']);
+    Route::get('/history/{customerId}', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'history']);
+    Route::post('/earn', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'earn']);
+    Route::post('/redeem', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'redeem']);
+    Route::post('/adjust', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'adjust']);
+});
+
+Route::prefix('quotations')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\PriceQuotationController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\PriceQuotationController::class, 'store']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\PriceQuotationController::class, 'show']);
+    Route::put('/{id}', [\App\Http\Controllers\Api\PriceQuotationController::class, 'update']);
+    Route::delete('/{id}', [\App\Http\Controllers\Api\PriceQuotationController::class, 'destroy']);
+    Route::post('/{id}/convert', [\App\Http\Controllers\Api\PriceQuotationController::class, 'convert']);
+    Route::post('/{id}/status', [\App\Http\Controllers\Api\PriceQuotationController::class, 'updateStatus']);
+});
+
