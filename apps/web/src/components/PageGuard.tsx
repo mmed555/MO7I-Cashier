@@ -173,7 +173,7 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
   useEffect(() => {
     const controller = new AbortController();
 
-    fetch(`http://localhost:8001/api/system-pages?page_key=${pageKey}`, {
+    fetch(`/api/system-pages?page_key=${pageKey}`, {
       signal: controller.signal,
     })
       .then((res) => {

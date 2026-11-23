@@ -6,7 +6,7 @@ export default function TenantsPage() {
   const [tenants, setTenants] = useState([]);
 
   useEffect(() => {
-    fetch("http://localhost:8001/api/tenants")
+    fetch("/api/tenants")
       .then((res) => res.json())
       .then((data) => setTenants(data))
       .catch((err) => console.error(err));

@@ -7,7 +7,7 @@ export default function ProductGrid() {
   const [products, setProducts] = useState<any[]>([]);
 
   useEffect(() => {
-    fetch("http://localhost:8001/api/products")
+    fetch("/api/products")
       .then((res) => res.json())
       .then((data) => {
         // Map backend data to match the frontend structure for now

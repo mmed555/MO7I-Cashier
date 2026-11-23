@@ -6,7 +6,7 @@ export default function PlansPage() {
   const [plans, setPlans] = useState([]);
 
   useEffect(() => {
-    fetch("http://localhost:8001/api/plans")
+    fetch("/api/plans")
       .then(res => res.json())
       .then(data => setPlans(data));
   }, []);

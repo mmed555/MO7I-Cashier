@@ -1,89 +1,164 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import PageGuard from "../../../components/PageGuard";
+import { AlertCircle, ArrowLeft } from "lucide-react";
 
 export default function LoginPage() {
+  const [email, setEmail] = useState("manager@casher.app");
+  const [password, setPassword] = useState("manager123456");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ email, password }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.message || "بيانات الدخول غير صحيحة");
+      }
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem("casher_token", data.token);
+        localStorage.setItem("casher_user", JSON.stringify(data.user));
+        document.cookie = `casher_token=${data.token}; path=/; max-age=86400`;
+        document.cookie = `casher_role=${data.user.user_type}; path=/; max-age=86400`;
+      }
+
+      // Redirect by role
+      if (data.user.user_type === "super_admin") {
+        window.location.href = "/super-admin";
+      } else if (data.user.user_type === "admin") {
+        window.location.href = "/admin";
+      } else if (data.user.user_type === "cashier") {
+        window.location.href = "/admin/pos";
+      } else {
+        window.location.href = "/account";
+      }
+    } catch (err: any) {
+      setError(err.message || "حدث خطأ أثناء تسجيل الدخول");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <PageGuard pageKey="auth_login">
-    <div className="bg-[#f9fafb] min-h-[80vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
-        <div className="px-8 pt-8 pb-6 text-center">
-          <div className="w-16 h-16 bg-primary text-white rounded-2xl flex items-center justify-center text-3xl font-bold mx-auto mb-4">
-            🛒
+      <div className="bg-[#f9fafb] min-h-[80vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8" dir="rtl">
+        <div className="max-w-md w-full bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
+          <div className="px-8 pt-8 pb-6 text-center">
+            <div className="w-16 h-16 bg-primary text-white rounded-2xl flex items-center justify-center text-3xl font-bold mx-auto mb-4 shadow-lg shadow-primary/20">
+              🛒
+            </div>
+            <h2 className="text-3xl font-bold text-gray-900 mb-2">تسجيل الدخول</h2>
+            <p className="text-sm text-gray-500">مرحباً بك مجدداً في نظام CASHER</p>
           </div>
-          <h2 className="text-3xl font-bold text-gray-900 mb-2">تسجيل الدخول</h2>
-          <p className="text-sm text-gray-500">مرحباً بك مجدداً في Marketpro</p>
-        </div>
 
-        <div className="px-8 pb-8">
-          <form className="space-y-6">
-            <div>
-              <label htmlFor="emailOrPhone" className="block text-sm font-medium text-gray-700 mb-2">البريد الإلكتروني أو رقم الهاتف</label>
-              <input 
-                id="emailOrPhone" 
-                name="emailOrPhone" 
-                type="text" 
-                required 
-                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#008e5c] focus:border-[#008e5c] outline-none transition-colors" 
-                placeholder="example@email.com / 05xxxxxxxx"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label htmlFor="password" className="block text-sm font-medium text-gray-700">كلمة المرور</label>
-                <Link href="/forgot-password" className="text-sm font-bold text-[#008e5c] hover:underline">نسيت كلمة المرور؟</Link>
+          <div className="px-8 pb-8">
+            {error && (
+              <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
+                <AlertCircle className="w-5 h-5 shrink-0" />
+                <span>{error}</span>
               </div>
-              <input 
-                id="password" 
-                name="password" 
-                type="password" 
-                required 
-                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#008e5c] focus:border-[#008e5c] outline-none transition-colors" 
-                placeholder="••••••••"
-              />
-            </div>
+            )}
 
-            <button type="submit" className="w-full flex justify-center py-3 px-4 border border-transparent rounded-xl shadow-sm text-lg font-bold text-white bg-[#008e5c] hover:bg-[#0e8c56] focus:outline-none transition-colors">
-              دخول
-            </button>
-          </form>
-
-          <div className="mt-8">
-            <div className="relative">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-200"></div>
+            <form onSubmit={handleLogin} className="space-y-5">
+              <div>
+                <label htmlFor="email" className="block text-sm font-bold text-gray-700 mb-2">البريد الإلكتروني</label>
+                <input 
+                  id="email" 
+                  name="email" 
+                  type="email" 
+                  required 
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors" 
+                  placeholder="manager@casher.app"
+                />
               </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-2 bg-white text-gray-500">أو سجل دخول بواسطة</span>
-              </div>
-            </div>
 
-            <div className="mt-6 grid grid-cols-2 gap-3">
-              <button className="w-full inline-flex justify-center py-2 px-4 border border-gray-300 rounded-xl shadow-sm bg-white text-sm font-medium text-gray-500 hover:bg-gray-50">
-                <svg className="w-5 h-5 ml-2" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12.545,10.239v3.821h5.445c-0.712,2.315-2.647,3.972-5.445,3.972c-3.332,0-6.033-2.701-6.033-6.032s2.701-6.032,6.033-6.032c1.498,0,2.866,0.549,3.921,1.453l2.814-2.814C17.503,2.988,15.139,2,12.545,2C7.021,2,2.543,6.477,2.543,12s4.478,10,10.002,10c8.396,0,10.249-7.85,9.426-11.748L12.545,10.239z"/>
-                </svg>
-                Google
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label htmlFor="password" className="block text-sm font-bold text-gray-700">كلمة المرور</label>
+                  <Link href="/forgot-password" className="text-sm font-bold text-primary hover:underline">نسيت كلمة المرور؟</Link>
+                </div>
+                <input 
+                  id="password" 
+                  name="password" 
+                  type="password" 
+                  required 
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors" 
+                  placeholder="••••••••"
+                />
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
+                <p className="font-bold text-slate-700">💡 حسابات تجريبية سريعة:</p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button 
+                    type="button" 
+                    onClick={() => { setEmail("manager@casher.app"); setPassword("manager123456"); }}
+                    className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    مدير المتجر (ERP)
+                  </button>
+                  <button 
+                    type="button" 
+                    onClick={() => { setEmail("cashier@casher.app"); setPassword("cashier123456"); }}
+                    className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    كاشير (POS)
+                  </button>
+                  <button 
+                    type="button" 
+                    onClick={() => { setEmail("admin@casher.app"); setPassword("admin123456"); }}
+                    className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    سوبر أدمن
+                  </button>
+                </div>
+              </div>
+
+              <button 
+                type="submit" 
+                disabled={loading}
+                className="w-full flex justify-center items-center gap-2 py-3.5 px-4 rounded-xl shadow-md text-base font-bold text-white bg-primary hover:bg-primary/90 focus:outline-none transition-all duration-200 cursor-pointer"
+              >
+                {loading ? (
+                  <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                ) : (
+                  <>
+                    <span>تسجيل الدخول</span>
+                    <ArrowLeft className="w-5 h-5" />
+                  </>
+                )}
               </button>
-              <button className="w-full inline-flex justify-center py-2 px-4 border border-gray-300 rounded-xl shadow-sm bg-white text-sm font-medium text-gray-500 hover:bg-gray-50">
-                <svg className="w-5 h-5 ml-2" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.04 2.26-.79 3.59-.76 1.56.09 2.88.69 3.9 1.62-3.13 1.98-2.75 6.07.25 7.64-.67 1.64-1.65 3.32-2.82 3.67zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
-                </svg>
-                Apple
-              </button>
-            </div>
+            </form>
           </div>
-        </div>
-        
-        <div className="bg-gray-50 px-8 py-6 text-center border-t border-gray-100">
-          <p className="text-sm text-gray-600">
-            ليس لديك حساب؟ <Link href="/register" className="font-bold text-[#008e5c] hover:underline">سجل الآن مجاناً</Link>
-          </p>
+          
+          <div className="bg-gray-50 px-8 py-5 text-center border-t border-gray-100">
+            <p className="text-sm text-gray-600">
+              ليس لديك حساب؟ <Link href="/register" className="font-bold text-primary hover:underline">سجل الآن مجاناً</Link>
+            </p>
+          </div>
         </div>
       </div>
-    </div>
     </PageGuard>
   );
 }

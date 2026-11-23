@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize } from "lucide-react";
 import {
   SidebarProvider,
@@ -12,6 +13,8 @@ import { AppSidebar } from "@/components/app-sidebar";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+  const router = useRouter();
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -20,6 +23,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
   }, []);
+
+  useEffect(() => {
+    const token = localStorage.getItem("casher_token");
+    const userStr = localStorage.getItem("casher_user");
+
+    if (!token || !userStr) {
+      router.replace("/login");
+      return;
+    }
+    setAuthorized(true);
+  }, [router]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -30,6 +44,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       }
     }
   };
+
+  if (!authorized) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]" dir="rtl">
+        <div className="text-center space-y-4">
+          <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+          <p className="text-xs font-bold text-slate-500">جاري التحقق من صلاحيات الدخول...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <SidebarProvider defaultOpen={true}>
