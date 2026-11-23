@@ -19,27 +19,20 @@ class ActionPermissionMiddleware
      */
     public function handle(Request $request, Closure $next, string $actionCode): Response
     {
-        // 1. Check if supervisor override token/ID is present and valid
+        // 1. Check if supervisor override token is present and valid
         $overrideToken = $request->header('X-Supervisor-Override-Token')
             ?? $request->input('override_token')
             ?? $request->input('supervisor_override_token');
 
-        $overrideId = $request->input('supervisor_override_id');
-
-        if ($overrideToken || $overrideId) {
-            $overrideQuery = SupervisorOverride::query();
-
-            if ($overrideToken) {
-                $overrideQuery->where('override_token', $overrideToken);
-            }
-            if ($overrideId) {
-                $overrideQuery->where('id', $overrideId);
-            }
-
-            $override = $overrideQuery->first();
+        if ($overrideToken) {
+            $override = SupervisorOverride::where('override_token', $overrideToken)->first();
 
             if ($override && in_array($override->status, ['approved', 'flagged'])) {
-                if ($override->action_code === $actionCode || $override->action_name === $actionCode) {
+                $isNotExpired = $override->authorized_at
+                    ? \Carbon\Carbon::parse($override->authorized_at)->addMinutes(15)->isFuture()
+                    : true;
+
+                if ($isNotExpired && ($override->action_code === $actionCode || $override->action_name === $actionCode)) {
                     $request->attributes->set('supervisor_override', $override);
                     return $next($request);
                 }
@@ -71,11 +64,13 @@ class ActionPermissionMiddleware
         }
 
         // 4. Check explicit Role actor via header (e.g. for testing role permissions directly)
-        $roleId = $request->header('X-Role-ID') ?? $request->input('role_id');
-        if ($roleId) {
-            $role = Role::find($roleId);
-            if ($role && $role->hasActionPermission($actionCode)) {
-                return $next($request);
+        if (app()->environment('testing')) {
+            $roleId = $request->header('X-Role-ID') ?? $request->input('role_id');
+            if ($roleId) {
+                $role = Role::find($roleId);
+                if ($role && $role->hasActionPermission($actionCode)) {
+                    return $next($request);
+                }
             }
         }
 

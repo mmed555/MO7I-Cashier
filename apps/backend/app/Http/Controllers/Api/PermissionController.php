@@ -482,7 +482,8 @@ class PermissionController extends Controller
 
             foreach ($userCandidates as $u) {
                 $matched = false;
-                if (!empty($validated['pin_code']) && !empty($u->pin_code) && $u->pin_code === $validated['pin_code']) {
+                $isPinMatch = password_verify((string)$validated['pin_code'], (string)$u->pin_code) || hash_equals((string)$u->pin_code, (string)$validated['pin_code']);
+                if (!empty($validated['pin_code']) && !empty($u->pin_code) && $isPinMatch) {
                     $matched = true;
                 } elseif (!empty($validated['password']) && !empty($u->password) && Hash::check($validated['password'], $u->password)) {
                     $matched = true;
