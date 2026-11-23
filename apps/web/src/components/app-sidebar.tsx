@@ -112,12 +112,17 @@ interface NavSection {
 
 const NAVIGATION_ITEMS: NavSection[] = [
   {
-    groupTitle: "العمليات السريعة",
+    groupTitle: "العمليات السريعة والذكاء الاصطناعي",
     items: [
       {
         title: "لوحة التحكم الرئيسية",
         url: "/admin",
         icon: LayoutDashboard,
+      },
+      {
+        title: "مساعد نوفا الذكي (Nova AI)",
+        url: "/admin/nova",
+        icon: Sparkles,
       },
       {
         title: "نقطة البيع (الكاشير)",

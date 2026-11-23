@@ -3,17 +3,19 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize } from "lucide-react";
+import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize, Sparkles } from "lucide-react";
 import {
   SidebarProvider,
   SidebarInset,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import { NovaAiDrawer } from "@/components/nova-ai-drawer";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [authorized, setAuthorized] = useState(false);
+  const [isNovaOpen, setIsNovaOpen] = useState(false);
   const router = useRouter();
 
   useEffect(() => {
@@ -109,6 +111,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           {/* Left Section: Quick Cashier Action & Notifications */}
           <div className="flex items-center gap-2.5">
+            {/* Nova AI Trigger Button */}
+            <button
+              type="button"
+              onClick={() => setIsNovaOpen(true)}
+              className="group flex items-center gap-1.5 bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-800 hover:from-purple-800 hover:to-indigo-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-purple-700/25 hover:shadow-purple-700/35 transition-all duration-200 active:scale-95 cursor-pointer"
+              title="مساعد نوفا الذكي (Nova AI)"
+            >
+              <Sparkles className="size-4 text-amber-300 animate-pulse transition-transform group-hover:rotate-12" />
+              <span>مساعد نوفا الذكي</span>
+            </button>
+
             {/* Quick POS Screen Button */}
             <Link
               href="/admin/pos"
@@ -136,6 +149,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
           {children}
         </main>
+
+        {/* Global Nova AI Assistant Drawer */}
+        <NovaAiDrawer isOpen={isNovaOpen} onClose={() => setIsNovaOpen(false)} />
       </SidebarInset>
     </SidebarProvider>
   );
