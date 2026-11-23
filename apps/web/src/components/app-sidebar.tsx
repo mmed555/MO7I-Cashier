@@ -46,6 +46,7 @@ import {
   Wrench,
   ShieldCheck,
   ChefHat,
+  Zap,
 } from "lucide-react";
 
 import {
@@ -161,6 +162,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
         items: [
           { title: "شاشة الكاشير السريع (POS)", url: "/admin/pos", icon: ShoppingCart },
           { title: "شاشة المطبخ الذكية (KDS)", url: "/admin/kds", icon: ChefHat },
+          { title: "الخدمات الرقمية وشحن الرصيد", url: "/admin/digital-services", icon: Zap },
           { title: "سجل فواتير المبيعات", url: "/admin/sales", icon: Receipt },
           { title: "فاتورة مبيعات جديدة (إدارة)", url: "/admin/sales/invoices/new", icon: Plus },
           { title: "فواتير الوردية الحالية", url: "/admin/sales/shift-invoices", icon: Clock },

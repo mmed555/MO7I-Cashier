@@ -906,6 +906,17 @@ export default function PosPage() {
             <span className="hidden md:inline">فاحص الأسعار</span>
           </Link>
 
+          {/* Digital Services & Quick Top-Up */}
+          <Link
+            href="/admin/digital-services"
+            target="_blank"
+            className="p-2 bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 rounded-xl font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="شحن رصيد ودفع فواتير رقمية"
+          >
+            <Zap className="w-4 h-4 text-sky-600" />
+            <span className="hidden md:inline">خدمات وفواتير</span>
+          </Link>
+
           {/* Change Request Button (Module 11-G) */}
           <button
             type="button"
