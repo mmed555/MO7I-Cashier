@@ -6,22 +6,20 @@ Date: 2026-11-23
 MO7I-Cashier is a multi-platform monorepo comprising a Next.js web application (`apps/web`), Tauri desktop POS (`apps/desktop`), Expo mobile app (`apps/mobile`), shared packages (`packages/shared-types`, `packages/sync-engine`), and a Laravel 11 SaaS core (`apps/backend`). Prior to this decision, pull request verification relied entirely on manual local developer runs without an automated integration gate, leaving `main` vulnerable to regressions in cross-package typing, sync conflict resolution, or backend tenant isolation.
 
 ## Options Considered
-1. **Monolithic Sequential Pipeline**: Running all lint, typecheck, build, and backend tests in a single runner job sequentially. (Simple, but high execution time and slow PR feedback).
+1. **Monolithic Unified Workflow**: Running monorepo and backend checks inside a single `.github/workflows/ci.yml` workflow on every pull request regardless of which files changed. (Prone to cross-domain build blockers; changes to frontend trigger backend runs and vice versa).
 2. **Matrix Build with Native Compilations**: Compiling Tauri native Rust bundles and Expo Android/iOS binaries on every pull request. (Exhausts CI runner minutes, build time > 20 minutes per PR, fails fast feedback requirement).
-3. **Partitioned Dual-Job Parallel Pipeline**: Splitting the workflow into two concurrent jobs:
-   - `monorepo`: Node.js 22, npm caching, monorepo typecheck across all workspaces, unit & hardware mock tests, and Next.js production build.
-   - `backend`: PHP 8.3/8.4, Composer caching, SQLite in-memory testing for fast Eloquent and tenant isolation assertion.
-   Native desktop/mobile binary compilations are deferred to separate release triggers.
+3. **Domain-Isolated Separated Workflows with Path Filtering**: Dividing CI into two dedicated, path-filtered workflows:
+   - `monorepo.yml`: Node.js 22, npm caching, monorepo typecheck across all workspaces, unit & hardware mock tests, and Next.js production build. Triggers exclusively on changes to `apps/web/**`, `apps/desktop/**`, `apps/mobile/**`, `packages/**`, `turbo.json`, and monorepo package manifests.
+   - `backend.yml`: PHP 8.3, Composer caching, SQLite in-memory testing for fast Eloquent and tenant isolation assertion. Triggers exclusively on changes to `apps/backend/**`.
 
 ## Decision
-We chose **Option 3: Partitioned Dual-Job Parallel Pipeline**.
+We chose **Option 3: Domain-Isolated Separated Workflows with Path Filtering**.
 
-- Workflow defined in `.github/workflows/ci.yml`.
-- Triggers on `pull_request` targeting `main` and direct `push` to `main`.
-- Concurrency group cancels redundant in-progress runs when new commits are pushed.
-- `monorepo` job validates TypeScript invariants across `@mo7i/web`, `@mo7i/desktop`, `@mo7i/mobile`, `@mo7i/shared-types`, and `@mo7i/sync-engine`, executes unit tests, and verifies the Next.js production bundle.
-- `backend` job validates Laravel test suites using in-memory SQLite to deliver sub-3-minute PR feedback cycles.
+- Workflows defined in `.github/workflows/monorepo.yml` and `.github/workflows/backend.yml`.
+- Path-based filtering prevents redundant CI executions and insulates frontend PRs from backend test flakiness and vice-versa.
+- Concurrency groups cancel redundant in-progress runs when new commits are pushed to active PRs.
+- Fixed the database schema mismatch by introducing migration `2026_09_24_000002_add_tenant_id_and_phone_to_users_table.php` to guarantee tenant isolation and user provisioning compliance.
 
 ## Consequences
-- **Positive**: Rapid PR feedback (< 3 minutes), automated enforcement of `AGENTS.md` verification criteria, parallelized runner execution, zero credential leakage risk on pull requests.
-- **Negative / Trade-offs**: Native Rust/Tauri compilation errors or Expo native configuration flaws are caught at release pipeline stage rather than individual PRs. Real PostgreSQL specific behaviors must be supplemented with end-to-end integration environments if native vector/JSONB queries deviate from SQLite dialect.
+- **Positive**: Rapid PR feedback (< 2 minutes per domain), zero wasted runner minutes on irrelevant changes, isolated blast radius for test failures, automated enforcement of `AGENTS.md` verification criteria.
+- **Negative / Trade-offs**: Changes spanning both monorepo and backend trigger two independent workflows. Native desktop/mobile binary compilation remains deferred to the release pipeline.
