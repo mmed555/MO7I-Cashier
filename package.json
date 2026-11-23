@@ -5,6 +5,7 @@
   "packageManager": "npm@10.9.9",
   "workspaces": [
     "apps/web",
+    "apps/desktop",
     "packages/*"
   ],
   "scripts": {
