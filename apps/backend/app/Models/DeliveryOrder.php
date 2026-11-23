@@ -30,6 +30,11 @@ class DeliveryOrder extends Model
         return $this->belongsTo(SalesInvoice::class, 'invoice_id');
     }
 
+    public function salesInvoice(): BelongsTo
+    {
+        return $this->belongsTo(SalesInvoice::class, 'invoice_id');
+    }
+
     public function agent(): BelongsTo
     {
         return $this->belongsTo(DeliveryAgent::class, 'delivery_agent_id');

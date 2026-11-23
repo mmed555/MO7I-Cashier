@@ -24,6 +24,25 @@ class Product extends Model
             if ($product->selling_price === null && $product->price !== null) {
                 $product->selling_price = $product->price;
             }
+            if ($product->stock_quantity === null && isset($product->attributes['current_stock'])) {
+                $product->stock_quantity = $product->attributes['current_stock'];
+            }
         });
     }
+
+    public function getNameArAttribute(): string
+    {
+        return $this->attributes['name_ar'] ?? ($this->attributes['name'] ?? '');
+    }
+
+    public function getCurrentStockAttribute()
+    {
+        return $this->attributes['stock_quantity'] ?? 0;
+    }
+
+    public function setCurrentStockAttribute($value): void
+    {
+        $this->attributes['stock_quantity'] = $value;
+    }
 }
+
