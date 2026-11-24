@@ -1,4 +1,11 @@
-import type { SyncBatchRequest, SyncBatchResponse } from '@mo7i/shared-types';
+import {
+  deserializeSyncBatchResponse,
+  serializeSyncBatchRequest,
+  type SyncBatchRequest,
+  type SyncBatchResponse,
+  type SyncBatchWireResponse,
+  type SyncErrorResponse,
+} from '@mo7i/shared-types';
 import { SyncQueueManager } from './queue';
 
 export interface SyncClientConfig {
@@ -6,8 +13,21 @@ export interface SyncClientConfig {
   apiToken: string;
   tenantId: number;
   terminalId: string;
+  deviceFingerprint?: string;
   batchSize?: number;
   fetchFn?: typeof fetch;
+  onAuthRevoked?: (status: number, code?: string, message?: string) => void;
+  onKillSwitch?: (code: string, message?: string) => void;
+}
+
+export interface SyncOnceResult {
+  sentCount: number;
+  syncedCount: number;
+  failedCount: number;
+  requeuedCount?: number;
+  abortedByAuth?: boolean;
+  statusCode?: number;
+  errorCode?: string;
 }
 
 export class SyncClient {
@@ -21,10 +41,22 @@ export class SyncClient {
     this.config = config;
   }
 
+  setApiToken(apiToken: string): void {
+    this.config.apiToken = apiToken;
+  }
+
+  setDeviceFingerprint(deviceFingerprint: string): void {
+    this.config.deviceFingerprint = deviceFingerprint;
+  }
+
+  isAutoSyncRunning(): boolean {
+    return this.timer !== null;
+  }
+
   /**
    * Execute a single synchronization cycle.
    */
-  async syncOnce(): Promise<{ sentCount: number; syncedCount: number; failedCount: number }> {
+  async syncOnce(): Promise<SyncOnceResult> {
     if (this.isSyncing) {
       return { sentCount: 0, syncedCount: 0, failedCount: 0 };
     }
@@ -44,36 +76,105 @@ export class SyncClient {
       const requestPayload: SyncBatchRequest = {
         tenantId: this.config.tenantId,
         terminalId: this.config.terminalId,
+        ...(this.config.deviceFingerprint ? { deviceFingerprint: this.config.deviceFingerprint } : {}),
         events,
       };
+      const wirePayload = serializeSyncBatchRequest(requestPayload);
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${this.config.apiToken}`,
+        'X-Tenant-ID': String(this.config.tenantId),
+      };
+      if (this.config.deviceFingerprint) {
+        headers['X-Device-Fingerprint'] = this.config.deviceFingerprint;
+      }
 
       const fetcher = this.config.fetchFn ?? fetch;
-      const response = await fetcher(`${this.config.baseUrl.replace(/\/$/, '')}/api/sync/batch`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Bearer ${this.config.apiToken}`,
-          'X-Tenant-ID': String(this.config.tenantId),
-        },
-        body: JSON.stringify(requestPayload),
-      });
+      let response: Response;
+      try {
+        response = await fetcher(`${this.config.baseUrl.replace(/\/$/, '')}/api/sync/batch`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(wirePayload),
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Network error during sync';
+        for (const id of eventIds) {
+          await this.queue.markRetryable(id, message);
+        }
+        return {
+          sentCount: events.length,
+          syncedCount: 0,
+          failedCount: 0,
+          requeuedCount: events.length,
+        };
+      }
 
       if (!response.ok) {
         const errorText = await response.text();
-        for (const id of eventIds) {
-          await this.queue.flagFailed(id, `HTTP ${response.status}: ${errorText}`);
+        const parsedError = this.parseErrorPayload(errorText);
+        const errorCode = parsedError?.code;
+        const errorMessage = parsedError?.message ?? (errorText || `HTTP ${response.status}`);
+        const reason = errorCode
+          ? `HTTP ${response.status} (${errorCode}): ${errorMessage}`
+          : `HTTP ${response.status}: ${errorMessage}`;
+
+        if (response.status === 401 || response.status === 402 || response.status === 403) {
+          this.stopAutoSync();
+          await this.queue.requeuePending(eventIds, reason);
+
+          if (errorCode === 'KILL_SWITCH_ACTIVE') {
+            this.config.onKillSwitch?.(errorCode, errorMessage);
+          }
+          this.config.onAuthRevoked?.(response.status, errorCode, errorMessage);
+
+          return {
+            sentCount: events.length,
+            syncedCount: 0,
+            failedCount: 0,
+            requeuedCount: events.length,
+            abortedByAuth: true,
+            statusCode: response.status,
+            errorCode,
+          };
         }
-        return { sentCount: events.length, syncedCount: 0, failedCount: events.length };
+
+        if (response.status >= 500 || response.status === 408 || response.status === 429) {
+          for (const id of eventIds) {
+            await this.queue.markRetryable(id, reason);
+          }
+          return {
+            sentCount: events.length,
+            syncedCount: 0,
+            failedCount: 0,
+            requeuedCount: events.length,
+            statusCode: response.status,
+            errorCode,
+          };
+        }
+
+        for (const id of eventIds) {
+          await this.queue.flagFailed(id, reason);
+        }
+        return {
+          sentCount: events.length,
+          syncedCount: 0,
+          failedCount: events.length,
+          statusCode: response.status,
+          errorCode,
+        };
       }
 
-      const data = (await response.json()) as SyncBatchResponse;
+      const rawData = (await response.json()) as SyncBatchWireResponse | SyncBatchResponse;
+      const data = deserializeSyncBatchResponse(rawData);
 
-      if (data.processedEventIds && data.processedEventIds.length > 0) {
+      if (data.processedEventIds.length > 0) {
         await this.queue.acknowledgeSynced(data.processedEventIds);
       }
 
-      if (data.failedEventIds && data.failedEventIds.length > 0) {
+      if (data.failedEventIds.length > 0) {
         for (const failed of data.failedEventIds) {
           await this.queue.flagFailed(failed.eventId, failed.reason);
         }
@@ -81,11 +182,24 @@ export class SyncClient {
 
       return {
         sentCount: events.length,
-        syncedCount: data.processedEventIds?.length ?? 0,
-        failedCount: data.failedEventIds?.length ?? 0,
+        syncedCount: data.processedEventIds.length,
+        failedCount: data.failedEventIds.length,
       };
     } finally {
       this.isSyncing = false;
+    }
+  }
+
+  private parseErrorPayload(rawText: string): Partial<SyncErrorResponse> | null {
+    if (!rawText) return null;
+    try {
+      const parsed = JSON.parse(rawText) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        return parsed as Partial<SyncErrorResponse>;
+      }
+      return null;
+    } catch {
+      return null;
     }
   }
 

@@ -26,10 +26,25 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
 
-      const data = await res.json();
+      const contentType = res.headers.get("content-type") || "";
+      const isJson = contentType.includes("application/json");
+      const data = isJson ? await res.json() : null;
 
-      if (!res.ok) {
-        throw new Error(data.message || "بيانات الدخول غير صحيحة");
+      if (!res.ok || !data) {
+        if (data?.message) {
+          throw new Error(data.message);
+        }
+        if (res.status >= 500) {
+          throw new Error("خطأ في خادم النظام أو تعذر الاتصال، يرجى المحاولة لاحقاً");
+        }
+        if (res.ok && !data) {
+          throw new Error("استجابة غير صالحة من خادم المصادقة");
+        }
+        throw new Error("بيانات الدخول غير صحيحة");
+      }
+
+      if (!data.token || !data.user) {
+        throw new Error("استجابة غير صالحة من خادم المصادقة");
       }
 
       if (typeof window !== "undefined") {

@@ -18,10 +18,18 @@ class IdentifyTenant
     public function handle(Request $request, Closure $next): Response
     {
         $tenant = null;
+        $user = $request->user() ?? $request->user('sanctum');
+        $isSuperAdmin = $user && $user->user_type === 'super_admin' && $user->is_active;
 
         // 1. Check explicit X-Tenant-ID header (used by Desktop POS, Mobile App, and inter-service calls)
         $headerTenantId = $request->header('X-Tenant-ID');
         if (!empty($headerTenantId)) {
+            if ($user && !$isSuperAdmin && (string) $user->tenant_id !== (string) $headerTenantId) {
+                return response()->json([
+                    'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
+                    'code' => 'TENANT_MISMATCH',
+                ], 403);
+            }
             $tenant = Tenant::find($headerTenantId);
         }
 
@@ -38,11 +46,18 @@ class IdentifyTenant
             if (!$tenant && !in_array($host, ['localhost', '127.0.0.1'])) {
                 $tenant = Tenant::where('domain', $host)->first();
             }
+
+            if ($tenant && $user && !$isSuperAdmin && (int) $user->tenant_id !== (int) $tenant->id) {
+                return response()->json([
+                    'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
+                    'code' => 'TENANT_MISMATCH',
+                ], 403);
+            }
         }
 
         // 3. Fallback: If user is authenticated with a tenant_id, use user's tenant
-        if (!$tenant && $request->user() && $request->user()->tenant_id) {
-            $tenant = Tenant::find($request->user()->tenant_id);
+        if (!$tenant && $user && $user->tenant_id) {
+            $tenant = Tenant::find($user->tenant_id);
         }
 
         // If a tenant was identified, validate status and bind to container
