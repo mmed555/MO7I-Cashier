@@ -20,6 +20,10 @@ Route::middleware(['auth:sanctum', 'super_admin'])->group(function () {
         });
 
         Route::get('audit-logs', [AuditLogController::class, 'index']);
+
+        foreach (glob(__DIR__ . '/super_admin_*.php') ?: [] as $subRouteFile) {
+            require $subRouteFile;
+        }
     });
 
     // Legacy central SuperAdmin routes
