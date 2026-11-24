@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
 use App\Models\Tenant;
 use Carbon\Carbon;
+use Illuminate\Console\Command;
 
 class CheckTenantSubscriptions extends Command
 {
@@ -20,19 +22,22 @@ class CheckTenantSubscriptions extends Command
      *
      * @var string
      */
-    protected $description = 'Evaluate tenant subscription expiration dates, apply grace periods, and suspend delinquent stores';
+    protected $description = 'Evaluate tenant subscription expiration dates, apply grace periods, and suspend delinquent or expired demo/trial stores';
 
     /**
      * Execute the console command.
      */
-    public function handle()
+    public function handle(): int
     {
         $now = Carbon::now();
         $this->info("Running subscription check at {$now}...");
 
-        // 1. Move active tenants whose subscription has expired into grace period
+        // 1. Move active non-demo tenants whose subscription has expired into grace period
         $expiringTenants = Tenant::where('is_active', true)
             ->where('subscription_status', 'active')
+            ->where(function ($query) {
+                $query->where('is_demo', false)->orWhereNull('is_demo');
+            })
             ->whereNotNull('subscription_expires_at')
             ->where('subscription_expires_at', '<', $now)
             ->get();
@@ -60,7 +65,43 @@ class CheckTenantSubscriptions extends Command
             $this->error("Tenant [{$tenant->slug}] suspended due to expired grace period.");
         }
 
-        $this->info("Subscription check completed. Active expiring: {$expiringTenants->count()}, Suspended: {$suspendedTenants->count()}");
+        // 3. Suspend expired demo tenants
+        $expiredDemoTenants = Tenant::where('is_active', true)
+            ->where('is_demo', true)
+            ->whereNotNull('demo_expires_at')
+            ->where('demo_expires_at', '<', $now)
+            ->get();
+
+        foreach ($expiredDemoTenants as $tenant) {
+            $tenant->update([
+                'subscription_status' => 'suspended',
+                'is_active' => false,
+            ]);
+            $this->error("Demo tenant [{$tenant->slug}] suspended due to demo expiration.");
+        }
+
+        // 4. Suspend trialing tenants past expiration
+        $expiredTrialTenants = Tenant::where('is_active', true)
+            ->where('subscription_status', 'trialing')
+            ->whereNotNull('subscription_expires_at')
+            ->where('subscription_expires_at', '<', $now)
+            ->get();
+
+        foreach ($expiredTrialTenants as $tenant) {
+            $tenant->update([
+                'subscription_status' => 'suspended',
+                'is_active' => false,
+            ]);
+            $this->error("Trial tenant [{$tenant->slug}] suspended due to trial expiration.");
+        }
+
+        $this->info(
+            "Subscription check completed. Active expiring: {$expiringTenants->count()}, "
+            . "Grace suspended: {$suspendedTenants->count()}, "
+            . "Demo suspended: {$expiredDemoTenants->count()}, "
+            . "Trial suspended: {$expiredTrialTenants->count()}"
+        );
+
         return 0;
     }
 }

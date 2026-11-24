@@ -1,22 +1,28 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Tenant;
+use App\Services\TenantProvisioningService;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
-use Illuminate\Support\Facades\Hash;
-use App\Models\Tenant;
-use App\Models\User;
-use App\Models\SubscriptionPlan;
-use Carbon\Carbon;
 
 class BillingWebhookController extends Controller
 {
+    public function __construct(
+        private readonly TenantProvisioningService $provisioningService,
+    ) {
+    }
+
     /**
      * Handle incoming Stripe Webhook events.
      */
-    public function handleStripe(Request $request)
+    public function handleStripe(Request $request): JsonResponse
     {
         $payload = $request->all();
         $event = $payload['type'] ?? '';
@@ -25,7 +31,7 @@ class BillingWebhookController extends Controller
             case 'checkout.session.completed':
                 $session = $payload['data']['object'] ?? [];
                 $metadata = $session['metadata'] ?? [];
-                
+
                 $tenant = $this->provisionTenantFromPayment([
                     'name' => $metadata['store_name'] ?? 'متجر جديد',
                     'slug' => $metadata['store_slug'] ?? Str::slug($metadata['store_name'] ?? ('store-' . Str::random(6))),
@@ -60,6 +66,7 @@ class BillingWebhookController extends Controller
                         ]);
                     }
                 }
+
                 return response()->json(['status' => 'success', 'message' => 'Subscription renewed']);
 
             case 'invoice.payment_failed':
@@ -75,6 +82,7 @@ class BillingWebhookController extends Controller
                         ]);
                     }
                 }
+
                 return response()->json(['status' => 'success', 'message' => 'Grace period applied']);
 
             default:
@@ -85,16 +93,15 @@ class BillingWebhookController extends Controller
     /**
      * Handle incoming Paymob Webhook events.
      */
-    public function handlePaymob(Request $request)
+    public function handlePaymob(Request $request): JsonResponse
     {
         $payload = $request->all();
         $isSuccess = $payload['obj']['success'] ?? false;
         $orderId = $payload['obj']['order']['id'] ?? null;
-        $extraData = $payload['obj']['order']['delivery_needed'] ?? []; // or merchant order data
 
         if ($isSuccess) {
             $metadata = $payload['obj']['order']['data'] ?? [];
-            
+
             $tenant = $this->provisionTenantFromPayment([
                 'name' => $metadata['store_name'] ?? 'متجر بيموب',
                 'slug' => $metadata['store_slug'] ?? ('paymob-' . Str::random(6)),
@@ -113,19 +120,19 @@ class BillingWebhookController extends Controller
     }
 
     /**
-     * Helper to provision a new tenant and default admin owner user.
+     * Delegate new tenant provisioning to TenantProvisioningService.
      */
     public function provisionTenantFromPayment(array $data): Tenant
     {
-        $slug = Str::slug($data['slug']);
+        $slug = Str::slug((string) ($data['slug'] ?? ''));
 
-        // Check if tenant already exists for this slug or subscription
         $tenant = Tenant::where('slug', $slug)
-            ->orWhere(function ($q) use ($data) {
+            ->orWhere(function ($query) use ($data) {
                 if (!empty($data['stripe_subscription_id'])) {
-                    $q->where('stripe_subscription_id', $data['stripe_subscription_id']);
+                    $query->where('stripe_subscription_id', $data['stripe_subscription_id']);
                 }
-            })->first();
+            })
+            ->first();
 
         $expiresAt = ($data['billing_period'] ?? 'monthly') === 'yearly'
             ? Carbon::now()->addYear()
@@ -141,41 +148,26 @@ class BillingWebhookController extends Controller
                 'stripe_subscription_id' => $data['stripe_subscription_id'] ?? $tenant->stripe_subscription_id,
                 'paymob_order_id' => $data['paymob_order_id'] ?? $tenant->paymob_order_id,
             ]);
+
             return $tenant;
         }
 
-        $tenant = Tenant::create([
+        return $this->provisioningService->provision([
             'name' => $data['name'],
-            'slug' => $slug,
-            'subdomain' => $slug,
+            'slug' => $slug !== '' ? $slug : null,
+            'subdomain' => $slug !== '' ? $slug : null,
             'owner_name' => $data['owner_name'],
-            'email' => $data['email'],
-            'phone' => $data['phone'] ?? null,
+            'owner_email' => $data['email'],
+            'owner_phone' => $data['phone'] ?? null,
+            'owner_password' => $data['password'] ?? Str::random(12),
             'currency' => $data['currency'] ?? 'SAR',
             'plan_id' => $data['plan_id'] ?? 1,
             'is_active' => true,
             'subscription_status' => 'active',
             'subscription_expires_at' => $expiresAt,
-            'grace_period_expires_at' => null,
             'stripe_customer_id' => $data['stripe_customer_id'] ?? null,
             'stripe_subscription_id' => $data['stripe_subscription_id'] ?? null,
             'paymob_order_id' => $data['paymob_order_id'] ?? null,
         ]);
-
-        // Provision default admin owner user
-        $existingUser = User::where('email', $data['email'])->first();
-        if (!$existingUser) {
-            $rawPassword = Str::random(10);
-            User::create([
-                'tenant_id' => $tenant->id,
-                'name' => $data['owner_name'],
-                'email' => $data['email'],
-                'password' => Hash::make($rawPassword),
-                'phone' => $data['phone'] ?? null,
-                'is_active' => true,
-            ]);
-        }
-
-        return $tenant;
     }
 }

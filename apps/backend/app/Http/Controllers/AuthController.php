@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ImpersonationSession;
 use App\Models\OtpVerification;
 use App\Models\SystemSetting;
 use App\Models\User;
@@ -180,10 +181,39 @@ class AuthController extends Controller
     public function me(Request $request)
     {
         $user = $request->user()->load('tenant');
+        $impersonationSession = $request->attributes->get('impersonation_session');
+
+        if (!$impersonationSession) {
+            $token = $user->currentAccessToken();
+            if ($token && isset($token->id)) {
+                $impersonationSession = ImpersonationSession::with('tenant')
+                    ->where('token_id', $token->id)
+                    ->whereNull('ended_at')
+                    ->where('expires_at', '>', Carbon::now())
+                    ->first();
+            }
+        }
+
+        $tenant = $impersonationSession?->tenant ?? $user->tenant;
+        $impersonationPayload = null;
+
+        if ($impersonationSession) {
+            $impersonationPayload = [
+                'session_id' => $impersonationSession->id,
+                'id' => $impersonationSession->id,
+                'tenant_id' => $impersonationSession->tenant_id,
+                'tenant_name' => $tenant?->name,
+                'actor_id' => $impersonationSession->actor_id,
+                'actor_name' => $user->name,
+                'started_at' => $impersonationSession->started_at?->toIso8601String(),
+                'expires_at' => $impersonationSession->expires_at?->toIso8601String(),
+            ];
+        }
 
         return response()->json([
             'user' => $user,
-            'tenant' => $user->tenant,
+            'tenant' => $tenant,
+            'impersonation' => $impersonationPayload,
         ]);
     }
 
