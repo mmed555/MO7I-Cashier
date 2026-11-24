@@ -15,6 +15,7 @@ import {
   Receipt,
   Activity,
   Shield,
+  Palette,
 } from "lucide-react";
 import {
   clearAuthSession,
@@ -47,6 +48,8 @@ const NAV_LINKS = [
   { href: "/super-admin/health", label: "صحة النظام والسجلات", icon: Activity, exact: false },
   { href: "/super-admin/feedbacks", label: "مقترحات وشكاوى", icon: MessageSquare, exact: false },
   { href: "/super-admin/pages", label: "إدارة صفحات النظام", icon: Layers, exact: false },
+  { href: "/super-admin/themes", label: "الثيمات والتصميم", icon: Palette, exact: false },
+  { href: "/super-admin/settings", label: "إعدادات المنصة", icon: Settings, exact: false },
 ];
 
 export default function SuperAdminLayout({

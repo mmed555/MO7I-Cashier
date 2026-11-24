@@ -94,6 +94,9 @@ export default function PagesManagementPage() {
   const [sortOrder, setSortOrder] = useState(0);
   const [isMenuItem, setIsMenuItem] = useState(true);
   const [isActive, setIsActive] = useState(true);
+  const [status, setStatus] = useState<"active" | "maintenance" | "disabled" | "coming_soon">("active");
+  const [statusMessage, setStatusMessage] = useState("");
+  const [requiredFeature, setRequiredFeature] = useState("");
   
   // Actions Meta Editor
   const [actions, setActions] = useState<any[]>([]);
@@ -155,6 +158,9 @@ export default function PagesManagementPage() {
     setSortOrder(pages.length + 1);
     setIsMenuItem(true);
     setIsActive(true);
+    setStatus("active");
+    setStatusMessage("");
+    setRequiredFeature("");
     setActions([]);
     setNewActionKey("");
     setNewActionAr("");
@@ -173,6 +179,9 @@ export default function PagesManagementPage() {
     setSortOrder(page.sort_order || 0);
     setIsMenuItem(page.is_menu_item);
     setIsActive(page.is_active);
+    setStatus(page.status || "active");
+    setStatusMessage(page.status_message || "");
+    setRequiredFeature(page.required_feature || "");
     setActions(page.actions || []);
     setNewActionKey("");
     setNewActionAr("");
@@ -226,6 +235,9 @@ export default function PagesManagementPage() {
       sort_order: Number(sortOrder),
       is_menu_item: isMenuItem,
       is_active: isActive,
+      status: status,
+      status_message: statusMessage.trim() || null,
+      required_feature: requiredFeature.trim() || null,
       actions: actions
     };
 
@@ -646,6 +658,59 @@ export default function PagesManagementPage() {
                     )}
                   </button>
                 </div>
+              </div>
+
+              {/* Status & Plan-Gating (Required Feature) */}
+              <div className="space-y-4 bg-gray-50/80 p-4 rounded-xl border border-border">
+                <h5 className="font-extrabold text-sm text-gray-700 border-b border-gray-200 pb-2">
+                  حالة التشغيل وربط ميزات الباقات (Plan-Gating)
+                </h5>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs text-text-muted font-bold mb-1.5">حالة تشغيل الصفحة</label>
+                    <select
+                      value={status}
+                      onChange={(e) => setStatus(e.target.value as any)}
+                      className="w-full border border-border rounded-xl px-3 py-2 text-xs font-bold bg-white focus:border-primary outline-none"
+                    >
+                      <option value="active">نشطة ومتاحة (Active)</option>
+                      <option value="maintenance">تحت الصيانة (Maintenance)</option>
+                      <option value="disabled">معطلة تماماً (Disabled)</option>
+                      <option value="coming_soon">قريباً (Coming Soon)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-text-muted font-bold mb-1.5">الميزة المشروطة في الباقة (Required Feature)</label>
+                    <select
+                      value={requiredFeature}
+                      onChange={(e) => setRequiredFeature(e.target.value)}
+                      className="w-full border border-border rounded-xl px-3 py-2 text-xs font-bold bg-white focus:border-primary outline-none"
+                    >
+                      <option value="">متاحة للجميع (بدون قيد)</option>
+                      <option value="whatsapp">واتساب ذكي (whatsapp)</option>
+                      <option value="ai">مساعد الذكاء الاصطناعي (ai)</option>
+                      <option value="kds">شاشات المطبخ (kds)</option>
+                      <option value="delivery">مناديب التوصيل (delivery)</option>
+                      <option value="maintenance">الصيانة والضمان (maintenance)</option>
+                      <option value="loyalty">برامج الولاء (loyalty)</option>
+                      <option value="multi_warehouse">المخازن المتعددة (multi_warehouse)</option>
+                      <option value="reports">التقارير المتقدمة (reports)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {status !== "active" && (
+                  <div>
+                    <label className="block text-xs text-text-muted font-bold mb-1.5">رسالة مخصصة تظهر للمستخدمين عند الحجب</label>
+                    <input
+                      type="text"
+                      placeholder="هذه الصفحة تخضع لأعمال التطوير وسنعود قريباً..."
+                      value={statusMessage}
+                      onChange={(e) => setStatusMessage(e.target.value)}
+                      className="w-full border border-border rounded-xl px-3 py-2 text-xs font-medium bg-white focus:border-primary outline-none"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Actions Meta Manager (Nested operations) */}
