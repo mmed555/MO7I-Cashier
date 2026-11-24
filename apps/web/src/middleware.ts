@@ -19,6 +19,17 @@ export function middleware(request: NextRequest) {
     hostWithoutPort.endsWith('.ngrok.io');
   const rootDomains = ['casher.app', 'www.casher.app', 'mo7i-cashier.com', 'www.mo7i-cashier.com'];
 
+  // Sanitize incoming headers to prevent untrusted external clients from spoofing tenant identity
+  try {
+    request.headers.delete('x-tenant-slug');
+    request.headers.delete('x-tenant-custom-domain');
+  } catch {
+    // request.headers may be immutable in some runtimes
+  }
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.delete('x-tenant-slug');
+  requestHeaders.delete('x-tenant-custom-domain');
+
   // Determine subdomain
   let subdomain: string | null = null;
 
@@ -30,14 +41,17 @@ export function middleware(request: NextRequest) {
     }
   } else if (!rootDomains.includes(hostWithoutPort)) {
     const parts = hostWithoutPort.split('.');
-    if (parts.length === 3 && parts[1] === 'casher' && parts[2] === 'app') {
+    if (
+      parts.length === 3 &&
+      ((parts[1] === 'casher' && parts[2] === 'app') ||
+        (parts[1] === 'mo7i-cashier' && parts[2] === 'com'))
+    ) {
       subdomain = parts[0];
     } else if (isTunnelOrPreview) {
       // Cloudflare tunnel and dev preview proxies represent the root platform
       subdomain = null;
     } else {
       // Custom Domain (e.g., storename.com)
-      const requestHeaders = new Headers(request.headers);
       requestHeaders.set('x-tenant-custom-domain', hostWithoutPort);
       return NextResponse.next({
         request: {
@@ -51,14 +65,21 @@ export function middleware(request: NextRequest) {
   if (subdomain === 'admin' || subdomain === 'super-admin') {
     if (!url.pathname.startsWith('/super-admin') && !url.pathname.startsWith('/api')) {
       url.pathname = `/super-admin${url.pathname === '/' ? '' : url.pathname}`;
-      return NextResponse.rewrite(url);
+      return NextResponse.rewrite(url, {
+        request: {
+          headers: requestHeaders,
+        },
+      });
     }
-    return NextResponse.next();
+    return NextResponse.next({
+      request: {
+        headers: requestHeaders,
+      },
+    });
   }
 
   // Handle Tenant Subdomain (e.g. elbasha.casher.app)
   if (subdomain && !['app', 'www', 'api'].includes(subdomain)) {
-    const requestHeaders = new Headers(request.headers);
     requestHeaders.set('x-tenant-slug', subdomain);
 
     const response = NextResponse.next({
@@ -71,7 +92,11 @@ export function middleware(request: NextRequest) {
     return response;
   }
 
-  return NextResponse.next();
+  return NextResponse.next({
+    request: {
+      headers: requestHeaders,
+    },
+  });
 }
 
 export const config = {
