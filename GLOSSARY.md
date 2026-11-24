@@ -43,3 +43,33 @@ _Avoid_: Trial extension, overdue period
 **ProvisioningWebhook**:
 The automated callback from payment gateways that creates and configures tenant accounts and quotas in real time.
 _Avoid_: Payment listener, activation hook
+
+**PlatformStaff**:
+An internal operator account belonging to the platform team with scoped administrative roles such as Owner, Support, or Billing.
+_Avoid_: System user, backend admin
+
+**ImpersonationSession**:
+A time-bounded, audited diagnostic login allowing authorized PlatformStaff to inspect a Tenant's environment without knowing the owner's password.
+_Avoid_: Shadow login, admin takeover
+
+**KillSwitch**:
+An immediate platform-level revocation command that invalidates all active sessions and desktop tokens for a suspended Tenant.
+_Avoid_: Force logout, account ban
+
+**TenantOverride**:
+A per-Tenant exception to a SubscriptionPlan's default limits or enabled modules, used for custom deals or feature previews.
+_Avoid_: Plan bypass, custom hack
+
+**PlanLimit**:
+A quantitative capacity ceiling (employees, branches, products, monthly invoices, or devices) defined on a SubscriptionPlan.
+_Avoid_: Tier threshold, hard cap
+
+**PlatformInvoice**:
+A SaaS subscription billing record issued to a Tenant for plan activation, renewal, proration, or manual payment.
+_Avoid_: Tenant receipt, billing entry
+
+**RegisteredDevice**:
+A physical desktop or mobile terminal bound to a Tenant by its hardware fingerprint and counted against the SubscriptionPlan device limit.
+_Avoid_: Terminal slot, hardware client
+
+
