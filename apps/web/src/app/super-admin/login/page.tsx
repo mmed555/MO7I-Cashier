@@ -24,10 +24,12 @@ export default function SuperAdminLogin() {
         body: JSON.stringify({ email, password }),
       });
 
-      const data = await res.json();
+      const contentType = res.headers.get("content-type") || "";
+      const isJson = contentType.includes("application/json");
+      const data = isJson ? await res.json() : null;
 
       if (!res.ok) {
-        throw new Error(data.message || "فشل تسجيل الدخول");
+        throw new Error(data?.message || (res.status === 500 ? "خطأ في خادم النظام أو تعذر الاتصال، يرجى المحاولة لاحقاً" : "فشل تسجيل الدخول"));
       }
 
       // Check role
