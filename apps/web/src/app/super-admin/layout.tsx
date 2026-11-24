@@ -3,7 +3,54 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LayoutDashboard, Users, CreditCard, MessageSquare, Settings, LogOut, Bell, Layers } from "lucide-react";
+import {
+  LayoutDashboard,
+  Users,
+  CreditCard,
+  MessageSquare,
+  Settings,
+  LogOut,
+  Bell,
+  Layers,
+  Receipt,
+  Activity,
+  Shield,
+  Palette,
+} from "lucide-react";
+import {
+  clearAuthSession,
+  getStoredToken,
+  setAuthInvalidHandler,
+  setAuthSession,
+} from "@/lib/api";
+import { superAdminApi, type SuperAdminUser } from "@/lib/super-admin-api";
+
+const PLATFORM_ROLE_LABELS: Record<string, { label: string; className: string }> = {
+  owner: {
+    label: "مالك المنصة (Owner)",
+    className: "bg-indigo-100 text-indigo-800 border-indigo-200",
+  },
+  support: {
+    label: "دعم فني (Support)",
+    className: "bg-sky-100 text-sky-800 border-sky-200",
+  },
+  billing: {
+    label: "الفوترة والاشتراكات (Billing)",
+    className: "bg-amber-100 text-amber-800 border-amber-200",
+  },
+};
+
+const NAV_LINKS = [
+  { href: "/super-admin", label: "الرئيسية والإحصائيات", icon: LayoutDashboard, exact: true },
+  { href: "/super-admin/tenants", label: "إدارة المشتركين", icon: Users, exact: false },
+  { href: "/super-admin/plans", label: "منشئ الباقات", icon: CreditCard, exact: false },
+  { href: "/super-admin/billing", label: "الفوترة والاشتراكات", icon: Receipt, exact: false },
+  { href: "/super-admin/health", label: "صحة النظام والسجلات", icon: Activity, exact: false },
+  { href: "/super-admin/feedbacks", label: "مقترحات وشكاوى", icon: MessageSquare, exact: false },
+  { href: "/super-admin/pages", label: "إدارة صفحات النظام", icon: Layers, exact: false },
+  { href: "/super-admin/themes", label: "الثيمات والتصميم", icon: Palette, exact: false },
+  { href: "/super-admin/settings", label: "إعدادات المنصة", icon: Settings, exact: false },
+];
 
 export default function SuperAdminLayout({
   children,
@@ -15,7 +62,8 @@ export default function SuperAdminLayout({
   const isLoginPage = pathname === "/super-admin/login";
 
   const [authorized, setAuthorized] = useState(false);
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [currentUser, setCurrentUser] = useState<SuperAdminUser | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     if (isLoginPage) {
@@ -23,51 +71,106 @@ export default function SuperAdminLayout({
       return;
     }
 
-    const token = localStorage.getItem("casher_token");
-    const userStr = localStorage.getItem("casher_user");
+    let cancelled = false;
 
-    if (!token || !userStr) {
-      router.replace("/super-admin/login");
-      return;
-    }
-
-    try {
-      const user = JSON.parse(userStr);
-      if (user.user_type !== "super_admin") {
+    const unregister = setAuthInvalidHandler(() => {
+      if (!cancelled) {
+        setAuthorized(false);
+        setCurrentUser(null);
         router.replace("/super-admin/login");
+      }
+    });
+
+    const verifySession = async () => {
+      const token = getStoredToken();
+      if (!token) {
+        clearAuthSession();
+        if (!cancelled) {
+          setAuthorized(false);
+          router.replace("/super-admin/login");
+        }
         return;
       }
-      setCurrentUser(user);
-      setAuthorized(true);
-    } catch {
-      router.replace("/super-admin/login");
-    }
+
+      try {
+        const me = await superAdminApi.getMe();
+        if (
+          !me?.user ||
+          me.user.user_type !== "super_admin" ||
+          me.user.is_active === false
+        ) {
+          clearAuthSession();
+          if (!cancelled) {
+            setAuthorized(false);
+            router.replace("/super-admin/login");
+          }
+          return;
+        }
+
+        setAuthSession(token, me.user as unknown as Record<string, unknown>, null);
+        if (!cancelled) {
+          setCurrentUser(me.user);
+          setAuthorized(true);
+        }
+      } catch {
+        clearAuthSession();
+        if (!cancelled) {
+          setAuthorized(false);
+          router.replace("/super-admin/login");
+        }
+      }
+    };
+
+    setAuthorized(false);
+    verifySession();
+
+    return () => {
+      cancelled = true;
+      unregister();
+    };
   }, [pathname, isLoginPage, router]);
 
-  const handleLogout = () => {
-    localStorage.removeItem("casher_token");
-    localStorage.removeItem("casher_user");
-    document.cookie = "casher_token=; path=/; max-age=0";
-    document.cookie = "casher_role=; path=/; max-age=0";
-    router.replace("/super-admin/login");
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await superAdminApi.logout();
+    } catch {
+      // Proceed to clear local session even if backend token was already invalidated
+    } finally {
+      clearAuthSession();
+      setCurrentUser(null);
+      setAuthorized(false);
+      setLoggingOut(false);
+      router.replace("/super-admin/login");
+    }
   };
 
-  // If on login page, render children directly
   if (isLoginPage) {
     return <>{children}</>;
   }
 
-  // Show loading spinner while checking auth
   if (!authorized) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-color,#f9fafb)]" dir="rtl">
+      <div
+        className="min-h-screen flex items-center justify-center bg-[var(--bg-color,#f9fafb)]"
+        dir="rtl"
+      >
         <div className="text-center space-y-4">
-          <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto"></div>
+          <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-sm font-bold text-gray-500">جاري التحقق من الصلاحيات...</p>
         </div>
       </div>
     );
   }
+
+  const platformRole = currentUser?.platform_role || null;
+  const roleBadge = platformRole
+    ? PLATFORM_ROLE_LABELS[platformRole] ?? {
+        label: platformRole,
+        className: "bg-slate-100 text-slate-700 border-slate-200",
+      }
+    : null;
 
   return (
     <div className="flex h-screen bg-[var(--bg-color,#f9fafb)] overflow-hidden" dir="rtl">
@@ -77,51 +180,70 @@ export default function SuperAdminLayout({
           <h1 className="text-3xl font-black tracking-wider">CASHER</h1>
         </div>
         <div className="p-5 bg-gray-50 border-b border-border flex items-center gap-3">
-          <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center font-bold text-primary shadow-inner">
+          <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center font-bold text-primary shadow-inner shrink-0">
             {currentUser?.name ? currentUser.name.slice(0, 2) : "SA"}
           </div>
-          <div>
-            <p className="text-sm font-bold text-foreground">{currentUser?.name || "المدير الخارق"}</p>
-            <p className="text-xs text-[var(--success-color,#10b981)] font-bold mt-1 flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[var(--success-color,#10b981)] animate-pulse"></span>
-              متصل الآن ({currentUser?.user_type || "سوبر أدمن"})
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold text-foreground truncate">
+              {currentUser?.name || "المدير الخارق"}
             </p>
+            <p className="text-xs text-[var(--success-color,#10b981)] font-bold mt-1 flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[var(--success-color,#10b981)] animate-pulse" />
+              متصل الآن ({currentUser?.user_type || "super_admin"})
+            </p>
+            {roleBadge && (
+              <span
+                className={`inline-flex items-center gap-1 mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${roleBadge.className}`}
+              >
+                <Shield className="w-3 h-3 shrink-0" />
+                <span>{roleBadge.label}</span>
+              </span>
+            )}
           </div>
         </div>
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
-          <Link href="/super-admin" className="group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] text-text-muted hover:bg-primary/10 hover:text-primary font-bold transition-all duration-300">
-            <LayoutDashboard className="w-5 h-5 group-hover:scale-110 transition-transform" /> 
-            <span>الرئيسية والإحصائيات</span>
-          </Link>
-          <Link href="/super-admin/tenants" className="group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] text-text-muted hover:bg-primary/10 hover:text-primary font-bold transition-all duration-300">
-            <Users className="w-5 h-5 group-hover:scale-110 transition-transform" /> 
-            <span>إدارة المشتركين</span>
-          </Link>
-          <Link href="/super-admin/plans" className="group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] text-text-muted hover:bg-primary/10 hover:text-primary font-bold transition-all duration-300">
-            <CreditCard className="w-5 h-5 group-hover:scale-110 transition-transform" /> 
-            <span>منشئ الباقات</span>
-          </Link>
-          <Link href="/super-admin/feedbacks" className="group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] text-text-muted hover:bg-primary/10 hover:text-primary font-bold transition-all duration-300">
-            <MessageSquare className="w-5 h-5 group-hover:scale-110 transition-transform" /> 
-            <span>مقترحات وشكاوى</span>
-          </Link>
-          <Link href="/super-admin/pages" className="group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] text-text-muted hover:bg-primary/10 hover:text-primary font-bold transition-all duration-300">
-            <Layers className="w-5 h-5 group-hover:scale-110 transition-transform" /> 
-            <span>إدارة صفحات النظام</span>
-          </Link>
-          <div className="my-4 border-t border-border"></div>
-          <Link href="/super-admin/settings" className="group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] text-text-muted hover:bg-primary/10 hover:text-primary font-bold transition-all duration-300">
-            <Settings className="w-5 h-5 group-hover:scale-110 transition-transform" /> 
+          {NAV_LINKS.map((item) => {
+            const Icon = item.icon;
+            const isActive = item.exact
+              ? pathname === item.href
+              : pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] font-bold transition-all duration-300 ${
+                  isActive
+                    ? "bg-primary/10 text-primary"
+                    : "text-text-muted hover:bg-primary/10 hover:text-primary"
+                }`}
+              >
+                <Icon className="w-5 h-5 group-hover:scale-110 transition-transform" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+          <div className="my-4 border-t border-border" />
+          <Link
+            href="/super-admin/settings"
+            className={`group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] font-bold transition-all duration-300 ${
+              pathname.startsWith("/super-admin/settings")
+                ? "bg-primary/10 text-primary"
+                : "text-text-muted hover:bg-primary/10 hover:text-primary"
+            }`}
+          >
+            <Settings className="w-5 h-5 group-hover:scale-110 transition-transform" />
             <span>إعدادات النظام والمظهر</span>
           </Link>
         </nav>
         <div className="p-4 border-t border-border bg-gray-50">
-          <button 
+          <button
+            type="button"
             onClick={handleLogout}
-            className="group flex items-center justify-center gap-2 w-full bg-red-50 text-[var(--danger-color,#ef4444)] px-4 py-3.5 rounded-[var(--radius)] font-bold hover:bg-[var(--danger-color,#ef4444)] hover:text-white transition-all duration-300 cursor-pointer"
+            disabled={loggingOut}
+            className="group flex items-center justify-center gap-2 w-full bg-red-50 text-[var(--danger-color,#ef4444)] px-4 py-3.5 rounded-[var(--radius)] font-bold hover:bg-[var(--danger-color,#ef4444)] hover:text-white transition-all duration-300 cursor-pointer disabled:opacity-60"
           >
-            <LogOut className="w-5 h-5 group-hover:-translate-x-1 transition-transform" /> 
-            <span>تسجيل الخروج</span>
+            <LogOut className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
+            <span>{loggingOut ? "جاري تسجيل الخروج..." : "تسجيل الخروج"}</span>
           </button>
         </div>
       </aside>
@@ -130,11 +252,24 @@ export default function SuperAdminLayout({
       <div className="flex-1 flex flex-col h-full relative overflow-hidden bg-[var(--bg-color,#f9fafb)]">
         {/* Navbar */}
         <header className="h-20 bg-surface border-b border-border flex items-center justify-between px-8 shadow-sm">
-          <div className="font-bold text-xl text-foreground">إدارة النظام المركزية (SaaS Control)</div>
+          <div className="font-bold text-xl text-foreground">
+            إدارة النظام المركزية (SaaS Control)
+          </div>
           <div className="flex items-center gap-6">
-            <button className="relative p-2.5 text-text-muted hover:bg-gray-100 hover:text-primary rounded-full transition-colors">
+            {roleBadge && (
+              <span
+                className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${roleBadge.className}`}
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>{roleBadge.label}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              className="relative p-2.5 text-text-muted hover:bg-gray-100 hover:text-primary rounded-full transition-colors"
+            >
               <Bell className="w-6 h-6 animate-[wiggle_1s_ease-in-out_infinite]" />
-              <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-[var(--danger-color,#ef4444)] rounded-full border-2 border-white"></span>
+              <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-[var(--danger-color,#ef4444)] rounded-full border-2 border-white" />
             </button>
           </div>
         </header>

@@ -11,10 +11,16 @@ class DatabaseSeeder extends Seeder
 
     public function run(): void
     {
+        $this->call(SubscriptionPlanSeeder::class);
+
+        $starterPlanId = \App\Models\SubscriptionPlan::where('slug', 'starter')->value('id');
+        $enterprisePlanId = \App\Models\SubscriptionPlan::where('slug', 'enterprise')->value('id');
+
         // ──────────────────── Tenants ────────────────────
         $tenant1 = \App\Models\Tenant::create([
             'name' => 'متجر الكاشير الأول',
             'subdomain' => 'store',
+            'plan_id' => $starterPlanId,
             'subscription_plan' => 'basic',
             'is_active' => true,
             'theme_settings' => [
@@ -38,6 +44,7 @@ class DatabaseSeeder extends Seeder
         \App\Models\Tenant::create([
             'name' => 'هايبر ماركت التوفير',
             'subdomain' => 'tawfeer',
+            'plan_id' => $enterprisePlanId,
             'subscription_plan' => 'premium',
             'is_active' => true,
             'theme_settings' => [

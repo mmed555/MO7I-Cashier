@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 
 interface Product {
   id: number;
@@ -163,7 +164,9 @@ export default function PosPage() {
   // Fetch Drawer Status
   const fetchDrawerStatus = async () => {
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/drawer/status");
+      const res = await fetch(`${API_BASE}/treasury/drawer/status`, {
+        headers: getAuthHeaders(),
+      });
       const json = await res.json();
       if (json.success && json.data) {
         setDrawerStatus(json.data);
@@ -177,7 +180,9 @@ export default function PosPage() {
   const fetchProducts = async () => {
     setIsLoadingProducts(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/products?per_page=100");
+      const res = await fetch(`${API_BASE}/products?per_page=100`, {
+        headers: getAuthHeaders(),
+      });
       const data = await res.json();
       const rawList = Array.isArray(data) ? data : data?.data?.data || data?.data || [];
       if (Array.isArray(rawList) && rawList.length > 0) {
@@ -208,7 +213,9 @@ export default function PosPage() {
   // Fetch Current Shift
   const fetchShift = async () => {
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/sales/shifts/current");
+      const res = await fetch(`${API_BASE}/sales/shifts/current`, {
+        headers: getAuthHeaders(),
+      });
       const data = await res.json();
       if (data.status === "success") {
         setCurrentShift(data.data);
@@ -219,7 +226,9 @@ export default function PosPage() {
   // Fetch Held Invoices
   const fetchHeldInvoices = async () => {
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/sales/suspended");
+      const res = await fetch(`${API_BASE}/sales/suspended`, {
+        headers: getAuthHeaders(),
+      });
       const data = await res.json();
       if (data.status === "success") {
         setHeldInvoices(data.data || []);
@@ -230,7 +239,9 @@ export default function PosPage() {
   // Fetch Customers List for POS
   const fetchCustomersList = async () => {
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/customers?per_page=100");
+      const res = await fetch(`${API_BASE}/customers?per_page=100`, {
+        headers: getAuthHeaders(),
+      });
       const data = await res.json();
       if (data.status === "success") {
         setCustomersList(data.data.data || []);
@@ -259,7 +270,9 @@ export default function PosPage() {
       setLoyaltyDiscount(0);
       return;
     }
-    fetch(`http://127.0.0.1:8001/api/loyalty/balance/${customerId}`)
+    fetch(`${API_BASE}/loyalty/balance/${customerId}`, {
+      headers: getAuthHeaders(),
+    })
       .then((res) => res.json())
       .then((data) => {
         if (data.success) {
@@ -283,9 +296,9 @@ export default function PosPage() {
     const currentSubtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch("http://127.0.0.1:8001/api/promotions/evaluate", {
+        const res = await fetch(`${API_BASE}/promotions/evaluate`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({
             items: cart.map((i) => ({
               product_id: i.product_id,
@@ -521,9 +534,9 @@ export default function PosPage() {
         })),
       };
 
-      await fetch("http://127.0.0.1:8001/api/sales/suspended", {
+      await fetch(`${API_BASE}/sales/suspended`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify(payload),
       });
 
@@ -549,9 +562,9 @@ export default function PosPage() {
     }
     setDrawerOpenSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/drawer/open-log", {
+      const res = await fetch(`${API_BASE}/treasury/drawer/open-log`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           safe_id: drawerStatus.safe.id,
           reason: drawerOpenReason,
@@ -585,9 +598,9 @@ export default function PosPage() {
     }
     setSafeDropSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/drawer/safe-drop", {
+      const res = await fetch(`${API_BASE}/treasury/drawer/safe-drop`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           from_safe_id: drawerStatus.safe.id,
           to_safe_id: drawerStatus.main_vault?.id || null,
@@ -628,9 +641,9 @@ export default function PosPage() {
     }
     setChangeRequestSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/change-requests", {
+      const res = await fetch(`${API_BASE}/treasury/change-requests`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           to_safe_id: drawerStatus.safe.id,
           shift_id: currentShift?.id || drawerStatus?.shift?.id || null,
@@ -687,9 +700,9 @@ export default function PosPage() {
     setCouponError("");
 
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/coupons/validate", {
+      const res = await fetch(`${API_BASE}/coupons/validate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           code: couponCodeInput.trim(),
           subtotal,
@@ -771,9 +784,9 @@ export default function PosPage() {
         })),
       };
 
-      const res = await fetch("http://127.0.0.1:8001/api/sales/invoices", {
+      const res = await fetch(`${API_BASE}/sales/invoices`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify(payload),
       });
 
@@ -783,18 +796,18 @@ export default function PosPage() {
 
         // 1. Redeem coupon usage if applied
         if (appliedCoupon?.code) {
-          fetch("http://127.0.0.1:8001/api/coupons/redeem", {
+          fetch(`${API_BASE}/coupons/redeem`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders(),
             body: JSON.stringify({ code: appliedCoupon.code, subtotal }),
           }).catch(() => {});
         }
 
         // 2. Redeem loyalty points if selected
         if (customerId && redeemedPoints > 0) {
-          fetch("http://127.0.0.1:8001/api/loyalty/redeem", {
+          fetch(`${API_BASE}/loyalty/redeem`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders(),
             body: JSON.stringify({
               customer_id: customerId,
               points: redeemedPoints,
@@ -804,9 +817,9 @@ export default function PosPage() {
           }).catch(() => {});
         } else if (customerId && totalAmount > 0) {
           // 3. Earn loyalty points automatically for spent amount
-          fetch("http://127.0.0.1:8001/api/loyalty/earn", {
+          fetch(`${API_BASE}/loyalty/earn`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders(),
             body: JSON.stringify({
               customer_id: customerId,
               amount_spent: totalAmount,

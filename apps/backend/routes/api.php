@@ -8,13 +8,15 @@ Route::get('/user', function (Request $request) {
 })->middleware('auth:sanctum');
 
 Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
+Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
 
-// Theme & Settings APIs
+// Public Theme & PageGuard Read-Only APIs
 Route::get('theme/active', [\App\Http\Controllers\ThemeController::class, 'active']);
-Route::apiResource('themes', \App\Http\Controllers\ThemeController::class);
-
-Route::get('settings', [\App\Http\Controllers\SystemSettingController::class, 'index']);
-Route::post('settings', [\App\Http\Controllers\SystemSettingController::class, 'update']);
+Route::apiResource('themes', \App\Http\Controllers\ThemeController::class)->only(['index', 'show']);
+Route::apiResource('feedbacks', \App\Http\Controllers\FeedbackController::class)->only(['index', 'show']);
+Route::get('system-pages/manifest', [\App\Http\Controllers\SystemPageController::class, 'manifest']);
+Route::apiResource('system-pages', \App\Http\Controllers\SystemPageController::class)->only(['index', 'show']);
+Route::apiResource('page-sections', \App\Http\Controllers\PageSectionController::class)->only(['index', 'show']);
 
 // Auth APIs
 Route::post('auth/login', [\App\Http\Controllers\AuthController::class, 'login']);
@@ -32,16 +34,14 @@ Route::post('sync/batch', [\App\Http\Controllers\Api\SyncController::class, 'bat
 Route::post('webhooks/stripe', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handleStripe']);
 Route::post('webhooks/paymob', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handlePaymob']);
 
-// Tenant Management APIs
-Route::apiResource('tenants', \App\Http\Controllers\TenantController::class);
+// SuperAdmin Control Plane Routes
+require __DIR__ . '/super_admin.php';
 
-// Phase 2 Super Admin APIs
-Route::apiResource('plans', \App\Http\Controllers\PlanController::class);
-Route::apiResource('feedbacks', \App\Http\Controllers\FeedbackController::class);
-Route::apiResource('system-pages', \App\Http\Controllers\SystemPageController::class);
-Route::apiResource('page-sections', \App\Http\Controllers\PageSectionController::class);
-Route::get('analytics', [\App\Http\Controllers\AnalyticsController::class, 'index']);
-Route::get('system-health', [\App\Http\Controllers\SystemHealthController::class, 'index']);
+// Tenant-facing Feedback Submission & Upvote Routes (must come after legacy super_admin.php resource)
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('feedbacks', [\App\Http\Controllers\FeedbackController::class, 'store']);
+    Route::post('feedbacks/{id}/vote', [\App\Http\Controllers\FeedbackController::class, 'toggleVote']);
+});
 
 // Module 02 - Sales Management APIs
 Route::prefix('sales')->group(function () {

@@ -11,11 +11,26 @@ import {
 } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { NovaAiDrawer } from "@/components/nova-ai-drawer";
+import { ImpersonationBanner } from "@/components/ImpersonationBanner";
+import {
+  ApiError,
+  clearAuthSession,
+  getStoredToken,
+  IMPERSONATION_STORAGE_KEY,
+  setAuthInvalidHandler,
+  setAuthSession,
+} from "@/lib/api";
+import {
+  superAdminApi,
+  type ImpersonationClaim,
+  type StoredImpersonationState,
+} from "@/lib/super-admin-api";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [authorized, setAuthorized] = useState(false);
   const [isNovaOpen, setIsNovaOpen] = useState(false);
+  const [impersonationState, setImpersonationState] = useState<ImpersonationClaim | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -27,14 +42,119 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem("casher_token");
-    const userStr = localStorage.getItem("casher_user");
+    let cancelled = false;
 
-    if (!token || !userStr) {
-      router.replace("/login");
-      return;
-    }
-    setAuthorized(true);
+    const unregister = setAuthInvalidHandler(() => {
+      if (!cancelled) {
+        setAuthorized(false);
+        router.replace("/login");
+      }
+    });
+
+    const validateSession = async () => {
+      const token = getStoredToken();
+      if (!token) {
+        clearAuthSession();
+        if (!cancelled) {
+          setAuthorized(false);
+          router.replace("/login");
+        }
+        return;
+      }
+
+      try {
+        const me = await superAdminApi.getMe();
+        if (!me?.user || me.user.is_active === false) {
+          clearAuthSession();
+          if (!cancelled) {
+            setAuthorized(false);
+            router.replace("/login");
+          }
+          return;
+        }
+
+        if (me.tenant && me.tenant.is_active === false) {
+          clearAuthSession();
+          if (!cancelled) {
+            setAuthorized(false);
+            router.replace("/login");
+          }
+          return;
+        }
+
+        const resolvedTenantId = me.tenant?.id ?? me.user.tenant_id ?? null;
+        setAuthSession(token, me.user as unknown as Record<string, unknown>, resolvedTenantId);
+
+        if ("impersonation" in me) {
+          if (me.impersonation) {
+            let existingBackup: Partial<StoredImpersonationState> = {};
+            try {
+              const raw = localStorage.getItem(IMPERSONATION_STORAGE_KEY);
+              if (raw) {
+                existingBackup = JSON.parse(raw) as Partial<StoredImpersonationState>;
+              }
+            } catch {
+              existingBackup = {};
+            }
+
+            const merged: StoredImpersonationState = {
+              ...existingBackup,
+              ...me.impersonation,
+              tenant_name:
+                me.impersonation.tenant_name ??
+                me.tenant?.name ??
+                existingBackup.tenant_name ??
+                null,
+            };
+            localStorage.setItem(IMPERSONATION_STORAGE_KEY, JSON.stringify(merged));
+            window.dispatchEvent(new Event("casher:impersonation-changed"));
+            if (!cancelled) {
+              setImpersonationState(merged);
+            }
+          } else {
+            localStorage.removeItem(IMPERSONATION_STORAGE_KEY);
+            window.dispatchEvent(new Event("casher:impersonation-changed"));
+            if (!cancelled) {
+              setImpersonationState(null);
+            }
+          }
+        }
+
+        if (!cancelled) {
+          setAuthorized(true);
+        }
+      } catch (err: unknown) {
+        const isRevokedOrUnauthorized =
+          err instanceof ApiError &&
+          (err.status === 401 ||
+            err.code === "KILL_SWITCH_ACTIVE" ||
+            err.code === "TENANT_INACTIVE" ||
+            err.code === "DEVICE_REVOKED" ||
+            err.status === 403);
+
+        if (isRevokedOrUnauthorized || !(err instanceof ApiError)) {
+          clearAuthSession();
+          if (!cancelled) {
+            setAuthorized(false);
+            router.replace("/login");
+          }
+          return;
+        }
+
+        clearAuthSession();
+        if (!cancelled) {
+          setAuthorized(false);
+          router.replace("/login");
+        }
+      }
+    };
+
+    validateSession();
+
+    return () => {
+      cancelled = true;
+      unregister();
+    };
   }, [router]);
 
   const toggleFullscreen = () => {
@@ -51,7 +171,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]" dir="rtl">
         <div className="text-center space-y-4">
-          <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+          <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-bold text-slate-500">جاري التحقق من صلاحيات الدخول...</p>
         </div>
       </div>
@@ -63,8 +183,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* 1. Composable AppSidebar Component */}
       <AppSidebar />
 
-      {/* 2. Main Content Inset with Sidebar Header & Body */}
+      {/* 2. Main Content Inset with ImpersonationBanner, Header & Body */}
       <SidebarInset className="bg-[#F8FAFC]">
+        <ImpersonationBanner impersonation={impersonationState} />
+
         {/* Top Header */}
         <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md shadow-xs lg:px-6">
           {/* Right Section: Sidebar Trigger & Status Badges */}

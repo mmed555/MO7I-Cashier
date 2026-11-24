@@ -3,34 +3,102 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use App\Models\Product;
+use App\Models\RegisteredDevice;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
-use App\Models\Product;
 use App\Models\SyncEventLog;
 use Carbon\Carbon;
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Controllers\HasMiddleware;
+use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Support\Facades\DB;
 
-class SyncController extends Controller
+class SyncController extends Controller implements HasMiddleware
 {
+    public static function middleware(): array
+    {
+        if (class_exists(\Laravel\Sanctum\SanctumServiceProvider::class) || config()->has('auth.guards.sanctum')) {
+            return [new Middleware('auth:sanctum')];
+        }
+
+        return [
+            new Middleware(function (Request $request, Closure $next) {
+                if (!$request->user()) {
+                    return response()->json(['message' => 'Unauthenticated.'], 401);
+                }
+
+                return $next($request);
+            }),
+        ];
+    }
+
     /**
      * Process batch of offline sync events idempotently.
      */
     public function batch(Request $request)
     {
+        $user = $request->user();
+        $resolvedTenantId = app()->bound('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($user?->tenant_id ? (int) $user->tenant_id : null);
+
+        if (!$resolvedTenantId) {
+            return response()->json([
+                'message' => 'Tenant context is required for synchronization.',
+                'code' => 'TENANT_REQUIRED',
+            ], 403);
+        }
+
+        if ($user && $user->tenant_id !== null && (int) $user->tenant_id !== $resolvedTenantId) {
+            return response()->json([
+                'message' => 'Authenticated user does not belong to the requested tenant.',
+                'code' => 'TENANT_MISMATCH',
+            ], 403);
+        }
+
         $validated = $request->validate([
-            'terminal_id' => 'required|string',
+            'terminal_id' => 'required|string|max:191',
+            'tenant_id' => 'nullable|integer',
+            'device_fingerprint' => 'nullable|string|max:255',
             'events' => 'required|array',
             'events.*.event_id' => 'required|uuid',
-            'events.*.event_type' => 'required|string',
+            'events.*.event_type' => 'required|string|max:100',
             'events.*.payload' => 'required|array',
             'events.*.timestamp' => 'required|string',
+            'events.*.tenant_id' => 'nullable|integer',
+            'events.*.terminal_id' => 'nullable|string|max:191',
         ]);
 
-        $terminalId = $validated['terminal_id'];
-        $events = $validated['events'];
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : 1;
+        if (isset($validated['tenant_id']) && (int) $validated['tenant_id'] !== $resolvedTenantId) {
+            return response()->json([
+                'message' => 'Batch tenant_id does not match resolved tenant context.',
+                'code' => 'TENANT_MISMATCH',
+            ], 403);
+        }
 
+        // Bind resolved tenant to container so TenantScope is active even without X-Tenant-ID header
+        app()->instance('current_tenant_id', $resolvedTenantId);
+        config(['tenant.current_id' => $resolvedTenantId]);
+
+        $tenantId = $resolvedTenantId;
+        $terminalId = $validated['terminal_id'];
+        $deviceFingerprint = $validated['device_fingerprint'] ?? $request->header('X-Device-Fingerprint');
+        if (is_string($deviceFingerprint) && trim($deviceFingerprint) !== '') {
+            $cleanFingerprint = trim($deviceFingerprint);
+            $request->attributes->set('device_fingerprint', $cleanFingerprint);
+            RegisteredDevice::bindOrTouch(
+                tenantId: $tenantId,
+                fingerprint: $cleanFingerprint,
+                userId: $user?->id,
+                deviceName: $request->input('device_name') ?? $terminalId,
+                platform: $request->input('platform') ?? $request->header('X-Device-Platform'),
+                appVersion: $request->input('app_version') ?? $request->header('X-App-Version'),
+            );
+        }
+
+        $events = $validated['events'];
         $processedEventIds = [];
         $failedEventIds = [];
 
@@ -39,10 +107,19 @@ class SyncController extends Controller
             $eventType = $event['event_type'];
             $payload = $event['payload'];
 
-            // 1. Idempotency Check: Have we already processed this event_id?
-            $existingLog = SyncEventLog::where('event_id', $eventId)->first();
+            if (isset($event['tenant_id']) && (int) $event['tenant_id'] !== $tenantId) {
+                $failedEventIds[] = [
+                    'event_id' => $eventId,
+                    'reason' => 'Tenant mismatch on sync event.',
+                ];
+                continue;
+            }
+
+            // 1. Idempotency Check: Have we already processed this event_id for this tenant?
+            $existingLog = SyncEventLog::where('tenant_id', $tenantId)
+                ->where('event_id', $eventId)
+                ->first();
             if ($existingLog) {
-                // Event already recorded, treat as processed (Idempotent)
                 $processedEventIds[] = $eventId;
                 continue;
             }
@@ -93,58 +170,67 @@ class SyncController extends Controller
      */
     protected function processInvoiceCreated(array $payload, int $tenantId, string $terminalId, string $eventId): void
     {
-        $clientUuid = $payload['client_uuid'] ?? $eventId;
+        $clientUuid = $payload['client_uuid'] ?? $payload['clientUuid'] ?? $eventId;
 
-        // Idempotency check against sales_invoices table
-        $existingInvoice = SalesInvoice::where('client_uuid', $clientUuid)->first();
+        // Idempotency check against sales_invoices table scoped to tenant
+        $existingInvoice = SalesInvoice::where('tenant_id', $tenantId)
+            ->where('client_uuid', $clientUuid)
+            ->first();
         if ($existingInvoice) {
             return;
         }
 
+        $grandTotal = $payload['grand_total'] ?? $payload['grandTotal'] ?? 0;
+
         $invoice = SalesInvoice::create([
             'tenant_id' => $tenantId,
             'client_uuid' => $clientUuid,
-            'invoice_no' => $payload['invoice_number'] ?? ('OFF-' . substr($clientUuid, 0, 8)),
-            'invoice_type' => $payload['invoice_type'] ?? 'pos_quick',
+            'invoice_no' => $payload['invoice_number'] ?? $payload['invoiceNumber'] ?? ('OFF-' . substr($clientUuid, 0, 8)),
+            'invoice_type' => $payload['invoice_type'] ?? $payload['invoiceType'] ?? 'pos_quick',
             'status' => 'completed',
             'source' => 'POS',
-            'payment_method' => $payload['payment_method'] ?? 'cash',
-            'shift_id' => $payload['shift_id'] ?? null,
-            'cashier_id' => $payload['cashier_id'] ?? null,
-            'client_name' => $payload['client_name'] ?? 'عميل نقدي يومي',
+            'payment_method' => $payload['payment_method'] ?? $payload['paymentMethod'] ?? 'cash',
+            'shift_id' => $payload['shift_id'] ?? $payload['shiftId'] ?? null,
+            'cashier_id' => $payload['cashier_id'] ?? $payload['cashierId'] ?? null,
+            'client_name' => $payload['client_name'] ?? $payload['clientName'] ?? 'عميل نقدي يومي',
             'terminal_id' => $terminalId,
             'is_offline_sale' => true,
             'subtotal' => $payload['subtotal'] ?? 0,
-            'discount_amount' => $payload['discount_total'] ?? 0,
-            'tax_amount' => $payload['tax_total'] ?? 0,
-            'total_net' => $payload['grand_total'] ?? 0,
-            'paid_amount' => $payload['paid_amount'] ?? ($payload['grand_total'] ?? 0),
-            'remaining_amount' => $payload['remaining_amount'] ?? 0,
+            'discount_amount' => $payload['discount_total'] ?? $payload['discountTotal'] ?? 0,
+            'tax_amount' => $payload['tax_total'] ?? $payload['taxTotal'] ?? 0,
+            'total_net' => $grandTotal,
+            'paid_amount' => $payload['paid_amount'] ?? $payload['paidAmount'] ?? $grandTotal,
+            'remaining_amount' => $payload['remaining_amount'] ?? $payload['remainingAmount'] ?? 0,
             'synced_at' => Carbon::now(),
-            'created_at' => $payload['created_at'] ?? Carbon::now(),
+            'created_at' => $payload['created_at'] ?? $payload['createdAt'] ?? Carbon::now(),
         ]);
 
         if (!empty($payload['items']) && is_array($payload['items'])) {
             foreach ($payload['items'] as $item) {
+                $requestedProductId = $item['product_id'] ?? $item['productId'] ?? null;
+                $product = !empty($requestedProductId)
+                    ? Product::where('tenant_id', $tenantId)->find($requestedProductId)
+                    : null;
+
+                $quantity = $item['quantity'] ?? 1;
+
                 SalesInvoiceItem::create([
                     'invoice_id' => $invoice->id,
-                    'product_id' => $item['product_id'] ?? null,
-                    'product_name' => $item['product_name'] ?? 'منتج',
-                    'barcode' => $item['barcode'] ?? '',
-                    'quantity' => $item['quantity'] ?? 1,
-                    'unit_price' => $item['unit_price'] ?? 0,
-                    'discount_amount' => $item['discount'] ?? 0,
-                    'total_price' => $item['total'] ?? 0,
+                    'product_id' => $product?->id,
+                    'product_name' => $item['product_name'] ?? $item['productName'] ?? ($product?->name ?? 'منتج'),
+                    'barcode' => $item['barcode'] ?? ($product?->barcode ?? ''),
+                    'quantity' => $quantity,
+                    'unit_price' => $item['unit_price'] ?? $item['unitPrice'] ?? 0,
+                    'discount_amount' => $item['discount'] ?? $item['discount_amount'] ?? 0,
+                    'total_price' => $item['total'] ?? $item['total_price'] ?? 0,
                 ]);
 
                 // Optimistic Stock Update: Allow inventory decrement even if below zero
-                if (!empty($item['product_id'])) {
-                    $product = Product::find($item['product_id']);
-                    if ($product) {
-                        $product->decrement('stock_quantity', $item['quantity'] ?? 1);
-                    }
+                if ($product) {
+                    $product->decrement('stock_quantity', $quantity);
                 }
             }
         }
     }
 }
+

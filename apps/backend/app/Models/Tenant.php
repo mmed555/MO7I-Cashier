@@ -16,8 +16,11 @@ class Tenant extends Model
     protected $casts = [
         'theme_settings' => 'array',
         'is_active' => 'boolean',
+        'is_demo' => 'boolean',
+        'demo_expires_at' => 'datetime',
         'subscription_expires_at' => 'datetime',
         'grace_period_expires_at' => 'datetime',
+        'domain_verified_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -50,5 +53,30 @@ class Tenant extends Model
     public function invoices(): HasMany
     {
         return $this->hasMany(SalesInvoice::class);
+    }
+
+    public function impersonationSessions(): HasMany
+    {
+        return $this->hasMany(ImpersonationSession::class);
+    }
+
+    public function killSwitches(): HasMany
+    {
+        return $this->hasMany(KillSwitch::class);
+    }
+
+    public function overrides(): HasMany
+    {
+        return $this->hasMany(TenantOverride::class);
+    }
+
+    public function registeredDevices(): HasMany
+    {
+        return $this->hasMany(RegisteredDevice::class);
+    }
+
+    public function platformInvoices(): HasMany
+    {
+        return $this->hasMany(PlatformInvoice::class);
     }
 }

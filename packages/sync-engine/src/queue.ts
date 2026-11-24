@@ -19,7 +19,11 @@ export interface SyncStorageAdapter {
   save(item: SyncQueueItem): Promise<void> | void;
   getById(eventId: string): Promise<SyncQueueItem | undefined> | SyncQueueItem | undefined;
   listByStatus(status: QueueItemStatus, limit?: number): Promise<SyncQueueItem[]> | SyncQueueItem[];
-  updateStatus(eventId: string, status: QueueItemStatus, extra?: { errorMessage?: string; syncedAt?: string }): Promise<void> | void;
+  updateStatus(
+    eventId: string,
+    status: QueueItemStatus,
+    extra?: { errorMessage?: string; syncedAt?: string; incrementRetry?: boolean }
+  ): Promise<void> | void;
   getAll(): Promise<SyncQueueItem[]> | SyncQueueItem[];
   count(status?: QueueItemStatus): Promise<number> | number;
 }
@@ -35,7 +39,8 @@ export class MemorySyncStorageAdapter implements SyncStorageAdapter {
   }
 
   getById(eventId: string): SyncQueueItem | undefined {
-    return this.items.get(eventId);
+    const item = this.items.get(eventId);
+    return item ? { ...item } : undefined;
   }
 
   listByStatus(status: QueueItemStatus, limit = 50): SyncQueueItem[] {
@@ -49,13 +54,17 @@ export class MemorySyncStorageAdapter implements SyncStorageAdapter {
     return results;
   }
 
-  updateStatus(eventId: string, status: QueueItemStatus, extra?: { errorMessage?: string; syncedAt?: string }): void {
+  updateStatus(
+    eventId: string,
+    status: QueueItemStatus,
+    extra?: { errorMessage?: string; syncedAt?: string; incrementRetry?: boolean }
+  ): void {
     const item = this.items.get(eventId);
     if (item) {
       item.status = status;
       if (extra?.errorMessage !== undefined) item.errorMessage = extra.errorMessage;
       if (extra?.syncedAt !== undefined) item.syncedAt = extra.syncedAt;
-      if (status === 'failed') item.retryCount += 1;
+      if (status === 'failed' || extra?.incrementRetry) item.retryCount += 1;
     }
   }
 
@@ -152,10 +161,54 @@ export class SyncQueueManager {
   }
 
   /**
-   * Flag failed event with error reason.
+   * Flag a terminal failure (e.g. validation error) with error reason.
    */
   async flagFailed(eventId: string, reason: string): Promise<void> {
     await this.storage.updateStatus(eventId, 'failed', { errorMessage: reason });
+  }
+
+  /**
+   * Return a transient-failed event back to pending with incremented retry count and error message.
+   */
+  async markRetryable(eventId: string, reason: string): Promise<void> {
+    await this.storage.updateStatus(eventId, 'pending', {
+      errorMessage: reason,
+      incrementRetry: true,
+    });
+  }
+
+  /**
+   * Restore in-flight events back to pending without marking them failed (e.g. auth pause / re-auth).
+   */
+  async requeuePending(eventIds: string[], reason?: string): Promise<void> {
+    for (const id of eventIds) {
+      await this.storage.updateStatus(id, 'pending', reason ? { errorMessage: reason } : undefined);
+    }
+  }
+
+  /**
+   * Requeue failed items back into pending status so they can be retried.
+   */
+  async requeueFailed(eventIds?: string[]): Promise<number> {
+    const failedItems = await this.storage.listByStatus('failed', 1000);
+    const targetIds = eventIds ? new Set(eventIds) : null;
+    let requeued = 0;
+
+    for (const item of failedItems) {
+      if (!targetIds || targetIds.has(item.eventId)) {
+        await this.storage.updateStatus(item.eventId, 'pending');
+        requeued += 1;
+      }
+    }
+
+    return requeued;
+  }
+
+  /**
+   * Retrieve a single queue item by event ID.
+   */
+  async getItem(eventId: string): Promise<SyncQueueItem | undefined> {
+    return this.storage.getById(eventId);
   }
 
   /**

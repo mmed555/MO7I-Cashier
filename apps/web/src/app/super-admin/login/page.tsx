@@ -1,13 +1,27 @@
 "use client";
 
 import { useState } from "react";
-import { Lock, Mail, ArrowLeft, AlertCircle } from "lucide-react";
+import { Lock, Mail, ArrowLeft, AlertCircle, ShieldCheck, KeyRound, ArrowRight } from "lucide-react";
+import { ApiError, clearAuthSession, getDeviceFingerprint, setAuthSession } from "@/lib/api";
+import { superAdminApi, type SuperAdminUser } from "@/lib/super-admin-api";
 
 export default function SuperAdminLogin() {
-  const [email, setEmail] = useState("admin@casher.app");
-  const [password, setPassword] = useState("admin123456");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpRequired, setOtpRequired] = useState(false);
+  const [otpMessage, setOtpMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const completeSuperAdminLogin = (token: string, user: SuperAdminUser) => {
+    if (user.user_type !== "super_admin") {
+      throw new Error("هذا الحساب لا يمتلك صلاحيات المدير الخارق (Super Admin)");
+    }
+    clearAuthSession();
+    setAuthSession(token, user as unknown as Record<string, unknown>, null);
+    window.location.href = "/super-admin";
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -15,66 +29,92 @@ export default function SuperAdminLogin() {
     setLoading(true);
 
     try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ email, password }),
+      const fingerprint = getDeviceFingerprint();
+      const data = await superAdminApi.login({
+        email: email.trim(),
+        password,
+        device_name: "web_super_admin",
+        ...(fingerprint ? { device_fingerprint: fingerprint } : {}),
       });
 
-      const contentType = res.headers.get("content-type") || "";
-      const isJson = contentType.includes("application/json");
-      const data = isJson ? await res.json() : null;
-
-      if (!res.ok || !data) {
-        if (data?.message) {
-          throw new Error(data.message);
-        }
-        if (res.status >= 500) {
-          throw new Error("خطأ في خادم النظام أو تعذر الاتصال، يرجى المحاولة لاحقاً");
-        }
-        if (res.ok && !data) {
-          throw new Error("استجابة غير صالحة من خادم المصادقة");
-        }
-        throw new Error("فشل تسجيل الدخول");
+      if (data.requires_otp) {
+        setOtpRequired(true);
+        setOtp("");
+        setOtpMessage(data.message || "تم إرسال رمز التحقق الثنائي إلى بريدك الإلكتروني");
+        return;
       }
 
       if (!data.token || !data.user) {
         throw new Error("استجابة غير صالحة من خادم المصادقة");
       }
 
-      // Check role
-      if (data.user.user_type !== "super_admin") {
-        throw new Error("هذا الحساب لا يمتلك صلاحيات المدير الخارق (Super Admin)");
+      completeSuperAdminLogin(data.token, data.user);
+    } catch (err: unknown) {
+      if (err instanceof ApiError || err instanceof Error) {
+        setError(err.message || "حدث خطأ أثناء تسجيل الدخول");
+      } else {
+        setError("حدث خطأ أثناء تسجيل الدخول");
       }
-
-      // Store credentials
-      if (typeof window !== "undefined") {
-        localStorage.setItem("casher_token", data.token);
-        localStorage.setItem("casher_user", JSON.stringify(data.user));
-        document.cookie = `casher_token=${data.token}; path=/; max-age=86400`;
-        document.cookie = `casher_role=${data.user.user_type}; path=/; max-age=86400`;
-      }
-
-      window.location.href = "/super-admin";
-    } catch (err: any) {
-      setError(err.message || "حدث خطأ أثناء تسجيل الدخول");
     } finally {
       setLoading(false);
     }
   };
 
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+
+    try {
+      const fingerprint = getDeviceFingerprint();
+      const data = await superAdminApi.verifyOtp({
+        email: email.trim(),
+        otp: otp.trim(),
+        device_name: "web_super_admin",
+        ...(fingerprint ? { device_fingerprint: fingerprint } : {}),
+      });
+
+      if (!data.token || !data.user) {
+        throw new Error("استجابة غير صالحة من خادم التحقق");
+      }
+
+      completeSuperAdminLogin(data.token, data.user);
+    } catch (err: unknown) {
+      if (err instanceof ApiError || err instanceof Error) {
+        setError(err.message || "رمز التحقق غير صحيح أو منتهي الصلاحية");
+      } else {
+        setError("رمز التحقق غير صحيح أو منتهي الصلاحية");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetToCredentials = () => {
+    setOtpRequired(false);
+    setOtp("");
+    setOtpMessage(null);
+    setError(null);
+  };
+
   return (
-    <div className="fixed inset-0 min-h-screen flex items-center justify-center bg-[var(--bg-color,#f9fafb)] p-4 z-[100]" dir="rtl">
+    <div
+      className="fixed inset-0 min-h-screen flex items-center justify-center bg-[var(--bg-color,#f9fafb)] p-4 z-[100]"
+      dir="rtl"
+    >
       <div className="bg-surface p-10 rounded-3xl shadow-2xl border border-border w-full max-w-md animate-in fade-in zoom-in-95 duration-500">
         <div className="text-center mb-8">
           <div className="w-20 h-20 bg-primary text-white rounded-3xl flex items-center justify-center text-3xl font-black mx-auto mb-6 shadow-xl shadow-primary/30 transform rotate-3 hover:rotate-0 transition-transform duration-300">
-            CA
+            {otpRequired ? <ShieldCheck className="w-10 h-10" /> : "CA"}
           </div>
-          <h1 className="text-3xl font-black text-foreground">المدير الخارق</h1>
-          <p className="text-sm text-text-muted mt-2">تسجيل الدخول للوحة التحكم المركزية (SaaS Control)</p>
+          <h1 className="text-3xl font-black text-foreground">
+            {otpRequired ? "التحقق الثنائي (2FA)" : "المدير الخارق"}
+          </h1>
+          <p className="text-sm text-text-muted mt-2">
+            {otpRequired
+              ? "أدخل رمز التحقق المكون من 6 أرقام لإتمام تسجيل الدخول"
+              : "تسجيل الدخول للوحة التحكم المركزية (SaaS Control)"}
+          </p>
         </div>
 
         {error && (
@@ -84,57 +124,115 @@ export default function SuperAdminLogin() {
           </div>
         )}
 
-        <form onSubmit={handleLogin} className="space-y-5">
-          <div className="relative">
-            <label className="block text-sm font-bold text-foreground mb-2">البريد الإلكتروني</label>
-            <div className="relative">
-              <Mail className="absolute right-4 top-1/2 -translate-y-1/2 text-text-muted w-5 h-5" />
-              <input 
-                type="email" 
-                className="w-full pl-4 pr-12 py-3.5 rounded-[var(--radius)] border border-border bg-gray-50 focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all duration-300 font-medium text-foreground"
-                placeholder="admin@casher.app"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-          <div className="relative">
-            <label className="block text-sm font-bold text-foreground mb-2">كلمة المرور</label>
-            <div className="relative">
-              <Lock className="absolute right-4 top-1/2 -translate-y-1/2 text-text-muted w-5 h-5" />
-              <input 
-                type="password" 
-                className="w-full pl-4 pr-12 py-3.5 rounded-[var(--radius)] border border-border bg-gray-50 focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all duration-300 font-medium text-foreground"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-
-          <div className="p-3 bg-blue-50 border border-blue-100 rounded-xl text-xs text-blue-800 space-y-1">
-            <p className="font-bold">🔑 بيانات الدخول الافتراضية:</p>
-            <p>البريد: <span className="font-mono font-bold">admin@casher.app</span></p>
-            <p>كلمة المرور: <span className="font-mono font-bold">admin123456</span></p>
-          </div>
-
-          <button 
-            type="submit" 
-            disabled={loading}
-            className="group w-full bg-primary text-white py-4 rounded-[var(--radius)] font-bold hover:bg-primary/90 hover:shadow-lg hover:-translate-y-1 transition-all duration-300 flex justify-center items-center h-14 mt-6 cursor-pointer"
-          >
-            {loading ? (
-              <span className="w-6 h-6 border-3 border-white border-t-transparent rounded-full animate-spin"></span>
-            ) : (
-              <div className="flex items-center gap-2">
-                <span>تسجيل الدخول والتحقق</span>
-                <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
+        {otpRequired ? (
+          <form onSubmit={handleVerifyOtp} className="space-y-5">
+            {otpMessage && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
+                <span>{otpMessage}</span>
               </div>
             )}
-          </button>
-        </form>
+
+            <div className="relative">
+              <label className="block text-sm font-bold text-foreground mb-2">
+                رمز التحقق (OTP)
+              </label>
+              <div className="relative">
+                <KeyRound className="absolute right-4 top-1/2 -translate-y-1/2 text-text-muted w-5 h-5" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  dir="ltr"
+                  autoFocus
+                  autoComplete="one-time-code"
+                  className="w-full pl-4 pr-12 py-3.5 rounded-[var(--radius)] border border-border bg-gray-50 focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all duration-300 font-mono text-center text-xl tracking-[0.4em] font-bold text-foreground"
+                  placeholder="000000"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  required
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || otp.length !== 6}
+              className="group w-full bg-primary text-white py-4 rounded-[var(--radius)] font-bold hover:bg-primary/90 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 flex justify-center items-center h-14 cursor-pointer disabled:opacity-50"
+            >
+              {loading ? (
+                <span className="w-6 h-6 border-3 border-white border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span>تأكيد الرمز والدخول</span>
+                  <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
+                </div>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetToCredentials}
+              disabled={loading}
+              className="w-full py-2.5 text-sm font-bold text-text-muted hover:text-foreground flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <ArrowRight className="w-4 h-4" />
+              <span>العودة لتعديل البريد الإلكتروني أو كلمة المرور</span>
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleLogin} className="space-y-5">
+            <div className="relative">
+              <label className="block text-sm font-bold text-foreground mb-2">
+                البريد الإلكتروني
+              </label>
+              <div className="relative">
+                <Mail className="absolute right-4 top-1/2 -translate-y-1/2 text-text-muted w-5 h-5" />
+                <input
+                  type="email"
+                  autoComplete="email"
+                  className="w-full pl-4 pr-12 py-3.5 rounded-[var(--radius)] border border-border bg-gray-50 focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all duration-300 font-medium text-foreground"
+                  placeholder="name@company.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="relative">
+              <label className="block text-sm font-bold text-foreground mb-2">كلمة المرور</label>
+              <div className="relative">
+                <Lock className="absolute right-4 top-1/2 -translate-y-1/2 text-text-muted w-5 h-5" />
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  className="w-full pl-4 pr-12 py-3.5 rounded-[var(--radius)] border border-border bg-gray-50 focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all duration-300 font-medium text-foreground"
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="group w-full bg-primary text-white py-4 rounded-[var(--radius)] font-bold hover:bg-primary/90 hover:shadow-lg hover:-translate-y-1 transition-all duration-300 flex justify-center items-center h-14 mt-6 cursor-pointer disabled:opacity-50"
+            >
+              {loading ? (
+                <span className="w-6 h-6 border-3 border-white border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span>تسجيل الدخول والتحقق</span>
+                  <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
+                </div>
+              )}
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

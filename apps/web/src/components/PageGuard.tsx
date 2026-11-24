@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import { Wrench, Ban, Clock, AlertTriangle, Home, RefreshCw } from "lucide-react";
 import Link from "next/link";
 
-interface PageStatus {
+export interface PageStatus {
   is_active: boolean;
   status: "active" | "maintenance" | "disabled" | "coming_soon";
   status_message: string | null;
   name_ar: string;
   name_en: string;
+  required_feature?: string | null;
 }
 
 interface PageGuardProps {
@@ -24,7 +25,6 @@ function MaintenanceScreen({ name, message }: { name: string; message: string | 
   return (
     <div className="min-h-[70vh] flex items-center justify-center bg-gradient-to-br from-amber-50 to-orange-50 px-4" dir="rtl">
       <div className="max-w-lg w-full text-center">
-        {/* Animated icon */}
         <div className="relative mx-auto mb-8 w-32 h-32">
           <div className="absolute inset-0 bg-amber-100 rounded-full animate-ping opacity-30"></div>
           <div className="relative w-32 h-32 bg-amber-100 rounded-full flex items-center justify-center">
@@ -113,7 +113,6 @@ function ComingSoonScreen({ name, message }: { name: string; message: string | n
             {message || "نعمل على إطلاق هذه الصفحة قريباً. ترقبوا التحديث القادم!"}
           </p>
 
-          {/* Decorative dots */}
           <div className="flex justify-center gap-2 mb-6">
             {[0, 1, 2, 3, 4].map((i) => (
               <div
@@ -145,9 +144,9 @@ function NotActiveScreen({ message }: { message: string | null }) {
           <AlertTriangle className="w-16 h-16 text-red-400" />
         </div>
         <div className="bg-white rounded-3xl shadow-lg border border-red-100 p-10">
-          <h1 className="text-2xl font-black text-gray-800 mb-3">الصفحة غير موجودة</h1>
+          <h1 className="text-2xl font-black text-gray-800 mb-3">الصفحة غير نشطة</h1>
           <p className="text-gray-500 leading-relaxed mb-6">
-            {message || "هذه الصفحة غير نشطة حالياً."}
+            {message || "تم إيقاف هذه الصفحة حالياً بواسطة إدارة المنصة."}
           </p>
           <Link
             href="/"
@@ -162,35 +161,116 @@ function NotActiveScreen({ message }: { message: string | null }) {
   );
 }
 
+function FeatureRequiredScreen({ featureKey, name }: { featureKey: string; name: string }) {
+  return (
+    <div className="min-h-[70vh] flex items-center justify-center bg-gradient-to-br from-amber-50 to-yellow-50 px-4" dir="rtl">
+      <div className="max-w-lg w-full text-center">
+        <div className="w-32 h-32 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-8">
+          <AlertTriangle className="w-16 h-16 text-amber-500" />
+        </div>
+        <div className="bg-white rounded-3xl shadow-lg border border-amber-200 p-10">
+          <span className="inline-block bg-amber-100 text-amber-800 text-xs font-black px-4 py-1.5 rounded-full mb-4 tracking-wide">
+            ⭐ ترقية الباقة مطلوبة
+          </span>
+          <h1 className="text-2xl font-black text-gray-800 mb-3">{name || "ميزة حصرية"}</h1>
+          <p className="text-gray-600 leading-relaxed mb-6">
+            هذه الصفحة تتطلب ميزة <strong className="text-amber-700 font-bold">({featureKey})</strong> غير المشمولة في باقتك الحالية. يرجى ترقية باقتك للوصول لهذه الإمكانية.
+          </p>
+          <div className="flex gap-3 justify-center">
+            <Link
+              href="/pricing"
+              className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white px-8 py-3 rounded-xl font-bold transition-colors shadow-sm"
+            >
+              ترقية الباقة الآن
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 px-6 py-3 rounded-xl font-bold transition-colors"
+            >
+              <Home className="w-4 h-4" />
+              الرئيسية
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ──────────────────────────────────────────────────────────────
 // Main PageGuard Component
 // ──────────────────────────────────────────────────────────────
 export default function PageGuard({ pageKey, children }: PageGuardProps) {
   const [pageData, setPageData] = useState<PageStatus | null>(null);
+  const [tenantFeatures, setTenantFeatures] = useState<Record<string, boolean> | null>(null);
   const [loading, setLoading] = useState(true);
-  const [fetchError, setFetchError] = useState(false);
+  const [hasAccess, setHasAccess] = useState<boolean | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
 
-    fetch(`/api/system-pages?page_key=${pageKey}`, {
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error("Page not found");
+    // Fetch both page status manifest and current tenant active features
+    Promise.allSettled([
+      fetch(`/api/system-pages/manifest?page_key=${encodeURIComponent(pageKey)}`, {
+        signal: controller.signal,
+      }).then(async (res) => {
+        if (!res.ok) {
+          // Fallback to list query
+          const fallback = await fetch(`/api/system-pages?page_key=${encodeURIComponent(pageKey)}`, {
+            signal: controller.signal,
+          });
+          if (!fallback.ok) throw new Error("Page not found");
+          return fallback.json();
+        }
         return res.json();
-      })
-      .then((pages: PageStatus[]) => {
-        // API returns array; filter by page_key
-        const found = Array.isArray(pages)
-          ? pages.find((p: any) => p.page_key === pageKey)
-          : null;
-        setPageData(found || null);
+      }),
+      fetch(`/api/auth/me`, { signal: controller.signal }).then((res) => (res.ok ? res.json() : null)),
+    ])
+      .then(([pageResult, meResult]) => {
+        let foundPage: PageStatus | null = null;
+        if (pageResult.status === "fulfilled" && pageResult.value) {
+          const val = pageResult.value;
+          if (Array.isArray(val)) {
+            foundPage = val.find((p: any) => p.page_key === pageKey) || null;
+          } else if (val.page_key === pageKey) {
+            foundPage = val;
+          }
+        }
+
+        let features: Record<string, boolean> = {};
+        if (meResult.status === "fulfilled" && meResult.value) {
+          const userTenant = meResult.value.tenant;
+          if (userTenant?.plan?.features_json) {
+            features = { ...userTenant.plan.features_json };
+          }
+          // If super admin user without tenant, grant full access
+          if (meResult.value.user?.user_type === "super_admin") {
+            setHasAccess(true);
+            setLoading(false);
+            return;
+          }
+        }
+
+        setPageData(foundPage);
+        setTenantFeatures(features);
+
+        // Fail-closed checks:
+        if (!foundPage) {
+          // If page manifest is loaded and page does not exist → fail closed
+          setHasAccess(false);
+        } else if (!foundPage.is_active || foundPage.status !== "active") {
+          setHasAccess(false);
+        } else if (foundPage.required_feature && !features[foundPage.required_feature]) {
+          setHasAccess(false);
+        } else {
+          setHasAccess(true);
+        }
+
         setLoading(false);
       })
       .catch((err) => {
         if (err.name !== "AbortError") {
-          setFetchError(true);
+          setHasAccess(false);
           setLoading(false);
         }
       });
@@ -198,7 +278,6 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
     return () => controller.abort();
   }, [pageKey]);
 
-  // While loading, show a minimal skeleton (invisible to user — fast fetch)
   if (loading) {
     return (
       <div className="min-h-[40vh] flex items-center justify-center">
@@ -207,26 +286,39 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
     );
   }
 
-  // If API is unreachable or page_key not found → show content (fail-open for availability)
-  if (fetchError || !pageData) {
-    return <>{children}</>;
+  // Fails closed if page does not exist or access is denied
+  if (!pageData) {
+    return <NotActiveScreen message="هذه الصفحة غير مسجلة في نظام إدارة الصفحات." />;
   }
 
-  // Page is disabled completely (is_active = false)
   if (!pageData.is_active) {
     return <NotActiveScreen message={pageData.status_message} />;
   }
 
-  // Page is active but has a special status
-  switch (pageData.status) {
-    case "maintenance":
-      return <MaintenanceScreen name={pageData.name_ar} message={pageData.status_message} />;
-    case "disabled":
-      return <DisabledScreen name={pageData.name_ar} message={pageData.status_message} />;
-    case "coming_soon":
-      return <ComingSoonScreen name={pageData.name_ar} message={pageData.status_message} />;
-    case "active":
-    default:
-      return <>{children}</>;
+  if (pageData.status === "maintenance") {
+    return <MaintenanceScreen name={pageData.name_ar} message={pageData.status_message} />;
   }
+
+  if (pageData.status === "disabled") {
+    return <DisabledScreen name={pageData.name_ar} message={pageData.status_message} />;
+  }
+
+  if (pageData.status === "coming_soon") {
+    return <ComingSoonScreen name={pageData.name_ar} message={pageData.status_message} />;
+  }
+
+  if (pageData.required_feature && tenantFeatures && !tenantFeatures[pageData.required_feature]) {
+    return (
+      <FeatureRequiredScreen
+        featureKey={pageData.required_feature}
+        name={pageData.name_ar}
+      />
+    );
+  }
+
+  if (hasAccess === false) {
+    return <NotActiveScreen message={pageData.status_message || "غير مسموح بالوصول إلى هذه الصفحة."} />;
+  }
+
+  return <>{children}</>;
 }
