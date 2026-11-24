@@ -2,14 +2,23 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\User;
 use App\Models\OtpVerification;
-use Illuminate\Support\Facades\Hash;
+use App\Models\SystemSetting;
+use App\Models\User;
+use App\Services\AuditLogService;
+use App\Services\OtpDispatcher;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
+    public function __construct(
+        private readonly OtpDispatcher $otpDispatcher,
+        private readonly AuditLogService $auditLogService,
+    ) {
+    }
+
     public function login(Request $request)
     {
         $request->validate([
@@ -20,30 +29,76 @@ class AuthController extends Controller
 
         $user = User::where('email', $request->email)->first();
 
-        if (! $user || ! Hash::check($request->password, $user->password)) {
+        if (!$user || !Hash::check($request->password, $user->password)) {
+            $this->auditLogService->record(
+                action: 'auth.login_failed',
+                actor: $user,
+                targetType: 'user',
+                targetId: $user?->id,
+                tenantId: $user?->tenant_id,
+                metadata: [
+                    'email' => $request->email,
+                    'reason' => 'invalid_credentials',
+                ],
+                request: $request,
+            );
+
             return response()->json(['message' => 'بيانات الدخول غير صحيحة'], 401);
         }
 
         if (!$user->is_active) {
+            $this->auditLogService->record(
+                action: 'auth.login_blocked_inactive',
+                actor: $user,
+                targetType: 'user',
+                targetId: $user->id,
+                tenantId: $user->tenant_id,
+                metadata: ['email' => $user->email],
+                request: $request,
+            );
+
             return response()->json(['message' => 'الحساب موقوف أو بانتظار التفعيل'], 403);
         }
 
-        if ($user->two_factor_enabled) {
-            $otp = str_pad(rand(0, 999999), 6, '0', STR_PAD_LEFT);
-            OtpVerification::create([
-                'user_id' => $user->id,
-                'otp_code' => $otp,
-                'channel' => 'email',
-                'purpose' => '2fa_login',
-                'expires_at' => Carbon::now()->addMinutes(5),
+        $requires2fa = (bool) $user->two_factor_enabled
+            || ($user->isSuperAdmin() && $user->platform_role === 'owner' && $this->shouldEnforceOwner2fa());
+
+        if ($requires2fa) {
+            $dispatchResult = $this->otpDispatcher->createAndDispatch($user, '2fa_login');
+
+            $this->auditLogService->record(
+                action: 'auth.otp_dispatched',
+                actor: $user,
+                targetType: 'user',
+                targetId: $user->id,
+                tenantId: $user->tenant_id,
+                metadata: [
+                    'channel' => $dispatchResult['channel'],
+                    'channels' => $dispatchResult['channels'],
+                ],
+                request: $request,
+            );
+
+            return response()->json([
+                'message' => 'تم إرسال رمز التحقق',
+                'requires_otp' => true,
+                'channel' => $dispatchResult['channel'],
             ]);
-            
-            return response()->json(['message' => 'تم إرسال رمز التحقق', 'requires_otp' => true]);
         }
 
         $deviceName = $request->input('device_name', 'default_client');
         $token = $user->createToken($deviceName)->plainTextToken;
         $user->load('tenant');
+
+        $this->auditLogService->record(
+            action: 'auth.login_success',
+            actor: $user,
+            targetType: 'user',
+            targetId: $user->id,
+            tenantId: $user->tenant_id,
+            metadata: ['device_name' => $deviceName],
+            request: $request,
+        );
 
         return response()->json([
             'token' => $token,
@@ -60,23 +115,60 @@ class AuthController extends Controller
             'device_name' => 'nullable|string|max:100',
         ]);
 
-        $user = User::where('email', $request->email)->firstOrFail();
-        
+        $user = User::where('email', $request->email)->first();
+
+        if (!$user || !$user->is_active) {
+            return response()->json(['message' => 'الرمز غير صحيح أو منتهي الصلاحية'], 401);
+        }
+
         $otpRecord = OtpVerification::where('user_id', $user->id)
+            ->where('purpose', '2fa_login')
             ->where('otp_code', $request->otp)
             ->where('is_used', false)
+            ->where('attempts_count', '<', 5)
             ->where('expires_at', '>', Carbon::now())
             ->first();
 
         if (!$otpRecord) {
+            OtpVerification::where('user_id', $user->id)
+                ->where('purpose', '2fa_login')
+                ->where('is_used', false)
+                ->where('expires_at', '>', Carbon::now())
+                ->increment('attempts_count');
+
+            $this->auditLogService->record(
+                action: 'auth.otp_failed',
+                actor: $user,
+                targetType: 'user',
+                targetId: $user->id,
+                tenantId: $user->tenant_id,
+                metadata: ['email' => $user->email],
+                request: $request,
+            );
+
             return response()->json(['message' => 'الرمز غير صحيح أو منتهي الصلاحية'], 401);
         }
 
-        $otpRecord->update(['is_used' => true]);
+        // Mark all matching active OTP records for this code/purpose as used (covers 'both' channel).
+        OtpVerification::where('user_id', $user->id)
+            ->where('purpose', '2fa_login')
+            ->where('otp_code', $request->otp)
+            ->where('is_used', false)
+            ->update(['is_used' => true]);
 
         $deviceName = $request->input('device_name', 'default_client');
         $token = $user->createToken($deviceName)->plainTextToken;
         $user->load('tenant');
+
+        $this->auditLogService->record(
+            action: 'auth.otp_verified',
+            actor: $user,
+            targetType: 'user',
+            targetId: $user->id,
+            tenantId: $user->tenant_id,
+            metadata: ['device_name' => $deviceName],
+            request: $request,
+        );
 
         return response()->json([
             'token' => $token,
@@ -88,6 +180,7 @@ class AuthController extends Controller
     public function me(Request $request)
     {
         $user = $request->user()->load('tenant');
+
         return response()->json([
             'user' => $user,
             'tenant' => $user->tenant,
@@ -96,7 +189,34 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
-        $request->user()->currentAccessToken()->delete();
+        $user = $request->user();
+
+        if ($user) {
+            $token = $user->currentAccessToken();
+            if ($token && method_exists($token, 'delete')) {
+                $token->delete();
+            }
+
+            $this->auditLogService->record(
+                action: 'auth.logout',
+                actor: $user,
+                targetType: 'user',
+                targetId: $user->id,
+                tenantId: $user->tenant_id,
+                request: $request,
+            );
+        }
+
         return response()->json(['message' => 'تم تسجيل الخروج بنجاح']);
+    }
+
+    private function shouldEnforceOwner2fa(): bool
+    {
+        $value = SystemSetting::where('setting_key', 'enforce_super_admin_2fa')->value('setting_value');
+        if ($value === null) {
+            return false;
+        }
+
+        return in_array(strtolower(trim((string) $value)), ['1', 'true', 'yes', 'on'], true);
     }
 }

@@ -8,9 +8,20 @@ class ProductController extends Controller
 {
     public function index(Request $request)
     {
-        // For testing, we mock the tenant_id as 1
-        config(['tenant.current_id' => 1]);
-        
+        $tenantId = app()->bound('current_tenant_id')
+            ? app('current_tenant_id')
+            : config('tenant.current_id');
+
+        if (!$tenantId) {
+            return response()->json([
+                'status' => 'success',
+                'data' => [
+                    'data' => [],
+                    'total' => 0,
+                ],
+            ]);
+        }
+
         $query = \App\Models\Product::query();
         
         if ($request->has('category') && $request->category !== 'الكل') {
