@@ -20,6 +20,7 @@ class Tenant extends Model
         'demo_expires_at' => 'datetime',
         'subscription_expires_at' => 'datetime',
         'grace_period_expires_at' => 'datetime',
+        'domain_verified_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -62,5 +63,15 @@ class Tenant extends Model
     public function killSwitches(): HasMany
     {
         return $this->hasMany(KillSwitch::class);
+    }
+
+    public function overrides(): HasMany
+    {
+        return $this->hasMany(TenantOverride::class);
+    }
+
+    public function registeredDevices(): HasMany
+    {
+        return $this->hasMany(RegisteredDevice::class);
     }
 }

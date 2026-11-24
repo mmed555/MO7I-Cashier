@@ -33,7 +33,6 @@ class SuperAdminTenantLifecycleTest extends TestCase
     {
         Carbon::setTestNow();
         Safe::flushEventListeners();
-        Schema::dropIfExists('registered_devices');
         parent::tearDown();
     }
 
@@ -78,6 +77,7 @@ class SuperAdminTenantLifecycleTest extends TestCase
     {
         return SubscriptionPlan::create([
             'name' => $name,
+            'slug' => \Illuminate\Support\Str::slug($name) . '-' . uniqid(),
             'monthly_price' => $monthly,
             'yearly_price' => $monthly * 10,
             'max_employees' => 25,
@@ -623,25 +623,15 @@ class SuperAdminTenantLifecycleTest extends TestCase
             ->assertStatus(200);
 
         // 3. Device-scoped KillSwitch and RegisteredDevice revocation
-        Schema::create('registered_devices', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('tenant_id')->constrained('tenants')->cascadeOnDelete();
-            $table->foreignId('user_id')->nullable()->constrained('users')->nullOnDelete();
-            $table->string('device_fingerprint')->unique();
-            $table->string('device_name')->nullable();
-            $table->string('status')->default('active');
-            $table->unsignedBigInteger('token_id')->nullable();
-            $table->timestamps();
-        });
-
         $deviceToken = $tenantUser->createToken('fp-device-01');
         $deviceId = DB::table('registered_devices')->insertGetId([
             'tenant_id' => $tenant->id,
             'user_id' => $tenantUser->id,
             'device_fingerprint' => 'fp-device-01',
             'device_name' => 'POS Counter 1',
-            'status' => 'active',
-            'token_id' => $deviceToken->accessToken->id,
+            'status' => 'approved',
+            'is_approved' => true,
+            'is_revoked' => false,
             'created_at' => Carbon::now(),
             'updated_at' => Carbon::now(),
         ]);
@@ -668,7 +658,10 @@ class SuperAdminTenantLifecycleTest extends TestCase
             ->postJson("/api/super-admin/kill-switches/{$deviceKsId}/deactivate")
             ->assertStatus(200);
 
-        DB::table('registered_devices')->where('id', $deviceId)->update(['status' => 'revoked']);
+        DB::table('registered_devices')->where('id', $deviceId)->update([
+            'status' => 'revoked',
+            'is_revoked' => true,
+        ]);
         $this->asBearer($freshTenantToken, ['X-Device-Fingerprint' => 'fp-device-01'])
             ->getJson('/api/products')
             ->assertStatus(403)
