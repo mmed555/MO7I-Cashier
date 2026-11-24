@@ -8,6 +8,7 @@ Route::get('/user', function (Request $request) {
 })->middleware('auth:sanctum');
 
 Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
+Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
 
 // Public Theme & PageGuard Read-Only APIs
 Route::get('theme/active', [\App\Http\Controllers\ThemeController::class, 'active']);

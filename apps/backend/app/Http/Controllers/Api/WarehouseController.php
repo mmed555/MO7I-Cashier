@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\StockTransaction;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
+use App\Services\QuotaGuardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,11 @@ use InvalidArgumentException;
 
 class WarehouseController extends Controller
 {
+    public function __construct(
+        private readonly QuotaGuardService $quotaGuard,
+    ) {
+    }
+
     /**
      * List all warehouses for the tenant.
      */
@@ -59,6 +65,11 @@ class WarehouseController extends Controller
             'status' => 'nullable|in:active,suspended,archived',
             'notes' => 'nullable|string',
         ]);
+
+        $tenantId = app()->bound('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($request->user()?->tenant_id ? (int) $request->user()->tenant_id : null);
+        $this->quotaGuard->ensureWithinLimit($tenantId, 'warehouses');
 
         if (empty($validated['code'])) {
             $count = Warehouse::count() + 1;

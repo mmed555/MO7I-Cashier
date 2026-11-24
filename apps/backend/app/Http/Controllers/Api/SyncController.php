@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Models\RegisteredDevice;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
 use App\Models\SyncEventLog;
@@ -84,8 +85,17 @@ class SyncController extends Controller implements HasMiddleware
         $tenantId = $resolvedTenantId;
         $terminalId = $validated['terminal_id'];
         $deviceFingerprint = $validated['device_fingerprint'] ?? $request->header('X-Device-Fingerprint');
-        if (is_string($deviceFingerprint) && $deviceFingerprint !== '') {
-            $request->attributes->set('device_fingerprint', $deviceFingerprint);
+        if (is_string($deviceFingerprint) && trim($deviceFingerprint) !== '') {
+            $cleanFingerprint = trim($deviceFingerprint);
+            $request->attributes->set('device_fingerprint', $cleanFingerprint);
+            RegisteredDevice::bindOrTouch(
+                tenantId: $tenantId,
+                fingerprint: $cleanFingerprint,
+                userId: $user?->id,
+                deviceName: $request->input('device_name') ?? $terminalId,
+                platform: $request->input('platform') ?? $request->header('X-Device-Platform'),
+                appVersion: $request->input('app_version') ?? $request->header('X-App-Version'),
+            );
         }
 
         $events = $validated['events'];

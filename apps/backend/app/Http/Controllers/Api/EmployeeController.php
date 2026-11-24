@@ -7,12 +7,18 @@ use App\Models\AttendanceLog;
 use App\Models\Employee;
 use App\Models\EmployeeAdvance;
 use App\Models\PayrollRecord;
+use App\Services\QuotaGuardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 
 class EmployeeController extends Controller
 {
+    public function __construct(
+        private readonly QuotaGuardService $quotaGuard,
+    ) {
+    }
+
     /**
      * List employees with filtering and pagination
      */
@@ -84,6 +90,11 @@ class EmployeeController extends Controller
             'job_title' => 'nullable|string|max:100',
             'notes' => 'nullable|string',
         ]);
+
+        $tenantId = app()->bound('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($request->user()?->tenant_id ? (int) $request->user()->tenant_id : null);
+        $this->quotaGuard->ensureWithinLimit($tenantId, 'employees');
 
         // Auto-generate employee code if missing
         if (empty($validated['code'])) {
