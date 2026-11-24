@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ImpersonationSession;
 use App\Models\OtpVerification;
+use App\Models\RegisteredDevice;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogService;
@@ -26,6 +27,9 @@ class AuthController extends Controller
             'email' => 'required|email',
             'password' => 'required',
             'device_name' => 'nullable|string|max:100',
+            'device_fingerprint' => 'nullable|string|max:255',
+            'platform' => 'nullable|string|max:64',
+            'app_version' => 'nullable|string|max:64',
         ]);
 
         $user = User::where('email', $request->email)->first();
@@ -61,8 +65,27 @@ class AuthController extends Controller
             return response()->json(['message' => 'الحساب موقوف أو بانتظار التفعيل'], 403);
         }
 
+        $deviceName = $request->input('device_name', 'default_client');
+        $rawFingerprint = $request->input('device_fingerprint') ?? $request->header('X-Device-Fingerprint');
+        $deviceFingerprint = is_string($rawFingerprint) && trim($rawFingerprint) !== '' ? trim($rawFingerprint) : null;
+
         $requires2fa = (bool) $user->two_factor_enabled
             || ($user->isSuperAdmin() && $user->platform_role === 'owner' && $this->shouldEnforceOwner2fa());
+
+        if ($user->tenant_id && $deviceFingerprint !== null) {
+            if ($requires2fa) {
+                RegisteredDevice::assertCanAuthenticate((int) $user->tenant_id, $deviceFingerprint);
+            } else {
+                RegisteredDevice::bindOrTouch(
+                    tenantId: (int) $user->tenant_id,
+                    fingerprint: $deviceFingerprint,
+                    userId: $user->id,
+                    deviceName: $deviceName,
+                    platform: $request->input('platform') ?? $request->header('X-Device-Platform'),
+                    appVersion: $request->input('app_version') ?? $request->header('X-App-Version'),
+                );
+            }
+        }
 
         if ($requires2fa) {
             $dispatchResult = $this->otpDispatcher->createAndDispatch($user, '2fa_login');
@@ -87,8 +110,8 @@ class AuthController extends Controller
             ]);
         }
 
-        $deviceName = $request->input('device_name', 'default_client');
-        $token = $user->createToken($deviceName)->plainTextToken;
+        $abilities = $deviceFingerprint !== null ? ['*', 'device:' . $deviceFingerprint] : ['*'];
+        $token = $user->createToken($deviceName, $abilities)->plainTextToken;
         $user->load('tenant');
 
         $this->auditLogService->record(
@@ -114,6 +137,9 @@ class AuthController extends Controller
             'email' => 'required|email',
             'otp' => 'required|digits:6',
             'device_name' => 'nullable|string|max:100',
+            'device_fingerprint' => 'nullable|string|max:255',
+            'platform' => 'nullable|string|max:64',
+            'app_version' => 'nullable|string|max:64',
         ]);
 
         $user = User::where('email', $request->email)->first();
@@ -150,6 +176,21 @@ class AuthController extends Controller
             return response()->json(['message' => 'الرمز غير صحيح أو منتهي الصلاحية'], 401);
         }
 
+        $deviceName = $request->input('device_name', 'default_client');
+        $rawFingerprint = $request->input('device_fingerprint') ?? $request->header('X-Device-Fingerprint');
+        $deviceFingerprint = is_string($rawFingerprint) && trim($rawFingerprint) !== '' ? trim($rawFingerprint) : null;
+
+        if ($user->tenant_id && $deviceFingerprint !== null) {
+            RegisteredDevice::bindOrTouch(
+                tenantId: (int) $user->tenant_id,
+                fingerprint: $deviceFingerprint,
+                userId: $user->id,
+                deviceName: $deviceName,
+                platform: $request->input('platform') ?? $request->header('X-Device-Platform'),
+                appVersion: $request->input('app_version') ?? $request->header('X-App-Version'),
+            );
+        }
+
         // Mark all matching active OTP records for this code/purpose as used (covers 'both' channel).
         OtpVerification::where('user_id', $user->id)
             ->where('purpose', '2fa_login')
@@ -157,8 +198,8 @@ class AuthController extends Controller
             ->where('is_used', false)
             ->update(['is_used' => true]);
 
-        $deviceName = $request->input('device_name', 'default_client');
-        $token = $user->createToken($deviceName)->plainTextToken;
+        $abilities = $deviceFingerprint !== null ? ['*', 'device:' . $deviceFingerprint] : ['*'];
+        $token = $user->createToken($deviceName, $abilities)->plainTextToken;
         $user->load('tenant');
 
         $this->auditLogService->record(

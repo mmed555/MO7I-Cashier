@@ -12,6 +12,7 @@ use App\Models\SalesReturnItem;
 use App\Models\Product;
 use App\Models\Safe;
 use App\Models\User;
+use App\Services\QuotaGuardService;
 use App\Services\TreasuryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,10 +21,12 @@ use Illuminate\Support\Facades\Log;
 class SalesController extends Controller
 {
     protected TreasuryService $treasuryService;
+    protected QuotaGuardService $quotaGuard;
 
-    public function __construct(TreasuryService $treasuryService)
+    public function __construct(TreasuryService $treasuryService, QuotaGuardService $quotaGuard)
     {
         $this->treasuryService = $treasuryService;
+        $this->quotaGuard = $quotaGuard;
     }
     /**
      * Get or create active shift for today.
@@ -111,6 +114,11 @@ class SalesController extends Controller
             'payment_method' => 'required|string',
             'paid_amount' => 'nullable|numeric',
         ]);
+
+        $tenantId = app()->bound('current_tenant_id')
+            ? app('current_tenant_id')
+            : $request->user()?->tenant_id;
+        $this->quotaGuard->ensureWithinLimit($tenantId ? (int) $tenantId : null, 'monthly_invoices');
 
         return DB::transaction(function () use ($request) {
             $shift = CashierShift::where('status', 'active')->latest()->first();

@@ -1,8 +1,19 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
+Artisan::command('inspire', function (): void {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Schedule::call(function (): void {
+    Cache::put('platform:scheduler_heartbeat', now()->toIso8601String(), now()->addMinutes(15));
+})->name('platform:scheduler_heartbeat')->everyMinute();
+
+Schedule::command('tenants:check-subscriptions')->hourly();
+Schedule::command('platform:backup')->daily();
