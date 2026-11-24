@@ -74,4 +74,9 @@ class Tenant extends Model
     {
         return $this->hasMany(RegisteredDevice::class);
     }
+
+    public function platformInvoices(): HasMany
+    {
+        return $this->hasMany(PlatformInvoice::class);
+    }
 }

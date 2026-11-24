@@ -14,6 +14,7 @@ Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store
 Route::get('theme/active', [\App\Http\Controllers\ThemeController::class, 'active']);
 Route::apiResource('themes', \App\Http\Controllers\ThemeController::class)->only(['index', 'show']);
 Route::apiResource('feedbacks', \App\Http\Controllers\FeedbackController::class)->only(['index', 'show']);
+Route::get('system-pages/manifest', [\App\Http\Controllers\SystemPageController::class, 'manifest']);
 Route::apiResource('system-pages', \App\Http\Controllers\SystemPageController::class)->only(['index', 'show']);
 Route::apiResource('page-sections', \App\Http\Controllers\PageSectionController::class)->only(['index', 'show']);
 
@@ -35,6 +36,12 @@ Route::post('webhooks/paymob', [\App\Http\Controllers\Api\BillingWebhookControll
 
 // SuperAdmin Control Plane Routes
 require __DIR__ . '/super_admin.php';
+
+// Tenant-facing Feedback Submission & Upvote Routes (must come after legacy super_admin.php resource)
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('feedbacks', [\App\Http\Controllers\FeedbackController::class, 'store']);
+    Route::post('feedbacks/{id}/vote', [\App\Http\Controllers\FeedbackController::class, 'toggleVote']);
+});
 
 // Module 02 - Sales Management APIs
 Route::prefix('sales')->group(function () {

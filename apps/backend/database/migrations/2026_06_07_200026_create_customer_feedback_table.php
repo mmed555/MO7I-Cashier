@@ -27,6 +27,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('customer_feedback');
+        Schema::dropIfExists('customer_feedbacks');
     }
 };

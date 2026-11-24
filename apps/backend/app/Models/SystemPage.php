@@ -1,21 +1,26 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 
 class SystemPage extends Model
 {
     use HasFactory;
 
     protected $table = 'system_pages';
+
     protected $guarded = [];
 
     protected $casts = [
-        'is_active'   => 'boolean',
-        'is_menu_item'=> 'boolean',
-        'sort_order'  => 'integer',
+        'parent_id' => 'integer',
+        'section_id' => 'integer',
+        'is_active' => 'boolean',
+        'is_menu_item' => 'boolean',
+        'sort_order' => 'integer',
     ];
 
     public function parent()
