@@ -230,11 +230,29 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
         let foundPage: PageStatus | null = null;
         if (pageResult.status === "fulfilled" && pageResult.value) {
           const val = pageResult.value;
-          if (Array.isArray(val)) {
-            foundPage = val.find((p: any) => p.page_key === pageKey) || null;
-          } else if (val.page_key === pageKey) {
+          const pagesList = Array.isArray(val)
+            ? val
+            : Array.isArray(val?.pages)
+            ? val.pages
+            : null;
+
+          if (pagesList) {
+            foundPage = pagesList.find((p: any) => p.page_key === pageKey) || null;
+          } else if (val?.page_key === pageKey) {
             foundPage = val;
           }
+        }
+
+        // Essential core auth pages are active by default unless explicitly disabled
+        const isCoreAuthPage = pageKey === "auth_login" || pageKey === "auth_register";
+        if (!foundPage && isCoreAuthPage) {
+          foundPage = {
+            is_active: true,
+            status: "active",
+            status_message: null,
+            name_ar: pageKey === "auth_login" ? "تسجيل الدخول" : "إنشاء حساب جديد",
+            name_en: pageKey === "auth_login" ? "Login" : "Register",
+          };
         }
 
         let features: Record<string, boolean> = {};
@@ -270,7 +288,19 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
       })
       .catch((err) => {
         if (err.name !== "AbortError") {
-          setHasAccess(false);
+          const isCoreAuthPage = pageKey === "auth_login" || pageKey === "auth_register";
+          if (isCoreAuthPage) {
+            setPageData({
+              is_active: true,
+              status: "active",
+              status_message: null,
+              name_ar: pageKey === "auth_login" ? "تسجيل الدخول" : "إنشاء حساب جديد",
+              name_en: pageKey === "auth_login" ? "Login" : "Register",
+            });
+            setHasAccess(true);
+          } else {
+            setHasAccess(false);
+          }
           setLoading(false);
         }
       });

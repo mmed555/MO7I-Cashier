@@ -10,6 +10,25 @@ export function middleware(request: NextRequest) {
   // Clean host (remove port if local development, e.g. localhost:3000 -> localhost)
   const hostWithoutPort = hostname.split(':')[0].toLowerCase();
 
+  // Configured domain lists from environment variables
+  const configuredLandingDomains = (process.env.LANDING_DOMAINS || process.env.NEXT_PUBLIC_LANDING_DOMAIN || '')
+    .split(',')
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
+
+  const configuredStoreDomains = (
+    process.env.STORE_DOMAINS ||
+    process.env.DEMO_STORE_DOMAIN ||
+    process.env.NEXT_PUBLIC_STORE_DOMAIN ||
+    process.env.NEXT_PUBLIC_DEMO_STORE_DOMAIN ||
+    ''
+  )
+    .split(',')
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
+
+  const defaultDemoTenant = process.env.DEMO_TENANT_SLUG || 'store';
+
   // Root or platform reserved hosts
   const isLocalhost = hostWithoutPort === 'localhost' || hostWithoutPort === '127.0.0.1';
   const isTunnelOrPreview =
@@ -17,7 +36,13 @@ export function middleware(request: NextRequest) {
     hostWithoutPort.endsWith('.localtunnel.me') ||
     hostWithoutPort.endsWith('.ngrok-free.app') ||
     hostWithoutPort.endsWith('.ngrok.io');
-  const rootDomains = ['casher.app', 'www.casher.app', 'mo7i-cashier.com', 'www.mo7i-cashier.com'];
+  const rootDomains = [
+    'casher.app',
+    'www.casher.app',
+    'mo7i-cashier.com',
+    'www.mo7i-cashier.com',
+    ...configuredLandingDomains,
+  ];
 
   // Sanitize incoming headers to prevent untrusted external clients from spoofing tenant identity
   try {
@@ -33,13 +58,32 @@ export function middleware(request: NextRequest) {
   // Determine subdomain
   let subdomain: string | null = null;
 
-  if (isLocalhost) {
-    // If testing with subdomains locally, e.g. tenant.localhost:3000
+  // 1. Check if explicit store domain configured in env (e.g. second cloudflare tunnel or custom domain)
+  if (configuredStoreDomains.includes(hostWithoutPort)) {
+    subdomain = defaultDemoTenant;
+  }
+  // 2. Check if host has store/demo prefix (e.g. store-xxx.trycloudflare.com, demo.localhost, shop.casher.app)
+  else if (
+    hostWithoutPort.startsWith('store.') ||
+    hostWithoutPort.startsWith('store-') ||
+    hostWithoutPort.startsWith('shop.') ||
+    hostWithoutPort.startsWith('shop-') ||
+    hostWithoutPort.startsWith('demo.') ||
+    hostWithoutPort.startsWith('demo-') ||
+    hostWithoutPort.startsWith('market.') ||
+    hostWithoutPort.startsWith('mo7i-market.')
+  ) {
+    subdomain = defaultDemoTenant;
+  }
+  // 3. Localhost testing with subdomains (e.g. tenant.localhost:3000)
+  else if (isLocalhost) {
     const parts = hostWithoutPort.split('.');
     if (parts.length > 1 && parts[parts.length - 1] === 'localhost') {
       subdomain = parts[0];
     }
-  } else if (!rootDomains.includes(hostWithoutPort)) {
+  }
+  // 4. Non-root platform domain parsing
+  else if (!rootDomains.includes(hostWithoutPort)) {
     const parts = hostWithoutPort.split('.');
     if (
       parts.length === 3 &&
@@ -48,7 +92,7 @@ export function middleware(request: NextRequest) {
     ) {
       subdomain = parts[0];
     } else if (isTunnelOrPreview) {
-      // Cloudflare tunnel and dev preview proxies represent the root platform
+      // Cloudflare tunnel and dev preview proxies default to landing platform
       subdomain = null;
     } else {
       // Custom Domain (e.g., storename.com)
@@ -59,6 +103,26 @@ export function middleware(request: NextRequest) {
         },
       });
     }
+  }
+
+  // 5. Query parameter override (e.g. ?mode=storefront or ?tenant=store)
+  const modeParam = url.searchParams.get('mode');
+  const tenantParam = url.searchParams.get('tenant');
+  if (modeParam === 'storefront' || tenantParam) {
+    subdomain = tenantParam || subdomain || defaultDemoTenant;
+  }
+
+  // Handle dedicated /store or /demo path rewrite to storefront mode
+  if (url.pathname === '/store' || url.pathname === '/demo' || url.pathname === '/demo-store') {
+    url.pathname = '/';
+    url.searchParams.set('mode', 'storefront');
+    url.searchParams.set('tenant', defaultDemoTenant);
+    requestHeaders.set('x-tenant-slug', defaultDemoTenant);
+    return NextResponse.rewrite(url, {
+      request: {
+        headers: requestHeaders,
+      },
+    });
   }
 
   // Handle platform super-admin routing
@@ -78,8 +142,8 @@ export function middleware(request: NextRequest) {
     });
   }
 
-  // Handle Tenant Subdomain (e.g. elbasha.casher.app)
-  if (subdomain && !['app', 'www', 'api'].includes(subdomain)) {
+  // Handle Tenant Subdomain (e.g. elbasha.casher.app or store demo)
+  if (subdomain && !['app', 'www', 'api', 'landing'].includes(subdomain)) {
     requestHeaders.set('x-tenant-slug', subdomain);
 
     const response = NextResponse.next({
