@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import PageGuard from "../../../components/PageGuard";
-import { AlertCircle, ArrowLeft } from "lucide-react";
+import PageGuard from "@/components/PageGuard";
+import { AlertCircle, ArrowLeft, ArrowRight, ShieldCheck, ShoppingBag } from "lucide-react";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("manager@casher.app");
@@ -73,14 +73,24 @@ export default function LoginPage() {
 
   return (
     <PageGuard pageKey="auth_login">
-      <div className="bg-[#f9fafb] min-h-[80vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8" dir="rtl">
-        <div className="max-w-md w-full bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
+      <div className="bg-[#f9fafb] min-h-screen flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8" dir="rtl">
+        <div className="mb-6 text-center">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-emerald-700 bg-white px-4 py-2 rounded-full border border-slate-200 shadow-sm transition-all hover:shadow"
+          >
+            <ArrowRight className="w-4 h-4" />
+            <span>العودة للصفحة الرئيسية</span>
+          </Link>
+        </div>
+
+        <div className="max-w-md w-full mx-auto bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
           <div className="px-8 pt-8 pb-6 text-center">
-            <div className="w-16 h-16 bg-primary text-white rounded-2xl flex items-center justify-center text-3xl font-bold mx-auto mb-4 shadow-lg shadow-primary/20">
+            <div className="w-16 h-16 bg-emerald-600 text-white rounded-2xl flex items-center justify-center text-3xl font-bold mx-auto mb-4 shadow-lg shadow-emerald-600/20">
               🛒
             </div>
             <h2 className="text-3xl font-bold text-gray-900 mb-2">تسجيل الدخول</h2>
-            <p className="text-sm text-gray-500">مرحباً بك مجدداً في نظام CASHER</p>
+            <p className="text-sm text-gray-500">مرحباً بك في منظومة MO7I-Cashier</p>
           </div>
 
           <div className="px-8 pb-8">
@@ -93,67 +103,82 @@ export default function LoginPage() {
 
             <form onSubmit={handleLogin} className="space-y-5">
               <div>
-                <label htmlFor="email" className="block text-sm font-bold text-gray-700 mb-2">البريد الإلكتروني</label>
-                <input 
-                  id="email" 
-                  name="email" 
-                  type="email" 
-                  required 
+                <label htmlFor="email" className="block text-sm font-bold text-gray-700 mb-2">
+                  البريد الإلكتروني
+                </label>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors" 
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-colors"
                   placeholder="manager@casher.app"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label htmlFor="password" className="block text-sm font-bold text-gray-700">كلمة المرور</label>
-                  <Link href="/forgot-password" className="text-sm font-bold text-primary hover:underline">نسيت كلمة المرور؟</Link>
+                  <label htmlFor="password" className="block text-sm font-bold text-gray-700">
+                    كلمة المرور
+                  </label>
+                  <Link href="/forgot-password" className="text-sm font-bold text-emerald-600 hover:underline">
+                    نسيت كلمة المرور؟
+                  </Link>
                 </div>
-                <input 
-                  id="password" 
-                  name="password" 
-                  type="password" 
-                  required 
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors" 
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-colors"
                   placeholder="••••••••"
                 />
               </div>
 
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
-                <p className="font-bold text-slate-700">💡 حسابات تجريبية سريعة:</p>
+                <p className="font-bold text-slate-700">💡 حسابات تجريبية سريعة بنقرة واحدة:</p>
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <button 
-                    type="button" 
-                    onClick={() => { setEmail("manager@casher.app"); setPassword("manager123456"); }}
-                    className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail("manager@casher.app");
+                      setPassword("manager123456");
+                    }}
+                    className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer shadow-xs"
                   >
                     مدير المتجر (ERP)
                   </button>
-                  <button 
-                    type="button" 
-                    onClick={() => { setEmail("cashier@casher.app"); setPassword("cashier123456"); }}
-                    className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail("cashier@casher.app");
+                      setPassword("cashier123456");
+                    }}
+                    className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer shadow-xs"
                   >
                     كاشير (POS)
                   </button>
-                  <button 
-                    type="button" 
-                    onClick={() => { setEmail("admin@casher.app"); setPassword("admin123456"); }}
-                    className="px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail("admin@casher.app");
+                      setPassword("admin123456");
+                    }}
+                    className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer shadow-xs"
                   >
                     سوبر أدمن
                   </button>
                 </div>
               </div>
 
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 disabled={loading}
-                className="w-full flex justify-center items-center gap-2 py-3.5 px-4 rounded-xl shadow-md text-base font-bold text-white bg-primary hover:bg-primary/90 focus:outline-none transition-all duration-200 cursor-pointer"
+                className="w-full flex justify-center items-center gap-2 py-3.5 px-4 rounded-xl shadow-md text-base font-bold text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none transition-all duration-200 cursor-pointer"
               >
                 {loading ? (
                   <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
@@ -166,10 +191,13 @@ export default function LoginPage() {
               </button>
             </form>
           </div>
-          
+
           <div className="bg-gray-50 px-8 py-5 text-center border-t border-gray-100">
             <p className="text-sm text-gray-600">
-              ليس لديك حساب؟ <Link href="/register" className="font-bold text-primary hover:underline">سجل الآن مجاناً</Link>
+              ليس لديك حساب؟{" "}
+              <Link href="/register" className="font-bold text-emerald-600 hover:underline">
+                سجل الآن مجاناً
+              </Link>
             </p>
           </div>
         </div>

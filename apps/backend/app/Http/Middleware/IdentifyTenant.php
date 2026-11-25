@@ -106,13 +106,29 @@ class IdentifyTenant
             }
         }
 
+        // 2b. Check X-Tenant-Slug header (passed from Next.js Edge Middleware)
+        if (!$tenant) {
+            $headerSlug = $request->header('X-Tenant-Slug');
+            if (!empty($headerSlug) && !in_array($headerSlug, ['app', 'admin', 'api', 'www', 'localhost', 'landing'], true)) {
+                $tenant = Tenant::where('slug', $headerSlug)->orWhere('subdomain', $headerSlug)->first();
+            }
+        }
+
+        // 2c. Check X-Tenant-Custom-Domain header (passed from Next.js Edge Middleware)
+        if (!$tenant) {
+            $headerDomain = $request->header('X-Tenant-Custom-Domain');
+            if (!empty($headerDomain) && !in_array($headerDomain, ['localhost', '127.0.0.1'], true)) {
+                $tenant = Tenant::where('domain', $headerDomain)->first();
+            }
+        }
+
         // 3. If not found by header, check subdomain or custom domain from Host header
         if (!$tenant) {
             $host = $request->getHost();
             $subdomain = $this->extractSubdomain($host);
 
-            if ($subdomain && !in_array($subdomain, ['app', 'admin', 'api', 'www', 'localhost'], true)) {
-                $tenant = Tenant::where('slug', $subdomain)->first();
+            if ($subdomain && !in_array($subdomain, ['app', 'admin', 'api', 'www', 'localhost', 'landing'], true)) {
+                $tenant = Tenant::where('slug', $subdomain)->orWhere('subdomain', $subdomain)->first();
             }
 
             // Check custom domain mapping
