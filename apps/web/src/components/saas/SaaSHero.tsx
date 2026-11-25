@@ -1,363 +1,250 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
-import { 
-  Sparkles, 
-  PlayCircle, 
-  ArrowLeft, 
-  CheckCircle2, 
-  Laptop, 
-  BarChart3, 
-  Smartphone, 
-  WifiOff, 
-  Printer, 
-  Layers, 
-  Zap, 
-  TrendingUp, 
-  ShieldCheck, 
-  Cpu
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Cpu,
+  Printer,
+  ShieldCheck,
+  Sparkles,
+  WifiOff,
+  Zap,
+  Play,
 } from "lucide-react";
 
 export default function SaaSHero() {
-  const [activeTab, setActiveTab] = useState<"desktop" | "cloud" | "mobile">("desktop");
+  const tickerItems = [
+    "يعمل أوفلاين 100%",
+    "طابعات حرارية 80mm و 58mm",
+    "فتح درج النقدية آلياً",
+    "فاتورة إلكترونية ZATCA و ETA",
+    "شاشة المطبخ KDS",
+    "مساعد Nova AI الذكي",
+    "تخزين SQLite مشفر",
+    "تطبيق المناديب والمتجر",
+    "قراءة باركود الموازين",
+    "إدارة الفروع والمخازن",
+  ];
+
+  const kpis = [
+    { value: "+2,500", label: "متجر ونقطة بيع نشطة" },
+    { value: "99.98%", label: "توافر الخوادم السحابية" },
+    { value: "1.8ms", label: "سرعة معالجة الفاتورة محلياً" },
+    { value: "#1", label: "منظومة كاشير هجينة في المنطقة" },
+  ];
 
   return (
-    <section className="relative overflow-hidden pt-12 pb-20 lg:pt-20 lg:pb-32 bg-gradient-to-b from-slate-50 via-white to-slate-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
-      {/* Decorative ambient gradients */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[400px] bg-emerald-500/10 dark:bg-emerald-500/15 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="absolute top-1/3 left-1/4 w-[350px] h-[350px] bg-teal-400/10 rounded-full blur-3xl pointer-events-none -z-10" />
+    <section className="relative overflow-hidden bg-[#050A08] text-white">
+      {/* Controlled emerald spotlight behind visual stage (no bloated blobs) */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(60% 55% at 22% 40%, rgba(16, 185, 129, 0.20) 0%, rgba(6, 78, 59, 0.08) 45%, transparent 75%)",
+        }}
+      />
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.07]"
+        style={{
+          backgroundImage:
+            "linear-gradient(to right, rgba(255,255,255,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.22) 1px, transparent 1px)",
+          backgroundSize: "56px 56px",
+        }}
+      />
 
-      <div className="container mx-auto px-4 lg:px-8">
-        {/* Top Announcement Pill */}
-        <div className="flex justify-center mb-6">
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs sm:text-sm font-bold shadow-sm">
-            <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>الجيل الجديد من أنظمة الكاشير والـ ERP السحابي الهجين</span>
-            <span className="text-slate-400">|</span>
-            <span className="text-emerald-700 dark:text-emerald-400 font-extrabold">إصدار 2026</span>
-          </div>
-        </div>
-
-        {/* Main Title & Subtitle */}
-        <div className="max-w-4xl mx-auto text-center space-y-6">
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 dark:text-white tracking-tight leading-[1.25]">
-            أدِر متجرك، مبيعاتك، ومخازنك من مكان واحد —{" "}
-            <span className="bg-gradient-to-r from-emerald-600 to-teal-500 bg-clip-text text-transparent">
-              سحابياً ويعمل حتى دون إنترنت
-            </span>
-          </h1>
-
-          <p className="text-lg sm:text-xl text-slate-600 dark:text-slate-300 font-medium leading-relaxed max-w-3xl mx-auto">
-            منظومة SaaS متكاملة تجمع بين مرونة السحابة وسرعة سطح المكتب الأصلية (Tauri & Rust) مع تحكم مباشر بطابعات الفواتير، درج النقدية، الفاتورة الإلكترونية المعتمدة، ومساعد الذكاء الاصطناعي Nova.
-          </p>
-
-          {/* Primary CTAs */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-            <a
-              href="#pricing"
-              className="w-full sm:w-auto flex items-center justify-center gap-3 px-8 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/35 hover:-translate-y-0.5 transition-all"
-            >
-              <Sparkles className="w-5 h-5" />
-              <span>ابدأ تجربتك المجانية (14 يوماً)</span>
-              <ArrowLeft className="w-4 h-4" />
-            </a>
-
-            <a
-              href="#platforms"
-              className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-bold text-base hover:bg-slate-50 dark:hover:bg-slate-700/80 shadow-sm transition-all"
-            >
-              <PlayCircle className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-              <span>شاهد كيف يعمل النظام</span>
-            </a>
-          </div>
-
-          {/* Key Assurance Indicators */}
-          <div className="pt-2 flex flex-wrap items-center justify-center gap-y-2 gap-x-6 text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-semibold">
-            <div className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>بدون بطاقة ائتمانية للبدء</span>
+      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-16 lg:pt-20 lg:pb-20">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
+          {/* Right Side (RTL): Editorial Headline & Conversion CTAs */}
+          <div className="lg:col-span-6 space-y-7 text-right">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-400/25 text-emerald-300 text-xs font-semibold">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>الجيل الجديد من أنظمة الكاشير والـ ERP · إصدار 2026</span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>جاهز للفاتورة الإلكترونية (ZATCA / ETA)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>إعداد وتفعيل فوري في 60 ثانية</span>
-            </div>
-          </div>
-        </div>
 
-        {/* Interactive Device / Screen Showcase */}
-        <div className="mt-14 max-w-5xl mx-auto">
-          {/* Platform Tab Switchers */}
-          <div className="flex justify-center mb-6">
-            <div className="bg-slate-200/80 dark:bg-slate-800 p-1.5 rounded-2xl flex gap-1 shadow-inner max-w-full overflow-x-auto">
-              <button
-                onClick={() => setActiveTab("desktop")}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${
-                  activeTab === "desktop"
-                    ? "bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                }`}
+            <h1 className="text-4xl sm:text-5xl lg:text-[3.35rem] font-black tracking-tight leading-[1.2] text-white">
+              أدِر متجرك ومبيعاتك،{" "}
+              <span className="text-emerald-400">
+                وابدأ البيع خلال دقائق
+              </span>
+            </h1>
+
+            <p className="text-base sm:text-lg text-zinc-300/90 leading-relaxed max-w-xl font-normal">
+              منظومة MO7I-Cashier تجمع كاشير سطح المكتب فائق السرعة (Tauri &amp; Rust) مع لوحة الويب السحابية، الفاتورة الإلكترونية المعتمدة، ومساعد الذكاء الاصطناعي Nova، وتعمل بكفاءة كاملة حتى عند انقطاع الإنترنت.
+            </p>
+
+            {/* Primary & Secondary CTAs */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-1">
+              <a
+                href="#pricing"
+                className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-xl bg-white hover:bg-emerald-50 text-zinc-950 font-extrabold text-sm sm:text-base shadow-[0_0_32px_rgba(16,185,129,0.3)] transition-all hover:-translate-y-0.5"
               >
-                <Laptop className="w-4 h-4" />
-                <span>برنامج الكاشير السريع (سطح المكتب - أوفلاين)</span>
-              </button>
-              <button
-                onClick={() => setActiveTab("cloud")}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${
-                  activeTab === "cloud"
-                    ? "bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                }`}
+                <span>ابدأ تجربتك المجانية (14 يوماً)</span>
+                <ArrowLeft className="w-4 h-4" />
+              </a>
+
+              <a
+                href="#platforms"
+                className="inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/15 text-white font-bold text-sm sm:text-base transition-all"
               >
-                <BarChart3 className="w-4 h-4" />
-                <span>لوحة التحكم السحابية والـ ERP</span>
-              </button>
-              <button
-                onClick={() => setActiveTab("mobile")}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${
-                  activeTab === "mobile"
-                    ? "bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                }`}
-              >
-                <Smartphone className="w-4 h-4" />
-                <span>تطبيق الموبايل (الكاشير والمندوب)</span>
-              </button>
+                <Play className="w-4 h-4 text-emerald-400 fill-emerald-400" />
+                <span>تصفّح شاشات النظام</span>
+              </a>
+            </div>
+
+            {/* Trust Micro-Checks */}
+            <div className="pt-2 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs sm:text-sm text-zinc-400 font-medium">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>بدون بطاقة ائتمانية</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>معتمد لـ ZATCA و ETA</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>إعداد فوري في 60 ثانية</span>
+              </span>
             </div>
           </div>
 
-          {/* Interactive Mockup Container */}
-          <div className="relative rounded-3xl bg-slate-900 p-3 sm:p-5 shadow-2xl border border-slate-800 ring-1 ring-white/10">
-            {/* Top Bar Decoration */}
-            <div className="flex items-center justify-between pb-3 px-2 border-b border-slate-800 text-xs text-slate-400">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-rose-500/80 inline-block" />
-                <span className="w-3 h-3 rounded-full bg-amber-500/80 inline-block" />
-                <span className="w-3 h-3 rounded-full bg-emerald-500/80 inline-block" />
-                <span className="font-mono text-[11px] text-slate-500 mr-2">https://app.mo7i-cashier.com</span>
+          {/* Left Side (RTL): Layered 3D/Glass POS Visual Stage */}
+          <div className="lg:col-span-6 relative">
+            {/* Floating #1 Badge */}
+            <div className="hidden sm:flex absolute -top-5 -right-3 z-20 items-center gap-2.5 rounded-2xl bg-[#0C1813]/95 border border-emerald-500/35 px-4 py-2.5 shadow-2xl backdrop-blur-md">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400 font-black text-base">
+                #1
               </div>
-              <div className="flex items-center gap-3">
-                <span className="flex items-center gap-1 text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded text-[11px] font-semibold border border-emerald-800/40">
-                  <Zap className="w-3 h-3" /> مزامنة حية نشطة
+              <div>
+                <div className="text-xs font-bold text-white">أسرع كاشير هجين</div>
+                <div className="text-[11px] text-emerald-300/90" dir="ltr">&lt; 50MB RAM · Rust Core</div>
+              </div>
+            </div>
+
+            {/* Main Dark Glass Terminal Card */}
+            <div className="relative z-10 rounded-3xl bg-gradient-to-b from-[#0E1A15] to-[#080F0C] border border-white/12 p-4 sm:p-5 shadow-[0_30px_90px_rgba(0,0,0,0.65)]">
+              {/* Terminal Chrome Header */}
+              <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-white/[0.08]">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                  <span className="text-xs font-bold text-zinc-200">محطة البيع الرئيسية · فرع الرياض</span>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold">
+                  <WifiOff className="w-3 h-3" />
+                  <span>جاهز أوفلاين</span>
                 </span>
               </div>
-            </div>
 
-            {/* TAB 1: DESKTOP POS INTERFACE */}
-            {activeTab === "desktop" && (
-              <div className="bg-slate-950 rounded-2xl p-4 sm:p-6 mt-3 text-slate-100 font-sans grid grid-cols-1 lg:grid-cols-12 gap-5 animate-in fade-in duration-300">
-                {/* Left (or Right in RTL): POS Cart & Checkout */}
-                <div className="lg:col-span-5 bg-slate-900/90 rounded-xl p-4 border border-slate-800 flex flex-col justify-between">
-                  <div>
-                    <div className="flex justify-between items-center pb-3 border-b border-slate-800">
+              {/* Split Mini POS Screen */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+                {/* Active Receipt */}
+                <div className="sm:col-span-7 rounded-2xl bg-black/45 border border-white/[0.08] p-3.5 flex flex-col justify-between space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-white">فاتورة #1084</span>
+                    <span className="text-zinc-400 font-mono" dir="ltr">ZATCA TLV ✓</span>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div className="flex items-center justify-between bg-white/[0.04] rounded-xl px-3 py-2">
                       <div>
-                        <h4 className="font-bold text-white text-base">فاتورة رقم #1084</h4>
-                        <span className="text-xs text-slate-400">العميل: نقدي (عميل افتراضي)</span>
+                        <div className="font-semibold text-zinc-100">قهوة مختصة كولومبي</div>
+                        <div className="text-[11px] text-zinc-400">1 × 45.00 ر.س</div>
                       </div>
-                      <span className="px-2 py-1 bg-emerald-500/20 text-emerald-300 text-xs font-bold rounded-md flex items-center gap-1">
-                        <WifiOff className="w-3 h-3" /> يعمل بدون إنترنت
-                      </span>
+                      <span className="font-bold text-emerald-400">45.00</span>
                     </div>
-
-                    {/* Cart Items */}
-                    <div className="space-y-2.5 my-4">
-                      <div className="flex justify-between items-center bg-slate-800/60 p-2.5 rounded-lg text-sm">
-                        <div>
-                          <div className="font-bold text-slate-200">قهوة مختصة كولومبي 250g</div>
-                          <div className="text-xs text-slate-400">1 × 45.00 ر.س</div>
-                        </div>
-                        <span className="font-bold text-emerald-400">45.00 ر.س</span>
+                    <div className="flex items-center justify-between bg-white/[0.04] rounded-xl px-3 py-2">
+                      <div>
+                        <div className="font-semibold text-zinc-100">كرواسون زبدة فرنسي</div>
+                        <div className="text-[11px] text-zinc-400">2 × 18.00 ر.س</div>
                       </div>
-                      <div className="flex justify-between items-center bg-slate-800/60 p-2.5 rounded-lg text-sm">
-                        <div>
-                          <div className="font-bold text-slate-200">كرواسون فرنسي زبدة</div>
-                          <div className="text-xs text-slate-400">2 × 18.00 ر.س</div>
-                        </div>
-                        <span className="font-bold text-emerald-400">36.00 ر.س</span>
-                      </div>
-                      <div className="flex justify-between items-center bg-slate-800/60 p-2.5 rounded-lg text-sm">
-                        <div>
-                          <div className="font-bold text-slate-200">عصير برتقال طبيعي 330ml</div>
-                          <div className="text-xs text-slate-400">1 × 15.00 ر.س</div>
-                        </div>
-                        <span className="font-bold text-emerald-400">15.00 ر.س</span>
-                      </div>
+                      <span className="font-bold text-emerald-400">36.00</span>
                     </div>
                   </div>
 
-                  {/* Summary & Hardware Trigger */}
-                  <div className="pt-3 border-t border-slate-800 space-y-3">
-                    <div className="space-y-1 text-xs text-slate-400">
-                      <div className="flex justify-between">
-                        <span>المجموع الفرعي:</span>
-                        <span className="text-slate-200 font-semibold">96.00 ر.س</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>ضريبة القيمة المضافة (15%):</span>
-                        <span className="text-slate-200 font-semibold">14.40 ر.س</span>
-                      </div>
-                      <div className="flex justify-between text-base font-extrabold text-white pt-1 border-t border-slate-800">
-                        <span>الإجمالي المستحق:</span>
-                        <span className="text-emerald-400 text-lg">110.40 ر.س</span>
-                      </div>
+                  <div className="pt-2.5 border-t border-white/[0.08] space-y-2">
+                    <div className="flex items-center justify-between text-sm font-extrabold">
+                      <span className="text-zinc-300">الإجمالي شامل الضريبة</span>
+                      <span className="text-emerald-400 text-base">93.15 ر.س</span>
                     </div>
-
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <button className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-3 rounded-lg text-sm flex items-center justify-center gap-1.5 transition-colors shadow">
-                        <Printer className="w-4 h-4" />
-                        <span>دفع + طباعة فورية</span>
-                      </button>
-                      <button className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-2.5 px-3 rounded-lg text-sm flex items-center justify-center gap-1.5 transition-colors">
-                        <span>بطاقة / مدى (POS)</span>
-                      </button>
-                    </div>
-                    <div className="text-[11px] text-center text-slate-400 flex items-center justify-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>متصل بالطابعة الحرارية 80mm ودرج النقدية مباشرة</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs py-2 text-center flex items-center justify-center gap-1.5">
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>دفع + طباعة</span>
+                      </div>
+                      <div className="rounded-lg bg-white/[0.08] text-zinc-200 font-semibold text-xs py-2 text-center">
+                        مدى / بطاقة
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Right: Product Grid & Categories */}
-                <div className="lg:col-span-7 space-y-4">
-                  {/* Category Pills */}
-                  <div className="flex gap-2 overflow-x-auto pb-1 text-xs font-bold">
-                    <span className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg whitespace-nowrap">الكل (24)</span>
-                    <span className="px-3 py-1.5 bg-slate-800 text-slate-300 rounded-lg whitespace-nowrap">المشروبات الساخنة</span>
-                    <span className="px-3 py-1.5 bg-slate-800 text-slate-300 rounded-lg whitespace-nowrap">المخبوزات</span>
-                    <span className="px-3 py-1.5 bg-slate-800 text-slate-300 rounded-lg whitespace-nowrap">الحلويات</span>
-                    <span className="px-3 py-1.5 bg-slate-800 text-slate-300 rounded-lg whitespace-nowrap">العصائر</span>
-                  </div>
-
-                  {/* Grid of Products */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    {[
-                      { name: "اسبريسو دبل", price: "14.00", category: "مشروبات" },
-                      { name: "فلات وايت", price: "22.00", category: "مشروبات" },
-                      { name: "كرواسون شوكولاتة", price: "20.00", category: "مخبوزات" },
-                      { name: "كوكيز كلاسيك", price: "12.00", category: "حلويات" },
-                      { name: "مياه معدنية 500ml", price: "4.00", category: "مشروبات" },
-                      { name: "ساندوتش تونة حار", price: "28.00", category: "وجبات" },
-                    ].map((item, idx) => (
-                      <div
-                        key={idx}
-                        className="bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800/80 rounded-xl p-3 flex flex-col justify-between cursor-pointer transition-all hover:scale-[1.02]"
-                      >
-                        <div className="space-y-1">
-                          <span className="text-[10px] text-emerald-400 font-semibold">{item.category}</span>
-                          <h5 className="font-bold text-sm text-slate-200">{item.name}</h5>
-                        </div>
-                        <div className="mt-3 flex justify-between items-center">
-                          <span className="text-emerald-400 font-bold text-sm">{item.price} ر.س</span>
-                          <span className="w-6 h-6 rounded-md bg-emerald-600/30 text-emerald-300 flex items-center justify-center text-xs font-bold">+</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Quick Action Status Bar */}
-                  <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800/60 flex items-center justify-between text-xs text-slate-400">
-                    <span className="flex items-center gap-1.5">
-                      <Cpu className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>زمن الاستجابة: <strong>1.8ms</strong> (محرك Rust فائق السرعة)</span>
-                    </span>
-                    <span className="text-slate-300 font-mono">طابور المزامنة: 0 معلق</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 2: CLOUD ERP & ANALYTICS */}
-            {activeTab === "cloud" && (
-              <div className="bg-slate-950 rounded-2xl p-4 sm:p-6 mt-3 text-slate-100 font-sans space-y-5 animate-in fade-in duration-300">
-                {/* Stats Row */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
-                    <span className="text-xs text-slate-400">مبيعات اليوم</span>
-                    <div className="text-xl sm:text-2xl font-black text-white mt-1">18,450 ر.س</div>
-                    <div className="flex items-center gap-1 text-[11px] text-emerald-400 mt-1 font-bold">
-                      <TrendingUp className="w-3 h-3" />
-                      <span>+14.8% مقارنة بالأمس</span>
+                {/* Live Branch & AI Cards */}
+                <div className="sm:col-span-5 flex flex-col gap-3">
+                  <div className="rounded-2xl bg-emerald-950/50 border border-emerald-500/25 p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-emerald-300 font-bold">
+                      <span>مبيعات اليوم</span>
+                      <Zap className="w-3.5 h-3.5" />
                     </div>
+                    <div className="text-xl font-black text-white">18,450 ر.س</div>
+                    <div className="text-[11px] text-emerald-300/90">+14.8% مقارنة بالأمس</div>
                   </div>
-                  <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
-                    <span className="text-xs text-slate-400">عدد الفواتير</span>
-                    <div className="text-xl sm:text-2xl font-black text-white mt-1">342 فاتورة</div>
-                    <div className="text-[11px] text-slate-400 mt-1">متوسط الفاتورة: 53.9 ر.س</div>
-                  </div>
-                  <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
-                    <span className="text-xs text-slate-400">الفروع المتصلة</span>
-                    <div className="text-xl sm:text-2xl font-black text-white mt-1">4 فروع</div>
-                    <div className="text-[11px] text-emerald-400 mt-1">جميع نقاط البيع متصلة</div>
-                  </div>
-                  <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
-                    <span className="text-xs text-slate-400">نواقص المخزون</span>
-                    <div className="text-xl sm:text-2xl font-black text-amber-400 mt-1">3 أصناف</div>
-                    <div className="text-[11px] text-amber-300 mt-1">بحاجة لأمر شراء فوري</div>
-                  </div>
-                </div>
 
-                {/* Nova AI Alert Banner */}
-                <div className="bg-gradient-to-r from-emerald-950/80 via-slate-900 to-slate-900 border border-emerald-700/40 p-4 rounded-xl flex items-start gap-3">
-                  <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-lg shrink-0">
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h5 className="text-sm font-bold text-white flex items-center gap-2">
-                      <span>توصية المساعد الذكي Nova AI</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/30 text-emerald-300">تحليل فوري</span>
-                    </h5>
-                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                      لوحظ زيادة الطلب على فئة "المخبوزات الطازجة" في فرع التحلية بنسبة 35% في الفترة المسائية. نوصي بزيادة كمية التوريد الصباحي لتجنب نفاد المخزون قبل الساعة 6:00 مساءً.
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] p-3.5 space-y-2 flex-1 flex flex-col justify-between">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>تنبيه Nova AI</span>
+                    </div>
+                    <p className="text-[11px] text-zinc-300 leading-relaxed">
+                      ارتفاع الطلب المسائي على المخبوزات بنسبة 35%. يُنصح برفع توريد الغد.
                     </p>
+                    <div className="flex items-center justify-between text-[10px] text-zinc-400 pt-1 border-t border-white/[0.06]">
+                      <span className="inline-flex items-center gap-1">
+                        <Cpu className="w-3 h-3 text-emerald-400" />
+                        <span>درج النقدية متصل</span>
+                      </span>
+                      <span className="text-emerald-400 font-mono">0ms</span>
+                    </div>
                   </div>
                 </div>
               </div>
-            )}
+            </div>
 
-            {/* TAB 3: MOBILE INTERFACE */}
-            {activeTab === "mobile" && (
-              <div className="bg-slate-950 rounded-2xl p-6 mt-3 text-slate-100 flex flex-col items-center justify-center py-10 animate-in fade-in duration-300">
-                <div className="max-w-xs w-full bg-slate-900 border-2 border-slate-800 rounded-[2.5rem] p-4 shadow-2xl relative">
-                  <div className="w-20 h-4 bg-slate-800 rounded-full mx-auto mb-4" />
-                  <div className="space-y-4">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="font-bold text-white">كاشير الموبايل المتنقل</span>
-                      <span className="text-emerald-400 text-[10px] bg-emerald-950 px-2 py-0.5 rounded-full">جاهز للطلب</span>
-                    </div>
-                    <div className="bg-slate-800/80 p-3 rounded-xl text-center space-y-1">
-                      <span className="text-[11px] text-slate-400">إجمالي طلب الطاولة #4</span>
-                      <div className="text-2xl font-black text-emerald-400">142.50 ر.س</div>
-                    </div>
-                    <div className="space-y-2 text-xs">
-                      <div className="flex justify-between p-2 bg-slate-800/40 rounded-lg">
-                        <span>2 × برجر كلاسيك لحم</span>
-                        <span className="font-bold">84.00</span>
-                      </div>
-                      <div className="flex justify-between p-2 bg-slate-800/40 rounded-lg">
-                        <span>1 × بطاطس مقلية بالجبن</span>
-                        <span className="font-bold">22.00</span>
-                      </div>
-                      <div className="flex justify-between p-2 bg-slate-800/40 rounded-lg">
-                        <span>2 × كولا زجاج</span>
-                        <span className="font-bold">16.00</span>
-                      </div>
-                    </div>
-                    <button className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2">
-                      <span>إرسال للمطبخ وطباعة الشيك</span>
-                    </button>
-                  </div>
-                </div>
-                <span className="text-xs text-slate-400 mt-4">
-                  تطبيق موحد يعمل على هواتف Android و iOS لدعم المندوبين وخدمة الطاولات
-                </span>
-              </div>
-            )}
+            {/* Bottom-left Floating Compliance Chip */}
+            <div className="hidden sm:flex absolute -bottom-4 -left-2 z-20 items-center gap-2 rounded-xl bg-[#0D1612]/95 border border-white/15 px-3.5 py-2 shadow-xl backdrop-blur-md text-xs">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="text-zinc-200 font-semibold">طابور المزامنة: <strong className="text-emerald-400">0 معلق</strong></span>
+            </div>
           </div>
+        </div>
+
+        {/* Bottom 4-Stat KPI Strip inside Dark Hero */}
+        <div className="mt-16 pt-10 border-t border-white/[0.08] grid grid-cols-2 lg:grid-cols-4 gap-6 text-center">
+          {kpis.map((item, idx) => (
+            <div key={idx} className="space-y-1">
+              <div className="text-3xl sm:text-4xl font-black tracking-tight text-white">
+                {item.value}
+              </div>
+              <div className="text-xs sm:text-sm text-zinc-400 font-medium">
+                {item.label}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Marquee Feature Ticker Strip */}
+      <div className="bg-[#030705] border-y border-white/[0.07] py-3.5 overflow-hidden select-none">
+        <div className="animate-saas-marquee gap-4 items-center" dir="ltr">
+          {[...tickerItems, ...tickerItems].map((label, idx) => (
+            <span
+              key={idx}
+              dir="rtl"
+              className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs font-semibold text-zinc-300 whitespace-nowrap"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              <span>{label}</span>
+            </span>
+          ))}
         </div>
       </div>
     </section>

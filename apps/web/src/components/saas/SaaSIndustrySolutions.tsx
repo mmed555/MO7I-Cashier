@@ -1,125 +1,299 @@
 "use client";
 
-import { 
-  Coffee, 
-  ShoppingCart, 
-  Shirt, 
-  Wrench, 
-  CheckCircle2, 
-  ArrowLeft
+import { useState } from "react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Coffee,
+  CreditCard,
+  Printer,
+  ShieldCheck,
+  Shirt,
+  ShoppingCart,
+  Smartphone,
+  Wrench,
 } from "lucide-react";
 
 export default function SaaSIndustrySolutions() {
+  const [selectedIdx, setSelectedIdx] = useState(0);
+
   const industries = [
     {
       icon: Coffee,
-      title: "المطاعم، الكافيهات، والوجبات السريعة",
-      tag: "F&B",
-      desc: "تنظيم كامل لحركة الصالة والمطبخ مع دعم شاشات الطهاة وسرعة لا تضاهى في أوقات الذروة.",
+      tag: "المطاعم والكافيهات",
+      title: "إدارة الصالة، الطاولات، وشاشة المطبخ KDS",
+      desc: "تسريع استقبال الطلبات في ساعات الذروة مع إرسال فوري للمطبخ، تقسيم الفواتير، وإدارة الإضافات والمكونات.",
       features: [
-        "إدارة بصرية للطاولات وحجوزات الصالة",
-        "شاشة مطبخ KDS فورية لتقليل أخطاء التحضير",
+        "خريطة طاولات تفاعلية وحجوزات الصالة",
+        "شاشة مطبخ KDS لتقليل أخطاء التحضير",
         "إضافات ومكونات الأصناف (Modifiers)",
-        "تقسيم ودفع الفواتير وحساب رسوم الخدمة",
+        "طباعة مستقلة لكل قسم (باريستا / مطبخ)",
       ],
-      color: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+      previewTitle: "شاشة تحضير المطبخ KDS · طلب #204",
+      previewItems: [
+        { label: "طاولة 6 · صالة داخلية", status: "قيد التحضير (03:12)" },
+        { label: "2 × فلات وايت + حليب شوفان", status: "الباريستا" },
+        { label: "1 × كلوب ساندوتش مشوي", status: "المطبخ الساخن" },
+      ],
     },
     {
       icon: ShoppingCart,
-      title: "السوبرماركت، التموينات، ومحلات البقالة",
-      tag: "سوبرماركت",
-      desc: "سرعة قصوى في مسح الباركود، توافق كامل مع موازين الخضار واللحوم، ومراقبة دقيقة للصلاحيات.",
+      tag: "السوبرماركت والبقالة",
+      title: "مسح باركود فوري، موازين، وتنبيهات الصلاحية",
+      desc: "واجهة كاشير مصممة لصفوف المحاسبة المزدحمة مع تحويل آلي للوحدات (كرتونة/حبة) ودعم كامل لباركود الميزان.",
       features: [
-        "دعم كامل لباركود الموازين الإلكترونية والأوزان",
+        "دعم باركود الموازين الإلكترونية للأوزان",
         "تحويل الوحدات التلقائي (كرتونة / علبة / حبة)",
-        "تنبيهات الأصناف قرب انتهاء تاريخ الصلاحية",
-        "جرد سريع للمستودعات عبر قارئ الباركود اللاسلكي",
+        "تنبيهات الأصناف القريبة من انتهاء الصلاحية",
+        "جرد سريع للمستودعات بقارئ الباركود اللاسلكي",
       ],
-      color: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+      previewTitle: "كاشير السوبرماركت · قراءة الميزان والوحدات",
+      previewItems: [
+        { label: "جبن رومي بلدي (0.650 كجم)", status: "باركود ميزان ✓" },
+        { label: "مياه معدنية (كرتونة 24 عبوة)", status: "خصم آلي من المخزون" },
+        { label: "منتجات تنتهي خلال 15 يوماً", status: "تنبيه وقائي" },
+      ],
     },
     {
       icon: Shirt,
-      title: "متاجر التجزئة، الملابس، والإلكترونيات",
-      tag: "Retail",
-      desc: "إدارة متطورة للموديلات والمقاسات والألوان، مع ملصقات باركود مخصصة وبرامج ولاء تعيد العميل.",
+      tag: "الملابس والتجزئة",
+      title: "مصفوفة المقاسات والألوان وبرامج الولاء",
+      desc: "تحكم كامل في الموديلات والمتغيرات، طباعة ملصقات الباركود والأسعار، واستبدال مرن مع نقاط ولاء العملاء.",
       features: [
-        "مصفوفة المقاسات والألوان والمتغيرات (Variants)",
-        "طباعة ملصقات الباركود والأسعار بتنسيقات متعددة",
-        "برامج ولاء العملاء وجمع واستبدال النقاط",
-        "كوبونات وخصومات موسمية وبطاقات هدايا",
+        "مصفوفة المقاسات والألوان لكل منتج (Variants)",
+        "طباعة ملصقات الباركود بمقاسات متعددة",
+        "برامج نقاط الولاء واسترداد الكوبونات",
+        "توحيد المخزون بين الفروع والمتجر الإلكتروني",
       ],
-      color: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
+      previewTitle: "إدارة المتغيرات والملصقات · فرع التجزئة",
+      previewItems: [
+        { label: "قميص كتان · أزرق (M / L / XL)", status: "متوفر 48 قطعة" },
+        { label: "ملصقات باركود جاهزة للطباعة", status: "Zebra / Xprinter" },
+        { label: "نقاط العميل: 1,450 نقطة", status: "خصم متاح 50 ر.س" },
+      ],
     },
     {
       icon: Wrench,
-      title: "مراكز الصيانة، الورش، والخدمات",
-      tag: "خدمات وصيانة",
-      desc: "نظام شامل لاستلام الأجهزة وإصدار سندات الاستلام وتتبع مراحل الصيانة بضمان كامل.",
+      tag: "مراكز الصيانة والخدمات",
+      title: "استلام الأجهزة، تتبع QR، وإشعارات الواتساب",
+      desc: "تنظيم كامل لتذاكر الصيانة منذ استلام الجهاز وحتى تسليمه مع ربط قطع الغيار وسندات الضمان.",
       features: [
-        "إصدار تذكرة صيانة برقم تتبع ورمز QR للعميل",
-        "ربط قطع الغيار المستهلكة مع أجور الفنيين",
-        "إشعارات WhatsApp تلقائية بجاهزية الجهاز للتسليم",
-        "إدارة فترات وسندات الضمان وشروط الصيانة",
+        "تذكرة صيانة برقم تتبع ورمز QR للعميل",
+        "ربط قطع الغيار المستهلكة بأجر الفني",
+        "تحديثات حالة الجهاز عبر WhatsApp",
+        "أرشفة شروط وسندات الضمان لكل فاتورة",
       ],
-      color: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
+      previewTitle: "تذكرة صيانة #SRV-891 · تتبع حي",
+      previewItems: [
+        { label: "iPhone 15 Pro · استبدال شاشة", status: "تم الفحص" },
+        { label: "قطع الغيار المربوطة: 1 شاشة أصلية", status: "مخصومة من المستودع" },
+        { label: "إشعار العميل بالجاهزية", status: "WhatsApp جاهز" },
+      ],
     },
   ];
 
+  const current = industries[selectedIdx];
+
   return (
-    <section id="solutions" className="py-20 lg:py-28 bg-slate-50/70 dark:bg-slate-950/70 transition-colors">
-      <div className="container mx-auto px-4 lg:px-8">
-        <div className="max-w-3xl mx-auto text-center space-y-4 mb-16">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-xs font-extrabold">
-            <span>حلول قطاعية مفصلة</span>
+    <>
+      {/* 1. Interactive Industry Switcher */}
+      <section id="solutions" className="py-20 lg:py-28 bg-white text-slate-900">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-3xl mx-auto space-y-3 mb-10">
+            <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+              حلول لكل نشاط تجاري
+            </span>
+            <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950">
+              مصمم خصيصاً ليناسب <span className="text-emerald-600">طبيعة مجالك</span>
+            </h2>
+            <p className="text-sm sm:text-base text-slate-600">
+              اختر نشاطك التجاري لتشاهد كيف يتكيف MO7I-Cashier مع تفاصيل عملك اليومية دون أي تعقيد.
+            </p>
           </div>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 dark:text-white tracking-tight">
-            مصمم خصيصاً ليناسب طبيعة نشاطك التجاري
-          </h2>
-          <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 font-medium">
-            سواء كنت تدير مقهى يقدم مئات الطلبات بالساعة أو متجراً متعدد الفروع أو مركز صيانة، يوفر لك النظام إعدادات مخصصة تلائم سير عملك دون أي تعقيد.
-          </p>
-        </div>
 
-        {/* 4 Industries Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {industries.map((ind, idx) => {
-            const Icon = ind.icon;
-            return (
-              <div
-                key={idx}
-                className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-slate-200/80 dark:border-slate-800 shadow-sm hover:shadow-lg transition-all flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-5">
-                    <div className={`w-12 h-12 rounded-2xl ${ind.color} border flex items-center justify-center`}>
-                      <Icon className="w-6 h-6" />
-                    </div>
-                    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                      {ind.tag}
-                    </span>
+          {/* Interactive Sector Filter Pills */}
+          <div className="flex flex-wrap justify-center gap-2.5 mb-10">
+            {industries.map((ind, idx) => {
+              const Icon = ind.icon;
+              const active = idx === selectedIdx;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setSelectedIdx(idx)}
+                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold transition-all ${
+                    active
+                      ? "bg-slate-950 text-white shadow-md"
+                      : "bg-[#F8FAFB] text-slate-700 border border-slate-200/80 hover:border-emerald-300"
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${active ? "text-emerald-400" : "text-emerald-600"}`} />
+                  <span>{ind.tag}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Dynamic Industry Preview Card */}
+          <div className="rounded-3xl bg-[#F8FAFB] border border-slate-200/80 p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-6 space-y-5">
+              <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-700 bg-emerald-100/80 px-3 py-1 rounded-full">
+                <span>{current.tag}</span>
+              </div>
+              <h3 className="text-2xl sm:text-3xl font-black text-slate-950 leading-snug">
+                {current.title}
+              </h3>
+              <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                {current.desc}
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                {current.features.map((feat, fIdx) => (
+                  <div key={fIdx} className="flex items-start gap-2 text-xs sm:text-sm font-semibold text-slate-700">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <span>{feat}</span>
                   </div>
+                ))}
+              </div>
+            </div>
 
-                  <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">
-                    {ind.title}
-                  </h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-6 font-medium">
-                    {ind.desc}
-                  </p>
+            <div className="lg:col-span-6">
+              <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-lg space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100 text-xs font-extrabold text-slate-900">
+                  <span>{current.previewTitle}</span>
+                  <span className="text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full">نشط الآن</span>
                 </div>
-
-                <div className="pt-5 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                  {ind.features.map((feat, fIdx) => (
-                    <div key={fIdx} className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-semibold">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span>{feat}</span>
+                <div className="space-y-2.5">
+                  {current.previewItems.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-3 bg-[#F8FAFB] border border-slate-200/70 rounded-xl px-4 py-3 text-xs sm:text-sm"
+                    >
+                      <span className="font-bold text-slate-800">{item.label}</span>
+                      <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2.5 py-1 rounded-lg shrink-0">
+                        {item.status}
+                      </span>
                     </div>
                   ))}
                 </div>
               </div>
-            );
-          })}
+            </div>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      {/* 2. Ecosystem & Hardware / Payments Integration Split */}
+      <section className="py-16 lg:py-24 bg-[#F8FAFC] border-y border-slate-200/70 text-slate-900">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="text-center max-w-2xl mx-auto space-y-2">
+            <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+              التكاملات والعتاد
+            </span>
+            <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950">
+              متجرك متصل بكل ما تحتاجه لتبيع وتطبع وتحصّل
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Hardware Card */}
+            <div className="bg-white rounded-3xl border border-slate-200/80 p-7 space-y-5">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
+                  <Printer className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-extrabold text-slate-950">تحكم مباشر بعتاد الكاشير</h3>
+                  <p className="text-xs text-slate-500">اتصال مباشر بدون تعريفات متصفح بطيئة</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 text-xs font-bold text-slate-700">
+                <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">طابعات حرارية 80mm / 58mm</div>
+                <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">فتح درج النقدية التلقائي</div>
+                <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">قوارئ الباركود USB &amp; Wireless</div>
+                <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">موازين التجزئة والملصقات</div>
+              </div>
+            </div>
+
+            {/* Payments & Tax Card */}
+            <div className="bg-white rounded-3xl border border-slate-200/80 p-7 space-y-5">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
+                  <CreditCard className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-extrabold text-slate-950">بوابات الدفع والفاتورة الضريبية</h3>
+                  <p className="text-xs text-slate-500">امتثال كامل لمتطلبات ZATCA و ETA</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 text-xs font-bold text-slate-700">
+                <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">ZATCA المرحلة 1 و 2 (QR TLV)</div>
+                <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">الضرائب المصرية ETA</div>
+                <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">مدى، ميزة، و Apple Pay</div>
+                <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">بوابات Paymob و Stripe</div>
+              </div>
+            </div>
+          </div>
+
+          {/* 3. Rounded Dark Mobile App Banner (Mirrors EasyOrders Dark App Promo Card) */}
+          <div className="rounded-3xl bg-gradient-to-br from-[#06110D] via-[#050A08] to-[#0A2218] text-white p-8 lg:p-12 border border-emerald-500/20 shadow-2xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-7 space-y-5">
+              <span className="inline-flex items-center gap-2 text-xs font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 rounded-full">
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>تطبيق الموبايل والويب</span>
+              </span>
+              <h3 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight">
+                أدِر مبيعاتك ومناديبك من هاتفك أينما كنت
+              </h3>
+              <p className="text-sm sm:text-base text-zinc-300 leading-relaxed max-w-xl">
+                تابع تقارير الفروع، اعتمد أوامر الشراء، ومكّن مناديب التوصيل وطاقم الصالة من إصدار الفواتير عبر تطبيق Android و iOS السريع.
+              </p>
+              <div className="flex flex-wrap gap-4 text-xs sm:text-sm font-semibold text-emerald-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>تنبيهات مبيعات لحظية</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>تسوية عهدة المناديب بضغطة</span>
+                </span>
+              </div>
+              <div className="pt-2">
+                <a
+                  href="#pricing"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-white hover:bg-emerald-50 text-slate-950 font-extrabold text-sm transition-colors"
+                >
+                  <span>فعّل حسابك الآن</span>
+                  <ArrowLeft className="w-4 h-4" />
+                </a>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 flex justify-center lg:justify-end">
+              <div className="w-full max-w-xs rounded-2xl bg-white/[0.05] border border-white/15 p-5 space-y-3 backdrop-blur-md">
+                <div className="flex items-center justify-between text-xs text-zinc-300">
+                  <span>ملخص الفروع اليوم</span>
+                  <span className="text-emerald-400 font-bold">مباشر</span>
+                </div>
+                <div className="text-3xl font-black text-white">42,890 ر.س</div>
+                <div className="space-y-2 pt-2 border-t border-white/10 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">فرع الرياض الرئيسي</span>
+                    <span className="font-bold text-emerald-400">21,400 ر.س</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">فرع جدة التحلية</span>
+                    <span className="font-bold text-emerald-400">14,290 ر.س</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">تطبيق التوصيل والمناديب</span>
+                    <span className="font-bold text-emerald-400">7,200 ر.س</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </>
   );
 }

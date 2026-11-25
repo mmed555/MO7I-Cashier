@@ -62,4 +62,24 @@
   }
 }
 
+@keyframes saas-marquee-rtl {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-saas-marquee {
+  display: flex;
+  width: max-content;
+  animation: saas-marquee-rtl 32s linear infinite;
+}
+
+.animate-saas-marquee:hover {
+  animation-play-state: paused;
+}
+
+
 
