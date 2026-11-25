@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
   BarChart3,
   CheckCircle2,
+  Cloud,
   Cpu,
   Laptop,
   Plus,
@@ -17,6 +19,17 @@ import {
   TrendingUp,
   WifiOff,
 } from "lucide-react";
+import {
+  BackgroundBeams,
+  BorderBeam,
+  FloatingParticles,
+  MotionReveal,
+  NumberTicker,
+  ShimmerButton,
+  SpotlightCard,
+  TiltCard3D,
+  UiverseLiveDot,
+} from "./motion-primitives";
 
 interface CartItem {
   id: string;
@@ -63,470 +76,716 @@ export default function SaaSPlatformShowcase() {
   const vat = subtotal * 0.15;
   const total = subtotal + vat;
 
+  const tabs = [
+    { id: "desktop" as const, label: "كاشير سطح المكتب", icon: Laptop },
+    { id: "cloud" as const, label: "لوحة السحابة والـ ERP", icon: BarChart3 },
+    { id: "mobile" as const, label: "تطبيق الموبايل", icon: Smartphone },
+  ];
+
   return (
     <>
-      {/* 1. Interactive Workspace Window Showcase (Light Editorial EasyOrders-style) */}
+      {/* 1. Interactive Workspace Window Showcase */}
       <section id="platforms" className="py-20 lg:py-28 bg-white text-slate-900">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-3xl mx-auto space-y-4 mb-10">
-            <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-              منصات النظام التفاعلية
-            </span>
-            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-slate-950">
-              برنامج واحد يربط أجهزتك السحابية والمحلية
-            </h2>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-              جرّب تصفح شاشات النظام بنفسك: كاشير سطح المكتب السريع، لوحة التحكم السحابية، وتطبيق الموبايل للمندوبين والعملاء.
-            </p>
+          <MotionReveal>
+            <div className="text-center max-w-3xl mx-auto space-y-4 mb-10">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                <UiverseLiveDot colorClass="bg-emerald-500" />
+                <span>منصات النظام التفاعلية</span>
+              </span>
+              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-slate-950">
+                برنامج واحد يربط أجهزتك السحابية والمحلية
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                جرّب تصفح شاشات النظام بنفسك: كاشير سطح المكتب السريع، لوحة التحكم السحابية، وتطبيق الموبايل للمندوبين والعملاء.
+              </p>
 
-            {/* Quick Pills */}
-            <div className="flex flex-wrap justify-center gap-2 pt-2 text-xs font-bold text-slate-600">
-              <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80">Tauri 2 &amp; Rust</span>
-              <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80">Next.js Cloud ERP</span>
-              <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80">Expo Mobile App</span>
-            </div>
-          </div>
-
-          {/* Framed Interactive Platform Container */}
-          <div className="rounded-3xl bg-[#F8FAFB] border border-slate-200/90 p-3 sm:p-6 shadow-[0_24px_64px_rgba(15,23,42,0.07)]">
-            {/* Top Toolbar + Platform Switcher */}
-            <div className="flex flex-col md:flex-row items-center justify-between gap-4 pb-5 mb-5 border-b border-slate-200/80">
-              <div className="flex items-center gap-2 text-xs text-slate-500 font-mono">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                <span dir="ltr">yourstore.casher.app</span>
-                <span className="text-[11px] font-sans font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                  مزامنة نشطة
+              <div className="flex flex-wrap justify-center gap-2 pt-2 text-xs font-bold text-slate-600">
+                <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80">
+                  Tauri 2 &amp; Rust
+                </span>
+                <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80">
+                  Next.js Cloud ERP
+                </span>
+                <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80">
+                  Expo Mobile App
                 </span>
               </div>
-
-              {/* Tabs */}
-              <div className="bg-white border border-slate-200 p-1 rounded-2xl flex flex-wrap justify-center gap-1">
-                <button
-                  onClick={() => setActiveTab("desktop")}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-                    activeTab === "desktop"
-                      ? "bg-slate-950 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-950"
-                  }`}
-                >
-                  <Laptop className="w-4 h-4" />
-                  <span>كاشير سطح المكتب</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab("cloud")}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-                    activeTab === "cloud"
-                      ? "bg-slate-950 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-950"
-                  }`}
-                >
-                  <BarChart3 className="w-4 h-4" />
-                  <span>لوحة السحابة والـ ERP</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab("mobile")}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-                    activeTab === "mobile"
-                      ? "bg-slate-950 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-950"
-                  }`}
-                >
-                  <Smartphone className="w-4 h-4" />
-                  <span>تطبيق الموبايل</span>
-                </button>
-              </div>
             </div>
+          </MotionReveal>
 
-            {/* TAB 1: Interactive Light POS Terminal */}
-            {activeTab === "desktop" && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* Product Catalog (Clickable!) */}
-                <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-extrabold text-slate-900 text-sm sm:text-base">
-                      اضغط على أي صنف لإضافته للفاتورة التجريبية
-                    </h3>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
-                      <WifiOff className="w-3 h-3" />
-                      <span>أوفلاين 100%</span>
-                    </span>
-                  </div>
+          {/* Framed Interactive Platform Container */}
+          <MotionReveal delay={0.1}>
+            <div className="relative rounded-3xl bg-[#F8FAFB] border border-slate-200/90 p-3 sm:p-6 shadow-[0_24px_64px_rgba(15,23,42,0.07)] overflow-hidden">
+              <BorderBeam
+                color="rgba(16, 185, 129, 0.45)"
+                secondaryColor="rgba(16, 185, 129, 0.05)"
+                durationSec={8}
+              />
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    {catalog.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => addToCart(item)}
-                        className="text-right bg-[#F8FAFB] hover:bg-emerald-50/70 border border-slate-200/80 hover:border-emerald-300 rounded-xl p-3.5 transition-all flex flex-col justify-between gap-3 group"
-                      >
-                        <div>
-                          <span className="text-[10px] font-bold text-emerald-700">
-                            {item.category}
-                          </span>
-                          <div className="font-bold text-xs sm:text-sm text-slate-900 mt-0.5">
-                            {item.name}
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between w-full">
-                          <span className="font-extrabold text-sm text-slate-950">
-                            {item.price} ر.س
-                          </span>
-                          <span className="w-6 h-6 rounded-lg bg-white border border-slate-200 group-hover:bg-emerald-600 group-hover:text-white group-hover:border-emerald-600 flex items-center justify-center transition-colors">
-                            <Plus className="w-3.5 h-3.5" />
-                          </span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-500 border-t border-slate-100">
-                    <span className="inline-flex items-center gap-1.5 font-medium">
-                      <Cpu className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>استهلاك الذاكرة أقل من 50MB RAM · محرك Rust</span>
-                    </span>
-                    <span className="font-mono text-emerald-700 font-bold">ESC/POS + Drawer Ready</span>
-                  </div>
-                </div>
-
-                {/* Live Cart & Invoice */}
-                <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                      <div>
-                        <h4 className="font-extrabold text-slate-950 text-base">فاتورة #1084</h4>
-                        <span className="text-xs text-slate-500">عميل نقدي · كاشير 1</span>
-                      </div>
-                      <span className="text-[11px] font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg">
-                        ZATCA QR ✓
-                      </span>
-                    </div>
-
-                    <div className="space-y-2.5 my-4 max-h-52 overflow-y-auto">
-                      {cart.length === 0 ? (
-                        <div className="text-center py-8 text-xs text-slate-400">
-                          السلة فارغة. اضغط على أي صنف للإضافة.
-                        </div>
-                      ) : (
-                        cart.map((item) => (
-                          <div
-                            key={item.id}
-                            className="flex items-center justify-between gap-2 bg-[#F8FAFB] border border-slate-200/60 rounded-xl p-2.5 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <div className="font-bold text-slate-900 truncate">{item.name}</div>
-                              <div className="text-slate-500">{item.price.toFixed(2)} ر.س</div>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => updateQty(item.id, -1)}
-                                className="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center hover:bg-slate-100"
-                                aria-label="تقليل الكمية"
-                              >
-                                <Minus className="w-3 h-3" />
-                              </button>
-                              <span className="font-bold w-4 text-center">{item.qty}</span>
-                              <button
-                                type="button"
-                                onClick={() => updateQty(item.id, 1)}
-                                className="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center hover:bg-slate-100"
-                                aria-label="زيادة الكمية"
-                              >
-                                <Plus className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="pt-3 border-t border-slate-200/80 space-y-3">
-                    <div className="space-y-1 text-xs text-slate-600">
-                      <div className="flex justify-between">
-                        <span>المجموع الفرعي</span>
-                        <span className="font-bold text-slate-900">{subtotal.toFixed(2)} ر.س</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>ضريبة القيمة المضافة (15%)</span>
-                        <span className="font-bold text-slate-900">{vat.toFixed(2)} ر.س</span>
-                      </div>
-                      <div className="flex justify-between text-base font-black text-slate-950 pt-1.5 border-t border-slate-100">
-                        <span>الإجمالي المستحق</span>
-                        <span className="text-emerald-600">{total.toFixed(2)} ر.س</span>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <a
-                        href="#pricing"
-                        className="bg-slate-950 hover:bg-slate-800 text-white font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Printer className="w-4 h-4 text-emerald-400" />
-                        <span>دفع وطباعة فورية</span>
-                      </a>
-                      <a
-                        href="#pricing"
-                        className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs py-3 rounded-xl flex items-center justify-center transition-colors"
-                      >
-                        <span>بطاقة / مدى</span>
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 2: Cloud ERP & Multi-Branch */}
-            {activeTab === "cloud" && (
-              <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-5">
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-2xl p-4">
-                    <span className="text-xs text-slate-500 font-semibold">مبيعات اليوم (كل الفروع)</span>
-                    <div className="text-2xl font-black text-slate-950 mt-1">42,890 ر.س</div>
-                    <div className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 mt-1">
-                      <TrendingUp className="w-3.5 h-3.5" />
-                      <span>+18.4% عن أمس</span>
-                    </div>
-                  </div>
-                  <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-2xl p-4">
-                    <span className="text-xs text-slate-500 font-semibold">الفواتير المصدرة</span>
-                    <div className="text-2xl font-black text-slate-950 mt-1">614 فاتورة</div>
-                    <div className="text-xs text-slate-500 mt-1">متوسط السلة 69.8 ر.س</div>
-                  </div>
-                  <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-2xl p-4">
-                    <span className="text-xs text-slate-500 font-semibold">المستودعات المتصلة</span>
-                    <div className="text-2xl font-black text-slate-950 mt-1">5 مستودعات</div>
-                    <div className="text-xs text-emerald-600 font-semibold mt-1">تزامن لحظي نشط</div>
-                  </div>
-                  <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4">
-                    <span className="text-xs text-amber-800 font-semibold">تنبيهات المخزون</span>
-                    <div className="text-2xl font-black text-amber-900 mt-1">4 أصناف</div>
-                    <div className="text-xs text-amber-700 font-semibold mt-1">أقل من حد إعادة الطلب</div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="rounded-2xl border border-slate-200/80 p-4 space-y-2.5">
-                    <div className="font-extrabold text-sm text-slate-900">شجرة حسابات وقيود P&amp;L تلقائية</div>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      كل فاتورة بيع أو مرتجع أو مصروف تُرحّل آلياً لدفتر الأستاذ مع تقارير ضريبة القيمة المضافة وصافي الربح.
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-2.5">
-                    <div className="font-extrabold text-sm text-emerald-950">تحويلات المخزون بين الفروع</div>
-                    <p className="text-xs text-emerald-900/80 leading-relaxed">
-                      انقل البضاعة بين المستودعات مع تتبع التكلفة المرجحة وتاريخ الصلاحية وصلاحيات اعتماد لكل مدير فرع.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 3: Mobile Client */}
-            {activeTab === "mobile" && (
-              <div className="bg-white rounded-2xl border border-slate-200/80 p-6 grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-                <div className="md:col-span-7 space-y-4">
-                  <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-                    Android &amp; iOS · Expo Native
+              {/* Top Toolbar + Origin UI Spring Platform Switcher */}
+              <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-4 pb-5 mb-5 border-b border-slate-200/80">
+                <div className="flex items-center gap-2 text-xs text-slate-500 font-mono">
+                  <UiverseLiveDot colorClass="bg-emerald-500" />
+                  <span dir="ltr">yourstore.casher.app</span>
+                  <span className="text-[11px] font-sans font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                    مزامنة نشطة
                   </span>
-                  <h3 className="text-2xl font-black text-slate-950">
-                    كاشير متنقل للمندوبين وخدمة الطاولات ومتجر لعملائك
-                  </h3>
-                  <p className="text-sm text-slate-600 leading-relaxed">
-                    مكّن مناديب التوصيل والنادلين في الصالة من تسجيل الطلبات والطباعة عبر طابعات البلوتوث، مع تسوية عهدة السائقين بضغطة واحدة.
-                  </p>
-                  <div className="space-y-2 text-xs sm:text-sm font-semibold text-slate-700">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>إرسال فوري من طاولة العميل إلى شاشة المطبخ KDS</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>متجر إلكتروني جاهز لعملائك لطلب التوصيل ومتابعة نقاط الولاء</span>
-                    </div>
-                  </div>
                 </div>
 
-                <div className="md:col-span-5 flex justify-center">
-                  <div className="w-64 rounded-[2rem] bg-slate-950 text-white p-4 border-4 border-slate-800 shadow-2xl space-y-3">
-                    <div className="w-16 h-1.5 bg-slate-700 rounded-full mx-auto" />
-                    <div className="flex items-center justify-between text-xs pt-1">
-                      <span className="font-bold">طلب طاولة #04</span>
-                      <span className="text-emerald-400 font-bold">جاهز للمطبخ</span>
-                    </div>
-                    <div className="bg-white/[0.06] rounded-xl p-3 text-center">
-                      <div className="text-[11px] text-zinc-400">الإجمالي</div>
-                      <div className="text-2xl font-black text-emerald-400">142.50 ر.س</div>
-                    </div>
-                    <div className="space-y-1.5 text-xs">
-                      <div className="flex justify-between bg-white/[0.04] px-3 py-2 rounded-lg">
-                        <span>2 × برجر كلاسيك</span>
-                        <span className="font-bold">84.00</span>
-                      </div>
-                      <div className="flex justify-between bg-white/[0.04] px-3 py-2 rounded-lg">
-                        <span>1 × بطاطس مقرمشة</span>
-                        <span className="font-bold">22.00</span>
-                      </div>
-                    </div>
-                    <div className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-xs text-center">
-                      إرسال للمطبخ KDS
-                    </div>
-                  </div>
+                {/* Segmented Tabs with Framer layoutId pill */}
+                <div className="bg-white border border-slate-200 p-1 rounded-2xl flex flex-wrap justify-center gap-1">
+                  {tabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`relative flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors ${
+                          active
+                            ? "text-white"
+                            : "text-slate-600 hover:text-slate-950"
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="platform-tab-pill"
+                            transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                            className="absolute inset-0 rounded-xl bg-slate-950 shadow-sm"
+                          />
+                        )}
+                        <Icon
+                          className={`relative z-10 w-4 h-4 ${
+                            active ? "text-emerald-400" : ""
+                          }`}
+                        />
+                        <span className="relative z-10">{tab.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-            )}
 
-            {/* Showcase Bottom CTA */}
-            <div className="mt-6 text-center">
-              <a
-                href="#pricing"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold transition-colors"
-              >
-                <span>ابدأ تجربة المنصة مجاناً لمدة 14 يوماً</span>
-                <ArrowLeft className="w-4 h-4" />
-              </a>
+              {/* Animated Tab Views */}
+              <AnimatePresence mode="wait">
+                {activeTab === "desktop" && (
+                  <motion.div
+                    key="tab-desktop"
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -12 }}
+                    transition={{ duration: 0.25, ease: "easeOut" }}
+                    className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-5"
+                  >
+                    {/* Product Catalog */}
+                    <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-extrabold text-slate-900 text-sm sm:text-base">
+                          اضغط على أي صنف لإضافته للفاتورة التجريبية
+                        </h3>
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+                          <WifiOff className="w-3 h-3" />
+                          <span>أوفلاين 100%</span>
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        {catalog.map((item) => (
+                          <motion.button
+                            key={item.id}
+                            type="button"
+                            whileHover={{ y: -3, scale: 1.015 }}
+                            whileTap={{ scale: 0.96 }}
+                            transition={{ type: "spring", stiffness: 380, damping: 24 }}
+                            onClick={() => addToCart(item)}
+                            className="text-right bg-[#F8FAFB] hover:bg-emerald-50/70 border border-slate-200/80 hover:border-emerald-400 rounded-xl p-3.5 transition-colors flex flex-col justify-between gap-3 group shadow-2xs hover:shadow-md"
+                          >
+                            <div>
+                              <span className="text-[10px] font-bold text-emerald-700">
+                                {item.category}
+                              </span>
+                              <div className="font-bold text-xs sm:text-sm text-slate-900 mt-0.5">
+                                {item.name}
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between w-full">
+                              <span className="font-extrabold text-sm text-slate-950">
+                                {item.price} ر.س
+                              </span>
+                              <span className="w-6 h-6 rounded-lg bg-white border border-slate-200 group-hover:bg-emerald-600 group-hover:text-white group-hover:border-emerald-600 flex items-center justify-center transition-colors">
+                                <Plus className="w-3.5 h-3.5" />
+                              </span>
+                            </div>
+                          </motion.button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-500 border-t border-slate-100">
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <Cpu className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>استهلاك الذاكرة أقل من 50MB RAM · محرك Rust</span>
+                        </span>
+                        <span className="font-mono text-emerald-700 font-bold">
+                          ESC/POS + Drawer Ready
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Live Cart & Animated Invoice */}
+                    <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                          <div>
+                            <h4 className="font-extrabold text-slate-950 text-base">فاتورة #1084</h4>
+                            <span className="text-xs text-slate-500">عميل نقدي · كاشير 1</span>
+                          </div>
+                          <span className="text-[11px] font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg">
+                            ZATCA QR ✓
+                          </span>
+                        </div>
+
+                        <div className="space-y-2.5 my-4 max-h-52 overflow-y-auto">
+                          <AnimatePresence initial={false}>
+                            {cart.length === 0 ? (
+                              <motion.div
+                                key="empty"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                className="text-center py-8 text-xs text-slate-400"
+                              >
+                                السلة فارغة. اضغط على أي صنف للإضافة.
+                              </motion.div>
+                            ) : (
+                              cart.map((item) => (
+                                <motion.div
+                                  key={item.id}
+                                  layout
+                                  initial={{ opacity: 0, x: 16 }}
+                                  animate={{ opacity: 1, x: 0 }}
+                                  exit={{ opacity: 0, x: -16 }}
+                                  transition={{ duration: 0.22 }}
+                                  className="flex items-center justify-between gap-2 bg-[#F8FAFB] border border-slate-200/60 rounded-xl p-2.5 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-slate-900 truncate">
+                                      {item.name}
+                                    </div>
+                                    <div className="text-slate-500">
+                                      {item.price.toFixed(2)} ر.س
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => updateQty(item.id, -1)}
+                                      className="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center hover:bg-slate-100 active:scale-90 transition-transform"
+                                      aria-label="تقليل الكمية"
+                                    >
+                                      <Minus className="w-3 h-3" />
+                                    </button>
+                                    <span className="font-bold w-4 text-center tabular-nums">
+                                      {item.qty}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateQty(item.id, 1)}
+                                      className="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center hover:bg-slate-100 active:scale-90 transition-transform"
+                                      aria-label="زيادة الكمية"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </motion.div>
+                              ))
+                            )}
+                          </AnimatePresence>
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-slate-200/80 space-y-3">
+                        <div className="space-y-1 text-xs text-slate-600">
+                          <div className="flex justify-between">
+                            <span>المجموع الفرعي</span>
+                            <span className="font-bold text-slate-900 tabular-nums">
+                              {subtotal.toFixed(2)} ر.س
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>ضريبة القيمة المضافة (15%)</span>
+                            <span className="font-bold text-slate-900 tabular-nums">
+                              {vat.toFixed(2)} ر.س
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-base font-black text-slate-950 pt-1.5 border-t border-slate-100">
+                            <span>الإجمالي المستحق</span>
+                            <motion.span
+                              key={total.toFixed(2)}
+                              initial={{ scale: 1.12, color: "#059669" }}
+                              animate={{ scale: 1, color: "#059669" }}
+                              className="tabular-nums"
+                            >
+                              {total.toFixed(2)} ر.س
+                            </motion.span>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <ShimmerButton
+                            href="#pricing"
+                            variant="dark"
+                            className="py-3 text-xs rounded-xl"
+                          >
+                            <Printer className="w-4 h-4 text-emerald-400" />
+                            <span>دفع وطباعة فورية</span>
+                          </ShimmerButton>
+                          <a
+                            href="#pricing"
+                            className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs py-3 rounded-xl flex items-center justify-center transition-colors"
+                          >
+                            <span>بطاقة / مدى</span>
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+
+                {activeTab === "cloud" && (
+                  <motion.div
+                    key="tab-cloud"
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -12 }}
+                    transition={{ duration: 0.25, ease: "easeOut" }}
+                    className="relative z-10 bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-5"
+                  >
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                      <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-2xl p-4">
+                        <span className="text-xs text-slate-500 font-semibold">
+                          مبيعات اليوم (كل الفروع)
+                        </span>
+                        <div className="text-2xl font-black text-slate-950 mt-1">
+                          <NumberTicker value={42890} /> ر.س
+                        </div>
+                        <div className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 mt-1">
+                          <TrendingUp className="w-3.5 h-3.5" />
+                          <span>+18.4% عن أمس</span>
+                        </div>
+                      </div>
+                      <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-2xl p-4">
+                        <span className="text-xs text-slate-500 font-semibold">
+                          الفواتير المصدرة
+                        </span>
+                        <div className="text-2xl font-black text-slate-950 mt-1">
+                          <NumberTicker value={614} /> فاتورة
+                        </div>
+                        <div className="text-xs text-slate-500 mt-1">متوسط السلة 69.8 ر.س</div>
+                      </div>
+                      <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-2xl p-4">
+                        <span className="text-xs text-slate-500 font-semibold">
+                          المستودعات المتصلة
+                        </span>
+                        <div className="text-2xl font-black text-slate-950 mt-1">5 مستودعات</div>
+                        <div className="text-xs text-emerald-600 font-semibold mt-1 inline-flex items-center gap-1.5">
+                          <UiverseLiveDot colorClass="bg-emerald-500" />
+                          <span>تزامن لحظي نشط</span>
+                        </div>
+                      </div>
+                      <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4">
+                        <span className="text-xs text-amber-800 font-semibold">
+                          تنبيهات المخزون
+                        </span>
+                        <div className="text-2xl font-black text-amber-900 mt-1">4 أصناف</div>
+                        <div className="text-xs text-amber-700 font-semibold mt-1">
+                          أقل من حد إعادة الطلب
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="rounded-2xl border border-slate-200/80 p-4 space-y-2.5">
+                        <div className="font-extrabold text-sm text-slate-900">
+                          شجرة حسابات وقيود P&amp;L تلقائية
+                        </div>
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          كل فاتورة بيع أو مرتجع أو مصروف تُرحّل آلياً لدفتر الأستاذ مع تقارير ضريبة القيمة المضافة وصافي الربح.
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-2.5">
+                        <div className="font-extrabold text-sm text-emerald-950">
+                          تحويلات المخزون بين الفروع
+                        </div>
+                        <p className="text-xs text-emerald-900/80 leading-relaxed">
+                          انقل البضاعة بين المستودعات مع تتبع التكلفة المرجحة وتاريخ الصلاحية وصلاحيات اعتماد لكل مدير فرع.
+                        </p>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+
+                {activeTab === "mobile" && (
+                  <motion.div
+                    key="tab-mobile"
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -12 }}
+                    transition={{ duration: 0.25, ease: "easeOut" }}
+                    className="relative z-10 bg-white rounded-2xl border border-slate-200/80 p-6 grid grid-cols-1 md:grid-cols-12 gap-8 items-center"
+                  >
+                    <div className="md:col-span-7 space-y-4">
+                      <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                        Android &amp; iOS · Expo Native
+                      </span>
+                      <h3 className="text-2xl font-black text-slate-950">
+                        كاشير متنقل للمندوبين وخدمة الطاولات ومتجر لعملائك
+                      </h3>
+                      <p className="text-sm text-slate-600 leading-relaxed">
+                        مكّن مناديب التوصيل والنادلين في الصالة من تسجيل الطلبات والطباعة عبر طابعات البلوتوث، مع تسوية عهدة السائقين بضغطة واحدة.
+                      </p>
+                      <div className="space-y-2 text-xs sm:text-sm font-semibold text-slate-700">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          <span>إرسال فوري من طاولة العميل إلى شاشة المطبخ KDS</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          <span>متجر إلكتروني جاهز لعملائك لطلب التوصيل ومتابعة نقاط الولاء</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="md:col-span-5 flex justify-center">
+                      <TiltCard3D>
+                        <div className="w-64 rounded-[2rem] bg-slate-950 text-white p-4 border-4 border-slate-800 shadow-2xl space-y-3 relative overflow-hidden">
+                          <BorderBeam durationSec={5} />
+                          <div className="w-16 h-1.5 bg-slate-700 rounded-full mx-auto" />
+                          <div className="flex items-center justify-between text-xs pt-1">
+                            <span className="font-bold">طلب طاولة #04</span>
+                            <span className="text-emerald-400 font-bold inline-flex items-center gap-1">
+                              <UiverseLiveDot />
+                              <span>جاهز للمطبخ</span>
+                            </span>
+                          </div>
+                          <div className="bg-white/[0.06] rounded-xl p-3 text-center">
+                            <div className="text-[11px] text-zinc-400">الإجمالي</div>
+                            <div className="text-2xl font-black text-emerald-400">142.50 ر.س</div>
+                          </div>
+                          <div className="space-y-1.5 text-xs">
+                            <div className="flex justify-between bg-white/[0.04] px-3 py-2 rounded-lg">
+                              <span>2 × برجر كلاسيك</span>
+                              <span className="font-bold">84.00</span>
+                            </div>
+                            <div className="flex justify-between bg-white/[0.04] px-3 py-2 rounded-lg">
+                              <span>1 × بطاطس مقرمشة</span>
+                              <span className="font-bold">22.00</span>
+                            </div>
+                          </div>
+                          <div className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-xs text-center">
+                            إرسال للمطبخ KDS
+                          </div>
+                        </div>
+                      </TiltCard3D>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Showcase Bottom CTA */}
+              <div className="relative z-10 mt-6 text-center">
+                <ShimmerButton href="#pricing" variant="dark" className="px-6 py-3 text-xs sm:text-sm">
+                  <span>ابدأ تجربة المنصة مجاناً لمدة 14 يوماً</span>
+                  <ArrowLeft className="w-4 h-4" />
+                </ShimmerButton>
+              </div>
             </div>
-          </div>
+          </MotionReveal>
         </div>
       </section>
 
-      {/* 2. Two-Card Deep Sync & Support Split (Mirrors EasyOrders 2-card row) */}
+      {/* 2. Two-Card Deep Sync & Animated Data Flow Beam */}
       <section className="py-16 lg:py-24 bg-[#F8FAFC] border-t border-slate-200/70 text-slate-900">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto space-y-3 mb-12">
-            <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-              ثبات كامل ورؤية لحظية
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950">
-              رقابة مالية دقيقة مع{" "}
-              <span className="text-emerald-600">مزامنة لا تفقد فاتورة</span>
-            </h2>
-            <p className="text-sm sm:text-base text-slate-600">
-              راقب كل وردية كاشير وعجز الدرج ومبيعات الفروع من هاتفك، بينما يعمل محرك SQLite المحلي بلا انقطاع في المتجر.
-            </p>
-          </div>
+          <MotionReveal>
+            <div className="text-center max-w-2xl mx-auto space-y-3 mb-12">
+              <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                ثبات كامل ورؤية لحظية
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950">
+                رقابة مالية دقيقة مع{" "}
+                <span className="text-emerald-600">مزامنة لا تفقد فاتورة</span>
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600">
+                راقب كل وردية كاشير وعجز الدرج ومبيعات الفروع من هاتفك، بينما يعمل محرك SQLite المحلي بلا انقطاع في المتجر.
+              </p>
+            </div>
+          </MotionReveal>
+
+          {/* Magic UI Animated Beam Pipeline Bar */}
+          <MotionReveal delay={0.08}>
+            <div className="mb-8 rounded-3xl bg-white border border-slate-200/80 p-5 sm:p-6 shadow-xs">
+              <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+                <div className="flex items-center gap-3 bg-[#F8FAFB] border border-slate-200/80 rounded-2xl px-4 py-3 w-full md:w-auto justify-center">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                    <Laptop className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-black text-slate-900">كاشير سطح المكتب</div>
+                    <div className="text-[11px] text-slate-500">SQLite محلي فوري</div>
+                  </div>
+                </div>
+
+                {/* Animated Flowing Data Beam */}
+                <div className="relative flex-1 h-8 w-full md:w-auto flex items-center justify-center">
+                  <svg viewBox="0 0 240 24" className="w-full h-6 overflow-visible" aria-hidden="true">
+                    <line
+                      x1="0"
+                      y1="12"
+                      x2="240"
+                      y2="12"
+                      stroke="#e2e8f0"
+                      strokeWidth="2"
+                      strokeDasharray="4 4"
+                    />
+                    <motion.path
+                      d="M 240 12 L 0 12"
+                      stroke="#10b981"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      initial={{ pathLength: 0.25, pathOffset: 0 }}
+                      animate={{ pathOffset: [0, 1] }}
+                      transition={{ duration: 2.1, repeat: Infinity, ease: "linear" }}
+                    />
+                  </svg>
+                  <span className="absolute bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                    SyncQueue التلقائي
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3 bg-emerald-950 text-white border border-emerald-500/40 rounded-2xl px-4 py-3 shadow-md w-full md:w-auto justify-center">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                    <Cloud className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-black">سحابة MO7I</div>
+                    <div className="text-[11px] text-emerald-300">تحديث لحظي مشفر</div>
+                  </div>
+                </div>
+
+                <div className="relative flex-1 h-8 w-full md:w-auto flex items-center justify-center">
+                  <svg viewBox="0 0 240 24" className="w-full h-6 overflow-visible" aria-hidden="true">
+                    <line
+                      x1="0"
+                      y1="12"
+                      x2="240"
+                      y2="12"
+                      stroke="#e2e8f0"
+                      strokeWidth="2"
+                      strokeDasharray="4 4"
+                    />
+                    <motion.path
+                      d="M 240 12 L 0 12"
+                      stroke="#10b981"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      initial={{ pathLength: 0.25, pathOffset: 0 }}
+                      animate={{ pathOffset: [0, 1] }}
+                      transition={{ duration: 2.1, repeat: Infinity, ease: "linear", delay: 0.7 }}
+                    />
+                  </svg>
+                  <span className="absolute bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                    QR &amp; تقارير حية
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3 bg-[#F8FAFB] border border-slate-200/80 rounded-2xl px-4 py-3 w-full md:w-auto justify-center">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                    <Smartphone className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-black text-slate-900">الموبايل و ZATCA</div>
+                    <div className="text-[11px] text-slate-500">متابعة ومراجعة فورية</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </MotionReveal>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Left Split Card: Offline Sync Queue */}
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-7 flex flex-col justify-between shadow-xs">
-              <div className="bg-[#F7F9F8] rounded-2xl border border-slate-200/70 p-4 space-y-3 mb-6">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-900 inline-flex items-center gap-1.5">
-                    <RefreshCw className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>طابور المزامنة SyncQueue</span>
-                  </span>
-                  <span className="text-emerald-700 font-bold bg-emerald-100 px-2 py-0.5 rounded-full">
-                    متطابق 100%
-                  </span>
-                </div>
-                <div className="space-y-2 text-xs">
-                  <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">حفظ محلي عند انقطاع الإنترنت</span>
-                    <span className="text-emerald-600 font-bold">SQLite المشفر ✓</span>
+            <MotionReveal delay={0.1}>
+              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-emerald-300/80 p-7 shadow-xs hover:shadow-xl transition-all">
+                <div className="bg-[#F7F9F8] rounded-2xl border border-slate-200/70 p-4 space-y-3 mb-6">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-900 inline-flex items-center gap-1.5">
+                      <RefreshCw className="w-3.5 h-3.5 text-emerald-600 animate-spin" style={{ animationDuration: "7s" }} />
+                      <span>طابور المزامنة SyncQueue</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                      <UiverseLiveDot colorClass="bg-emerald-500" />
+                      <span>متطابق 100%</span>
+                    </span>
                   </div>
-                  <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">رفع تلقائي عند عودة الشبكة</span>
-                    <span className="text-slate-600 font-mono" dir="ltr">0 pending</span>
+                  <div className="space-y-2 text-xs">
+                    <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 flex items-center justify-between">
+                      <span className="font-semibold text-slate-700">حفظ محلي عند انقطاع الإنترنت</span>
+                      <span className="text-emerald-600 font-bold">SQLite المشفر ✓</span>
+                    </div>
+                    <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 flex items-center justify-between">
+                      <span className="font-semibold text-slate-700">رفع تلقائي عند عودة الشبكة</span>
+                      <span className="text-slate-600 font-mono" dir="ltr">
+                        0 pending
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <h3 className="text-xl font-extrabold text-slate-950">عمل متواصل بلا إنترنت 100%</h3>
-                <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                  انقطاع الإنترنت في أوقات الذروة لن يوقف المحاسبة أو الطباعة. تُحفظ الفواتير محلياً وتُرفع تلقائياً فور عودة الاتصال.
-                </p>
-              </div>
-            </div>
-
-            {/* Right Split Card: Shift & Drawer Security */}
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-7 flex flex-col justify-between shadow-xs">
-              <div className="bg-[#F7F9F8] rounded-2xl border border-slate-200/70 p-4 space-y-3 mb-6">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-900 inline-flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>إغلاق وردية الكاشير #14</span>
-                  </span>
-                  <span className="text-slate-500 font-mono">Shift Z-Report</span>
+                <div>
+                  <h3 className="text-xl font-extrabold text-slate-950">عمل متواصل بلا إنترنت 100%</h3>
+                  <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                    انقطاع الإنترنت في أوقات الذروة لن يوقف المحاسبة أو الطباعة. تُحفظ الفواتير محلياً وتُرفع تلقائياً فور عودة الاتصال.
+                  </p>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                  <div className="bg-white border border-slate-200/80 rounded-xl p-2.5">
-                    <div className="text-slate-500 text-[11px]">نقدي الدرج</div>
-                    <div className="font-black text-slate-950 mt-0.5">4,280</div>
+              </SpotlightCard>
+            </MotionReveal>
+
+            <MotionReveal delay={0.18}>
+              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-emerald-300/80 p-7 shadow-xs hover:shadow-xl transition-all">
+                <div className="bg-[#F7F9F8] rounded-2xl border border-slate-200/70 p-4 space-y-3 mb-6">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-900 inline-flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>إغلاق وردية الكاشير #14</span>
+                    </span>
+                    <span className="text-slate-500 font-mono">Shift Z-Report</span>
                   </div>
-                  <div className="bg-white border border-slate-200/80 rounded-xl p-2.5">
-                    <div className="text-slate-500 text-[11px]">شبكة / مدى</div>
-                    <div className="font-black text-slate-950 mt-0.5">9,640</div>
-                  </div>
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
-                    <div className="text-emerald-800 text-[11px]">العجز / الزيادة</div>
-                    <div className="font-black text-emerald-700 mt-0.5">0.00 ✓</div>
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="bg-white border border-slate-200/80 rounded-xl p-2.5">
+                      <div className="text-slate-500 text-[11px]">نقدي الدرج</div>
+                      <div className="font-black text-slate-950 mt-0.5">
+                        <NumberTicker value={4280} />
+                      </div>
+                    </div>
+                    <div className="bg-white border border-slate-200/80 rounded-xl p-2.5">
+                      <div className="text-slate-500 text-[11px]">شبكة / مدى</div>
+                      <div className="font-black text-slate-950 mt-0.5">
+                        <NumberTicker value={9640} />
+                      </div>
+                    </div>
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+                      <div className="text-emerald-800 text-[11px]">العجز / الزيادة</div>
+                      <div className="font-black text-emerald-700 mt-0.5">0.00 ✓</div>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <h3 className="text-xl font-extrabold text-slate-950">رقابة الورديات وكشف العجز</h3>
-                <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                  صلاحيات دقيقة لكل كاشير، تتبع كل عملية فتح لدرج النقدية أو مرتجع، وتقارير إقفال وردية Z-Report فورية.
-                </p>
-              </div>
-            </div>
+                <div>
+                  <h3 className="text-xl font-extrabold text-slate-950">رقابة الورديات وكشف العجز</h3>
+                  <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                    صلاحيات دقيقة لكل كاشير، تتبع كل عملية فتح لدرج النقدية أو مرتجع، وتقارير إقفال وردية Z-Report فورية.
+                  </p>
+                </div>
+              </SpotlightCard>
+            </MotionReveal>
           </div>
         </div>
       </section>
 
-      {/* 3. Dark Emerald Spotlight Band for Nova AI (Mirrors EasyOrders Dark Easy AI Band) */}
+      {/* 3. Dark Emerald Spotlight Band for Nova AI (Aceternity Beams + Magic UI Orbit) */}
       <section className="relative overflow-hidden py-20 lg:py-24 bg-[#050A08] text-white">
+        <BackgroundBeams className="opacity-40" />
+        <FloatingParticles />
         <div
           className="pointer-events-none absolute inset-0"
           style={{
             background:
-              "radial-gradient(50% 60% at 50% 55%, rgba(16, 185, 129, 0.22) 0%, rgba(6, 78, 59, 0.06) 55%, transparent 80%)",
+              "radial-gradient(50% 60% at 50% 55%, rgba(16, 185, 129, 0.24) 0%, rgba(6, 78, 59, 0.06) 55%, transparent 80%)",
           }}
         />
         <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <span className="inline-block text-xs font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 rounded-full mb-4">
-            مدمج في صلب المنظومة
-          </span>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
-            مساعد <span className="text-emerald-400">Nova AI</span> لإدارة أذكى وأرباح أعلى
-          </h2>
-          <p className="text-sm sm:text-base text-zinc-300 max-w-2xl mx-auto mt-3 leading-relaxed">
-            لا تكتفِ بتسجيل الفواتير. دع Nova AI يقرأ حركة مبيعاتك ومخزونك ليخبرك بما سيباع غداً وأين تتسرب أرباحك.
-          </p>
+          <MotionReveal>
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 rounded-full mb-4">
+              <UiverseLiveDot />
+              <span>مدمج في صلب المنظومة</span>
+            </span>
+            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
+              مساعد <span className="text-emerald-400">Nova AI</span> لإدارة أذكى وأرباح أعلى
+            </h2>
+            <p className="text-sm sm:text-base text-zinc-300 max-w-2xl mx-auto mt-3 leading-relaxed">
+              لا تكتفِ بتسجيل الفواتير. دع Nova AI يقرأ حركة مبيعاتك ومخزونك ليخبرك بما سيباع غداً وأين تتسرب أرباحك.
+            </p>
+          </MotionReveal>
 
-          {/* Center Orb + 4 Surrounding Glass Pills */}
-          <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+          {/* Center Orbiting Orb + 4 Surrounding 21st.dev Spotlight Glass Cards */}
+          <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-5 items-center">
             <div className="space-y-4">
-              <div className="rounded-2xl bg-white/[0.05] border border-white/10 p-4 text-right backdrop-blur-sm">
+              <SpotlightCard
+                spotlightColor="rgba(52, 211, 153, 0.22)"
+                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-emerald-400/40 p-4 text-right backdrop-blur-sm transition-colors"
+              >
                 <div className="text-sm font-bold text-white">تنبؤ النواقص قبل نفادها</div>
-                <p className="text-xs text-zinc-400 mt-1">يقترح كميات إعادة الطلب بناءً على سرعة دوران الصنف.</p>
-              </div>
-              <div className="rounded-2xl bg-white/[0.05] border border-white/10 p-4 text-right backdrop-blur-sm">
+                <p className="text-xs text-zinc-400 mt-1">
+                  يقترح كميات إعادة الطلب بناءً على سرعة دوران الصنف.
+                </p>
+              </SpotlightCard>
+              <SpotlightCard
+                spotlightColor="rgba(52, 211, 153, 0.22)"
+                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-emerald-400/40 p-4 text-right backdrop-blur-sm transition-colors"
+              >
                 <div className="text-sm font-bold text-white">تحليل الأصناف الأعلى ربحية</div>
-                <p className="text-xs text-zinc-400 mt-1">يميز المنتجات الأكثر مبيعاً والأكثر هامش ربح في كل فرع.</p>
-              </div>
+                <p className="text-xs text-zinc-400 mt-1">
+                  يميز المنتجات الأكثر مبيعاً والأكثر هامش ربح في كل فرع.
+                </p>
+              </SpotlightCard>
             </div>
 
-            <div className="py-6 flex flex-col items-center justify-center">
-              <div className="w-28 h-28 rounded-3xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex flex-col items-center justify-center text-slate-950 shadow-[0_0_55px_rgba(16,185,129,0.45)] border border-emerald-200/40">
+            {/* Orbiting AI Core */}
+            <div className="py-10 flex flex-col items-center justify-center relative">
+              <motion.div
+                animate={{ rotate: 360 }}
+                transition={{ duration: 16, repeat: Infinity, ease: "linear" }}
+                className="absolute w-44 h-44 rounded-full border border-dashed border-emerald-400/30"
+              >
+                <span className="absolute -top-1.5 left-1/2 w-3 h-3 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.9)]" />
+              </motion.div>
+              <motion.div
+                animate={{ rotate: -360 }}
+                transition={{ duration: 24, repeat: Infinity, ease: "linear" }}
+                className="absolute w-56 h-56 rounded-full border border-emerald-500/15"
+              >
+                <span className="absolute bottom-2 right-6 w-2 h-2 rounded-full bg-teal-300 shadow-[0_0_10px_rgba(94,234,212,0.8)]" />
+              </motion.div>
+
+              <motion.div
+                animate={{ y: [0, -6, 0], scale: [1, 1.04, 1] }}
+                transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
+                className="relative w-28 h-28 rounded-3xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex flex-col items-center justify-center text-slate-950 shadow-[0_0_65px_rgba(16,185,129,0.55)] border border-emerald-200/50"
+              >
+                <BorderBeam color="#ffffff" secondaryColor="rgba(255,255,255,0.2)" durationSec={4} />
                 <Sparkles className="w-8 h-8 mb-1" />
                 <span className="font-black text-sm tracking-tight">Nova AI</span>
-              </div>
+              </motion.div>
             </div>
 
             <div className="space-y-4">
-              <div className="rounded-2xl bg-white/[0.05] border border-white/10 p-4 text-right backdrop-blur-sm">
+              <SpotlightCard
+                spotlightColor="rgba(52, 211, 153, 0.22)"
+                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-emerald-400/40 p-4 text-right backdrop-blur-sm transition-colors"
+              >
                 <div className="text-sm font-bold text-white">كشف شذوذ المرتجعات والخصم</div>
-                <p className="text-xs text-zinc-400 mt-1">تنبيهات فورية لأي خصومات غير معتادة أو عجز وردية.</p>
-              </div>
-              <div className="rounded-2xl bg-white/[0.05] border border-white/10 p-4 text-right backdrop-blur-sm">
+                <p className="text-xs text-zinc-400 mt-1">
+                  تنبيهات فورية لأي خصومات غير معتادة أو عجز وردية.
+                </p>
+              </SpotlightCard>
+              <SpotlightCard
+                spotlightColor="rgba(52, 211, 153, 0.22)"
+                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-emerald-400/40 p-4 text-right backdrop-blur-sm transition-colors"
+              >
                 <div className="text-sm font-bold text-white">تقارير P&amp;L باللغة العربية</div>
-                <p className="text-xs text-zinc-400 mt-1">اسأل عن صافي ربح الأسبوع أو مبيعات فرع معين في ثوانٍ.</p>
-              </div>
+                <p className="text-xs text-zinc-400 mt-1">
+                  اسأل عن صافي ربح الأسبوع أو مبيعات فرع معين في ثوانٍ.
+                </p>
+              </SpotlightCard>
             </div>
           </div>
         </div>

@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, MessageCircle, ArrowLeft } from "lucide-react";
+import { MotionReveal, ShimmerButton } from "./motion-primitives";
 
 export default function SaaSFaq() {
   const [openIdx, setOpenIdx] = useState<number | null>(0);
@@ -42,8 +44,8 @@ export default function SaaSFaq() {
     <section id="faq" className="py-20 lg:py-24 bg-white text-slate-900">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          {/* Right Side (RTL): "هل لا زلت متردداً؟" Sticky Side Card */}
-          <div className="lg:col-span-4 space-y-4">
+          {/* Right Side (RTL): Sticky Support Card */}
+          <MotionReveal className="lg:col-span-4 space-y-4">
             <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
               الأسئلة الشائعة
             </span>
@@ -54,15 +56,16 @@ export default function SaaSFaq() {
               تصفح إجابات الأسئلة المتكررة حول العمل أوفلاين والأجهزة المدعومة، أو تحدث مباشرة مع فريقنا لنساعدك في اختيار الباقة الأنسب.
             </p>
             <div className="pt-2 flex flex-col sm:flex-row lg:flex-col gap-3">
-              <a
+              <ShimmerButton
                 href="https://wa.me/201000000000"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold transition-colors"
+                variant="dark"
+                className="px-5 py-3 text-xs sm:text-sm"
               >
                 <MessageCircle className="w-4 h-4 text-emerald-400" />
                 <span>تواصل عبر الواتساب</span>
-              </a>
+              </ShimmerButton>
               <Link
                 href="/contact"
                 className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#F8FAFB] hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs sm:text-sm font-bold transition-colors"
@@ -71,39 +74,61 @@ export default function SaaSFaq() {
                 <ArrowLeft className="w-4 h-4" />
               </Link>
             </div>
-          </div>
+          </MotionReveal>
 
-          {/* Left Side (RTL): Clean Bordered Accordion */}
-          <div className="lg:col-span-8 space-y-3">
+          {/* Left Side (RTL): Smooth Animated Accordion (shadcn / Origin UI) */}
+          <MotionReveal delay={0.08} className="lg:col-span-8 space-y-3">
             {faqs.map((faq, idx) => {
               const isOpen = openIdx === idx;
               return (
                 <div
                   key={idx}
-                  className="border border-slate-200/80 rounded-2xl overflow-hidden bg-[#F8FAFB] transition-colors"
+                  className={`border rounded-2xl overflow-hidden transition-colors ${
+                    isOpen
+                      ? "border-emerald-300 bg-white shadow-xs"
+                      : "border-slate-200/80 bg-[#F8FAFB] hover:border-slate-300"
+                  }`}
                 >
                   <button
                     type="button"
                     onClick={() => toggle(idx)}
+                    aria-expanded={isOpen}
                     className="w-full text-right px-6 py-5 flex justify-between items-center gap-4 text-slate-950 font-bold text-sm sm:text-base hover:text-emerald-700 transition-colors"
                   >
                     <span>{faq.q}</span>
-                    <ChevronDown
-                      className={`w-5 h-5 text-slate-500 shrink-0 transition-transform duration-200 ${
-                        isOpen ? "rotate-180 text-emerald-600" : ""
-                      }`}
-                    />
+                    <motion.span
+                      animate={{ rotate: isOpen ? 180 : 0 }}
+                      transition={{ duration: 0.22, ease: "easeOut" }}
+                      className="shrink-0"
+                    >
+                      <ChevronDown
+                        className={`w-5 h-5 ${
+                          isOpen ? "text-emerald-600" : "text-slate-500"
+                        }`}
+                      />
+                    </motion.span>
                   </button>
 
-                  {isOpen && (
-                    <div className="px-6 pb-5 pt-2 text-slate-600 text-xs sm:text-sm leading-relaxed border-t border-slate-200/60 bg-white">
-                      {faq.a}
-                    </div>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        key="content"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                        className="overflow-hidden"
+                      >
+                        <div className="px-6 pb-5 pt-2 text-slate-600 text-xs sm:text-sm leading-relaxed border-t border-slate-200/60 bg-white">
+                          {faq.a}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })}
-          </div>
+          </MotionReveal>
         </div>
       </div>
     </section>
