@@ -7,9 +7,8 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-Route::middleware('auth:sanctum')->group(function () {
-    Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
-});
+// Public catalog for storefront / X-Tenant-ID; writes require a store manager.
+Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
 
 Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
     Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
