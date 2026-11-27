@@ -19,6 +19,7 @@ class Tenant extends Model
         'is_demo' => 'boolean',
         'demo_expires_at' => 'datetime',
         'subscription_expires_at' => 'datetime',
+        'onboarding_completed_at' => 'datetime',
         'grace_period_expires_at' => 'datetime',
         'domain_verified_at' => 'datetime',
         'vat_rate' => 'float',

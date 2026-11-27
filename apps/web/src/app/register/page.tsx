@@ -1,165 +1,279 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 import PageGuard from "@/components/PageGuard";
 import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
-import { ArrowRight } from "lucide-react";
+import { API_BASE, setAuthSession } from "@/lib/api";
+import { ArrowRight, Loader2 } from "lucide-react";
 
-export default function RegisterPage() {
-  const [registerMethod, setRegisterMethod] = useState<"phone" | "email">("phone");
+type PublicPlan = {
+  id: number;
+  slug: string;
+  name: string;
+  trial_days?: number;
+  monthly_price?: number;
+  currency?: string;
+};
+
+function RegisterForm() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const planFromQuery = (searchParams.get("plan") || "starter").toLowerCase();
+  const cycle = searchParams.get("cycle") === "yearly" ? "yearly" : "monthly";
+
+  const [plans, setPlans] = useState<PublicPlan[]>([]);
+  const [planSlug, setPlanSlug] = useState(planFromQuery);
+  const [ownerName, setOwnerName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [storeName, setStoreName] = useState("");
+  const [password, setPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [currency, setCurrency] = useState("SAR");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPlanSlug(planFromQuery);
+  }, [planFromQuery]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/public/plans`, { headers: { Accept: "application/json" } });
+        const json = await res.json();
+        const list: PublicPlan[] = Array.isArray(json?.data) ? json.data : [];
+        if (!cancelled) {
+          setPlans(list);
+          if (!list.some((p) => p.slug === planFromQuery) && list[0]?.slug) {
+            setPlanSlug(list[0].slug);
+          }
+        }
+      } catch {
+        if (!cancelled) setPlans([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [planFromQuery]);
+
+  const selectedPlan = plans.find((p) => p.slug === planSlug) || plans[0];
+  const trialDays = selectedPlan?.trial_days ?? 14;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+
+    try {
+      const res = await fetch(`${API_BASE}/auth/signup-trial`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          owner_name: ownerName,
+          email,
+          phone: phone || null,
+          store_name: storeName,
+          password,
+          password_confirmation: passwordConfirmation,
+          plan_slug: planSlug,
+          billing_cycle: cycle,
+          currency,
+        }),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.token || !data?.user) {
+        const firstError =
+          data?.errors && typeof data.errors === "object"
+            ? Object.values(data.errors as Record<string, string[]>).flat()[0]
+            : null;
+        throw new Error(firstError || data?.message || "تعذر إنشاء الحساب التجريبي.");
+      }
+
+      setAuthSession(data.token, data.user, data.tenant?.id ?? data.user.tenant_id);
+      router.replace("/onboarding");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "حدث خطأ أثناء التسجيل");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
-    <PageGuard pageKey="auth_register">
-      <div className="bg-[#f9fafb] min-h-screen flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8" dir="rtl">
-        <div className="mb-6 text-center">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-[#0A3A2C] bg-white px-4 py-2 rounded-full border border-slate-200 shadow-sm transition-all hover:shadow"
-          >
-            <ArrowRight className="w-4 h-4" />
-            <span>العودة للصفحة الرئيسية</span>
-          </Link>
-        </div>
-
-        <div className="max-w-md w-full mx-auto bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
-          <div className="px-8 pt-8 pb-4 text-center">
-            <div className="flex justify-center mb-4">
-              <MuqtarinLogo size={56} wordmarkVariant="dark" layout="stacked" />
-            </div>
-            <h2 className="text-3xl font-bold text-gray-900 mb-2">إنشاء حساب جديد</h2>
-            <p className="text-sm text-gray-500">انضم إلى منظومة MUQTARIN-Cashier / مقترن كاشير</p>
-          </div>
-
-          <div className="px-8 pb-8">
-            {/* Method Tabs */}
-            <div className="flex bg-gray-100 p-1 rounded-xl mb-6">
-              <button
-                type="button"
-                onClick={() => setRegisterMethod("phone")}
-                className={`flex-1 py-2 text-sm font-bold rounded-lg transition-colors cursor-pointer ${
-                  registerMethod === "phone"
-                    ? "bg-white text-[#0A3A2C] shadow-sm"
-                    : "text-gray-500 hover:text-gray-700"
-                }`}
-              >
-                عبر رقم الهاتف
-              </button>
-              <button
-                type="button"
-                onClick={() => setRegisterMethod("email")}
-                className={`flex-1 py-2 text-sm font-bold rounded-lg transition-colors cursor-pointer ${
-                  registerMethod === "email"
-                    ? "bg-white text-[#0A3A2C] shadow-sm"
-                    : "text-gray-500 hover:text-gray-700"
-                }`}
-              >
-                عبر الإيميل
-              </button>
-            </div>
-
-            <form className="space-y-5">
-              <div>
-                <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-2">
-                  الاسم الكامل
-                </label>
-                <input
-                  id="name"
-                  name="name"
-                  type="text"
-                  required
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
-                  placeholder="أحمد محمد"
-                />
-              </div>
-
-              {registerMethod === "phone" ? (
-                <div>
-                  <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-2">
-                    رقم الهاتف (لإرسال كود OTP)
-                  </label>
-                  <div className="flex" dir="ltr">
-                    <span className="inline-flex items-center px-4 rounded-l-xl border border-r-0 border-gray-200 bg-gray-50 text-gray-500 sm:text-sm font-mono">
-                      +966
-                    </span>
-                    <input
-                      id="phone"
-                      name="phone"
-                      type="tel"
-                      required
-                      className="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-r-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
-                      placeholder="5xxxxxxxx"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">
-                    البريد الإلكتروني
-                  </label>
-                  <input
-                    id="email"
-                    name="email"
-                    type="email"
-                    required
-                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
-                    placeholder="name@example.com"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-2">
-                  كلمة المرور
-                </label>
-                <input
-                  id="password"
-                  name="password"
-                  type="password"
-                  required
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
-                  placeholder="••••••••"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  id="terms"
-                  type="checkbox"
-                  required
-                  className="w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary"
-                />
-                <label htmlFor="terms" className="text-xs text-gray-500">
-                  أوافق على{" "}
-                  <Link href="/terms" className="text-[#0A3A2C] font-bold hover:underline">
-                    شروط الاستخدام
-                  </Link>{" "}
-                  و{" "}
-                  <Link href="/privacy" className="text-[#0A3A2C] font-bold hover:underline">
-                    سياسة الخصوصية
-                  </Link>
-                </label>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3.5 px-4 rounded-xl shadow-md text-base font-bold text-white bg-primary hover:bg-[#0A3A2C] focus:outline-none transition-all duration-200 cursor-pointer"
-              >
-                إنشاء الحساب
-              </button>
-            </form>
-          </div>
-
-          <div className="bg-gray-50 px-8 py-5 text-center border-t border-gray-100">
-            <p className="text-sm text-gray-600">
-              لديك حساب بالفعل؟{" "}
-              <Link href="/login" className="font-bold text-[#0A3A2C] hover:underline">
-                تسجيل الدخول
-              </Link>
-            </p>
-          </div>
-        </div>
+    <div className="bg-[#f9fafb] min-h-screen flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8" dir="rtl">
+      <div className="mb-6 text-center">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-[#0A3A2C] bg-white px-4 py-2 rounded-full border border-slate-200 shadow-sm transition-all hover:shadow"
+        >
+          <ArrowRight className="w-4 h-4" />
+          <span>العودة للصفحة الرئيسية</span>
+        </Link>
       </div>
+
+      <div className="max-w-lg w-full mx-auto bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
+        <div className="px-8 pt-8 pb-4 text-center">
+          <div className="flex justify-center mb-4">
+            <MuqtarinLogo size={56} wordmarkVariant="dark" layout="stacked" />
+          </div>
+          <h2 className="text-3xl font-bold text-gray-900 mb-2">ابدأ تجربتك المجانية</h2>
+          <p className="text-sm text-gray-500">
+            {selectedPlan
+              ? `باقة ${selectedPlan.name} — ${trialDays} يوماً بدون بطاقة`
+              : "اختر باقة وابدأ تجهيز متجرك"}
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="px-8 pb-8 space-y-4">
+          {error && (
+            <p className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-2">
+              {error}
+            </p>
+          )}
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">الباقة</label>
+            <select
+              value={planSlug}
+              onChange={(e) => setPlanSlug(e.target.value)}
+              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm font-semibold"
+            >
+              {plans.length === 0 && <option value={planSlug}>{planSlug}</option>}
+              {plans.map((p) => (
+                <option key={p.slug} value={p.slug}>
+                  {p.name} ({p.trial_days ?? 14} يوم تجربة)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">اسم المتجر</label>
+            <input
+              required
+              value={storeName}
+              onChange={(e) => setStoreName(e.target.value)}
+              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
+              placeholder="سوبر ماركت النور"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">اسم المالك</label>
+            <input
+              required
+              value={ownerName}
+              onChange={(e) => setOwnerName(e.target.value)}
+              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
+              placeholder="أحمد محمد"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">البريد الإلكتروني</label>
+            <input
+              required
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
+              placeholder="owner@store.com"
+              dir="ltr"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">الجوال (اختياري)</label>
+            <input
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
+              placeholder="05xxxxxxxx"
+              dir="ltr"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">كلمة المرور</label>
+              <input
+                required
+                type="password"
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">تأكيد كلمة المرور</label>
+              <input
+                required
+                type="password"
+                minLength={8}
+                value={passwordConfirmation}
+                onChange={(e) => setPasswordConfirmation(e.target.value)}
+                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">عملة المتجر الافتراضية</label>
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm font-semibold"
+            >
+              {["SAR", "EGP", "USD", "AED", "KWD", "BHD", "OMR", "QAR"].map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-60 text-white py-3.5 rounded-xl text-sm font-black shadow-md flex items-center justify-center gap-2"
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+            <span>{loading ? "جاري إنشاء الحساب..." : `بدء التجربة (${trialDays} يوماً)`}</span>
+          </button>
+
+          <p className="text-center text-xs text-gray-500">
+            لديك حساب؟{" "}
+            <Link href="/login" className="font-bold text-[#0A3A2C] hover:underline">
+              تسجيل الدخول
+            </Link>
+          </p>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <PageGuard pageKey="auth_register">
+      <Suspense
+        fallback={
+          <div className="min-h-screen flex items-center justify-center bg-[#f9fafb]" dir="rtl">
+            <Loader2 className="w-8 h-8 animate-spin text-[#0F4C3A]" />
+          </div>
+        }
+      >
+        <RegisterForm />
+      </Suspense>
     </PageGuard>
   );
 }

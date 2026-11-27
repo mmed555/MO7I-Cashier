@@ -84,4 +84,12 @@ _Avoid_: Tax style, VAT flag
 A tenant-scoped allow/deny row tying a role to a coarse `action_code` (e.g. `pos.sale`, `settings.manage`), optionally requiring supervisor override.
 _Avoid_: ACL bit, page flag
 
+**TrialSignup**:
+Public self-serve registration that provisions a Tenant and owner User with `subscription_status=trialing` for `trial_days` without collecting a payment method.
+_Avoid_: Demo signup, free forever account
+
+**OnboardingWizard**:
+First-login guided flow (`/onboarding`) that collects store identity, currency/VAT, confirms defaults, and optionally creates the first product before marking `tenants.onboarding_completed_at`.
+_Avoid_: Setup checklist, welcome tour
+
 

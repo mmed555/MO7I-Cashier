@@ -16,9 +16,11 @@ Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
 
 Route::middleware('auth:sanctum')->prefix('store')->group(function () {
     Route::get('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'show']);
+    Route::get('onboarding-status', [\App\Http\Controllers\Api\OnboardingController::class, 'status']);
     Route::middleware('store_manager')->group(function () {
         Route::put('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'update']);
         Route::patch('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'update']);
+        Route::patch('onboarding', [\App\Http\Controllers\Api\OnboardingController::class, 'update']);
     });
 });
 
@@ -35,6 +37,7 @@ Route::apiResource('page-sections', \App\Http\Controllers\PageSectionController:
 
 // Auth APIs
 Route::post('auth/login', [\App\Http\Controllers\AuthController::class, 'login']);
+Route::post('auth/signup-trial', [\App\Http\Controllers\Api\SignupController::class, 'signupTrial']);
 Route::post('auth/verify-otp', [\App\Http\Controllers\AuthController::class, 'verifyOtp']);
 
 Route::middleware('auth:sanctum')->group(function () {

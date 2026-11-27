@@ -88,7 +88,7 @@ export default function SaaSNavbar() {
             <LogIn className="w-4 h-4 text-[#22C55E]" />
             <span>دخول التجار</span>
           </Link>
-          <ShimmerButton href="#pricing" variant="light" className="px-5 py-2.5 text-sm">
+          <ShimmerButton href="/register" variant="light" className="px-5 py-2.5 text-sm">
             <span>ابدأ مجاناً</span>
             <ArrowLeft className="w-4 h-4" />
           </ShimmerButton>
@@ -136,14 +136,14 @@ export default function SaaSNavbar() {
                   <LogIn className="w-4 h-4 text-[#22C55E]" />
                   <span>دخول التجار</span>
                 </Link>
-                <a
-                  href="#pricing"
+                <Link
+                  href="/register"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-white text-zinc-950 font-bold"
                 >
                   <span>ابدأ تجربتك مجاناً</span>
                   <ArrowLeft className="w-4 h-4" />
-                </a>
+                </Link>
               </div>
             </div>
           </motion.div>

@@ -55,10 +55,18 @@ export default function LoginPage() {
         document.cookie = `casher_role=${data.user.user_type}; path=/; max-age=86400`;
       }
 
-      // Redirect by role
+      // Redirect by role; incomplete merchant onboarding goes to wizard first
+      const needsOnboarding =
+        data.user.user_type !== "super_admin" &&
+        data.user.user_type !== "cashier" &&
+        data.tenant &&
+        !data.tenant.onboarding_completed_at;
+
       if (data.user.user_type === "super_admin") {
         window.location.href = "/super-admin";
-      } else if (data.user.user_type === "admin") {
+      } else if (needsOnboarding) {
+        window.location.href = "/onboarding";
+      } else if (data.user.user_type === "admin" || data.user.user_type === "manager") {
         window.location.href = "/admin";
       } else if (data.user.user_type === "cashier") {
         window.location.href = "/admin/pos";

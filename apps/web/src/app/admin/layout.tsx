@@ -124,6 +124,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           setSessionUser(me.user as unknown as Record<string, unknown>);
         }
 
+        const userType = (me.user as { user_type?: string }).user_type;
+        const onboardingDone = Boolean(
+          (me.tenant as { onboarding_completed_at?: string | null } | null | undefined)
+            ?.onboarding_completed_at,
+        );
+        if (
+          !cancelled &&
+          userType !== "super_admin" &&
+          userType !== "cashier" &&
+          me.tenant &&
+          !onboardingDone
+        ) {
+          router.replace("/onboarding");
+          return;
+        }
+
         if ("impersonation" in me) {
           if (me.impersonation) {
             let existingBackup: Partial<StoredImpersonationState> = {};

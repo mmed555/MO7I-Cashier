@@ -29,6 +29,7 @@ type PublicPlanApi = {
 
 type PlanCard = {
   id: number;
+  slug: string;
   name: string;
   badge: string;
   description: string;
@@ -39,6 +40,12 @@ type PlanCard = {
   yearlyPrice: number;
   apiCurrency: string;
 };
+
+function registerHref(plan: PlanCard, billingCycle: "annual" | "monthly"): string {
+  if (plan.slug === "enterprise") return "#pricing";
+  const cycle = billingCycle === "annual" ? "yearly" : "monthly";
+  return `/register?plan=${encodeURIComponent(plan.slug)}&cycle=${cycle}`;
+}
 
 const EGP_PER_SAR = 2;
 
@@ -104,6 +111,7 @@ function mapApiPlanToCard(apiPlan: PublicPlanApi): PlanCard {
 
   return {
     id: apiPlan.id,
+    slug: slugKey || `plan-${apiPlan.id}`,
     name: apiPlan.name,
     badge: marketing?.badge ?? "باقة اشتراك",
     description: apiPlan.description?.trim() || marketing?.description || "",
@@ -350,7 +358,11 @@ export default function SaaSPricing() {
                     </div>
 
                     <div className="relative z-10">
-                      <ShimmerButton href="/admin" variant="light" className="w-full py-3.5 text-sm">
+                      <ShimmerButton
+                        href={registerHref(plan, billingCycle)}
+                        variant="light"
+                        className="w-full py-3.5 text-sm"
+                      >
                         <span>{plan.ctaText}</span>
                         <ArrowLeft className="w-4 h-4" />
                       </ShimmerButton>
@@ -409,7 +421,11 @@ export default function SaaSPricing() {
                     </div>
                   </div>
 
-                  <ShimmerButton href="/admin" variant="dark" className="w-full py-3.5 text-sm">
+                  <ShimmerButton
+                    href={registerHref(plan, billingCycle)}
+                    variant="dark"
+                    className="w-full py-3.5 text-sm"
+                  >
                     <span>{plan.ctaText}</span>
                     <ArrowLeft className="w-4 h-4" />
                   </ShimmerButton>
