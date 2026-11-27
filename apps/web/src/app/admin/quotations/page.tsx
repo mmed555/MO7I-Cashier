@@ -24,6 +24,7 @@ import {
   X
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 import type { PriceQuotation, PriceQuotationStatus, PriceQuotationItem } from "@mo7i/shared-types";
 
 export default function QuotationsPage() {
@@ -431,11 +432,13 @@ export default function QuotationsPage() {
             <Skeleton className="h-10 w-full" />
           </div>
         ) : quotations.length === 0 ? (
-          <div className="text-center py-12 px-4">
-            <FileText className="size-10 text-slate-300 mx-auto mb-3" />
-            <p className="text-sm font-bold text-slate-700">لا توجد عروض أسعار مطابقة</p>
-            <p className="text-xs text-slate-400 mt-1">ابدأ بإنشاء عرض سعر جديد للعملاء والشركات</p>
-          </div>
+          <EmptyState
+            icon={FileText}
+            title="لا توجد عروض أسعار"
+            description="أنشئ عرض سعر للعميل ببنود وشروط صلاحية، ثم حوّله إلى فاتورة عند الموافقة."
+            actionLabel="عرض سعر جديد"
+            onAction={() => setIsCreateModalOpen(true)}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-right border-collapse text-xs">

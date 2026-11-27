@@ -29,6 +29,9 @@ import {
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { Employee, CreateEmployeeDto } from "@mo7i/shared-types";
+import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Info } from "lucide-react";
 
 export default function EmployeesDirectoryPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -60,16 +63,6 @@ export default function EmployeesDirectoryPage() {
   const [formError, setFormError] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState("");
 
-  // PIN Fast Test Modal
-  const [isPinModalOpen, setIsPinModalOpen] = useState(false);
-  const [pinInput, setPinInput] = useState("");
-  const [pinVerificationResult, setPinVerificationResult] = useState<{
-    success: boolean;
-    message: string;
-    employeeName?: string;
-    role?: string;
-  } | null>(null);
-  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
 
   const fetchEmployees = async () => {
     setIsLoading(true);
@@ -206,43 +199,6 @@ export default function EmployeesDirectoryPage() {
     }
   };
 
-  const handleVerifyPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pinInput.trim()) return;
-
-    setIsVerifyingPin(true);
-    setPinVerificationResult(null);
-
-    try {
-      const res = await fetch(`${API_BASE}/employees/verify-pin`, {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ pin_code: pinInput }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setPinVerificationResult({
-          success: true,
-          message: "تم التحقق بنجاح! تم تسجيل دخول الكاشير.",
-          employeeName: data.data.employee.name,
-          role: data.data.employee.role?.name_ar || data.data.employee.job_title || "كاشير",
-        });
-      } else {
-        setPinVerificationResult({
-          success: false,
-          message: data.message || "رمز الـ PIN غير صحيح",
-        });
-      }
-    } catch (err: any) {
-      setPinVerificationResult({
-        success: false,
-        message: "تعذر الاتصال بخادم التحقق من الـ PIN",
-      });
-    } finally {
-      setIsVerifyingPin(false);
-    }
-  };
-
   // KPIs
   const totalEmployees = employees.length;
   const activeEmployees = employees.filter((e) => e.status === "active").length;
@@ -308,8 +264,18 @@ export default function EmployeesDirectoryPage() {
         </div>
       </div>
 
+      <div className="rounded-2xl border border-sky-200/80 bg-sky-50/70 px-4 py-3 flex gap-3 items-start text-xs text-sky-900">
+        <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+        <p className="leading-relaxed">
+          <span className="font-black">تسجيل دخول الكاشير عبر رمز PIN على شاشة نقطة البيع غير مفعّل حالياً.</span>{" "}
+          يمكن حفظ رمز PIN اختيارياً في ملف الموظف للاستخدام المستقبلي ولموافقات المشرف؛ الدخول الفعلي للكاشير يتم عبر حساب المستخدم وكلمة المرور.
+          راجع{" "}
+          <code className="text-[10px] font-mono bg-white/80 px-1 rounded">docs/verification/employees-pin-pos-status.md</code>.
+        </p>
+      </div>
+
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-bold text-slate-500">إجمالي الموظفين</p>
@@ -336,38 +302,6 @@ export default function EmployeesDirectoryPage() {
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold text-slate-500">حسابات الكاشيرية السريعة</p>
-            <h3 className="text-2xl font-black text-slate-800 mt-1">
-              {employees.filter((e) => e.job_title?.includes("كاشير") || e.department?.includes("كاشير")).length}
-            </h3>
-            <span className="text-[11px] text-purple-600 font-bold mt-1 inline-block">مزودين برمز PIN للدخول السريع</span>
-          </div>
-          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
-            <KeyRound className="w-6 h-6" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold text-slate-500">اختبار تسجيل الكاشير (PIN)</p>
-            <button
-              onClick={() => {
-                setPinInput("");
-                setPinVerificationResult(null);
-                setIsPinModalOpen(true);
-              }}
-              className="mt-2 text-xs font-bold bg-slate-800 text-white px-3 py-1.5 rounded-lg hover:bg-slate-900 transition-colors flex items-center gap-1.5"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>اختبار PIN الآن</span>
-            </button>
-          </div>
-          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
-            <Lock className="w-6 h-6" />
-          </div>
-        </div>
       </div>
 
       {/* Filter and Actions Bar */}
@@ -429,16 +363,33 @@ export default function EmployeesDirectoryPage() {
       {/* Employees Grid / Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         {isLoading ? (
-          <div className="p-12 text-center text-slate-500">
-            <div className="w-8 h-8 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-            <p className="text-xs font-bold">جاري تحميل قائمة الموظفين...</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                <tr>
+                  <th className="py-3.5 px-4">كود الموظف</th>
+                  <th className="py-3.5 px-4">الاسم والوظيفة</th>
+                  <th className="py-3.5 px-4">القسم</th>
+                  <th className="py-3.5 px-4">رقم الهاتف</th>
+                  <th className="py-3.5 px-4">الرقم القومي</th>
+                  <th className="py-3.5 px-4">الراتب الأساسي</th>
+                  <th className="py-3.5 px-4">الحالة</th>
+                  <th className="py-3.5 px-4 text-center">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody>
+                <TableSkeleton columns={8} rows={6} cellClassName="py-3.5 px-4" />
+              </tbody>
+            </table>
           </div>
         ) : employees.length === 0 ? (
-          <div className="p-12 text-center text-slate-400">
-            <Users className="w-12 h-12 mx-auto stroke-[1.5] mb-2 text-slate-300" />
-            <p className="text-sm font-bold text-slate-700">لا يوجد موظفون مطابقون</p>
-            <p className="text-xs text-slate-400 mt-1">ابدأ بإضافة موظف جديد إلى دليل المؤسسة</p>
-          </div>
+          <EmptyState
+            icon={Users}
+            title="لا يوجد موظفون في الدليل"
+            description="أضف أول موظف لربط الحضور والرواتب والأدوار، أو غيّر عوامل البحث إذا كنت تتوقع نتائج."
+            actionLabel="إضافة موظف جديد"
+            onAction={handleOpenAddModal}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
@@ -660,7 +611,9 @@ export default function EmployeesDirectoryPage() {
                     placeholder={editingEmployee ? "اتركه فارغاً للإبقاء على الـ PIN الحالي" : "مثال: 1234"}
                     className="w-full px-3 py-2 rounded-lg border border-amber-300 text-xs font-mono tracking-widest focus:ring-2 focus:ring-amber-500/30"
                   />
-                  <p className="text-[10px] text-amber-800 mt-1">يستخدم للتبديل السريع بين الكاشيرية على شاشة البيع</p>
+                  <p className="text-[10px] text-amber-800 mt-1">
+                    اختياري — يُخزَّن لتجهيل الدخول السريع على نقطة البيع لاحقاً (غير مفعّل على شاشة الكاشير اليوم)
+                  </p>
                 </div>
 
                 <div>
@@ -709,70 +662,6 @@ export default function EmployeesDirectoryPage() {
         </div>
       )}
 
-      {/* POS Cashier PIN Verification Fast Test Modal */}
-      {isPinModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-sm w-full p-6 space-y-4 text-center">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-sm text-slate-800 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>تسجيل دخول الكاشير السريع (PIN)</span>
-              </h3>
-              <button onClick={() => setIsPinModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-500">
-              أدخل رمز الـ PIN المكون من 4 إلى 6 أرقام للتحقق من هوية الكاشير
-            </p>
-
-            <form onSubmit={handleVerifyPin} className="space-y-3">
-              <input
-                type="password"
-                maxLength={6}
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-                placeholder="••••"
-                autoFocus
-                className="w-full text-center py-3 text-2xl font-mono tracking-widest rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-
-              {pinVerificationResult && (
-                <div
-                  className={`p-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 ${
-                    pinVerificationResult.success
-                      ? "bg-emerald-50 border border-emerald-200 text-emerald-800"
-                      : "bg-rose-50 border border-rose-200 text-rose-800"
-                  }`}
-                >
-                  {pinVerificationResult.success ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 text-rose-600" />
-                  )}
-                  <div>
-                    <p>{pinVerificationResult.message}</p>
-                    {pinVerificationResult.employeeName && (
-                      <p className="mt-0.5 text-emerald-700">
-                        الموظف: {pinVerificationResult.employeeName} ({pinVerificationResult.role})
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={isVerifyingPin || !pinInput}
-                className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 transition-colors disabled:opacity-50"
-              >
-                {isVerifyingPin ? "جاري التحقق..." : "تأكيد الدخول"}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

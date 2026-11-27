@@ -21,6 +21,7 @@ import {
   AlertTriangle
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 import type { Coupon, CouponDiscountType } from "@mo7i/shared-types";
 
 export default function CouponsPage() {
@@ -286,11 +287,13 @@ export default function CouponsPage() {
             <Skeleton className="h-10 w-full" />
           </div>
         ) : coupons.length === 0 ? (
-          <div className="text-center py-12 px-4">
-            <Ticket className="size-10 text-slate-300 mx-auto mb-3" />
-            <p className="text-sm font-bold text-slate-700">لا توجد كوبونات خصم مسجلة</p>
-            <p className="text-xs text-slate-400 mt-1">أنشئ كوبون خصم جديد وشاركه مع عملائك</p>
-          </div>
+          <EmptyState
+            icon={Ticket}
+            title="لا توجد كوبونات خصم"
+            description="أنشئ كود كوبون بقيمة أو نسبة وحدد حد الاستخدام وتاريخ الانتهاء لمشاركته مع العملاء."
+            actionLabel="إنشاء كوبون"
+            onAction={() => setIsModalOpen(true)}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-right border-collapse">

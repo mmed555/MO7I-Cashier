@@ -29,6 +29,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { EmptyState } from "@/components/ui/empty-state";
+import { TableSkeleton } from "@/components/ui/table-skeleton";
 import {
   DeliveryOrder,
   DeliveryAgent,
@@ -843,13 +845,21 @@ export default function DeliveryDispatcherPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
-                {orders.length === 0 ? (
+                {isLoading && <TableSkeleton columns={9} rows={5} cellClassName="p-3" />}
+                {!isLoading && orders.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="p-8 text-center text-slate-400">
-                      لا توجد أوامر توصيل مطابقة لمعايير البحث
+                    <td colSpan={9}>
+                      <EmptyState
+                        icon={Truck}
+                        title="لا توجد أوامر توصيل"
+                        description="أنشئ أمر توصيل من فاتورة مبيعات معلّقة، أو عيّن مندوباً وتابع التحصيل (COD)."
+                        actionLabel="إنشاء أمر توصيل"
+                        onAction={() => setIsNewOrderModalOpen(true)}
+                      />
                     </td>
                   </tr>
                 ) : (
+                  !isLoading &&
                   orders.map((ord) => (
                     <tr key={ord.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="p-3 font-mono font-bold text-indigo-700">

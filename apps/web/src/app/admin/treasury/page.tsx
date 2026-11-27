@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export default function TreasuryPage() {
   // Navigation Tabs: Core Treasury & Liquidity
@@ -676,8 +677,14 @@ export default function TreasuryPage() {
                   <TableSkeleton columns={8} rows={5} />
                 ) : safes.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-10 text-center text-text-muted">
-                      لا توجد خزائن أو قنوات سيولة مسجلة
+                    <td colSpan={8}>
+                      <EmptyState
+                        icon={Wallet}
+                        title="لا توجد خزائن بعد"
+                        description="أنشئ أول خزينة أو قناة سيولة (نقدي، شبكة، آجل) لربط المبيعات والمصروفات بالرصيد اللحظي."
+                        actionLabel="إضافة خزينة"
+                        onAction={() => setNewSafeModalOpen(true)}
+                      />
                     </td>
                   </tr>
                 ) : (

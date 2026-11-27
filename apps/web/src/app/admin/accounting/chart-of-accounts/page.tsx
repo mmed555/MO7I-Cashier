@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export default function ChartOfAccountsPage() {
   const [accounts, setAccounts] = useState<any[]>([]);
@@ -389,8 +390,18 @@ export default function ChartOfAccountsPage() {
                 <TableSkeleton columns={8} rows={8} />
               ) : filteredAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-10 text-center text-text-muted">
-                    لا توجد حسابات مطابقة لمعايير البحث
+                  <td colSpan={8}>
+                    <EmptyState
+                      icon={FolderTree}
+                      title={accounts.length === 0 ? "شجرة الحسابات فارغة" : "لا توجد نتائج للبحث"}
+                      description={
+                        accounts.length === 0
+                          ? "أضف أول حساب في دليل الحسابات لتفعيل القيود اليومية والتقارير المالية."
+                          : "غيّر معايير البحث أو أضف حساباً جديداً يطابق الاسم المطلوب."
+                      }
+                      actionLabel={accounts.length === 0 ? "إضافة حساب جديد" : undefined}
+                      onAction={accounts.length === 0 ? () => setAddModalOpen(true) : undefined}
+                    />
                   </td>
                 </tr>
               ) : (

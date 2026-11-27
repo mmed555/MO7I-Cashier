@@ -590,9 +590,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           {!isCollapsed && (
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="sm">
-                <Link href="/" target="_blank" className="text-slate-600 hover:text-emerald-700 hover:bg-slate-100 font-bold">
+                <Link
+                  href="/?mode=storefront&tenant=store"
+                  target="_blank"
+                  className="text-slate-600 hover:text-emerald-700 hover:bg-slate-100 font-bold"
+                >
                   <ExternalLink className="size-3.5" />
-                  <span>معاينة المتجر أونلاين</span>
+                  <span>معاينة واجهة المتجر (وضع العرض)</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>

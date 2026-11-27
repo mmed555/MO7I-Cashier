@@ -31,10 +31,12 @@ import {
   Lock,
   ShieldAlert,
   Wrench,
-  Globe
+  Globe,
+  Layers,
 } from "lucide-react";
 import Dropdown from "../../../components/Dropdown";
 import Alert from "../../../components/Alert";
+import { EmptyState } from "@/components/ui/empty-state";
 
 // Map string icon names to Lucide icon components
 const iconComponentMap: any = {
@@ -491,9 +493,13 @@ export default function PagesManagementPage() {
           {pages.map((p: any) => renderTreeNode(p))}
           
           {pages.length === 0 && !loading && (
-            <div className="p-16 text-center text-gray-500 font-bold">
-              لا توجد صفحات مسجلة حالياً في قاعدة البيانات.
-            </div>
+            <EmptyState
+              icon={Layers}
+              title="شجرة الصفحات فارغة"
+              description="أضف أول صفحة أو قسم في الشجرة ليبني النظام القائمة الجانبية للتاجر والكاشير تلقائياً."
+              actionLabel="إضافة صفحة جديدة"
+              onAction={() => handleOpenAddForm()}
+            />
           )}
 
           {loading && (

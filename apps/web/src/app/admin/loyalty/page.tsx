@@ -20,6 +20,7 @@ import {
   AlertCircle
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 import type { LoyaltyPointRecord, LoyaltyBalanceResponse } from "@mo7i/shared-types";
 
 export default function LoyaltyPage() {
@@ -214,7 +215,14 @@ export default function LoyaltyPage() {
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
             {customers.length === 0 ? (
-              <div className="text-center py-10 px-4 text-slate-400 text-xs">لا يوجد عملاء مطابقين</div>
+              <EmptyState
+                icon={Award}
+                title="لا يوجد عملاء في برنامج الولاء"
+                description="أضف عملاء من دليل العملاء أولاً، ثم امنحهم نقاط ولاء عند كل عملية شراء."
+                actionLabel="فتح دليل العملاء"
+                actionHref="/admin/customers"
+                compact
+              />
             ) : (
               customers.map((c) => {
                 const isSelected = selectedCustomerId === c.id;
