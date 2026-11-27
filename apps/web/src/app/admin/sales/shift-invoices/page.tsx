@@ -73,7 +73,7 @@ export default function ShiftSalesInvoicesViewerPage() {
               <h2 className="text-xl font-black text-foreground">
                 فواتير مبيعات الوردية النشطة ({shiftInfo.shiftNumber})
               </h2>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 animate-pulse">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0] animate-pulse">
                 وردية نشطة 🟢
               </span>
             </div>
@@ -106,9 +106,9 @@ export default function ShiftSalesInvoicesViewerPage() {
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs">
           <div className="flex items-center justify-between text-text-muted text-xs mb-1 font-bold">
             <span>نقدية الدرج الفعلية</span>
-            <Wallet className="w-4 h-4 text-emerald-600" />
+            <Wallet className="w-4 h-4 text-primary" />
           </div>
-          <div className="text-xl font-black text-emerald-700">
+          <div className="text-xl font-black text-[#0A3A2C]">
             {shiftInfo.currentDrawerCash.toFixed(2)} ج.م
           </div>
           <div className="text-[10px] text-text-muted mt-1">
@@ -232,7 +232,7 @@ export default function ShiftSalesInvoicesViewerPage() {
                       <button
                         title="إعادة طباعة (نسخة مكررة)"
                         onClick={() => alert(`جاري طباعة الفاتورة ${inv.id} كنسخة مكررة...`)}
-                        className="p-1.5 text-text-muted hover:text-emerald-600 hover:bg-emerald-50 rounded-lg"
+                        className="p-1.5 text-text-muted hover:text-primary hover:bg-[#ECFDF5] rounded-lg"
                       >
                         <Printer className="w-4 h-4" />
                       </button>

@@ -376,14 +376,14 @@ export default function MaintenanceTicketDetailPage({
                   isCurrent
                     ? "border-amber-500 bg-amber-50 shadow-xs dark:border-amber-500 dark:bg-amber-950/30"
                     : isCompleted
-                    ? "border-emerald-200 bg-emerald-50/40 text-emerald-800 dark:border-emerald-800/40 dark:bg-emerald-950/20 dark:text-emerald-300"
+                    ? "border-[#BBF7D0] bg-[#ECFDF5]/40 text-[#0F4C3A] dark:border-[#166534]/40 dark:bg-[#052E1C]/20 dark:text-[#86EFAC]"
                     : "border-neutral-200 bg-neutral-50 text-neutral-500 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-800/40"
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-mono text-neutral-400">0{idx + 1}</span>
                   {isCompleted ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <CheckCircle2 className="h-3.5 w-3.5 text-primary dark:text-[#22C55E]" />
                   ) : (
                     <Clock className="h-3.5 w-3.5 text-neutral-400" />
                   )}
@@ -614,7 +614,7 @@ export default function MaintenanceTicketDetailPage({
                         </td>
                         <td className="py-2.5 px-3">
                           {part.is_stock_deducted ? (
-                            <span className="inline-flex items-center gap-1 rounded-sm bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                            <span className="inline-flex items-center gap-1 rounded-sm bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#0A3A2C] dark:bg-[#052E1C]/40 dark:text-[#86EFAC]">
                               <CheckCircle2 className="h-3 w-3" /> تم خصم الرصيد
                             </span>
                           ) : (
@@ -645,7 +645,7 @@ export default function MaintenanceTicketDetailPage({
         <div className="space-y-6">
           <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs dark:border-neutral-800 dark:bg-neutral-900">
             <h3 className="text-sm font-black text-neutral-900 dark:text-white flex items-center gap-2 mb-4">
-              <DollarSign className="h-4 w-4 text-emerald-600" />
+              <DollarSign className="h-4 w-4 text-primary" />
               الحسابات والفاتورة النهائية
             </h3>
 
@@ -679,7 +679,7 @@ export default function MaintenanceTicketDetailPage({
 
               <div className="flex justify-between py-2 border-t border-b border-neutral-200 dark:border-neutral-700 text-sm font-black">
                 <span className="text-neutral-900 dark:text-white">المبلغ الإجمالي المستحق:</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-sans">
+                <span className="text-primary dark:text-[#22C55E] font-sans">
                   {(parseFloat(laborCost) || 0) + (Number(ticket.parts_cost) || 0)} ر.س
                 </span>
               </div>

@@ -484,7 +484,7 @@ export default function ProductsDirectoryPage() {
             <h2 className="text-xl font-black text-foreground">
               دليل وإدارة كتالوج الأصناف والمنتجات
             </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
               Module 01 - معتمد ✅
             </span>
           </div>
@@ -518,7 +518,7 @@ export default function ProductsDirectoryPage() {
           href="/admin/products/categories"
           className="flex items-center gap-3 p-3.5 bg-white border border-border rounded-2xl shadow-sm hover:border-primary hover:shadow-md transition-all group"
         >
-          <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl group-hover:bg-primary group-hover:text-white transition-colors">
+          <div className="p-2.5 bg-[#ECFDF5] text-primary rounded-xl group-hover:bg-primary group-hover:text-white transition-colors">
             <FolderTree className="w-5 h-5" />
           </div>
           <div className="text-right">
@@ -584,9 +584,9 @@ export default function ProductsDirectoryPage() {
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs">
           <div className="flex items-center justify-between text-text-muted text-xs mb-1 font-bold">
             <span>قيمة المخزون (بالتكلفة)</span>
-            <DollarSign className="w-4 h-4 text-emerald-600" />
+            <DollarSign className="w-4 h-4 text-primary" />
           </div>
-          <div className="text-xl font-black text-emerald-700">
+          <div className="text-xl font-black text-[#0A3A2C]">
             {totalInventoryCostValue.toLocaleString("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ج.م
           </div>
           <div className="text-[10px] text-text-muted mt-1">
@@ -602,7 +602,7 @@ export default function ProductsDirectoryPage() {
           <div className="text-xl font-black text-blue-700">
             {totalInventoryRetailValue.toLocaleString("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ج.م
           </div>
-          <div className="text-[10px] text-emerald-600 font-bold mt-1">
+          <div className="text-[10px] text-primary font-bold mt-1">
             ربح متوقع: +{(totalInventoryRetailValue - totalInventoryCostValue).toLocaleString("ar-EG", { maximumFractionDigits: 0 })} ج.م
           </div>
         </div>
@@ -790,7 +790,7 @@ export default function ProductsDirectoryPage() {
               onClick={() => alert("تم تصدير كشف المنتجات بصيغة Excel بنجاح!")}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-border hover:bg-gray-100 text-text-muted hover:text-foreground rounded-xl text-xs font-bold transition-all"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              <FileSpreadsheet className="w-3.5 h-3.5 text-primary" />
               <span>تصدير إكسل</span>
             </button>
           </div>
@@ -836,7 +836,7 @@ export default function ProductsDirectoryPage() {
                             ) : item.productType === "service" ? (
                               <Truck className="w-5 h-5 text-blue-600" />
                             ) : (
-                              <Package className="w-5 h-5 text-emerald-600" />
+                              <Package className="w-5 h-5 text-primary" />
                             )}
                           </div>
                           <div>
@@ -869,7 +869,7 @@ export default function ProductsDirectoryPage() {
                           {/* Type Badge */}
                           <div className="mt-1">
                             {item.productType === "standard" && (
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                              <span className="text-[10px] font-bold text-[#0A3A2C] bg-[#ECFDF5] px-1.5 py-0.5 rounded border border-[#BBF7D0]">
                                 📦 مخزني
                               </span>
                             )}
@@ -930,7 +930,7 @@ export default function ProductsDirectoryPage() {
                             setSelectedProduct(item);
                             setUnitsModalOpen(true);
                           }}
-                          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gray-50 hover:bg-emerald-50 text-text-muted hover:text-emerald-700 border border-border rounded-xl transition-all text-[11px] font-bold"
+                          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gray-50 hover:bg-[#ECFDF5] text-text-muted hover:text-[#0A3A2C] border border-border rounded-xl transition-all text-[11px] font-bold"
                         >
                           <Layers className="w-3.5 h-3.5 text-primary" />
                           <span>{item.units.length} وحدات مسجلة</span>
@@ -952,7 +952,7 @@ export default function ProductsDirectoryPage() {
                             <span>|</span>
                             <span>تكلفة: <b className="text-foreground">{item.costPrice.toFixed(2)}</b></span>
                           </div>
-                          <span className="text-[10px] text-emerald-600 font-bold block mt-0.5">
+                          <span className="text-[10px] text-primary font-bold block mt-0.5">
                             هامش الربح: +{profitMargin.toFixed(2)} ج.م ({profitPercent}%)
                           </span>
                         </div>
@@ -984,7 +984,7 @@ export default function ProductsDirectoryPage() {
                       <td className="py-3 px-4">
                         <div className="space-y-1">
                           {item.status === "active" && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 block w-fit">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0] block w-fit">
                               نشط
                             </span>
                           )}
@@ -1000,7 +1000,7 @@ export default function ProductsDirectoryPage() {
                           )}
 
                           {item.showInStore ? (
-                            <span className="text-[10px] text-emerald-600 flex items-center gap-1 font-semibold">
+                            <span className="text-[10px] text-primary flex items-center gap-1 font-semibold">
                               <Globe className="w-3 h-3" /> متاح بالمتجر
                             </span>
                           ) : (
@@ -1039,7 +1039,7 @@ export default function ProductsDirectoryPage() {
                           <Link
                             href={`/admin/products/barcodes`}
                             title="طباعة ملصق باركود"
-                            className="p-1.5 text-text-muted hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                            className="p-1.5 text-text-muted hover:text-primary hover:bg-[#ECFDF5] rounded-lg transition-colors"
                           >
                             <Printer className="w-4 h-4" />
                           </Link>
@@ -1101,8 +1101,8 @@ export default function ProductsDirectoryPage() {
             </div>
 
             <div className="py-4 space-y-4">
-              <div className="bg-emerald-50 border border-emerald-200 p-3.5 rounded-2xl text-xs text-emerald-900 flex items-start gap-2.5">
-                <Sparkles className="w-4 h-4 text-emerald-700 flex-shrink-0 mt-0.5" />
+              <div className="bg-[#ECFDF5] border border-[#BBF7D0] p-3.5 rounded-2xl text-xs text-[#052E1C] flex items-start gap-2.5">
+                <Sparkles className="w-4 h-4 text-[#0A3A2C] flex-shrink-0 mt-0.5" />
                 <div>
                   <span className="font-bold block">مبدأ الخصم الرياضي التلقائي:</span>
                   يتم حفظ المخزون فقط بوحدة ({selectedProduct.baseUnit}). عند بيع أي وحدة كبرى، يقوم النظام بضرب الكمية في معامل التحويل وخصمها من الرصيد بدون تكرار الصنف!
@@ -1128,7 +1128,7 @@ export default function ProductsDirectoryPage() {
                         <td className="py-2.5 px-3 font-bold text-foreground">
                           {u.name}
                           {u.isDefaultSale && <span className="mr-1 text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.2 rounded font-bold">افتراضي بيع</span>}
-                          {u.isDefaultPurchase && <span className="mr-1 text-[9px] bg-emerald-100 text-emerald-700 px-1.5 py-0.2 rounded font-bold">افتراضي شراء</span>}
+                          {u.isDefaultPurchase && <span className="mr-1 text-[9px] bg-[#DCFCE7] text-[#0A3A2C] px-1.5 py-0.2 rounded font-bold">افتراضي شراء</span>}
                         </td>
                         <td className="py-2.5 px-3 text-text-muted">
                           {u.type === "base" ? "صغرى مرجعية" : "كبرى"}
@@ -1210,7 +1210,7 @@ export default function ProductsDirectoryPage() {
                         </td>
                         <td className="py-2.5 px-3">
                           {sup.isPreferred && (
-                            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                            <span className="text-[10px] font-bold bg-[#DCFCE7] text-[#0F4C3A] px-2 py-0.5 rounded-full">
                               المفضل ⭐
                             </span>
                           )}
@@ -1443,18 +1443,18 @@ export default function ProductsDirectoryPage() {
               </div>
 
               {/* Pricing Overview */}
-              <div className="bg-emerald-50/60 border border-emerald-200 p-3.5 rounded-2xl space-y-2">
-                <span className="text-xs font-bold text-emerald-900 block">هيكل التسعير:</span>
+              <div className="bg-[#ECFDF5]/60 border border-[#BBF7D0] p-3.5 rounded-2xl space-y-2">
+                <span className="text-xs font-bold text-[#052E1C] block">هيكل التسعير:</span>
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="bg-white p-2 rounded-xl border border-emerald-100">
+                  <div className="bg-white p-2 rounded-xl border border-[#DCFCE7]">
                     <span className="text-[10px] text-text-muted block">تكلفة</span>
                     <span className="font-bold text-foreground">{selectedProduct.costPrice.toFixed(2)}</span>
                   </div>
-                  <div className="bg-white p-2 rounded-xl border border-emerald-100">
+                  <div className="bg-white p-2 rounded-xl border border-[#DCFCE7]">
                     <span className="text-[10px] text-text-muted block">قطاعي</span>
                     <span className="font-black text-primary">{selectedProduct.retailPrice.toFixed(2)}</span>
                   </div>
-                  <div className="bg-white p-2 rounded-xl border border-emerald-100">
+                  <div className="bg-white p-2 rounded-xl border border-[#DCFCE7]">
                     <span className="text-[10px] text-text-muted block">جملة</span>
                     <span className="font-bold text-foreground">{selectedProduct.wholesalePrice.toFixed(2)}</span>
                   </div>

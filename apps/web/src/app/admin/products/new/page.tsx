@@ -420,16 +420,16 @@ export default function NewProductPage() {
       {activeTab === "units" && (
         <div className="space-y-6">
           {/* Smart Stock Concept Callout */}
-          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3">
-            <div className="p-2 bg-emerald-600 text-white rounded-xl">
+          <div className="bg-[#ECFDF5] border border-[#BBF7D0] rounded-2xl p-4 flex items-start gap-3">
+            <div className="p-2 bg-primary text-white rounded-xl">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-emerald-900">
+              <h4 className="text-xs font-bold text-[#052E1C]">
                 فلسفة نظام الوحدات الذكي (Smart Multi-Unit Engine)
               </h4>
-              <p className="text-[11px] text-emerald-800 mt-1 leading-relaxed">
-                يتم تخزين رصيد المخزن الحقيقي دائماً على أصغر وحدة مرجعية فقط (<code className="font-mono font-bold bg-emerald-100 px-1 py-0.5 rounded">stock_base_quantity</code>). 
+              <p className="text-[11px] text-[#0F4C3A] mt-1 leading-relaxed">
+                يتم تخزين رصيد المخزن الحقيقي دائماً على أصغر وحدة مرجعية فقط (<code className="font-mono font-bold bg-[#DCFCE7] px-1 py-0.5 rounded">stock_base_quantity</code>). 
                 عند بيع كرتونة، يقوم النظام تلقائياً بخصم المعامل الرياضي من رصيد القطع بدون الحاجة لإنشاء أصناف مكررة!
               </p>
             </div>
@@ -481,7 +481,7 @@ export default function NewProductPage() {
                       </td>
                       <td className="py-3 px-3">
                         {unit.type === "base" ? (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold text-[10px] border border-emerald-200">
+                          <span className="px-2 py-0.5 rounded-md bg-[#ECFDF5] text-[#0A3A2C] font-bold text-[10px] border border-[#BBF7D0]">
                             الوحدة الصغرى الأساسية
                           </span>
                         ) : (
@@ -659,7 +659,7 @@ export default function NewProductPage() {
                           className="bg-gray-50 border border-border rounded-lg p-1.5 text-xs font-bold w-24 text-foreground text-danger"
                         />
                       </td>
-                      <td className="py-3 px-3 text-emerald-600 font-bold">
+                      <td className="py-3 px-3 text-primary font-bold">
                         +{margin.toFixed(2)} ({marginPercent}%)
                       </td>
                     </tr>
@@ -730,7 +730,7 @@ export default function NewProductPage() {
                   </div>
                   <div>
                     {s.isPreferred ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
                         المورد المفضل
                       </span>
                     ) : (

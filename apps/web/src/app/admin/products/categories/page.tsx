@@ -477,7 +477,7 @@ export default function CategoriesPage() {
                       <p className="text-xs text-text-muted font-medium mt-0.5">{selectedCategory.nameEn || "No English Name"}</p>
                       <div className="flex items-center gap-2 mt-2">
                         {selectedCategory.isActive ? (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
                             نشط ويعمل
                           </span>
                         ) : (

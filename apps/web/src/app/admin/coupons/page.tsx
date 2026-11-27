@@ -184,7 +184,7 @@ export default function CouponsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-600 mb-1">
+          <div className="flex items-center gap-2 text-xs font-semibold text-primary mb-1">
             <Ticket className="size-4" />
             <span>نظام قسائم وأكواد الخصم الترويجية</span>
           </div>
@@ -198,7 +198,7 @@ export default function CouponsPage() {
 
         <button
           onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 transition-all cursor-pointer"
         >
           <Plus className="size-4" />
           <span>إنشاء كوبون جديد</span>
@@ -216,13 +216,13 @@ export default function CouponsPage() {
           <div className="text-[11px] text-slate-400 mt-1">كود مسجل</div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-emerald-100 bg-emerald-50/20 shadow-2xs">
-          <div className="flex items-center justify-between text-emerald-700 mb-2">
+        <div className="bg-white p-4 rounded-xl border border-[#DCFCE7] bg-[#ECFDF5]/20 shadow-2xs">
+          <div className="flex items-center justify-between text-[#0A3A2C] mb-2">
             <span className="text-xs font-semibold">الكوبونات النشطة</span>
-            <CheckCircle2 className="size-4 text-emerald-600" />
+            <CheckCircle2 className="size-4 text-primary" />
           </div>
-          <div className="text-2xl font-black text-emerald-800">{activeCount}</div>
-          <div className="text-[11px] text-emerald-600 mt-1">جاهزة للاستخدام في نقاط البيع</div>
+          <div className="text-2xl font-black text-[#0F4C3A]">{activeCount}</div>
+          <div className="text-[11px] text-primary mt-1">جاهزة للاستخدام في نقاط البيع</div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-blue-100 bg-blue-50/20 shadow-2xs">
@@ -254,7 +254,7 @@ export default function CouponsPage() {
               placeholder="ابحث بكود الكوبون..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-3 pr-9 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 uppercase"
+              className="w-full pl-3 pr-9 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary uppercase"
             />
           </div>
 
@@ -329,7 +329,7 @@ export default function CouponsPage() {
                             title="نسخ الكود"
                           >
                             {copiedCode === coupon.code ? (
-                              <Check className="size-3.5 text-emerald-600" />
+                              <Check className="size-3.5 text-primary" />
                             ) : (
                               <Copy className="size-3.5" />
                             )}
@@ -345,7 +345,7 @@ export default function CouponsPage() {
                             {coupon.discount_value}% خصم
                           </span>
                         ) : (
-                          <span className="font-bold text-emerald-700">
+                          <span className="font-bold text-[#0A3A2C]">
                             {coupon.discount_value} {symbol} خصم
                           </span>
                         )}
@@ -368,7 +368,7 @@ export default function CouponsPage() {
                             <div className="w-24 bg-slate-100 rounded-full h-1.5 overflow-hidden">
                               <div
                                 className={`h-full rounded-full ${
-                                  coupon.times_used >= coupon.usage_limit ? "bg-rose-500" : "bg-emerald-500"
+                                  coupon.times_used >= coupon.usage_limit ? "bg-rose-500" : "bg-[#22C55E]"
                                 }`}
                                 style={{
                                   width: `${Math.min(100, (coupon.times_used / coupon.usage_limit) * 100)}%`,
@@ -390,7 +390,7 @@ export default function CouponsPage() {
                       </td>
                       <td className="py-3 px-4 text-center">
                         {coupon.is_active && !isExpired && !isLimitReached ? (
-                          <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full text-[10px] font-bold">
+                          <span className="inline-flex items-center gap-1 bg-[#DCFCE7] text-[#0F4C3A] px-2 py-0.5 rounded-full text-[10px] font-bold">
                             <CheckCircle2 className="size-3" /> نشط
                           </span>
                         ) : (
@@ -404,7 +404,7 @@ export default function CouponsPage() {
                         <div className="flex items-center justify-center gap-2">
                           <button
                             onClick={() => openEditModal(coupon)}
-                            className="p-1.5 text-slate-600 hover:text-emerald-600 hover:bg-slate-100 rounded-md transition-colors"
+                            className="p-1.5 text-slate-600 hover:text-primary hover:bg-slate-100 rounded-md transition-colors"
                             title="تعديل"
                           >
                             <Edit2 className="size-3.5" />
@@ -451,7 +451,7 @@ export default function CouponsPage() {
                     <button
                       type="button"
                       onClick={generateRandomCode}
-                      className="text-[11px] text-emerald-600 hover:underline font-bold"
+                      className="text-[11px] text-primary hover:underline font-bold"
                     >
                       توليد كود تلقائي
                     </button>
@@ -463,7 +463,7 @@ export default function CouponsPage() {
                   placeholder="مثال: SAVE20"
                   value={formCode}
                   onChange={(e) => setFormCode(e.target.value.toUpperCase())}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold tracking-wider uppercase focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold tracking-wider uppercase focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary"
                 />
               </div>
 
@@ -562,7 +562,7 @@ export default function CouponsPage() {
                   id="coupon_active"
                   checked={formIsActive}
                   onChange={(e) => setFormIsActive(e.target.checked)}
-                  className="size-4 text-emerald-600 rounded"
+                  className="size-4 text-primary rounded"
                 />
                 <label htmlFor="coupon_active" className="font-bold text-slate-700">
                   تفعيل الكوبون حالياً
@@ -580,7 +580,7 @@ export default function CouponsPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-sm disabled:opacity-50"
+                  className="px-4 py-2 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl font-bold shadow-sm disabled:opacity-50"
                 >
                   {isSubmitting ? "جاري الحفظ..." : editingCoupon ? "تحديث الكوبون" : "حفظ الكوبون"}
                 </button>

@@ -369,7 +369,7 @@ export default function WastePage() {
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
                         item.disposal_status === "disposed"
-                          ? "bg-emerald-50 text-emerald-700"
+                          ? "bg-[#ECFDF5] text-[#0A3A2C]"
                           : item.disposal_status === "written_off"
                           ? "bg-gray-100 text-gray-700"
                           : "bg-amber-50 text-amber-700"

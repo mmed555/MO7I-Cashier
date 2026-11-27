@@ -79,14 +79,14 @@ export default function SuperAdminDashboard() {
         <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-xs hover:border-primary/40 transition-all">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-bold text-gray-500">الإيرادات السنوية (ARR)</span>
-            <span className="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
+            <span className="p-2 bg-[#ECFDF5] text-primary rounded-xl">
               <TrendingUp className="w-5 h-5" />
             </span>
           </div>
           <div className="text-3xl font-black text-gray-900">
             ${analytics?.arr?.toLocaleString() || "0"}
           </div>
-          <div className="text-xs text-emerald-600 mt-2 font-bold flex items-center gap-1">
+          <div className="text-xs text-primary mt-2 font-bold flex items-center gap-1">
             <span>معدل نمو مستقر</span>
           </div>
         </div>

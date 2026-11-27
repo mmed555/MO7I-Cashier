@@ -145,12 +145,12 @@ export default function CourierSettlementsPage() {
     <div className="space-y-6" dir="rtl">
       {/* Feedback Alerts */}
       {feedbackMsg && (
-        <div className="flex items-center justify-between p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-sm font-bold shadow-xs">
+        <div className="flex items-center justify-between p-4 bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] rounded-xl text-sm font-bold shadow-xs">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-5 text-emerald-600" />
+            <CheckCircle2 className="size-5 text-primary" />
             <span>{feedbackMsg}</span>
           </div>
-          <button onClick={() => setFeedbackMsg("")} className="text-emerald-700 hover:text-emerald-900">
+          <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C] hover:text-[#052E1C]">
             <X className="size-4" />
           </button>
         </div>
@@ -172,7 +172,7 @@ export default function CourierSettlementsPage() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
-            <div className="p-2 bg-emerald-600 text-white rounded-xl shadow-xs">
+            <div className="p-2 bg-primary text-white rounded-xl shadow-xs">
               <Building2 className="size-6" />
             </div>
             <div>
@@ -186,7 +186,7 @@ export default function CourierSettlementsPage() {
 
         <button
           onClick={() => setIsModalOpen(true)}
-          className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-sm shadow-emerald-600/30 transition-all active:scale-95"
+          className="inline-flex items-center gap-2 bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-sm shadow-[#0F4C3A]/30 transition-all active:scale-95"
         >
           <Plus className="size-4" />
           <span>تسوية نقدية جديدة من مندوب</span>
@@ -222,7 +222,7 @@ export default function CourierSettlementsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
           <span className="text-xs font-bold text-slate-500 block">إجمالي مبالغ التوريدات المعروضة</span>
-          <span className="text-2xl font-black text-emerald-600 mt-1 block">
+          <span className="text-2xl font-black text-primary mt-1 block">
             {totalSettledSum.toLocaleString()} <span className="text-xs font-bold">ج.م</span>
           </span>
           <span className="text-[11px] text-slate-400 mt-1 block font-medium">تم إيداعها وتأكيدها بالخزائن</span>
@@ -287,7 +287,7 @@ export default function CourierSettlementsPage() {
 
           <button
             onClick={() => fetchSettlements()}
-            className="p-2 text-slate-600 hover:text-emerald-600 hover:bg-slate-100 rounded-xl border border-slate-200/80 transition-colors"
+            className="p-2 text-slate-600 hover:text-primary hover:bg-slate-100 rounded-xl border border-slate-200/80 transition-colors"
             title="تحديث البيانات"
           >
             <RefreshCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} />
@@ -322,7 +322,7 @@ export default function CourierSettlementsPage() {
               ) : (
                 settlements.map((st) => (
                   <tr key={st.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="p-3 font-mono font-bold text-emerald-700">
+                    <td className="p-3 font-mono font-bold text-[#0A3A2C]">
                       {st.settlement_number}
                     </td>
                     <td className="p-3 font-bold text-slate-900">
@@ -332,7 +332,7 @@ export default function CourierSettlementsPage() {
                       {st.safe ? (st.safe.name_ar || st.safe.name_en) : "—"}
                     </td>
                     <td className="p-3">
-                      <span className="font-black text-emerald-600 text-sm">
+                      <span className="font-black text-primary text-sm">
                         {Number(st.amount).toLocaleString()} ج.م
                       </span>
                     </td>
@@ -340,7 +340,7 @@ export default function CourierSettlementsPage() {
                       {Number(st.agent_balance_before).toLocaleString()} &rarr; <span className="font-bold text-slate-800">{Number(st.agent_balance_after).toLocaleString()} ج.م</span>
                     </td>
                     <td className="p-3 text-[11px] text-slate-600 font-mono">
-                      {Number(st.safe_balance_before).toLocaleString()} &rarr; <span className="font-bold text-emerald-700">{Number(st.safe_balance_after).toLocaleString()} ج.م</span>
+                      {Number(st.safe_balance_before).toLocaleString()} &rarr; <span className="font-bold text-[#0A3A2C]">{Number(st.safe_balance_after).toLocaleString()} ج.م</span>
                     </td>
                     <td className="p-3 font-mono text-slate-600">
                       {st.settlement_date}
@@ -363,9 +363,9 @@ export default function CourierSettlementsPage() {
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200">
-            <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-emerald-50">
-              <h3 className="text-sm font-black text-emerald-900 flex items-center gap-2">
-                <Wallet className="size-4 text-emerald-600" />
+            <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-[#ECFDF5]">
+              <h3 className="text-sm font-black text-[#052E1C] flex items-center gap-2">
+                <Wallet className="size-4 text-primary" />
                 <span>توريد نقدية تحصيل دليفري من مندوب إلى الخزينة</span>
               </h3>
               <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-700">
@@ -387,7 +387,7 @@ export default function CourierSettlementsPage() {
                     }
                   }}
                   required
-                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:border-emerald-500 bg-white"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:border-primary bg-white"
                 >
                   <option value="">-- اختر المندوب --</option>
                   {agents.map((ag) => (
@@ -405,7 +405,7 @@ export default function CourierSettlementsPage() {
                   value={settleSafeId}
                   onChange={(e) => setSettleSafeId(e.target.value)}
                   required
-                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:border-emerald-500 bg-white"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:border-primary bg-white"
                 >
                   <option value="">-- اختر الخزينة --</option>
                   {safes.map((sf) => (
@@ -465,7 +465,7 @@ export default function CourierSettlementsPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting || !settleAgentId || !settleSafeId || settleAmount <= 0}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold disabled:opacity-50"
                 >
                   {isSubmitting ? "جاري التوريد..." : "تأكيد إيداع النقدية بالخزينة"}
                 </button>

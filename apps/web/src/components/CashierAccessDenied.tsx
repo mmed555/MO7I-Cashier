@@ -18,7 +18,7 @@ export function CashierAccessDenied() {
         </div>
         <Link
           href="/admin/pos"
-          className="inline-flex items-center justify-center gap-2 w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-3 rounded-xl transition-colors"
+          className="inline-flex items-center justify-center gap-2 w-full bg-primary hover:bg-[#0A3A2C] text-white font-bold text-sm py-3 rounded-xl transition-colors"
         >
           <ShoppingCart className="w-4 h-4" />
           الانتقال إلى شاشة الكاشير (POS)

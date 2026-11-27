@@ -192,7 +192,7 @@ export default function ChartOfAccountsPage() {
         <div
           className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-xl border text-xs font-black flex items-center gap-2 animate-in fade-in zoom-in-95 duration-200 ${
             feedback.type === "success"
-              ? "bg-emerald-600 text-white border-emerald-500 shadow-emerald-500/20"
+              ? "bg-primary text-white border-[#22C55E] shadow-[#22C55E]/20"
               : "bg-red-600 text-white border-red-500 shadow-red-500/20"
           }`}
         >
@@ -227,7 +227,7 @@ export default function ChartOfAccountsPage() {
             href="/admin/accounting/statements"
             className="px-3.5 py-2 bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 rounded-xl text-xs font-extrabold shadow-2xs flex items-center gap-2 transition-colors"
           >
-            <Scale className="size-4 text-emerald-600" />
+            <Scale className="size-4 text-primary" />
             <span>القوائم المالية والزكاة</span>
           </Link>
           <button
@@ -282,9 +282,9 @@ export default function ChartOfAccountsPage() {
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between text-xs text-slate-600 font-bold mb-1">
             <span>4- إجمالي الإيرادات</span>
-            <TrendingUp className="size-4 text-emerald-600" />
+            <TrendingUp className="size-4 text-primary" />
           </div>
-          <div className="text-lg font-black text-emerald-800 font-mono">
+          <div className="text-lg font-black text-[#0F4C3A] font-mono">
             {Number(stats.total_revenues || 0).toLocaleString()} ج.م
           </div>
           <span className="text-[10px] text-slate-500 font-medium">مبيعات البضائع وغيرها</span>
@@ -343,7 +343,7 @@ export default function ChartOfAccountsPage() {
             <button
               onClick={() => setActiveCategory("revenue")}
               className={`px-3.5 py-1.5 rounded-xl transition-all cursor-pointer ${
-                activeCategory === "revenue" ? "bg-emerald-600 text-white shadow-xs" : "bg-gray-100 text-text-muted hover:bg-gray-200"
+                activeCategory === "revenue" ? "bg-primary text-white shadow-xs" : "bg-gray-100 text-text-muted hover:bg-gray-200"
               }`}
             >
               4- الإيرادات (Revenues)
@@ -454,7 +454,7 @@ export default function ChartOfAccountsPage() {
                               : acc.type === "equity"
                               ? "bg-purple-50 text-purple-700 border border-purple-200"
                               : acc.type === "revenue"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                               : "bg-amber-50 text-amber-700 border border-amber-200"
                           }`}
                         >
@@ -477,7 +477,7 @@ export default function ChartOfAccountsPage() {
                       <td className="p-3.5 font-mono text-text-muted text-center">{acc.level}</td>
                       <td className="p-3.5 text-center">
                         {acc.is_leaf ? (
-                          <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded">
+                          <span className="text-[10px] text-[#0A3A2C] font-bold bg-[#ECFDF5] px-2 py-0.5 rounded">
                             نعم (حساب فرعي)
                           </span>
                         ) : (

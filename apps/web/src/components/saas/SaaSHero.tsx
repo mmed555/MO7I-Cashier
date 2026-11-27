@@ -78,7 +78,7 @@ export default function SaaSHero() {
 
             <h1 className="text-4xl sm:text-5xl lg:text-[3.35rem] font-black tracking-tight leading-[1.25] text-white">
               أدِر <FlipWords words={dynamicWords} /> ومبيعاتك،{" "}
-              <span className="bg-gradient-to-l from-emerald-300 via-emerald-400 to-teal-300 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-l from-[#86EFAC] via-[#22C55E] to-[#5EEAD4] bg-clip-text text-transparent">
                 وابدأ البيع خلال دقائق
               </span>
             </h1>
@@ -103,10 +103,10 @@ export default function SaaSHero() {
                 whileHover={{ y: -2, scale: 1.015 }}
                 whileTap={{ scale: 0.98 }}
                 transition={{ type: "spring", stiffness: 400, damping: 25 }}
-                className="group inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-xl bg-white/[0.06] hover:bg-emerald-500/15 border border-white/15 hover:border-emerald-400/45 text-white font-bold text-sm sm:text-base transition-colors"
+                className="group inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-xl bg-white/[0.06] hover:bg-white/15 border border-white/15 hover:border-[#4ADE80]/45 text-white font-bold text-sm sm:text-base transition-colors"
               >
-                <span className="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center group-hover:scale-110 transition-transform">
-                  <Play className="w-3 h-3 text-emerald-400 fill-emerald-400" />
+                <span className="w-6 h-6 rounded-full bg-[#22C55E]/20 border border-[#4ADE80]/40 flex items-center justify-center group-hover:scale-110 transition-transform">
+                  <Play className="w-3 h-3 text-[#22C55E] fill-[#4ADE80]" />
                 </span>
                 <span>تصفّح شاشات النظام</span>
               </motion.a>
@@ -115,15 +115,15 @@ export default function SaaSHero() {
             {/* Trust Micro-Checks */}
             <div className="pt-2 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs sm:text-sm text-zinc-400 font-medium">
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
                 <span>بدون بطاقة ائتمانية</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
                 <span>معتمد لـ ZATCA و ETA</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
                 <span>إعداد فوري في 60 ثانية</span>
               </span>
             </div>
@@ -140,14 +140,14 @@ export default function SaaSHero() {
             <motion.div
               animate={{ y: [0, -8, 0] }}
               transition={{ duration: 4.2, repeat: Infinity, ease: "easeInOut" }}
-              className="hidden sm:flex absolute -top-5 -right-3 z-30 items-center gap-2.5 rounded-2xl bg-[#0C1813]/95 border border-emerald-500/40 px-4 py-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.6)] backdrop-blur-md"
+              className="hidden sm:flex absolute -top-5 -right-3 z-30 items-center gap-2.5 rounded-2xl bg-[#0C1813]/95 border border-[#22C55E]/40 px-4 py-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.6)] backdrop-blur-md"
             >
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center text-emerald-400 font-black text-base">
+              <div className="w-9 h-9 rounded-xl bg-[#22C55E]/20 border border-[#4ADE80]/35 flex items-center justify-center text-[#22C55E] font-black text-base">
                 #1
               </div>
               <div>
                 <div className="text-xs font-bold text-white">أسرع كاشير هجين</div>
-                <div className="text-[11px] text-emerald-300/90" dir="ltr">
+                <div className="text-[11px] text-[#86EFAC]/90" dir="ltr">
                   &lt; 50MB RAM · Rust Core
                 </div>
               </div>
@@ -161,7 +161,7 @@ export default function SaaSHero() {
                 {/* Subtle scanner beam sweeping inside terminal */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-emerald-500/10 to-transparent animate-scan-line"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[#166534]/10 to-transparent animate-scan-line"
                 />
 
                 {/* Terminal Chrome Header */}
@@ -172,7 +172,7 @@ export default function SaaSHero() {
                       محطة البيع الرئيسية · فرع الرياض
                     </span>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 text-[#86EFAC] text-[11px] font-bold">
                     <WifiOff className="w-3 h-3" />
                     <span>جاهز أوفلاين</span>
                   </span>
@@ -184,7 +184,7 @@ export default function SaaSHero() {
                   <div className="sm:col-span-7 rounded-2xl bg-black/45 border border-white/[0.08] p-3.5 flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-white">فاتورة #1084</span>
-                      <span className="text-emerald-400 font-mono" dir="ltr">
+                      <span className="text-[#22C55E] font-mono" dir="ltr">
                         ZATCA TLV ✓
                       </span>
                     </div>
@@ -200,7 +200,7 @@ export default function SaaSHero() {
                           <div className="font-semibold text-zinc-100">قهوة مختصة كولومبي</div>
                           <div className="text-[11px] text-zinc-400">1 × 45.00 ر.س</div>
                         </div>
-                        <span className="font-bold text-emerald-400">45.00</span>
+                        <span className="font-bold text-[#22C55E]">45.00</span>
                       </motion.div>
                       <motion.div
                         initial={{ opacity: 0, x: 14 }}
@@ -212,19 +212,19 @@ export default function SaaSHero() {
                           <div className="font-semibold text-zinc-100">كرواسون زبدة فرنسي</div>
                           <div className="text-[11px] text-zinc-400">2 × 18.00 ر.س</div>
                         </div>
-                        <span className="font-bold text-emerald-400">36.00</span>
+                        <span className="font-bold text-[#22C55E]">36.00</span>
                       </motion.div>
                     </div>
 
                     <div className="pt-2.5 border-t border-white/[0.08] space-y-2">
                       <div className="flex items-center justify-between text-sm font-extrabold">
                         <span className="text-zinc-300">الإجمالي شامل الضريبة</span>
-                        <span className="text-emerald-400 text-base">93.15 ر.س</span>
+                        <span className="text-[#22C55E] text-base">93.15 ر.س</span>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <motion.div
                           whileHover={{ scale: 1.03 }}
-                          className="rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs py-2 text-center flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(16,185,129,0.4)] cursor-pointer"
+                          className="rounded-lg bg-[#22C55E] text-slate-950 font-bold text-xs py-2 text-center flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(16,185,129,0.4)] cursor-pointer"
                         >
                           <Printer className="w-3.5 h-3.5" />
                           <span>دفع + طباعة</span>
@@ -238,19 +238,19 @@ export default function SaaSHero() {
 
                   {/* Live Branch & AI Cards */}
                   <div className="sm:col-span-5 flex flex-col gap-3">
-                    <div className="rounded-2xl bg-emerald-950/50 border border-emerald-500/25 p-3.5 space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] text-emerald-300 font-bold">
+                    <div className="rounded-2xl bg-[#052E1C]/50 border border-[#22C55E]/25 p-3.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] text-[#86EFAC] font-bold">
                         <span>مبيعات اليوم</span>
                         <Zap className="w-3.5 h-3.5 animate-pulse" />
                       </div>
                       <div className="text-xl font-black text-white">
                         <NumberTicker value={18450} /> <span className="text-xs font-bold">ر.س</span>
                       </div>
-                      <div className="text-[11px] text-emerald-300/90">+14.8% مقارنة بالأمس</div>
+                      <div className="text-[11px] text-[#86EFAC]/90">+14.8% مقارنة بالأمس</div>
                     </div>
 
                     <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] p-3.5 space-y-2 flex-1 flex flex-col justify-between">
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#86EFAC]">
                         <Sparkles className="w-3.5 h-3.5" />
                         <span>تنبيه Nova AI</span>
                       </div>
@@ -259,10 +259,10 @@ export default function SaaSHero() {
                       </p>
                       <div className="flex items-center justify-between text-[10px] text-zinc-400 pt-1 border-t border-white/[0.06]">
                         <span className="inline-flex items-center gap-1">
-                          <Cpu className="w-3 h-3 text-emerald-400" />
+                          <Cpu className="w-3 h-3 text-[#22C55E]" />
                           <span>درج النقدية متصل</span>
                         </span>
-                        <span className="text-emerald-400 font-mono">0ms</span>
+                        <span className="text-[#22C55E] font-mono">0ms</span>
                       </div>
                     </div>
                   </div>
@@ -274,11 +274,11 @@ export default function SaaSHero() {
             <motion.div
               animate={{ y: [0, 6, 0] }}
               transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut", delay: 0.6 }}
-              className="hidden sm:flex absolute -bottom-4 -left-2 z-30 items-center gap-2 rounded-xl bg-[#0D1612]/95 border border-emerald-500/30 px-3.5 py-2 shadow-xl backdrop-blur-md text-xs"
+              className="hidden sm:flex absolute -bottom-4 -left-2 z-30 items-center gap-2 rounded-xl bg-[#0D1612]/95 border border-[#22C55E]/30 px-3.5 py-2 shadow-xl backdrop-blur-md text-xs"
             >
-              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <ShieldCheck className="w-4 h-4 text-[#22C55E] shrink-0" />
               <span className="text-zinc-200 font-semibold">
-                طابور المزامنة: <strong className="text-emerald-400">0 معلق</strong>
+                طابور المزامنة: <strong className="text-[#22C55E]">0 معلق</strong>
               </span>
             </motion.div>
           </motion.div>
@@ -295,7 +295,7 @@ export default function SaaSHero() {
             </div>
           </div>
           <div className="space-y-1">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-emerald-400">
+            <div className="text-3xl sm:text-4xl font-black tracking-tight text-[#22C55E]">
               <NumberTicker value={99.98} decimals={2} suffix="%" />
             </div>
             <div className="text-xs sm:text-sm text-zinc-400 font-medium">
@@ -311,7 +311,7 @@ export default function SaaSHero() {
             </div>
           </div>
           <div className="space-y-1">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-emerald-400" dir="ltr">
+            <div className="text-3xl sm:text-4xl font-black tracking-tight text-[#22C55E]" dir="ltr">
               #1
             </div>
             <div className="text-xs sm:text-sm text-zinc-400 font-medium">
@@ -328,9 +328,9 @@ export default function SaaSHero() {
             <span
               key={idx}
               dir="rtl"
-              className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/[0.04] hover:bg-emerald-500/15 border border-white/[0.08] hover:border-emerald-400/35 text-xs font-semibold text-zinc-300 hover:text-white whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/15 border border-white/[0.08] hover:border-[#4ADE80]/35 text-xs font-semibold text-zinc-300 hover:text-white whitespace-nowrap transition-colors"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#4ADE80] shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
               <span>{label}</span>
             </span>
           ))}

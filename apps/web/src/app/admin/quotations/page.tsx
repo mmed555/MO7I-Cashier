@@ -326,7 +326,7 @@ export default function QuotationsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-600 mb-1">
+          <div className="flex items-center gap-2 text-xs font-semibold text-primary mb-1">
             <FileText className="size-4" />
             <span>نظام عروض الأسعار والمقايسات الرسمية</span>
           </div>
@@ -340,7 +340,7 @@ export default function QuotationsPage() {
 
         <button
           onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 transition-all cursor-pointer"
         >
           <Plus className="size-4" />
           <span>إنشاء عرض سعر جديد</span>
@@ -376,13 +376,13 @@ export default function QuotationsPage() {
           <div className="text-[11px] text-blue-600 mt-1">جاهزة للتحويل لفواتير مبيعات</div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-emerald-100 bg-emerald-50/20 shadow-2xs">
-          <div className="flex items-center justify-between text-emerald-700 mb-2">
+        <div className="bg-white p-4 rounded-xl border border-[#DCFCE7] bg-[#ECFDF5]/20 shadow-2xs">
+          <div className="flex items-center justify-between text-[#0A3A2C] mb-2">
             <span className="text-xs font-semibold">تم تحويلها لفواتير</span>
-            <FileCheck className="size-4 text-emerald-600" />
+            <FileCheck className="size-4 text-primary" />
           </div>
-          <div className="text-2xl font-black text-emerald-800">{convertedCount}</div>
-          <div className="text-[11px] text-emerald-600 mt-1">فواتير مبيعات معتمدة</div>
+          <div className="text-2xl font-black text-[#0F4C3A]">{convertedCount}</div>
+          <div className="text-[11px] text-primary mt-1">فواتير مبيعات معتمدة</div>
         </div>
       </div>
 
@@ -418,7 +418,7 @@ export default function QuotationsPage() {
             placeholder="ابحث برقم العرض أو العميل..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-3 pr-9 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
+            className="w-full pl-3 pr-9 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>
       </div>
@@ -481,7 +481,7 @@ export default function QuotationsPage() {
                           {quo.total_amount} <span className="text-xs text-slate-400 font-normal">SAR</span>
                         </span>
                         {Number(quo.discount_amount) > 0 && (
-                          <div className="text-[10px] text-emerald-600">وفر {quo.discount_amount} SAR</div>
+                          <div className="text-[10px] text-primary">وفر {quo.discount_amount} SAR</div>
                         )}
                       </td>
                       <td className="py-3 px-4 text-[11px] text-slate-500 font-mono">
@@ -499,7 +499,7 @@ export default function QuotationsPage() {
                           </span>
                         )}
                         {quo.status === "accepted" && (
-                          <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-full text-[10px] font-bold border border-emerald-200/60">
+                          <span className="inline-flex items-center gap-1 bg-[#ECFDF5] text-[#0F4C3A] px-2.5 py-1 rounded-full text-[10px] font-bold border border-[#BBF7D0]/60">
                             <CheckCircle2 className="size-3" /> مقبول
                           </span>
                         )}
@@ -533,10 +533,10 @@ export default function QuotationsPage() {
                             <button
                               onClick={() => handleConvertToInvoice(quo)}
                               disabled={convertingId === quo.id}
-                              className="inline-flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-lg text-[10px] font-bold border border-emerald-200 transition-colors cursor-pointer disabled:opacity-50"
+                              className="inline-flex items-center gap-1 bg-[#ECFDF5] hover:bg-[#DCFCE7] text-[#0F4C3A] px-2.5 py-1 rounded-lg text-[10px] font-bold border border-[#BBF7D0] transition-colors cursor-pointer disabled:opacity-50"
                               title="تحويل فوري إلى فاتورة مبيعات معتمدة"
                             >
-                              <Sparkles className="size-3 text-emerald-600" />
+                              <Sparkles className="size-3 text-primary" />
                               <span>{convertingId === quo.id ? "جاري التحويل..." : "تحويل لفاتورة"}</span>
                             </button>
                           )}
@@ -656,7 +656,7 @@ export default function QuotationsPage() {
                   <button
                     type="button"
                     onClick={addItemRow}
-                    className="text-emerald-600 hover:text-emerald-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                    className="text-primary hover:text-[#0A3A2C] font-bold text-[11px] flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="size-3.5" /> إضافة سطر
                   </button>
@@ -775,7 +775,7 @@ export default function QuotationsPage() {
                     <span>المجموع قبل الضريبة:</span>
                     <span>{summarySubtotal.toFixed(2)} SAR</span>
                   </div>
-                  <div className="flex justify-between text-emerald-600">
+                  <div className="flex justify-between text-primary">
                     <span>مجموع الخصومات:</span>
                     <span>-{summaryDiscount.toFixed(2)} SAR</span>
                   </div>
@@ -785,7 +785,7 @@ export default function QuotationsPage() {
                   </div>
                   <div className="flex justify-between font-black text-sm text-slate-900 pt-1.5 border-t border-slate-200">
                     <span>الصافي الإجمالي:</span>
-                    <span className="text-emerald-700">{summaryTotal.toFixed(2)} SAR</span>
+                    <span className="text-[#0A3A2C]">{summaryTotal.toFixed(2)} SAR</span>
                   </div>
                 </div>
               </div>
@@ -823,7 +823,7 @@ export default function QuotationsPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-sm disabled:opacity-50"
+                  className="px-5 py-2 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl font-bold shadow-sm disabled:opacity-50"
                 >
                   {isSubmitting ? "جاري الحفظ..." : "حفظ عرض السعر"}
                 </button>
@@ -839,7 +839,7 @@ export default function QuotationsPage() {
           <div className="bg-white w-full max-w-3xl rounded-2xl shadow-xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
             <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50/50">
               <div className="flex items-center gap-2">
-                <FileText className="size-5 text-emerald-600" />
+                <FileText className="size-5 text-primary" />
                 <span className="font-black text-slate-900 text-sm">
                   عرض سعر: {selectedQuotation.quote_number}
                 </span>
@@ -921,7 +921,7 @@ export default function QuotationsPage() {
                     <span>المجموع الفرعي:</span>
                     <span>{selectedQuotation.subtotal} SAR</span>
                   </div>
-                  <div className="flex justify-between text-emerald-600">
+                  <div className="flex justify-between text-primary">
                     <span>الخصم:</span>
                     <span>-{selectedQuotation.discount_amount} SAR</span>
                   </div>
@@ -931,7 +931,7 @@ export default function QuotationsPage() {
                   </div>
                   <div className="flex justify-between font-black text-sm text-slate-900 pt-2 border-t border-slate-200">
                     <span>الإجمالي النهائي:</span>
-                    <span className="text-emerald-700">{selectedQuotation.total_amount} SAR</span>
+                    <span className="text-[#0A3A2C]">{selectedQuotation.total_amount} SAR</span>
                   </div>
                 </div>
               </div>

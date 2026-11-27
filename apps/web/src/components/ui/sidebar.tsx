@@ -289,7 +289,7 @@ const SidebarRail = React.forwardRef<
       onClick={toggleSidebar}
       title="Toggle Sidebar"
       className={cn(
-        "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear hover:after:bg-emerald-500/40 sm:flex cursor-pointer",
+        "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear hover:after:bg-[#22C55E]/40 sm:flex cursor-pointer",
         "ltr:-translate-x-1/2 rtl:-translate-x-1/2",
         "group-data-[side=left]:-right-4 group-data-[side=right]:left-0",
         "after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] after:bg-transparent",
@@ -463,7 +463,7 @@ const SidebarMenuItem = React.forwardRef<
 SidebarMenuItem.displayName = "SidebarMenuItem";
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button flex w-full items-center gap-2.5 overflow-hidden rounded-xl p-2.5 text-right text-xs font-bold outline-none transition-all hover:bg-slate-100 hover:text-slate-950 focus-visible:ring-2 active:bg-slate-200 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-emerald-600 data-[active=true]:text-white data-[active=true]:shadow-sm data-[active=true]:shadow-emerald-600/25 data-[state=open]:bg-slate-50 group-data-[collapsible=icon]:!size-10 group-data-[collapsible=icon]:!p-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:[&>span]:hidden group-data-[collapsible=icon]:[&>svg:not(:first-child)]:hidden [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0",
+  "peer/menu-button flex w-full items-center gap-2.5 overflow-hidden rounded-xl p-2.5 text-right text-xs font-bold outline-none transition-all hover:bg-slate-100 hover:text-slate-950 focus-visible:ring-2 active:bg-slate-200 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-primary data-[active=true]:text-white data-[active=true]:shadow-sm data-[active=true]:shadow-[#0F4C3A]/25 data-[state=open]:bg-slate-50 group-data-[collapsible=icon]:!size-10 group-data-[collapsible=icon]:!p-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:[&>span]:hidden group-data-[collapsible=icon]:[&>svg:not(:first-child)]:hidden [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -580,7 +580,7 @@ const SidebarMenuBadge = React.forwardRef<
     data-sidebar="menu-badge"
     className={cn(
       "pointer-events-none absolute left-2 flex h-5 min-w-5 select-none items-center justify-center rounded-md px-1.5 text-[9px] font-extrabold font-mono tracking-wider tabular-nums",
-      "text-emerald-800 bg-emerald-100 border border-emerald-300",
+      "text-[#0F4C3A] bg-[#DCFCE7] border border-[#86EFAC]",
       "group-data-[collapsible=icon]:hidden",
       className
     )}
@@ -676,7 +676,7 @@ SidebarMenuSubButton.displayName = "SidebarMenuSubButton";
 
 function dataActiveSubStyle(isActive?: boolean) {
   if (isActive) {
-    return "bg-emerald-600 text-white font-extrabold shadow-xs shadow-emerald-600/25";
+    return "bg-primary text-white font-extrabold shadow-xs shadow-[#0F4C3A]/25";
   }
   return "";
 }

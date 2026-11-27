@@ -300,12 +300,12 @@ export default function AuditsPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-text-muted font-medium">جلسات معتمدة ومسواة</p>
-            <p className="text-2xl font-black text-emerald-600 mt-1">
+            <p className="text-2xl font-black text-primary mt-1">
               {audits.filter((a) => a.status === "completed").length}
             </p>
-            <span className="text-[11px] text-emerald-600 font-semibold">تم تحديث المخزن آلياً</span>
+            <span className="text-[11px] text-primary font-semibold">تم تحديث المخزن آلياً</span>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
             <CheckCircle2 className="w-6 h-6" />
           </div>
         </div>
@@ -400,7 +400,7 @@ export default function AuditsPage() {
                     <span
                       className={
                         aud.total_variance === 0
-                          ? "text-emerald-600"
+                          ? "text-primary"
                           : aud.total_variance > 0
                           ? "text-blue-600"
                           : "text-red-600"
@@ -413,7 +413,7 @@ export default function AuditsPage() {
                     <span
                       className={`text-[10px] font-black px-2.5 py-1 rounded-full ${
                         aud.status === "completed"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                           : "bg-amber-50 text-amber-700 border border-amber-200"
                       }`}
                     >
@@ -541,7 +541,7 @@ export default function AuditsPage() {
                             <span
                               className={
                                 it.variance === 0
-                                  ? "text-emerald-600"
+                                  ? "text-primary"
                                   : it.variance > 0
                                   ? "text-blue-600 font-bold"
                                   : "text-red-600 font-bold"

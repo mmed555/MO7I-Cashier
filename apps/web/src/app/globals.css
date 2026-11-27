@@ -2,17 +2,24 @@
 
 @theme {
   --font-tajawal: var(--font-tajawal);
+  --font-inter: var(--font-inter);
+  --font-sans: var(--font-tajawal), Tajawal, sans-serif;
   --color-primary: var(--primary-color, #0f4c3a);
   --color-primary-light: var(--secondary-color, #dcfce7);
-  --color-secondary: var(--secondary-color, #ff8c00);
+  --color-secondary: var(--secondary-color, #f6c667);
   --color-success: var(--success-color, #10b981);
   --color-warning: var(--warning-color, #f59e0b);
   --color-danger: var(--danger-color, #ef4444);
-  --color-background: var(--bg-color, #ffffff);
-  --color-surface: var(--surface-color, #f9fafb);
+  --color-background: var(--bg-color, #f8fafc);
+  --color-surface: var(--surface-color, #ffffff);
   --color-foreground: var(--text-color, #1f2937);
-  --color-text-muted: #6b7280;
+  --color-text-muted: #334155;
   --color-border: var(--border-color, #e5e7eb);
+  --color-pine: #0f4c3a;
+  --color-emerald-brand: #22c55e;
+  --color-gold: #f6c667;
+  --color-canvas: #f8fafc;
+  --color-ink: #1f2937;
   --radius: var(--border-radius, 0.5rem);
 }
 
@@ -35,8 +42,40 @@
   }
 
   body {
-    @apply bg-[#F8FAFC] text-slate-900 font-tajawal antialiased;
+    @apply bg-canvas text-ink font-tajawal antialiased;
     direction: rtl;
+    letter-spacing: 0;
+    font-feature-settings: "liga" 1, "calt" 1;
+  }
+
+  /* English / LTR labels use Inter; Arabic keeps Tajawal */
+  :lang(en),
+  [lang="en"],
+  [dir="ltr"]:not([lang="ar"]),
+  .font-latin,
+  .font-inter {
+    font-family: var(--font-inter), Inter, ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: normal;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--pine, #0f4c3a);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 
   /* Universal modern styling for all dropdown selects in the system */

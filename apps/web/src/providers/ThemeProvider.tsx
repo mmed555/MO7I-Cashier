@@ -36,10 +36,10 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
   const [theme, setTheme] = useState<ThemeProperties>({
     primaryColor: "#0F4C3A",
     secondaryColor: "#DCFCE7",
-    fontFamily: "Cairo",
-    borderRadius: "12px",
-    backgroundColor: "#ffffff",
-    textColor: "#1f2937",
+    fontFamily: "Tajawal",
+    borderRadius: "8px",
+    backgroundColor: "#F8FAFC",
+    textColor: "#1F2937",
     sidebarWidth: "260px"
   });
 
@@ -71,7 +71,21 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
     if (theme.surfaceColor) root.style.setProperty("--surface-color", theme.surfaceColor);
     if (theme.textColor) root.style.setProperty("--text-color", theme.textColor);
     if (theme.borderColor) root.style.setProperty("--border-color", theme.borderColor);
-    if (theme.fontFamily) root.style.setProperty("--font-family", theme.fontFamily);
+    if (theme.fontFamily) {
+      const family = theme.fontFamily.trim().toLowerCase();
+      if (family === "inter") {
+        root.style.setProperty(
+          "--font-family",
+          "var(--font-inter), Inter, ui-sans-serif, system-ui, sans-serif",
+        );
+      } else {
+        // Tajawal default (and any Arabic UI font selection)
+        root.style.setProperty(
+          "--font-family",
+          "var(--font-tajawal), Tajawal, sans-serif",
+        );
+      }
+    }
     if (theme.borderRadius) root.style.setProperty("--border-radius", theme.borderRadius);
     if (theme.sidebarWidth) root.style.setProperty("--sidebar-width", theme.sidebarWidth);
   }, [theme]);

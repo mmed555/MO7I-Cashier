@@ -79,8 +79,8 @@ export function MuqtarinLogo({
   layout = "horizontal",
 }: MuqtarinLogoProps) {
   const enColor = wordmarkVariant === "light" ? "text-white" : "text-[#1F2937]";
-  const arColor = wordmarkVariant === "light" ? "text-emerald-200" : "text-[#16A34A]";
-  const accentColor = wordmarkVariant === "light" ? "text-[#22C55E]" : "text-emerald-600";
+  const arColor = wordmarkVariant === "light" ? "text-[#BBF7D0]" : "text-[#16A34A]";
+  const accentColor = wordmarkVariant === "light" ? "text-[#22C55E]" : "text-primary";
 
   return (
     <div

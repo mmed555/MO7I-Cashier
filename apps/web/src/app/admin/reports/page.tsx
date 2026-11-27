@@ -209,7 +209,7 @@ export default function ReportsDashboard({
 
           <button
             onClick={handleExport}
-            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all"
+            className="flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 transition-all"
           >
             <Download className="w-3.5 h-3.5" />
             <span>تصدير Excel (.xlsx / CSV)</span>
@@ -334,7 +334,7 @@ export default function ReportsDashboard({
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
                 {pnlData ? pnlData.revenues.net_sales.toLocaleString("ar-EG") : "0"} ج.م
               </div>
-              <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1 mt-2">
+              <span className="text-[11px] text-primary font-bold flex items-center gap-1 mt-2">
                 <TrendingUp className="w-3.5 h-3.5" /> إجمالي الفواتير الصادرة
               </span>
             </div>
@@ -363,14 +363,14 @@ export default function ReportsDashboard({
               </span>
             </div>
 
-            <div className="bg-emerald-50 dark:bg-emerald-950/30 p-5 rounded-2xl border border-emerald-200 dark:border-emerald-800/50 shadow-sm">
-              <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 block mb-1">
+            <div className="bg-[#ECFDF5] dark:bg-[#052E1C]/30 p-5 rounded-2xl border border-[#BBF7D0] dark:border-[#166534]/50 shadow-sm">
+              <span className="text-xs font-bold text-[#0F4C3A] dark:text-[#86EFAC] block mb-1">
                 صافي الربح النهائي (Net Profit)
               </span>
-              <div className="text-2xl font-black text-emerald-700 dark:text-emerald-400 font-mono">
+              <div className="text-2xl font-black text-[#0A3A2C] dark:text-[#22C55E] font-mono">
                 {pnlData ? pnlData.net_profit.amount.toLocaleString("ar-EG") : "0"} ج.م
               </div>
-              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold block mt-2">
+              <span className="text-[11px] text-primary dark:text-[#22C55E] font-bold block mt-2">
                 هامش صافي ربح: {pnlData ? pnlData.net_profit.margin_percent : 0}%
               </span>
             </div>
@@ -393,7 +393,7 @@ export default function ReportsDashboard({
                 {/* Revenues */}
                 <div className="font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-lg flex justify-between">
                   <span>1. الإيرادات التشغيلية (Operating Revenues)</span>
-                  <span className="font-mono text-emerald-600">
+                  <span className="font-mono text-primary">
                     {pnlData?.revenues.total_revenues.toLocaleString("ar-EG") ?? 0} ج.م
                   </span>
                 </div>
@@ -469,7 +469,7 @@ export default function ReportsDashboard({
                 </div>
 
                 {/* Final Net Profit */}
-                <div className="font-black text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950 p-3 rounded-xl flex justify-between border-2 border-emerald-500 shadow-sm text-sm">
+                <div className="font-black text-[#0F4C3A] dark:text-[#86EFAC] bg-[#DCFCE7] dark:bg-[#052E1C] p-3 rounded-xl flex justify-between border-2 border-[#22C55E] shadow-sm text-sm">
                   <span>صافي الربح الصافي بعد المصروفات (Net Profit)</span>
                   <span className="font-mono">
                     {pnlData?.net_profit.amount.toLocaleString("ar-EG") ?? 0} ج.م
@@ -482,7 +482,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
               <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                 <span className="flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-emerald-500" /> تطور الأرباح والإيرادات (Monthly Trend)
+                  <TrendingUp className="w-4 h-4 text-[#16A34A]" /> تطور الأرباح والإيرادات (Monthly Trend)
                 </span>
                 <span className="text-xs text-slate-400">آخر 6 شهور</span>
               </h2>
@@ -499,7 +499,7 @@ export default function ReportsDashboard({
                         <span>{m.month}</span>
                         <div className="flex items-center gap-3 font-mono">
                           <span className="text-slate-500">إيراد: {m.revenue.toLocaleString("ar-EG")} ج.م</span>
-                          <span className="text-emerald-600 font-black">
+                          <span className="text-primary font-black">
                             صافي: {m.net_profit.toLocaleString("ar-EG")} ج.م
                           </span>
                         </div>
@@ -538,7 +538,7 @@ export default function ReportsDashboard({
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">صافي قيمة المبيعات</span>
-              <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
+              <div className="text-2xl font-black text-primary dark:text-[#22C55E] font-mono">
                 {salesData?.summary.total_net_sales.toLocaleString("ar-EG") ?? 0} ج.م
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
@@ -590,7 +590,7 @@ export default function ReportsDashboard({
                           {p.product_name}
                         </td>
                         <td className="py-2.5 text-center font-mono font-bold">{p.quantity_sold}</td>
-                        <td className="py-2.5 text-center font-mono font-bold text-emerald-600">
+                        <td className="py-2.5 text-center font-mono font-bold text-primary">
                           {p.revenue.toLocaleString("ar-EG")} ج.م
                         </td>
                         <td className="py-2.5 text-left font-mono font-bold text-primary">
@@ -607,7 +607,7 @@ export default function ReportsDashboard({
             <div className="space-y-6">
               <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
                 <h3 className="text-sm font-black text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                  <Wallet className="w-4 h-4 text-emerald-500" /> توزيع طرق الدفع والتحصيل
+                  <Wallet className="w-4 h-4 text-[#16A34A]" /> توزيع طرق الدفع والتحصيل
                 </h3>
                 <div className="space-y-3">
                   {salesData?.payment_methods_breakdown.map((pm, idx) => (
@@ -617,7 +617,7 @@ export default function ReportsDashboard({
                       </span>
                       <div className="flex items-center gap-3 font-mono">
                         <span className="text-slate-400">{pm.count} فاتورة</span>
-                        <span className="font-bold text-emerald-600">{pm.total.toLocaleString("ar-EG")} ج.م</span>
+                        <span className="font-bold text-primary">{pm.total.toLocaleString("ar-EG")} ج.م</span>
                       </div>
                     </div>
                   ))}
@@ -671,10 +671,10 @@ export default function ReportsDashboard({
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">المدفوع نقداً/بنوك</span>
-              <div className="text-2xl font-black text-emerald-600 font-mono">
+              <div className="text-2xl font-black text-primary font-mono">
                 {purchasesData?.summary.total_paid_amount.toLocaleString("ar-EG") ?? 0} ج.م
               </div>
-              <span className="text-[11px] text-emerald-600 font-bold mt-2 block">تم سداده للموردين</span>
+              <span className="text-[11px] text-primary font-bold mt-2 block">تم سداده للموردين</span>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -707,7 +707,7 @@ export default function ReportsDashboard({
                       <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">{s.supplier_name}</td>
                       <td className="py-2.5 text-center font-mono font-bold">{s.invoices_count}</td>
                       <td className="py-2.5 text-center font-mono font-bold">{s.total_amount.toLocaleString("ar-EG")} ج.م</td>
-                      <td className="py-2.5 text-center font-mono font-bold text-emerald-600">
+                      <td className="py-2.5 text-center font-mono font-bold text-primary">
                         {s.total_paid.toLocaleString("ar-EG")} ج.م
                       </td>
                       <td className="py-2.5 text-left font-mono font-bold text-rose-600">
@@ -757,7 +757,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">تصنيف ABC للسرعة</span>
               <div className="flex items-center gap-2 mt-1">
-                <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-black rounded text-xs">
+                <span className="px-2 py-0.5 bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#86EFAC] font-black rounded text-xs">
                   A: {inventoryData?.summary.class_a_count ?? 0}
                 </span>
                 <span className="px-2 py-0.5 bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 font-black rounded text-xs">
@@ -828,7 +828,7 @@ export default function ReportsDashboard({
                         <span
                           className={`px-2 py-0.5 rounded text-[11px] font-black ${
                             item.abc_class === "A"
-                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                              ? "bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#86EFAC]"
                               : item.abc_class === "B"
                               ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
                               : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-400"
@@ -854,7 +854,7 @@ export default function ReportsDashboard({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي رصيد الخزائن والسيولة</span>
-              <div className="text-2xl font-black text-emerald-600 font-mono">
+              <div className="text-2xl font-black text-primary font-mono">
                 {treasuryData?.summary.total_safes_balance.toLocaleString("ar-EG") ?? 0} ج.م
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
@@ -867,7 +867,7 @@ export default function ReportsDashboard({
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
                 {treasuryData?.summary.total_inflows.toLocaleString("ar-EG") ?? 0} ج.م
               </div>
-              <span className="text-[11px] text-emerald-600 font-bold mt-2 block">تدفقات واردة للفترة</span>
+              <span className="text-[11px] text-primary font-bold mt-2 block">تدفقات واردة للفترة</span>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -893,7 +893,7 @@ export default function ReportsDashboard({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <h3 className="text-sm font-black text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                <Wallet className="w-4 h-4 text-emerald-500" /> أرصدة الخزن وقنوات السيولة
+                <Wallet className="w-4 h-4 text-[#16A34A]" /> أرصدة الخزن وقنوات السيولة
               </h3>
               <div className="space-y-2">
                 {treasuryData?.safes_list.map((s, idx) => (
@@ -902,7 +902,7 @@ export default function ReportsDashboard({
                       <span className="font-bold text-slate-800 dark:text-slate-200 block">{s.name_ar}</span>
                       <span className="text-[11px] text-slate-400 font-mono">{s.code} • {s.branch_name}</span>
                     </div>
-                    <span className="text-sm font-black font-mono text-emerald-600">
+                    <span className="text-sm font-black font-mono text-primary">
                       {s.current_balance.toLocaleString("ar-EG")} ج.م
                     </span>
                   </div>
@@ -979,7 +979,7 @@ export default function ReportsDashboard({
               </h3>
               <div className="space-y-3">
                 {[
-                  { label: "من 0 إلى 30 يوماً (ديون حديثة)", val: customersData?.aging_analysis.current_0_30 ?? 0, color: "text-emerald-600" },
+                  { label: "من 0 إلى 30 يوماً (ديون حديثة)", val: customersData?.aging_analysis.current_0_30 ?? 0, color: "text-primary" },
                   { label: "من 31 إلى 60 يوماً", val: customersData?.aging_analysis.aging_31_60 ?? 0, color: "text-blue-600" },
                   { label: "من 61 إلى 90 يوماً (تنبيه تحصيل)", val: customersData?.aging_analysis.aging_61_90 ?? 0, color: "text-amber-600" },
                   { label: "أكثر من 90 يوماً (ديون متعثرة)", val: customersData?.aging_analysis.over_90 ?? 0, color: "text-rose-600 font-black" },
@@ -1048,10 +1048,10 @@ export default function ReportsDashboard({
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">المدفوعات المسددة للموردين</span>
-              <div className="text-2xl font-black text-emerald-600 font-mono">
+              <div className="text-2xl font-black text-primary font-mono">
                 {suppliersData?.summary.total_payments_made.toLocaleString("ar-EG") ?? 0} ج.م
               </div>
-              <span className="text-[11px] text-emerald-600 font-bold mt-2 block">سندات صرف دفعات</span>
+              <span className="text-[11px] text-primary font-bold mt-2 block">سندات صرف دفعات</span>
             </div>
           </div>
 
@@ -1109,7 +1109,7 @@ export default function ReportsDashboard({
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">حضور وانضباط الفترة</span>
-              <div className="text-2xl font-black text-emerald-600 font-mono">
+              <div className="text-2xl font-black text-primary font-mono">
                 {employeesData?.attendance_stats.present_count ?? 0} حضور
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
@@ -1156,7 +1156,7 @@ export default function ReportsDashboard({
                       <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">{emp.employee_name}</td>
                       <td className="py-2.5 text-slate-500">{emp.job_title} ({emp.department})</td>
                       <td className="py-2.5 text-center font-mono">{emp.base_salary} ج.م</td>
-                      <td className="py-2.5 text-center font-mono text-emerald-600">+{emp.total_allowances} ج.م</td>
+                      <td className="py-2.5 text-center font-mono text-primary">+{emp.total_allowances} ج.م</td>
                       <td className="py-2.5 text-center font-mono text-rose-500">-{emp.total_deductions} ج.م</td>
                       <td className="py-2.5 text-left font-mono font-bold text-primary">{emp.net_salary} ج.م</td>
                     </tr>
@@ -1186,10 +1186,10 @@ export default function ReportsDashboard({
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">تحصيلات الدفع عند الاستلام (COD)</span>
-              <div className="text-2xl font-black text-emerald-600 font-mono">
+              <div className="text-2xl font-black text-primary font-mono">
                 {couriersData?.summary.total_cod_collected.toLocaleString("ar-EG") ?? 0} ج.م
               </div>
-              <span className="text-[11px] text-emerald-600 font-bold mt-2 block">مبالغ مسلّمة نقدياً للمناديب</span>
+              <span className="text-[11px] text-primary font-bold mt-2 block">مبالغ مسلّمة نقدياً للمناديب</span>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -1231,10 +1231,10 @@ export default function ReportsDashboard({
                     <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
                       <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">{c.name}</td>
                       <td className="py-2.5 text-center font-mono font-bold">{c.orders_assigned}</td>
-                      <td className="py-2.5 text-center font-mono font-bold text-emerald-600">{c.orders_delivered}</td>
+                      <td className="py-2.5 text-center font-mono font-bold text-primary">{c.orders_delivered}</td>
                       <td className="py-2.5 text-center font-mono font-bold text-rose-500">{c.orders_returned}</td>
                       <td className="py-2.5 text-center font-mono font-bold">{c.success_rate}%</td>
-                      <td className="py-2.5 text-center font-mono font-bold text-emerald-600">
+                      <td className="py-2.5 text-center font-mono font-bold text-primary">
                         {c.total_cash_collected.toLocaleString("ar-EG")} ج.م
                       </td>
                       <td className="py-2.5 text-left font-mono font-bold text-rose-600">
@@ -1312,7 +1312,7 @@ export default function ReportsDashboard({
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <h3 className="text-sm font-black text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                <Award className="w-4 h-4 text-emerald-500" /> أكثر كوبونات الخصم تأثيراً
+                <Award className="w-4 h-4 text-[#16A34A]" /> أكثر كوبونات الخصم تأثيراً
               </h3>
               <div className="space-y-2">
                 {promotionsData?.top_coupons.map((c, idx) => (
@@ -1320,7 +1320,7 @@ export default function ReportsDashboard({
                     <span className="font-bold text-slate-800 dark:text-slate-200 font-mono">{c.code}</span>
                     <div className="flex items-center gap-3 font-mono">
                       <span className="text-slate-400">{c.usage_count} استخدام</span>
-                      <span className="font-bold text-emerald-600">{c.total_savings.toLocaleString("ar-EG")} ج.م</span>
+                      <span className="font-bold text-primary">{c.total_savings.toLocaleString("ar-EG")} ج.م</span>
                     </div>
                   </div>
                 ))}

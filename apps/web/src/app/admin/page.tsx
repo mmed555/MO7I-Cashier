@@ -37,8 +37,8 @@ export default function SupermarketDashboardPage() {
       isPositive: true,
       subtext: "مقارنة بالأمس (12,560 ج.م)",
       icon: DollarSign,
-      color: "bg-emerald-500",
-      lightColor: "bg-emerald-50 text-emerald-700 border-emerald-200"
+      color: "bg-[#22C55E]",
+      lightColor: "bg-[#ECFDF5] text-[#0A3A2C] border-[#BBF7D0]"
     },
     {
       title: "عدد الفواتير الصادرة",
@@ -136,14 +136,14 @@ export default function SupermarketDashboardPage() {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <Link
           href="/admin/pos"
-          className="flex items-center gap-3 p-3.5 bg-gradient-to-r from-emerald-600 to-emerald-500 text-white rounded-2xl shadow-sm hover:shadow-md transition-all hover:-translate-y-0.5"
+          className="flex items-center gap-3 p-3.5 bg-gradient-to-r from-[#0F4C3A] to-[#22C55E] text-white rounded-2xl shadow-sm hover:shadow-md transition-all hover:-translate-y-0.5"
         >
           <div className="p-2 bg-white/20 rounded-xl">
             <ShoppingCart className="w-5 h-5" />
           </div>
           <div className="text-right">
             <p className="text-xs font-bold">فتح الكاشير</p>
-            <p className="text-[10px] text-emerald-100">فاتورة سريعة</p>
+            <p className="text-[10px] text-[#DCFCE7]">فاتورة سريعة</p>
           </div>
         </Link>
 
@@ -233,7 +233,7 @@ export default function SupermarketDashboardPage() {
                 <span
                   className={`text-xs font-bold px-2 py-0.5 rounded-md flex items-center gap-0.5 ${
                     stat.isPositive
-                      ? "bg-emerald-50 text-emerald-700"
+                      ? "bg-[#ECFDF5] text-[#0A3A2C]"
                       : "bg-amber-50 text-amber-700"
                   }`}
                 >
@@ -351,7 +351,7 @@ export default function SupermarketDashboardPage() {
                   <span className="font-bold text-foreground">9,640 ج.م (65%)</span>
                 </div>
                 <div className="w-full bg-gray-100 rounded-full h-2">
-                  <div className="bg-emerald-500 h-2 rounded-full" style={{ width: "65%" }}></div>
+                  <div className="bg-[#22C55E] h-2 rounded-full" style={{ width: "65%" }}></div>
                 </div>
               </div>
 

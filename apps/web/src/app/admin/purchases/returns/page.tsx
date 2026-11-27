@@ -255,7 +255,7 @@ export default function PurchaseReturnsPage() {
                           تخفيض مديونية المورد
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#22C55E]/10 text-primary border border-[#22C55E]/20">
                           <Wallet className="w-3.5 h-3.5" />
                           إيداع نقدي بالخزينة
                         </span>

@@ -209,12 +209,12 @@ export default function EmployeesDirectoryPage() {
     <div className="space-y-6" dir="rtl">
       {/* Feedback Banner */}
       {feedbackMsg && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold flex items-center justify-between animate-in fade-in duration-200">
+        <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-sm font-bold flex items-center justify-between animate-in fade-in duration-200">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <CheckCircle2 className="w-5 h-5 text-primary" />
             <span>{feedbackMsg}</span>
           </div>
-          <button onClick={() => setFeedbackMsg("")} className="text-emerald-700 hover:text-emerald-900">
+          <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C] hover:text-[#052E1C]">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -223,7 +223,7 @@ export default function EmployeesDirectoryPage() {
       {/* Top HR Navigation Pill Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
         <div className="flex items-center gap-2">
-          <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600">
+          <div className="p-2.5 rounded-xl bg-[#22C55E]/10 text-primary">
             <Users className="w-6 h-6" />
           </div>
           <div>
@@ -235,7 +235,7 @@ export default function EmployeesDirectoryPage() {
         <div className="flex items-center gap-2">
           <Link
             href="/admin/employees"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white shadow-xs"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-primary text-white shadow-xs"
           >
             <Users className="w-4 h-4" />
             <span>دليل الموظفين</span>
@@ -280,7 +280,7 @@ export default function EmployeesDirectoryPage() {
           <div>
             <p className="text-xs font-bold text-slate-500">إجمالي الموظفين</p>
             <h3 className="text-2xl font-black text-slate-800 mt-1">{totalEmployees}</h3>
-            <span className="text-[11px] text-emerald-600 font-bold mt-1 inline-block">
+            <span className="text-[11px] text-primary font-bold mt-1 inline-block">
               {activeEmployees} على رأس العمل
             </span>
           </div>
@@ -297,7 +297,7 @@ export default function EmployeesDirectoryPage() {
             </h3>
             <span className="text-[11px] text-slate-500 font-medium mt-1 inline-block">شهرياً قبل البدلات والاستقطاعات</span>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
             <DollarSign className="w-6 h-6" />
           </div>
         </div>
@@ -314,14 +314,14 @@ export default function EmployeesDirectoryPage() {
               placeholder="بحث بالاسم، الكود، الهاتف، أو الرقم القومي..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+              className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
             />
           </div>
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
           >
             <option value="all">كل الحالات</option>
             <option value="active">على رأس العمل (نشط)</option>
@@ -333,7 +333,7 @@ export default function EmployeesDirectoryPage() {
             <select
               value={departmentFilter}
               onChange={(e) => setDepartmentFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+              className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
             >
               <option value="all">كل الأقسام</option>
               {departments.map((dept, i) => (
@@ -353,7 +353,7 @@ export default function EmployeesDirectoryPage() {
 
         <button
           onClick={handleOpenAddModal}
-          className="w-full md:w-auto flex items-center justify-center gap-2 bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 hover:bg-emerald-700 transition-colors"
+          className="w-full md:w-auto flex items-center justify-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-colors"
         >
           <Plus className="w-4 h-4" />
           <span>إضافة موظف جديد</span>
@@ -421,14 +421,14 @@ export default function EmployeesDirectoryPage() {
                     </td>
                     <td className="py-3.5 px-4 font-mono text-slate-600">{emp.phone || "—"}</td>
                     <td className="py-3.5 px-4 font-mono text-slate-600">{emp.national_id || "—"}</td>
-                    <td className="py-3.5 px-4 font-mono font-bold text-emerald-700">
+                    <td className="py-3.5 px-4 font-mono font-bold text-[#0A3A2C]">
                       {Number(emp.base_salary).toLocaleString("ar-EG")} ج.م
                     </td>
                     <td className="py-3.5 px-4">
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                           emp.status === "active"
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                             : emp.status === "vacation"
                             ? "bg-amber-50 text-amber-700 border border-amber-200"
                             : "bg-rose-50 text-rose-700 border border-rose-200"
@@ -445,7 +445,7 @@ export default function EmployeesDirectoryPage() {
                       <div className="flex items-center justify-center gap-1.5">
                         <Link
                           href={`/admin/employees/${emp.id}`}
-                          className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-emerald-700 transition-colors"
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-[#0A3A2C] transition-colors"
                           title="كشف حساب وسجل الموظف"
                         >
                           <FileText className="w-4 h-4" />
@@ -509,7 +509,7 @@ export default function EmployeesDirectoryPage() {
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     placeholder="مثال: محمد أحمد محمود علي"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
 
@@ -522,7 +522,7 @@ export default function EmployeesDirectoryPage() {
                     value={formData.code}
                     onChange={(e) => setFormData({ ...formData, code: e.target.value })}
                     placeholder="EMP-0001"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
 
@@ -533,7 +533,7 @@ export default function EmployeesDirectoryPage() {
                     value={formData.department}
                     onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                     placeholder="مثال: المبيعات، المخازن، الحسابات"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
 
@@ -544,7 +544,7 @@ export default function EmployeesDirectoryPage() {
                     value={formData.job_title}
                     onChange={(e) => setFormData({ ...formData, job_title: e.target.value })}
                     placeholder="مثال: كاشير أول، أمين مخزن"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
 
@@ -558,7 +558,7 @@ export default function EmployeesDirectoryPage() {
                     required
                     value={formData.base_salary}
                     onChange={(e) => setFormData({ ...formData, base_salary: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
 
@@ -572,7 +572,7 @@ export default function EmployeesDirectoryPage() {
                     value={formData.national_id}
                     onChange={(e) => setFormData({ ...formData, national_id: e.target.value })}
                     placeholder="29801011234567"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
 
@@ -583,7 +583,7 @@ export default function EmployeesDirectoryPage() {
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="01012345678"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
 
@@ -593,7 +593,7 @@ export default function EmployeesDirectoryPage() {
                     type="date"
                     value={formData.hire_date}
                     onChange={(e) => setFormData({ ...formData, hire_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
 
@@ -621,7 +621,7 @@ export default function EmployeesDirectoryPage() {
                   <select
                     value={formData.status}
                     onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   >
                     <option value="active">على رأس العمل (نشط)</option>
                     <option value="vacation">في إجازة</option>
@@ -637,7 +637,7 @@ export default function EmployeesDirectoryPage() {
                   value={formData.address}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                   placeholder="العنوان وملاحظات إضافية..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-primary/20 focus:border-primary"
                 />
               </div>
 
@@ -652,7 +652,7 @@ export default function EmployeesDirectoryPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors disabled:opacity-60"
+                  className="px-5 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-[#0A3A2C] transition-colors disabled:opacity-60"
                 >
                   {isSubmitting ? "جاري الحفظ..." : editingEmployee ? "تحديث الموظف" : "حفظ الموظف"}
                 </button>

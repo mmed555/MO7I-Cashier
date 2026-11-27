@@ -195,7 +195,7 @@ export default function SuppliersDirectoryPage() {
         <div className="flex items-center gap-2">
           <Link
             href="/admin/suppliers/payments"
-            className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
+            className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all"
           >
             <Wallet className="w-4 h-4" />
             <span>صرف دفعة نقدية</span>
@@ -233,15 +233,15 @@ export default function SuppliersDirectoryPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <span className="text-xs font-bold text-text-muted block mb-1">دفعات مقدمة ومستحقات (ليا كام)</span>
-            <div className="text-2xl font-black text-emerald-600">
+            <div className="text-2xl font-black text-primary">
               {totalReceivables.toLocaleString("ar-EG")} <span className="text-xs font-normal">ج.م</span>
             </div>
-            <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1 mt-1">
+            <span className="text-[11px] text-primary font-bold flex items-center gap-1 mt-1">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>أرصدة مدينة لصالح المنشأة</span>
             </span>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#22C55E]/10 text-primary flex items-center justify-center">
             <Wallet className="w-6 h-6" />
           </div>
         </div>
@@ -269,7 +269,7 @@ export default function SuppliersDirectoryPage() {
             <div className="text-2xl font-black text-foreground">
               {activeCount} <span className="text-xs font-normal">مورد</span>
             </div>
-            <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1 mt-1">
+            <span className="text-[11px] text-primary font-bold flex items-center gap-1 mt-1">
               <UserCheck className="w-3.5 h-3.5" />
               <span>مسجلون بالدليل التجاري</span>
             </span>
@@ -314,7 +314,7 @@ export default function SuppliersDirectoryPage() {
             <button
               onClick={() => setBalanceFilter("debit")}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                balanceFilter === "debit" ? "bg-white text-emerald-600 shadow-sm" : "text-text-muted hover:text-foreground"
+                balanceFilter === "debit" ? "bg-white text-primary shadow-sm" : "text-text-muted hover:text-foreground"
               }`}
             >
               ليا فلوس (مدين)
@@ -398,10 +398,10 @@ export default function SuppliersDirectoryPage() {
                         </div>
                       ) : supplier.current_balance < 0 ? (
                         <div>
-                          <span className="font-black text-sm text-emerald-600 block">
+                          <span className="font-black text-sm text-primary block">
                             {Math.abs(supplier.current_balance).toLocaleString("ar-EG")} ج.م
                           </span>
-                          <span className="text-[10px] text-emerald-600 font-bold">ليا عنده (دفعة مقدمة)</span>
+                          <span className="text-[10px] text-primary font-bold">ليا عنده (دفعة مقدمة)</span>
                         </div>
                       ) : (
                         <div>
@@ -411,7 +411,7 @@ export default function SuppliersDirectoryPage() {
                       )}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#22C55E]/10 text-primary border border-[#22C55E]/20">
                         نشط
                       </span>
                     </td>
@@ -427,7 +427,7 @@ export default function SuppliersDirectoryPage() {
                         </Link>
                         <Link
                           href={`/admin/suppliers/payments?supplier_id=${supplier.id}`}
-                          className="inline-flex items-center gap-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 px-2 py-1.5 rounded-lg text-xs font-bold transition-all"
+                          className="inline-flex items-center gap-1 bg-[#22C55E]/10 hover:bg-[#22C55E]/20 text-primary px-2 py-1.5 rounded-lg text-xs font-bold transition-all"
                           title="صرف دفعة نقدية فورية"
                         >
                           <Wallet className="w-3.5 h-3.5" />

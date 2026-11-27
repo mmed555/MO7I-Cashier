@@ -33,7 +33,7 @@ const INITIAL_WAREHOUSES: WarehouseType[] = [
     status: "active",
     total_stock: 1420,
     inventory_count: 85,
-    keeper: { id: 101, name: "م. إبراهيم كمال", email: "ibrahim@mo7i.com" },
+    keeper: { id: 101, name: "م. إبراهيم كمال", email: "ibrahim@muqtarin.example" },
     notes: "المستودع الرئيسي المغذي لجميع نقاط البيع بالقاهرة الجديدة",
   },
   {
@@ -45,7 +45,7 @@ const INITIAL_WAREHOUSES: WarehouseType[] = [
     status: "active",
     total_stock: 580,
     inventory_count: 24,
-    keeper: { id: 102, name: "أحمد عبد الله", email: "abdullah@mo7i.com" },
+    keeper: { id: 102, name: "أحمد عبد الله", email: "abdullah@muqtarin.example" },
     notes: "مخصص للمنتجات الغذائية المبردة والمجمدة وسلسلة التبريد",
   },
   {
@@ -57,7 +57,7 @@ const INITIAL_WAREHOUSES: WarehouseType[] = [
     status: "active",
     total_stock: 2150,
     inventory_count: 140,
-    keeper: { id: 103, name: "سامح الدسوقي", email: "sameh@mo7i.com" },
+    keeper: { id: 103, name: "سامح الدسوقي", email: "sameh@muqtarin.example" },
     notes: "استقبال البضائع وشحنات الموردين والفرز وإعادة التوزيع",
   },
   {
@@ -69,7 +69,7 @@ const INITIAL_WAREHOUSES: WarehouseType[] = [
     status: "suspended",
     total_stock: 0,
     inventory_count: 0,
-    keeper: { id: 104, name: "محمد فؤاد", email: "fouad@mo7i.com" },
+    keeper: { id: 104, name: "محمد فؤاد", email: "fouad@muqtarin.example" },
     notes: "موقوف مؤقتاً لأعمال الصيانة والتجديد السنوية",
   },
 ];
@@ -116,7 +116,7 @@ export default function WarehousesPage() {
       total_stock: 0,
       inventory_count: 0,
       keeper: formData.keeper_name
-        ? { id: Date.now() + 1, name: formData.keeper_name, email: "staff@mo7i.com" }
+        ? { id: Date.now() + 1, name: formData.keeper_name, email: "staff@muqtarin.example" }
         : null,
       notes: formData.notes,
     };
@@ -206,7 +206,7 @@ export default function WarehousesPage() {
           <div>
             <p className="text-xs text-text-muted font-medium">إجمالي المستودعات</p>
             <p className="text-2xl font-black text-foreground mt-1">{warehouses.length}</p>
-            <span className="text-[11px] text-emerald-600 font-semibold">مواقع تخزين معتمدة</span>
+            <span className="text-[11px] text-primary font-semibold">مواقع تخزين معتمدة</span>
           </div>
           <div className="p-3 bg-primary/10 text-primary rounded-xl">
             <Warehouse className="w-6 h-6" />
@@ -216,12 +216,12 @@ export default function WarehousesPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-text-muted font-medium">المستودعات النشطة</p>
-            <p className="text-2xl font-black text-emerald-600 mt-1">
+            <p className="text-2xl font-black text-primary mt-1">
               {warehouses.filter((w) => w.status === "active").length}
             </p>
             <span className="text-[11px] text-text-muted">متاحة للصرف والاستلام</span>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
             <CheckCircle2 className="w-6 h-6" />
           </div>
         </div>
@@ -316,7 +316,7 @@ export default function WarehousesPage() {
                 <span
                   className={`text-[10px] font-black px-2.5 py-1 rounded-full ${
                     wh.status === "active"
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                       : wh.status === "suspended"
                       ? "bg-amber-50 text-amber-700 border border-amber-200"
                       : "bg-gray-100 text-gray-700 border border-gray-200"
@@ -380,7 +380,7 @@ export default function WarehousesPage() {
                 ) : (
                   <button
                     onClick={() => handleStatusToggle(wh, "active")}
-                    className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg transition-all"
+                    className="text-[11px] font-semibold text-[#0A3A2C] bg-[#ECFDF5] hover:bg-[#DCFCE7] px-2.5 py-1.5 rounded-lg transition-all"
                   >
                     تفعيل
                   </button>
@@ -554,7 +554,7 @@ export default function WarehousesPage() {
                       <td className="py-2.5 px-3 font-mono text-text-muted">{item.barcode}</td>
                       <td className="py-2.5 px-3 font-black text-foreground">{item.qty} وحدة</td>
                       <td className="py-2.5 px-3 text-amber-600 font-bold">{item.reserved} وحدة</td>
-                      <td className="py-2.5 px-3 text-emerald-600 font-black">{item.qty - item.reserved} وحدة</td>
+                      <td className="py-2.5 px-3 text-primary font-black">{item.qty - item.reserved} وحدة</td>
                     </tr>
                   ))}
                 </tbody>

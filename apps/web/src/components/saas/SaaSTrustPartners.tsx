@@ -31,7 +31,7 @@ export default function SaaSTrustPartners() {
         {/* Heading */}
         <MotionReveal>
           <div className="text-center max-w-2xl mx-auto space-y-3 mb-12">
-            <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+            <span className="inline-block text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1 rounded-full">
               3 خطوات فقط
             </span>
             <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950">
@@ -55,20 +55,20 @@ export default function SaaSTrustPartners() {
               whileInView={{ scaleX: 1 }}
               viewport={{ once: true, amount: 0.3 }}
               transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }}
-              className="h-full w-full bg-gradient-to-l from-emerald-500 via-teal-400 to-emerald-500 origin-right"
+              className="h-full w-full bg-gradient-to-l from-[#166534] via-[#2DD4BF] to-[#22C55E] origin-right"
             />
           </div>
 
           <StaggerContainer className="relative z-10 grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* Step 1 */}
             <StaggerItem>
-              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-emerald-300/80 p-6 shadow-xs hover:shadow-xl transition-all">
+              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-[#86EFAC]/80 p-6 shadow-xs hover:shadow-xl transition-all">
                 <div className="bg-[#F7F9F8] rounded-2xl border border-slate-200/70 p-4 mb-6 space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-500">الخطوة 1</span>
                     <motion.span
                       whileHover={{ scale: 1.15, rotate: 6 }}
-                      className="w-7 h-7 rounded-full bg-emerald-600 text-white font-black flex items-center justify-center text-xs shadow-[0_0_14px_rgba(5,150,105,0.45)]"
+                      className="w-7 h-7 rounded-full bg-primary text-white font-black flex items-center justify-center text-xs shadow-[0_0_14px_rgba(5,150,105,0.45)]"
                     >
                       1
                     </motion.span>
@@ -78,9 +78,9 @@ export default function SaaSTrustPartners() {
                     dir="ltr"
                   >
                     <span>yourstore.casher.app</span>
-                    <span className="w-1.5 h-4 bg-emerald-500 animate-pulse rounded-xs" />
+                    <span className="w-1.5 h-4 bg-[#22C55E] animate-pulse rounded-xs" />
                   </div>
-                  <div className="relative overflow-hidden w-full rounded-xl bg-emerald-600 text-white text-center py-2 text-xs font-bold">
+                  <div className="relative overflow-hidden w-full rounded-xl bg-primary text-white text-center py-2 text-xs font-bold">
                     <span className="relative z-10">تفعيل الحساب الفوري</span>
                     <span
                       aria-hidden="true"
@@ -100,13 +100,13 @@ export default function SaaSTrustPartners() {
 
             {/* Step 2 */}
             <StaggerItem>
-              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-emerald-300/80 p-6 shadow-xs hover:shadow-xl transition-all">
+              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-[#86EFAC]/80 p-6 shadow-xs hover:shadow-xl transition-all">
                 <div className="bg-[#F7F9F8] rounded-2xl border border-slate-200/70 p-4 mb-6 space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-500">الخطوة 2</span>
                     <motion.span
                       whileHover={{ scale: 1.15, rotate: 6 }}
-                      className="w-7 h-7 rounded-full bg-emerald-600 text-white font-black flex items-center justify-center text-xs shadow-[0_0_14px_rgba(5,150,105,0.45)]"
+                      className="w-7 h-7 rounded-full bg-primary text-white font-black flex items-center justify-center text-xs shadow-[0_0_14px_rgba(5,150,105,0.45)]"
                     >
                       2
                     </motion.span>
@@ -114,9 +114,9 @@ export default function SaaSTrustPartners() {
                   <div className="grid grid-cols-3 gap-2">
                     <motion.div
                       whileHover={{ y: -2 }}
-                      className="bg-white border border-emerald-300 rounded-xl p-2 text-center shadow-2xs"
+                      className="bg-white border border-[#86EFAC] rounded-xl p-2 text-center shadow-2xs"
                     >
-                      <div className="text-[11px] font-bold text-emerald-700">Excel</div>
+                      <div className="text-[11px] font-bold text-[#0A3A2C]">Excel</div>
                       <div className="text-[10px] text-slate-500">استيراد</div>
                     </motion.div>
                     <motion.div
@@ -134,8 +134,8 @@ export default function SaaSTrustPartners() {
                       <div className="text-[10px] text-slate-500">توليد</div>
                     </motion.div>
                   </div>
-                  <div className="text-[11px] text-emerald-700 font-semibold text-center bg-emerald-50 border border-emerald-200/70 rounded-lg py-1.5 flex items-center justify-center gap-1.5">
-                    <UiverseLiveDot colorClass="bg-emerald-500" />
+                  <div className="text-[11px] text-[#0A3A2C] font-semibold text-center bg-[#ECFDF5] border border-[#BBF7D0]/70 rounded-lg py-1.5 flex items-center justify-center gap-1.5">
+                    <UiverseLiveDot colorClass="bg-[#22C55E]" />
                     <span>✓ تم تجهيز 1,240 صنف والمخازن</span>
                   </div>
                 </div>
@@ -151,28 +151,28 @@ export default function SaaSTrustPartners() {
 
             {/* Step 3 */}
             <StaggerItem>
-              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-emerald-300/80 p-6 shadow-xs hover:shadow-xl transition-all">
+              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-[#86EFAC]/80 p-6 shadow-xs hover:shadow-xl transition-all">
                 <div className="bg-[#F7F9F8] rounded-2xl border border-slate-200/70 p-4 mb-6 space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-500">الخطوة 3</span>
                     <motion.span
                       whileHover={{ scale: 1.15, rotate: 6 }}
-                      className="w-7 h-7 rounded-full bg-emerald-600 text-white font-black flex items-center justify-center text-xs shadow-[0_0_14px_rgba(5,150,105,0.45)]"
+                      className="w-7 h-7 rounded-full bg-primary text-white font-black flex items-center justify-center text-xs shadow-[0_0_14px_rgba(5,150,105,0.45)]"
                     >
                       3
                     </motion.span>
                   </div>
                   <div className="bg-white rounded-xl border border-slate-200 p-2.5 flex items-center justify-between text-xs">
                     <span className="inline-flex items-center gap-1.5 font-bold text-slate-800">
-                      <Printer className="w-3.5 h-3.5 text-emerald-600" />
+                      <Printer className="w-3.5 h-3.5 text-primary" />
                       <span>طابعة 80mm</span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-emerald-600 font-bold">
-                      <UiverseLiveDot colorClass="bg-emerald-500" />
+                    <span className="inline-flex items-center gap-1.5 text-primary font-bold">
+                      <UiverseLiveDot colorClass="bg-[#22C55E]" />
                       <span>متصلة ✓</span>
                     </span>
                   </div>
-                  <div className="bg-emerald-950 text-emerald-300 rounded-xl p-2 text-center text-[11px] font-bold">
+                  <div className="bg-[#052E1C] text-[#86EFAC] rounded-xl p-2 text-center text-[11px] font-bold">
                     تمت الطباعة + فتح درج النقدية
                   </div>
                 </div>
@@ -209,20 +209,20 @@ export default function SaaSTrustPartners() {
                 key={idx}
                 whileHover={{ y: -2, scale: 1.03 }}
                 transition={{ type: "spring", stiffness: 360, damping: 22 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200/80 hover:border-emerald-300 text-xs font-bold text-slate-700 shadow-xs cursor-default"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200/80 hover:border-[#86EFAC] text-xs font-bold text-slate-700 shadow-xs cursor-default"
               >
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                <ShieldCheck className="w-3.5 h-3.5 text-primary" />
                 <span>{partner}</span>
               </motion.span>
             ))}
           </div>
           <div className="flex flex-wrap justify-center gap-5 text-[11px] text-slate-500 font-medium">
             <span className="inline-flex items-center gap-1">
-              <Lock className="w-3.5 h-3.5 text-emerald-600" />
+              <Lock className="w-3.5 h-3.5 text-primary" />
               <span>تشفير 256-bit SSL</span>
             </span>
             <span className="inline-flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
               <span>نسخ احتياطي سحابي كل ساعة</span>
             </span>
           </div>

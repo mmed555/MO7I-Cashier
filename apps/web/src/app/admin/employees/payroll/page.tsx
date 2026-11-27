@@ -206,12 +206,12 @@ export default function PayrollPage() {
     <div className="space-y-6" dir="rtl">
       {/* Feedback Banner */}
       {feedbackMsg && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-sm font-bold flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <CheckCircle2 className="w-5 h-5 text-primary" />
             <span>{feedbackMsg}</span>
           </div>
-          <button onClick={() => setFeedbackMsg("")} className="text-emerald-700 hover:text-emerald-900">
+          <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C] hover:text-[#052E1C]">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -321,7 +321,7 @@ export default function PayrollPage() {
             <h3 className="text-2xl font-black text-slate-800 mt-1">
               {totalNet.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
             </h3>
-            <span className="text-[11px] text-emerald-600 font-bold mt-1 inline-block">
+            <span className="text-[11px] text-primary font-bold mt-1 inline-block">
               بعد خصم السلف والجزاءات
             </span>
           </div>
@@ -349,7 +349,7 @@ export default function PayrollPage() {
             <h3 className="text-2xl font-black text-rose-600 mt-1">
               {totalPenalties.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
             </h3>
-            <span className="text-[11px] text-emerald-600 font-bold mt-1 inline-block">
+            <span className="text-[11px] text-primary font-bold mt-1 inline-block">
               + {totalOvertime.toLocaleString("ar-EG")} ج.م إضافي
             </span>
           </div>
@@ -368,7 +368,7 @@ export default function PayrollPage() {
               {payrolls.filter((p) => p.payment_status !== "paid").length} بانتظار الصرف
             </span>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
             <CheckCircle2 className="w-6 h-6" />
           </div>
         </div>
@@ -439,7 +439,7 @@ export default function PayrollPage() {
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-700">
                       {Number(rec.base_salary).toLocaleString("ar-EG")}
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-emerald-700">
+                    <td className="py-3.5 px-4 font-mono text-[#0A3A2C]">
                       +{(Number(rec.allowances) + Number(rec.overtime_amount)).toLocaleString("ar-EG")}
                     </td>
                     <td className="py-3.5 px-4 font-mono text-rose-600">
@@ -455,7 +455,7 @@ export default function PayrollPage() {
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                           rec.payment_status === "paid"
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                             : rec.payment_status === "approved"
                             ? "bg-blue-50 text-blue-700 border border-blue-200"
                             : "bg-slate-100 text-slate-700 border border-slate-200"
@@ -484,13 +484,13 @@ export default function PayrollPage() {
                               setPayoutTarget(rec);
                               setPayoutSafeId(safes[0]?.id ? String(safes[0].id) : "");
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700"
+                            className="px-2.5 py-1 rounded-lg bg-primary text-white text-[11px] font-bold hover:bg-[#0A3A2C]"
                           >
                             صرف من الخزينة
                           </button>
                         )}
                         {rec.payment_status === "paid" && (
-                          <span className="text-[11px] text-emerald-700 font-bold">
+                          <span className="text-[11px] text-[#0A3A2C] font-bold">
                             صرف: {rec.safe?.name_ar || rec.safe?.name || "الخزينة"}
                           </span>
                         )}
@@ -566,7 +566,7 @@ export default function PayrollPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
             <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-              <Banknote className="w-4 h-4 text-emerald-600" />
+              <Banknote className="w-4 h-4 text-primary" />
               <span>صرف راتب الموظف من الخزينة</span>
             </h3>
 
@@ -579,7 +579,7 @@ export default function PayrollPage() {
                   السلف المخصومة: -{payoutTarget.advances_deducted} ج.م (سيتم إغلاقها تلقائياً)
                 </p>
               )}
-              <div className="pt-2 border-t border-slate-200 flex items-center justify-between font-bold text-sm text-emerald-800">
+              <div className="pt-2 border-t border-slate-200 flex items-center justify-between font-bold text-sm text-[#0F4C3A]">
                 <span>الصافي المطلوب صرفه:</span>
                 <span className="font-mono text-base">{payoutTarget.net_salary} ج.م</span>
               </div>
@@ -625,7 +625,7 @@ export default function PayrollPage() {
                 <button
                   type="submit"
                   disabled={isPaying || !payoutSafeId}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-[#0A3A2C] transition-colors disabled:opacity-50"
                 >
                   {isPaying ? "جاري الصرف..." : "تأكيد صرف الراتب"}
                 </button>

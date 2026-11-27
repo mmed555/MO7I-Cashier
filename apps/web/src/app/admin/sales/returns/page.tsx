@@ -318,7 +318,7 @@ export default function SalesReturnsListPage() {
                             ملغاة
                           </span>
                         ) : (
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
                             معتمدة
                           </span>
                         )}
@@ -434,7 +434,7 @@ export default function SalesReturnsListPage() {
                         <td className="p-2.5 text-center">
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             item.condition === "good"
-                              ? "bg-emerald-50 text-emerald-700"
+                              ? "bg-[#ECFDF5] text-[#0A3A2C]"
                               : "bg-rose-50 text-rose-700"
                           }`}>
                             {item.condition === "good" ? "سليم" : "تالف"}

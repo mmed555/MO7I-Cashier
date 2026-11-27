@@ -374,7 +374,7 @@ export default function TreasuryPage() {
         <div
           className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl shadow-xl border flex items-center gap-2 text-xs font-bold transition-all ${
             feedbackMsg.type === "success"
-              ? "bg-emerald-600 text-white border-emerald-500 shadow-emerald-600/20"
+              ? "bg-primary text-white border-[#22C55E] shadow-[#0F4C3A]/20"
               : "bg-rose-600 text-white border-rose-500 shadow-rose-600/20"
           }`}
         >
@@ -404,7 +404,7 @@ export default function TreasuryPage() {
               setVoucherType("receipt");
               setVoucherModalOpen(true);
             }}
-            className="flex items-center gap-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border border-emerald-200"
+            className="flex items-center gap-1.5 bg-[#ECFDF5] text-[#0A3A2C] hover:bg-[#DCFCE7] px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border border-[#BBF7D0]"
           >
             <ArrowDownLeft className="w-4 h-4" />
             <span>سند توريد (قبض)</span>
@@ -506,10 +506,10 @@ export default function TreasuryPage() {
 
       {/* Treasury KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-        <div className="bg-white p-4 rounded-2xl border border-border shadow-xs hover:border-emerald-200 transition-all">
+        <div className="bg-white p-4 rounded-2xl border border-border shadow-xs hover:border-[#BBF7D0] transition-all">
           <div className="flex justify-between items-center mb-1.5">
             <span className="text-[11px] font-bold text-text-muted">أدراج نقاط البيع</span>
-            <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg">
+            <span className="p-1.5 bg-[#ECFDF5] text-primary rounded-lg">
               <Coins className="w-4 h-4" />
             </span>
           </div>
@@ -518,7 +518,7 @@ export default function TreasuryPage() {
           ) : (
             <p className="text-lg font-black text-foreground">{Number(summary.cash_in_drawers).toLocaleString()} ج.م</p>
           )}
-          <span className="text-[10px] text-emerald-600 font-bold">الورديات النشطة</span>
+          <span className="text-[10px] text-primary font-bold">الورديات النشطة</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs hover:border-purple-200 transition-all">
@@ -692,7 +692,7 @@ export default function TreasuryPage() {
                   <tr key={safe.id} className="hover:bg-gray-50/50 transition-colors">
                     <td className="p-3.5 font-mono font-bold text-foreground">{safe.code}</td>
                     <td className="p-3.5 font-bold text-foreground flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                      <span className="w-2 h-2 rounded-full bg-[#22C55E]"></span>
                       {safe.name_ar}
                     </td>
                     <td className="p-3.5">
@@ -712,7 +712,7 @@ export default function TreasuryPage() {
                       {Number(safe.max_balance_limit).toLocaleString()} {safe.currency_code}
                     </td>
                     <td className="p-3.5">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
                         {safe.status === "active" ? "نشطة ومتاحة" : "موقوفة"}
                       </span>
                     </td>
@@ -745,7 +745,7 @@ export default function TreasuryPage() {
                             setVoucherType("receipt");
                             setVoucherModalOpen(true);
                           }}
-                          className="px-2 py-1 bg-emerald-50 text-emerald-700 rounded-lg hover:bg-emerald-100 font-bold text-[11px] cursor-pointer"
+                          className="px-2 py-1 bg-[#ECFDF5] text-[#0A3A2C] rounded-lg hover:bg-[#DCFCE7] font-bold text-[11px] cursor-pointer"
                         >
                           توريد
                         </button>
@@ -830,14 +830,14 @@ export default function TreasuryPage() {
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                             tx.type === "debit"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                               : "bg-red-50 text-red-700 border border-red-200"
                           }`}
                         >
                           {tx.type === "debit" ? "وارد (+)" : "منصرف (-)"} ({tx.transaction_type})
                         </span>
                       </td>
-                      <td className={`p-3.5 font-black ${tx.type === "debit" ? "text-emerald-600" : "text-red-600"}`}>
+                      <td className={`p-3.5 font-black ${tx.type === "debit" ? "text-primary" : "text-red-600"}`}>
                         {Number(tx.amount).toLocaleString()} ج.م
                       </td>
                       <td className="p-3.5 font-mono text-text-muted">{Number(tx.balance_before).toLocaleString()} ج.م</td>
@@ -1013,7 +1013,7 @@ export default function TreasuryPage() {
                           <span>{tr.from_safe?.name_ar || tr.from_safe_id}</span>
                         </div>
                       </td>
-                      <td className="p-3.5 font-bold text-emerald-700">
+                      <td className="p-3.5 font-bold text-[#0A3A2C]">
                         <div className="flex items-center gap-1">
                           <span>{tr.to_safe?.name_ar || tr.to_safe_id}</span>
                         </div>
@@ -1034,7 +1034,7 @@ export default function TreasuryPage() {
                       <td className="p-3.5 text-xs text-text-muted">
                         <div className="font-bold text-foreground">{tr.courier_name || "تحويل داخلي مباشر"}</div>
                         {tr.confirmer?.name && (
-                          <div className="text-[10px] text-emerald-700 mt-0.5">
+                          <div className="text-[10px] text-[#0A3A2C] mt-0.5">
                             أكد الاستلام: {tr.confirmer.name}
                           </div>
                         )}
@@ -1049,7 +1049,7 @@ export default function TreasuryPage() {
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
                               tr.status === "completed"
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                                 : tr.status === "pending"
                                 ? "bg-amber-50 text-amber-700 border border-amber-200"
                                 : "bg-red-50 text-red-700 border border-red-200"
@@ -1081,7 +1081,7 @@ export default function TreasuryPage() {
                               <button
                                 onClick={() => handleConfirmTransfer(tr.id)}
                                 disabled={submitting}
-                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-all shadow-xs"
+                                className="px-2.5 py-1 bg-primary hover:bg-[#0A3A2C] text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-all shadow-xs"
                                 title="تأكيد ومطابقة استلام المبلغ في الخزينة المستلمة"
                               >
                                 <Check className="w-3.5 h-3.5" />
@@ -1139,7 +1139,7 @@ export default function TreasuryPage() {
                   setVoucherType("receipt");
                   setVoucherModalOpen(true);
                 }}
-                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5 transition-all"
+                className="px-3.5 py-2 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5 transition-all"
               >
                 <ArrowDownLeft className="w-4 h-4" />
                 <span>+ سند توريد (إيداع)</span>
@@ -1268,7 +1268,7 @@ export default function TreasuryPage() {
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                               v.type === "receipt"
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                                 : "bg-red-50 text-red-700 border border-red-200"
                             }`}
                           >
@@ -1276,7 +1276,7 @@ export default function TreasuryPage() {
                           </span>
                         </td>
                         <td className="p-3.5 font-bold text-foreground">{v.safe?.name_ar}</td>
-                        <td className={`p-3.5 font-black text-sm ${v.type === "receipt" ? "text-emerald-600" : "text-red-600"}`}>
+                        <td className={`p-3.5 font-black text-sm ${v.type === "receipt" ? "text-primary" : "text-red-600"}`}>
                           {Number(v.amount).toLocaleString()} ج.م
                         </td>
                         <td className="p-3.5 font-bold">{v.person_name}</td>
@@ -1322,9 +1322,9 @@ export default function TreasuryPage() {
       {voucherModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl border border-border shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in duration-150">
-            <div className={`p-5 flex items-center justify-between border-b ${voucherType === "receipt" ? "bg-emerald-50 text-emerald-900 border-emerald-100" : "bg-red-50 text-red-900 border-red-100"}`}>
+            <div className={`p-5 flex items-center justify-between border-b ${voucherType === "receipt" ? "bg-[#ECFDF5] text-[#052E1C] border-[#DCFCE7]" : "bg-red-50 text-red-900 border-red-100"}`}>
               <div className="flex items-center gap-2">
-                {voucherType === "receipt" ? <ArrowDownLeft className="w-5 h-5 text-emerald-600" /> : <ArrowUpRight className="w-5 h-5 text-red-600" />}
+                {voucherType === "receipt" ? <ArrowDownLeft className="w-5 h-5 text-primary" /> : <ArrowUpRight className="w-5 h-5 text-red-600" />}
                 <h3 className="font-black text-sm">
                   {voucherType === "receipt" ? "إصدار سند قبض / توريد نقدية إلى الخزينة" : "إصدار سند صرف نقدية من الخزينة"}
                 </h3>
@@ -1479,7 +1479,7 @@ export default function TreasuryPage() {
                       type="submit"
                       disabled={submitting || isOverdraftViolation}
                       className={`px-5 py-2 rounded-xl text-xs font-black text-white shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                        voucherType === "receipt" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-red-600 hover:bg-red-700"
+                        voucherType === "receipt" ? "bg-primary hover:bg-[#0A3A2C]" : "bg-red-600 hover:bg-red-700"
                       }`}
                     >
                       {submitting ? "جاري الحفظ..." : isOverdraftViolation ? "الرصيد لا يكفي" : "اعتماد وترحيل السند فوراً"}
@@ -1850,7 +1850,7 @@ export default function TreasuryPage() {
                 <span
                   className={`inline-block px-5 py-1.5 rounded-lg text-sm font-black border ${
                     printVoucher.type === "receipt"
-                      ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                      ? "bg-[#ECFDF5] text-[#0F4C3A] border-[#86EFAC]"
                       : "bg-rose-50 text-rose-800 border-rose-300"
                   }`}
                 >
@@ -1896,7 +1896,7 @@ export default function TreasuryPage() {
                 </div>
                 <div>
                   <span className="text-slate-400 font-bold block text-[10px]">الحالة:</span>
-                  <span className="font-bold text-emerald-700">معتمد ومقيد بالدفاتر ✅</span>
+                  <span className="font-bold text-[#0A3A2C]">معتمد ومقيد بالدفاتر ✅</span>
                 </div>
               </div>
 

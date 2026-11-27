@@ -15,7 +15,7 @@ export default function RegisterPage() {
         <div className="mb-6 text-center">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-emerald-700 bg-white px-4 py-2 rounded-full border border-slate-200 shadow-sm transition-all hover:shadow"
+            className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-[#0A3A2C] bg-white px-4 py-2 rounded-full border border-slate-200 shadow-sm transition-all hover:shadow"
           >
             <ArrowRight className="w-4 h-4" />
             <span>العودة للصفحة الرئيسية</span>
@@ -39,7 +39,7 @@ export default function RegisterPage() {
                 onClick={() => setRegisterMethod("phone")}
                 className={`flex-1 py-2 text-sm font-bold rounded-lg transition-colors cursor-pointer ${
                   registerMethod === "phone"
-                    ? "bg-white text-emerald-700 shadow-sm"
+                    ? "bg-white text-[#0A3A2C] shadow-sm"
                     : "text-gray-500 hover:text-gray-700"
                 }`}
               >
@@ -50,7 +50,7 @@ export default function RegisterPage() {
                 onClick={() => setRegisterMethod("email")}
                 className={`flex-1 py-2 text-sm font-bold rounded-lg transition-colors cursor-pointer ${
                   registerMethod === "email"
-                    ? "bg-white text-emerald-700 shadow-sm"
+                    ? "bg-white text-[#0A3A2C] shadow-sm"
                     : "text-gray-500 hover:text-gray-700"
                 }`}
               >
@@ -68,7 +68,7 @@ export default function RegisterPage() {
                   name="name"
                   type="text"
                   required
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-colors"
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
                   placeholder="أحمد محمد"
                 />
               </div>
@@ -87,7 +87,7 @@ export default function RegisterPage() {
                       name="phone"
                       type="tel"
                       required
-                      className="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-r-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-colors"
+                      className="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-r-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
                       placeholder="5xxxxxxxx"
                     />
                   </div>
@@ -102,7 +102,7 @@ export default function RegisterPage() {
                     name="email"
                     type="email"
                     required
-                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-colors"
+                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
                     placeholder="name@example.com"
                   />
                 </div>
@@ -117,7 +117,7 @@ export default function RegisterPage() {
                   name="password"
                   type="password"
                   required
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-colors"
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
                   placeholder="••••••••"
                 />
               </div>
@@ -127,15 +127,15 @@ export default function RegisterPage() {
                   id="terms"
                   type="checkbox"
                   required
-                  className="w-4 h-4 text-emerald-600 border-gray-300 rounded focus:ring-emerald-500"
+                  className="w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary"
                 />
                 <label htmlFor="terms" className="text-xs text-gray-500">
                   أوافق على{" "}
-                  <Link href="/terms" className="text-emerald-700 font-bold hover:underline">
+                  <Link href="/terms" className="text-[#0A3A2C] font-bold hover:underline">
                     شروط الاستخدام
                   </Link>{" "}
                   و{" "}
-                  <Link href="/privacy" className="text-emerald-700 font-bold hover:underline">
+                  <Link href="/privacy" className="text-[#0A3A2C] font-bold hover:underline">
                     سياسة الخصوصية
                   </Link>
                 </label>
@@ -143,7 +143,7 @@ export default function RegisterPage() {
 
               <button
                 type="submit"
-                className="w-full py-3.5 px-4 rounded-xl shadow-md text-base font-bold text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none transition-all duration-200 cursor-pointer"
+                className="w-full py-3.5 px-4 rounded-xl shadow-md text-base font-bold text-white bg-primary hover:bg-[#0A3A2C] focus:outline-none transition-all duration-200 cursor-pointer"
               >
                 إنشاء الحساب
               </button>
@@ -153,7 +153,7 @@ export default function RegisterPage() {
           <div className="bg-gray-50 px-8 py-5 text-center border-t border-gray-100">
             <p className="text-sm text-gray-600">
               لديك حساب بالفعل؟{" "}
-              <Link href="/login" className="font-bold text-emerald-700 hover:underline">
+              <Link href="/login" className="font-bold text-[#0A3A2C] hover:underline">
                 تسجيل الدخول
               </Link>
             </p>

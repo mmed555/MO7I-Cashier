@@ -177,7 +177,7 @@ export default function SupplierPaymentsPage() {
             <span className="text-xs font-bold text-foreground">سندات صرف دفعات الموردين</span>
           </div>
           <h1 className="text-xl font-black text-foreground flex items-center gap-2">
-            <Wallet className="w-5 h-5 text-emerald-600" />
+            <Wallet className="w-5 h-5 text-primary" />
             <span>سندات صرف نقدية ومدفوعات الموردين</span>
           </h1>
           <p className="text-xs text-text-muted mt-1">
@@ -187,7 +187,7 @@ export default function SupplierPaymentsPage() {
 
         <button
           onClick={() => setIsDisburseModalOpen(true)}
-          className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
+          className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all"
         >
           <Plus className="w-4 h-4" />
           <span>صرف دفعة نقدية جديدة لمورد</span>
@@ -199,12 +199,12 @@ export default function SupplierPaymentsPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <span className="text-xs font-bold text-text-muted block mb-1">إجمالي المدفوعات المنصرفة</span>
-            <div className="text-2xl font-black text-emerald-600">
+            <div className="text-2xl font-black text-primary">
               {totalDisbursed.toLocaleString("ar-EG")} <span className="text-xs font-normal">ج.م</span>
             </div>
             <span className="text-[11px] text-text-muted block mt-1">عبر كافة الخزائن والحسابات</span>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#22C55E]/10 text-primary flex items-center justify-center">
             <DollarSign className="w-6 h-6" />
           </div>
         </div>
@@ -215,7 +215,7 @@ export default function SupplierPaymentsPage() {
             <div className="text-2xl font-black text-foreground">
               {payments.length} <span className="text-xs font-normal">سند</span>
             </div>
-            <span className="text-[11px] text-emerald-600 font-bold block mt-1">موثقة ومرحلة بالدفاتر</span>
+            <span className="text-[11px] text-primary font-bold block mt-1">موثقة ومرحلة بالدفاتر</span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
             <FileCheck2 className="w-6 h-6" />
@@ -293,13 +293,13 @@ export default function SupplierPaymentsPage() {
                         {pay.supplier?.name}
                       </Link>
                     </td>
-                    <td className="py-3.5 px-4 text-emerald-600 font-bold">{pay.safe?.name}</td>
+                    <td className="py-3.5 px-4 text-primary font-bold">{pay.safe?.name}</td>
                     <td className="py-3.5 px-4 font-black text-sm text-foreground">
                       {pay.amount.toLocaleString("ar-EG")} ج.م
                     </td>
                     <td className="py-3.5 px-4">
                       {pay.payment_method === "cash" && (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/10 text-emerald-600">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#22C55E]/10 text-primary">
                           نقداً
                         </span>
                       )}
@@ -347,7 +347,7 @@ export default function SupplierPaymentsPage() {
           <div className="bg-white w-full max-w-lg rounded-2xl border border-border shadow-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="p-5 border-b border-border flex items-center justify-between bg-accent/30">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
+                <div className="w-10 h-10 rounded-xl bg-[#22C55E]/10 text-primary flex items-center justify-center font-bold">
                   <Wallet className="w-5 h-5" />
                 </div>
                 <div>
@@ -423,7 +423,7 @@ export default function SupplierPaymentsPage() {
                   required
                   value={formAmount}
                   onChange={(e) => setFormAmount(e.target.value)}
-                  className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-base font-black text-emerald-600 focus:outline-none focus:border-primary"
+                  className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-base font-black text-primary focus:outline-none focus:border-primary"
                 />
               </div>
 
@@ -459,7 +459,7 @@ export default function SupplierPaymentsPage() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-emerald-600 text-white px-5 py-2 rounded-xl font-bold hover:bg-emerald-700"
+                  className="bg-primary text-white px-5 py-2 rounded-xl font-bold hover:bg-[#0A3A2C]"
                 >
                   تأكيد وصرف السند
                 </button>
@@ -502,7 +502,7 @@ export default function SupplierPaymentsPage() {
                 </div>
                 <div className="flex justify-between border-b border-border/50 pb-2">
                   <span className="text-text-muted">مبلغ وقدره /</span>
-                  <span className="font-black text-base text-emerald-600">
+                  <span className="font-black text-base text-primary">
                     {receiptPayment.amount.toLocaleString("ar-EG")} ج.م
                   </span>
                 </div>
@@ -559,7 +559,7 @@ export default function SupplierPaymentsPage() {
             <div className="p-4 border-t border-border bg-accent/20 flex justify-end gap-2">
               <button
                 onClick={() => window.print()}
-                className="flex items-center gap-1.5 bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-emerald-700 transition-all"
+                className="flex items-center gap-1.5 bg-primary text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-[#0A3A2C] transition-all"
               >
                 <Printer className="w-4 h-4" />
                 <span>طباعة السند</span>

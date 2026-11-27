@@ -328,7 +328,7 @@ export default function ProductMovementDetailPage() {
               <span>•</span>
               <span>العلامة: <strong className="text-slate-700">{product.brand}</strong></span>
               <span>•</span>
-              <span className="text-emerald-700 font-semibold">آخر حركة: {product.lastMovement}</span>
+              <span className="text-[#0A3A2C] font-semibold">آخر حركة: {product.lastMovement}</span>
             </p>
           </div>
         </div>
@@ -355,7 +355,7 @@ export default function ProductMovementDetailPage() {
           <span className="text-2xl font-black text-slate-900 mt-1 block">
             {product.currentStock} <span className="text-xs font-semibold text-slate-500">{product.unit}</span>
           </span>
-          <span className="text-[10px] text-emerald-600 font-bold block mt-1">مطابق للجرد</span>
+          <span className="text-[10px] text-primary font-bold block mt-1">مطابق للجرد</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs text-right">
@@ -379,12 +379,12 @@ export default function ProductMovementDetailPage() {
           <span className="text-xl font-black text-slate-900 mt-1 block">
             {product.lastCostPrice} / {product.lastRetailPrice} <span className="text-[11px] font-normal">ج.م</span>
           </span>
-          <span className="text-[10px] text-emerald-600 font-bold block mt-1">هامش ربح +23.2%</span>
+          <span className="text-[10px] text-primary font-bold block mt-1">هامش ربح +23.2%</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs text-right col-span-2 sm:col-span-1">
           <span className="text-[11px] font-bold text-slate-500 block">صافي أرباح الصنف</span>
-          <span className="text-xl font-black text-emerald-700 mt-1 block">
+          <span className="text-xl font-black text-[#0A3A2C] mt-1 block">
             +{product.totalNetProfit.toLocaleString()} <span className="text-[11px] font-normal">ج.م</span>
           </span>
           <span className="text-[10px] text-slate-500 block mt-1">إجمالي {product.totalSalesQty} مبيعات</span>
@@ -558,8 +558,8 @@ export default function ProductMovementDetailPage() {
                       </td>
                       <td className="py-3.5 px-4">
                         {mov.type === "sale" && (
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1 w-fit">
-                            <ShoppingCart className="w-3 h-3 text-emerald-600" /> {mov.typeName}
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0F4C3A] border border-[#BBF7D0] flex items-center gap-1 w-fit">
+                            <ShoppingCart className="w-3 h-3 text-primary" /> {mov.typeName}
                           </span>
                         )}
                         {mov.type === "purchase" && (
@@ -595,7 +595,7 @@ export default function ProductMovementDetailPage() {
                         {mov.docNo}
                       </td>
                       <td className="py-3.5 px-4 text-slate-900 font-semibold">{mov.partyName}</td>
-                      <td className={`py-3.5 px-4 font-black text-sm ${mov.qtyChange > 0 ? "text-emerald-600" : mov.qtyChange < 0 ? "text-danger" : "text-slate-700"}`}>
+                      <td className={`py-3.5 px-4 font-black text-sm ${mov.qtyChange > 0 ? "text-primary" : mov.qtyChange < 0 ? "text-danger" : "text-slate-700"}`}>
                         {mov.qtyChange > 0 ? `+${mov.qtyChange}` : mov.qtyChange} {mov.unit}
                       </td>
                       <td className="py-3.5 px-4">
@@ -637,11 +637,11 @@ export default function ProductMovementDetailPage() {
             <Activity className="w-4 h-4 text-primary" /> الخط الزمني لتاريخ وتطور الصنف (Item Timeline)
           </h3>
 
-          <div className="relative border-r-2 border-emerald-500/30 mr-4 pr-6 space-y-6">
+          <div className="relative border-r-2 border-[#22C55E]/30 mr-4 pr-6 space-y-6">
             {movements.map((mov, i) => (
               <div key={i} className="relative group">
                 {/* Timeline Dot */}
-                <div className="absolute -right-[31px] top-1.5 w-4 h-4 rounded-full bg-white border-3 border-emerald-600 shadow-xs group-hover:scale-125 transition-transform" />
+                <div className="absolute -right-[31px] top-1.5 w-4 h-4 rounded-full bg-white border-3 border-primary shadow-xs group-hover:scale-125 transition-transform" />
 
                 {/* Card */}
                 <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 hover:border-primary hover:shadow-sm transition-all">
@@ -660,7 +660,7 @@ export default function ProductMovementDetailPage() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3 text-xs">
                     <div>
                       <span className="text-slate-500 text-[10px] block">الكمية:</span>
-                      <span className={`font-black text-sm ${mov.qtyChange > 0 ? "text-emerald-600" : mov.qtyChange < 0 ? "text-danger" : "text-slate-700"}`}>
+                      <span className={`font-black text-sm ${mov.qtyChange > 0 ? "text-primary" : mov.qtyChange < 0 ? "text-danger" : "text-slate-700"}`}>
                         {mov.qtyChange > 0 ? `+${mov.qtyChange}` : mov.qtyChange} {mov.unit}
                       </span>
                     </div>
@@ -750,7 +750,7 @@ export default function ProductMovementDetailPage() {
                     <p className="text-[11px] text-slate-500 mt-0.5">آخر توريد: {sup.lastDate}</p>
                   </div>
                   {sup.isPreferred && (
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0F4C3A] border border-[#BBF7D0]">
                       المورد المفضل المعتمد
                     </span>
                   )}
@@ -772,7 +772,7 @@ export default function ProductMovementDetailPage() {
                 </div>
 
                 <div className="p-2.5 bg-white rounded-xl border border-slate-200 text-xs flex justify-between text-slate-700 font-semibold">
-                  <span>أقل سعر شراء تاريخي: <strong className="text-emerald-700">{sup.minPrice.toFixed(2)} ج.م</strong></span>
+                  <span>أقل سعر شراء تاريخي: <strong className="text-[#0A3A2C]">{sup.minPrice.toFixed(2)} ج.م</strong></span>
                   <span>أعلى سعر: <strong className="text-red-700">{sup.maxPrice.toFixed(2)} ج.م</strong></span>
                 </div>
               </div>
@@ -793,13 +793,13 @@ export default function ProductMovementDetailPage() {
               </div>
               <div className="flex justify-between p-2 rounded-lg bg-slate-50 font-semibold">
                 <span>إيرادات المبيعات:</span>
-                <span className="font-bold text-emerald-700">{product.totalSalesRevenue.toLocaleString()} ج.م</span>
+                <span className="font-bold text-[#0A3A2C]">{product.totalSalesRevenue.toLocaleString()} ج.م</span>
               </div>
               <div className="flex justify-between p-2 rounded-lg bg-slate-50 font-semibold text-slate-600">
                 <span>تكلفة المشتريات:</span>
                 <span>-{product.totalPurchasesCost.toLocaleString()} ج.م</span>
               </div>
-              <div className="flex justify-between p-2.5 rounded-xl bg-emerald-50 text-emerald-900 font-black border border-emerald-200">
+              <div className="flex justify-between p-2.5 rounded-xl bg-[#ECFDF5] text-[#052E1C] font-black border border-[#BBF7D0]">
                 <span>إجمالي الأرباح المحققة:</span>
                 <span className="text-sm">+{product.totalNetProfit.toLocaleString()} ج.م</span>
               </div>
@@ -921,7 +921,7 @@ export default function ProductMovementDetailPage() {
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-500 block">الكمية في الحركة:</span>
-                  <span className={`font-black text-sm ${selectedMovement.qtyChange > 0 ? "text-emerald-700" : selectedMovement.qtyChange < 0 ? "text-danger" : "text-slate-700"}`}>
+                  <span className={`font-black text-sm ${selectedMovement.qtyChange > 0 ? "text-[#0A3A2C]" : selectedMovement.qtyChange < 0 ? "text-danger" : "text-slate-700"}`}>
                     {selectedMovement.qtyChange > 0 ? `+${selectedMovement.qtyChange}` : selectedMovement.qtyChange} {selectedMovement.unit}
                   </span>
                 </div>

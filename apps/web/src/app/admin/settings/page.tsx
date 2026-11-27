@@ -66,7 +66,7 @@ export default function StoreSettingsPage() {
         </div>
 
         {saved && (
-          <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
+          <span className="flex items-center gap-1.5 text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1.5 rounded-xl">
             <CheckCircle2 className="w-4 h-4" /> تم حفظ الإعدادات بنجاح
           </span>
         )}

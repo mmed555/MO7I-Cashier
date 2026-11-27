@@ -186,7 +186,7 @@ export default function PurchaseInvoicesListPage() {
     switch (status) {
       case "paid":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#22C55E]/10 text-primary border border-[#22C55E]/20">
             <CheckCircle2 className="w-3.5 h-3.5" />
             مسددة بالكامل
           </span>
@@ -315,7 +315,7 @@ export default function PurchaseInvoicesListPage() {
                     <td className="py-3.5 px-4 font-black text-foreground">
                       {inv.total_amount.toLocaleString("ar-EG")} ج.م
                     </td>
-                    <td className="py-3.5 px-4 font-bold text-emerald-600">
+                    <td className="py-3.5 px-4 font-bold text-primary">
                       {inv.paid_amount.toLocaleString("ar-EG")} ج.م
                     </td>
                     <td className="py-3.5 px-4 font-bold text-rose-600">
@@ -398,7 +398,7 @@ export default function PurchaseInvoicesListPage() {
                 </div>
                 <div>
                   <span className="text-text-muted block mb-0.5">الخزينة المخصومة</span>
-                  <span className="font-bold text-emerald-600">
+                  <span className="font-bold text-primary">
                     {selectedInvoice.safe?.name ?? "بدون خصم نقدي"}
                   </span>
                 </div>
@@ -487,7 +487,7 @@ export default function PurchaseInvoicesListPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-text-muted">الخصم:</span>
-                    <span className="font-bold text-emerald-600">
+                    <span className="font-bold text-primary">
                       -{selectedInvoice.discount_amount.toFixed(2)} ج.م
                     </span>
                   </div>
@@ -499,7 +499,7 @@ export default function PurchaseInvoicesListPage() {
                     <span>صافي الفاتورة:</span>
                     <span className="text-primary">{selectedInvoice.total_amount.toFixed(2)} ج.م</span>
                   </div>
-                  <div className="flex justify-between font-bold text-emerald-600">
+                  <div className="flex justify-between font-bold text-primary">
                     <span>المبلغ المسدد:</span>
                     <span>{selectedInvoice.paid_amount.toFixed(2)} ج.م</span>
                   </div>

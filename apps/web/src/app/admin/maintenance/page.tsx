@@ -144,7 +144,7 @@ const STATUS_MAP: Record<MaintenanceTicketStatus, { label: string; color: string
   quoted: { label: "عرض السعر", color: "bg-purple-50 text-purple-800 dark:bg-purple-950/40 dark:text-purple-300", border: "border-purple-300 dark:border-purple-700" },
   approved: { label: "تمت الموافقة", color: "bg-indigo-50 text-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300", border: "border-indigo-300 dark:border-indigo-700" },
   in_progress: { label: "جاري الإصلاح", color: "bg-cyan-50 text-cyan-800 dark:bg-cyan-950/40 dark:text-cyan-300", border: "border-cyan-300 dark:border-cyan-700" },
-  ready_for_pickup: { label: "جاهز للاستلام", color: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300", border: "border-emerald-300 dark:border-emerald-700" },
+  ready_for_pickup: { label: "جاهز للاستلام", color: "bg-[#ECFDF5] text-[#0F4C3A] dark:bg-[#052E1C]/40 dark:text-[#86EFAC]", border: "border-[#86EFAC] dark:border-[#0A3A2C]" },
   delivered: { label: "تم التسليم", color: "bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300", border: "border-neutral-300 dark:border-neutral-700" },
   unrepairable: { label: "تعذر الإصلاح", color: "bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300", border: "border-rose-300 dark:border-rose-700" },
   cancelled: { label: "ملغاة", color: "bg-neutral-200 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400", border: "border-neutral-300 dark:border-neutral-700" },
@@ -299,23 +299,23 @@ export default function MaintenanceTicketsPage() {
           <p className="mt-1 text-[11px] text-cyan-600 dark:text-cyan-400">قيد العمل والتركيب</p>
         </div>
 
-        <div className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4 shadow-xs dark:border-emerald-900/30 dark:bg-emerald-950/20">
-          <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-300">
+        <div className="rounded-2xl border border-[#DCFCE7] bg-[#ECFDF5]/50 p-4 shadow-xs dark:border-[#052E1C]/30 dark:bg-[#052E1C]/20">
+          <div className="flex items-center justify-between text-[#0A3A2C] dark:text-[#86EFAC]">
             <span className="text-xs font-semibold">جاهز للاستلام</span>
             <CheckCircle2 className="h-4 w-4" />
           </div>
-          <div className="mt-2 text-2xl font-black text-emerald-900 dark:text-emerald-100">
+          <div className="mt-2 text-2xl font-black text-[#052E1C] dark:text-[#DCFCE7]">
             {stats.ready_for_pickup}
           </div>
-          <p className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">تم إشعار العميل</p>
+          <p className="mt-1 text-[11px] text-primary dark:text-[#22C55E]">تم إشعار العميل</p>
         </div>
 
         <div className="col-span-2 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs sm:col-span-1 dark:border-neutral-800 dark:bg-neutral-900">
           <div className="flex items-center justify-between text-neutral-500">
             <span className="text-xs font-semibold">إيرادات الأجهزة المسلّمة</span>
-            <DollarSign className="h-4 w-4 text-emerald-600" />
+            <DollarSign className="h-4 w-4 text-primary" />
           </div>
-          <div className="mt-2 text-2xl font-black text-emerald-600 dark:text-emerald-400">
+          <div className="mt-2 text-2xl font-black text-primary dark:text-[#22C55E]">
             {Number(stats.total_revenue || 0).toFixed(0)} <span className="text-xs font-normal text-neutral-400">ر.س</span>
           </div>
           <p className="mt-1 text-[11px] text-neutral-400">أجور العمل وقطع الغيار</p>
@@ -452,7 +452,7 @@ export default function MaintenanceTicketsPage() {
                         <div className="font-bold text-neutral-900 dark:text-white">
                           {Number(ticket.total_price || ticket.cost_estimate || 0).toFixed(2)} ر.س
                         </div>
-                        <p className="text-[10px] text-emerald-600 font-semibold">
+                        <p className="text-[10px] text-primary font-semibold">
                           مدفوع: {Number(ticket.paid_amount || 0).toFixed(2)} ر.س
                         </p>
                       </td>

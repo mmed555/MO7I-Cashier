@@ -278,7 +278,7 @@ export default function NewStandardSalesInvoicePage() {
                     />
                   </td>
                   <td className="py-3 px-3 text-text-muted">{it.unit}</td>
-                  <td className="py-3 px-3 font-mono text-emerald-600 font-bold">{it.availableStock}</td>
+                  <td className="py-3 px-3 font-mono text-primary font-bold">{it.availableStock}</td>
                   <td className="py-3 px-3">
                     <input
                       type="number"
@@ -321,7 +321,7 @@ export default function NewStandardSalesInvoicePage() {
                         updated[idx].total = (updated[idx].qty * updated[idx].price) - d;
                         setItems(updated);
                       }}
-                      className="w-20 bg-white border border-border rounded-lg p-2 text-xs font-mono text-emerald-600"
+                      className="w-20 bg-white border border-border rounded-lg p-2 text-xs font-mono text-primary"
                     />
                   </td>
                   <td className="py-3 px-3 font-mono font-black text-foreground">
@@ -404,7 +404,7 @@ export default function NewStandardSalesInvoicePage() {
         {/* Totals Breakdown */}
         <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-3 text-xs">
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-            <DollarSign className="w-4 h-4 text-emerald-600" /> الحسابات والمجاميع النهائية
+            <DollarSign className="w-4 h-4 text-primary" /> الحسابات والمجاميع النهائية
           </h3>
 
           <div className="flex justify-between text-text-muted">
@@ -418,7 +418,7 @@ export default function NewStandardSalesInvoicePage() {
               type="number"
               value={overallDiscount}
               onChange={(e) => setOverallDiscount(parseFloat(e.target.value) || 0)}
-              className="w-24 bg-gray-50 border border-border rounded-lg p-1 text-left font-mono font-bold text-emerald-600"
+              className="w-24 bg-gray-50 border border-border rounded-lg p-1 text-left font-mono font-bold text-primary"
             />
           </div>
 
@@ -448,7 +448,7 @@ export default function NewStandardSalesInvoicePage() {
               <span className="font-mono">{remaining.toFixed(2)} ج.م</span>
             </div>
           ) : change > 0 ? (
-            <div className="flex justify-between text-xs text-emerald-700 font-bold bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
+            <div className="flex justify-between text-xs text-[#0A3A2C] font-bold bg-[#ECFDF5] p-2.5 rounded-xl border border-[#BBF7D0]">
               <span>الباقي فكة للعميل:</span>
               <span className="font-mono">{change.toFixed(2)} ج.م</span>
             </div>

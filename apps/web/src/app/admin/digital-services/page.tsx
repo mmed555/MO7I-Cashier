@@ -333,11 +333,11 @@ export default function DigitalServicesPage() {
               <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                 {stats.today_total_collected.toLocaleString()} <span className="text-xs font-medium text-slate-400">ج.م</span>
               </h3>
-              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-1 inline-block">
+              <span className="text-[11px] text-primary dark:text-[#22C55E] font-bold mt-1 inline-block">
                 {stats.today_transactions_count} معاملة منفذة اليوم
               </span>
             </div>
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+            <div className="w-12 h-12 rounded-xl bg-[#ECFDF5] dark:bg-[#052E1C]/40 border border-[#BBF7D0] dark:border-[#166534]/60 flex items-center justify-center text-primary dark:text-[#22C55E]">
               <TrendingUp className="w-6 h-6" />
             </div>
           </div>
@@ -498,7 +498,7 @@ export default function DigitalServicesPage() {
                       </div>
                       <div className="flex items-center justify-between">
                         <span>رصيد المحفظة المتاح:</span>
-                        <span className={`font-mono font-bold ${hasBalance ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                        <span className={`font-mono font-bold ${hasBalance ? "text-primary dark:text-[#22C55E]" : "text-rose-600 dark:text-rose-400"}`}>
                           {wallet ? parseFloat(wallet.current_balance as any).toLocaleString() : 0} ج.م
                         </span>
                       </div>
@@ -643,7 +643,7 @@ export default function DigitalServicesPage() {
                       {tx.wallet?.name ?? "-"}
                     </td>
                     <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-400">
+                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#22C55E]">
                         ناجحة
                       </span>
                     </td>
@@ -677,7 +677,7 @@ export default function DigitalServicesPage() {
 
             {execSuccessData ? (
               <div className="p-6 text-center space-y-4">
-                <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 mx-auto flex items-center justify-center">
+                <div className="w-14 h-14 rounded-full bg-[#DCFCE7] text-primary dark:bg-[#052E1C]/60 dark:text-[#22C55E] mx-auto flex items-center justify-center">
                   <CheckCircle2 className="w-8 h-8" />
                 </div>
                 <div>
@@ -698,7 +698,7 @@ export default function DigitalServicesPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">الإجمالي المحصل من العميل:</span>
-                    <span className="font-mono font-black text-emerald-600 dark:text-emerald-400">{execSuccessData.customer_charged} ج.م</span>
+                    <span className="font-mono font-black text-primary dark:text-[#22C55E]">{execSuccessData.customer_charged} ج.م</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">عمولة المتجر المحققة:</span>
@@ -772,7 +772,7 @@ export default function DigitalServicesPage() {
                   </div>
                   <div className="flex justify-between font-bold text-slate-900 dark:text-white">
                     <span>المبلغ المطلوب تحصيله:</span>
-                    <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                    <span className="font-mono text-primary dark:text-[#22C55E]">
                       {((execForm.amount || 0) + parseFloat(selectedServiceForExec.customer_fee as any)).toFixed(2)} ج.م
                     </span>
                   </div>

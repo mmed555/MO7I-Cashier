@@ -134,8 +134,8 @@ export default function SuperAdminLogin() {
         {otpRequired ? (
           <form onSubmit={handleVerifyOtp} className="space-y-5">
             {otpMessage && (
-              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
+              <div className="p-3.5 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-xs font-medium flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 shrink-0 text-primary" />
                 <span>{otpMessage}</span>
               </div>
             )}

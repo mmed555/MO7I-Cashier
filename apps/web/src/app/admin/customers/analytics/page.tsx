@@ -199,7 +199,7 @@ export default function CustomerAnalyticsPage() {
               ) : dormantData.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="p-12 text-center text-slate-400">
-                    <CheckCircle2 className="w-10 h-10 stroke-1 mx-auto mb-2 text-emerald-500" />
+                    <CheckCircle2 className="w-10 h-10 stroke-1 mx-auto mb-2 text-[#16A34A]" />
                     رائع! لا يوجد عملاء خاملين منذ {dormantDays} يوماً
                   </td>
                 </tr>

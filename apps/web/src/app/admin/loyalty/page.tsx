@@ -130,7 +130,7 @@ export default function LoyaltyPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-600 mb-1">
+          <div className="flex items-center gap-2 text-xs font-semibold text-primary mb-1">
             <Award className="size-4" />
             <span>نظام مكافآت ونقاط ولاء العملاء (Customer Loyalty)</span>
           </div>
@@ -146,7 +146,7 @@ export default function LoyaltyPage() {
           {selectedCustomerId && (
             <button
               onClick={() => setIsAdjustModalOpen(true)}
-              className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 transition-all cursor-pointer"
             >
               <Coins className="size-4" />
               <span>تعديل رصيد العميل يدوياً</span>
@@ -168,15 +168,15 @@ export default function LoyaltyPage() {
           <div className="text-[11px] text-slate-400 mt-1">موزعة على كافة العملاء</div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-emerald-100 bg-emerald-50/20 shadow-2xs">
-          <div className="flex items-center justify-between text-emerald-700 mb-2">
+        <div className="bg-white p-4 rounded-xl border border-[#DCFCE7] bg-[#ECFDF5]/20 shadow-2xs">
+          <div className="flex items-center justify-between text-[#0A3A2C] mb-2">
             <span className="text-xs font-semibold">القيمة المالية للنقاط</span>
-            <Sparkles className="size-4 text-emerald-600" />
+            <Sparkles className="size-4 text-primary" />
           </div>
-          <div className="text-2xl font-black text-emerald-800 font-mono">
-            {totalValueInSystem.toLocaleString()} <span className="text-xs text-emerald-600 font-normal">{symbol}</span>
+          <div className="text-2xl font-black text-[#0F4C3A] font-mono">
+            {totalValueInSystem.toLocaleString()} <span className="text-xs text-primary font-normal">{symbol}</span>
           </div>
-          <div className="text-[11px] text-emerald-600 mt-1">رصيد خصم متاح للاستبدال</div>
+          <div className="text-[11px] text-primary mt-1">رصيد خصم متاح للاستبدال</div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-blue-100 bg-blue-50/20 shadow-2xs">
@@ -210,7 +210,7 @@ export default function LoyaltyPage() {
                 placeholder="ابحث باسم أو هاتف العميل..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-3 pr-8 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
+                className="w-full pl-3 pr-8 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
             </div>
           </div>
@@ -233,7 +233,7 @@ export default function LoyaltyPage() {
                     key={c.id}
                     onClick={() => selectCustomer(c.id)}
                     className={`w-full text-right p-3 transition-colors flex items-center justify-between cursor-pointer ${
-                      isSelected ? "bg-emerald-50/80 border-r-4 border-r-emerald-600" : "hover:bg-slate-50"
+                      isSelected ? "bg-[#ECFDF5]/80 border-r-4 border-r-primary" : "hover:bg-slate-50"
                     }`}
                   >
                     <div>
@@ -258,19 +258,19 @@ export default function LoyaltyPage() {
           {customerBalance ? (
             <>
               {/* Selected Customer Header Banner */}
-              <div className="bg-gradient-to-r from-emerald-800 to-teal-900 text-white p-5 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="bg-gradient-to-r from-[#0F4C3A] to-[#0F4C3A] text-white p-5 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2 text-emerald-300 text-xs mb-1">
+                  <div className="flex items-center gap-2 text-[#86EFAC] text-xs mb-1">
                     <UserCheck className="size-4" />
                     <span>بطاقة ولاء العميل المختار</span>
                   </div>
                   <h2 className="text-xl font-black">{customerBalance.customer_name}</h2>
-                  <p className="text-xs text-emerald-200 mt-0.5">معرف الحساب: #{customerBalance.customer_id}</p>
+                  <p className="text-xs text-[#BBF7D0] mt-0.5">معرف الحساب: #{customerBalance.customer_id}</p>
                 </div>
 
                 <div className="flex items-center gap-4 bg-white/10 backdrop-blur-md px-4 py-3 rounded-xl border border-white/15">
                   <div className="text-center">
-                    <div className="text-xs text-emerald-200">الرصيد المتاح</div>
+                    <div className="text-xs text-[#BBF7D0]">الرصيد المتاح</div>
                     <div className="text-2xl font-black font-mono text-amber-300">
                       {customerBalance.loyalty_points}{" "}
                       <span className="text-xs font-normal text-white">نقطة</span>
@@ -278,10 +278,10 @@ export default function LoyaltyPage() {
                   </div>
                   <div className="h-8 w-px bg-white/20" />
                   <div className="text-center">
-                    <div className="text-xs text-emerald-200">قيمة الخصم النقدي</div>
+                    <div className="text-xs text-[#BBF7D0]">قيمة الخصم النقدي</div>
                     <div className="text-2xl font-black font-mono text-white">
                       {customerBalance.discount_value}{" "}
-                      <span className="text-xs font-normal text-emerald-300">{symbol}</span>
+                      <span className="text-xs font-normal text-[#86EFAC]">{symbol}</span>
                     </div>
                   </div>
                 </div>
@@ -323,7 +323,7 @@ export default function LoyaltyPage() {
                           <tr key={rec.id} className="hover:bg-slate-50/70 transition-colors">
                             <td className="py-3 px-4">
                               {rec.type === "earn" && (
-                                <span className="inline-flex items-center gap-1 text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full text-[10px] border border-emerald-200/60">
+                                <span className="inline-flex items-center gap-1 text-[#0A3A2C] font-bold bg-[#ECFDF5] px-2 py-0.5 rounded-full text-[10px] border border-[#BBF7D0]/60">
                                   <ArrowUpRight className="size-3" /> اكتساب نقاط
                                 </span>
                               )}
@@ -340,7 +340,7 @@ export default function LoyaltyPage() {
                             </td>
                             <td className="py-3 px-4 font-mono font-bold">
                               {rec.points_earned > 0 && (
-                                <span className="text-emerald-600">+{rec.points_earned}</span>
+                                <span className="text-primary">+{rec.points_earned}</span>
                               )}
                               {rec.points_redeemed > 0 && (
                                 <span className="text-rose-600">-{rec.points_redeemed}</span>
@@ -397,7 +397,7 @@ export default function LoyaltyPage() {
                 <div className="text-[11px] text-slate-500">العميل المستهدف:</div>
                 <div className="font-bold text-sm text-slate-900">{customerBalance?.customer_name}</div>
                 <div className="text-[11px] text-slate-600 mt-1">
-                  الرصيد الحالي: <span className="font-mono font-bold text-emerald-700">{customerBalance?.loyalty_points} نقطة</span>
+                  الرصيد الحالي: <span className="font-mono font-bold text-[#0A3A2C]">{customerBalance?.loyalty_points} نقطة</span>
                 </div>
               </div>
 
@@ -411,7 +411,7 @@ export default function LoyaltyPage() {
                   placeholder="مثال: 50 أو -20"
                   value={adjustPoints}
                   onChange={(e) => setAdjustPoints(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary"
                 />
               </div>
 
@@ -438,7 +438,7 @@ export default function LoyaltyPage() {
                 <button
                   type="submit"
                   disabled={isSubmittingAdjust}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-sm disabled:opacity-50"
+                  className="px-4 py-2 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl font-bold shadow-sm disabled:opacity-50"
                 >
                   {isSubmittingAdjust ? "جاري التعديل..." : "تأكيد التسوية"}
                 </button>

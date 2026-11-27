@@ -28,7 +28,7 @@ export function ScrollProgressBar() {
   return (
     <motion.div
       style={{ scaleX }}
-      className="fixed top-0 left-0 right-0 h-[3px] bg-gradient-to-l from-emerald-400 via-teal-300 to-emerald-500 origin-right z-[60] pointer-events-none shadow-[0_0_12px_rgba(16,185,129,0.75)]"
+      className="fixed top-0 left-0 right-0 h-[3px] bg-gradient-to-l from-[#22C55E] via-[#86EFAC] to-[#22C55E] origin-right z-[60] pointer-events-none shadow-[0_0_12px_rgba(16,185,129,0.75)]"
     />
   );
 }
@@ -92,11 +92,11 @@ export function ShimmerButton({
 }: ShimmerButtonProps) {
   const variantStyles = {
     light:
-      "bg-white hover:bg-emerald-50 text-zinc-950 shadow-[0_0_32px_rgba(16,185,129,0.32)]",
+      "bg-white hover:bg-[#ECFDF5] text-zinc-950 shadow-[0_0_32px_rgba(16,185,129,0.32)]",
     dark:
-      "bg-slate-950 hover:bg-slate-900 text-white shadow-[0_12px_30px_rgba(15,23,42,0.22)] border border-emerald-500/25",
+      "bg-slate-950 hover:bg-slate-900 text-white shadow-[0_12px_30px_rgba(15,23,42,0.22)] border border-[#22C55E]/25",
     emerald:
-      "bg-gradient-to-l from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 shadow-[0_0_28px_rgba(16,185,129,0.4)]",
+      "bg-gradient-to-l from-[#166534] to-[#16A34A] hover:from-[#22C55E] hover:to-[#22C55E] text-slate-950 shadow-[0_0_28px_rgba(16,185,129,0.4)]",
   };
 
   return (
@@ -138,12 +138,12 @@ export function AnimatedShinyBadge({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5 }}
       className={cn(
-        "relative inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-400/30 text-xs font-bold overflow-hidden backdrop-blur-md",
+        "relative inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#22C55E]/10 border border-[#4ADE80]/30 text-xs font-bold overflow-hidden backdrop-blur-md",
         className
       )}
     >
       <UiverseLiveDot />
-      <span className="bg-gradient-to-r from-emerald-300 via-white to-emerald-300 bg-clip-text text-transparent animate-shiny-text">
+      <span className="bg-gradient-to-r from-[#86EFAC] via-white to-[#86EFAC] bg-clip-text text-transparent animate-shiny-text">
         {children}
       </span>
     </motion.div>
@@ -154,7 +154,7 @@ export function AnimatedShinyBadge({
 /* 5. Uiverse.io: Sonar Live Pulse Dot                                        */
 /* -------------------------------------------------------------------------- */
 export function UiverseLiveDot({
-  colorClass = "bg-emerald-400",
+  colorClass = "bg-[#4ADE80]",
 }: {
   colorClass?: string;
 }) {
@@ -256,7 +256,7 @@ export function FlipWords({
           animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
           exit={{ opacity: 0, y: -18, filter: "blur(6px)" }}
           transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-          className="inline-block text-emerald-400"
+          className="inline-block text-[#22C55E]"
         >
           {words[index]}
         </motion.span>
@@ -465,7 +465,7 @@ export function FloatingParticles({ className }: { className?: string }) {
             ease: "easeInOut",
             delay: p.delay,
           }}
-          className="absolute rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
+          className="absolute rounded-full bg-[#4ADE80] shadow-[0_0_8px_rgba(52,211,153,0.8)]"
         />
       ))}
     </div>

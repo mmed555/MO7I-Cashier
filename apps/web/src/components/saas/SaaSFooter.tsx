@@ -19,7 +19,7 @@ export default function SaaSFooter() {
       {/* Pre-Footer Rounded Dark Spotlight CTA Card */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
         <MotionReveal>
-          <div className="relative overflow-hidden rounded-3xl bg-[#0F4C3A] text-white px-6 py-14 sm:px-12 sm:py-16 border border-emerald-500/25 shadow-2xl text-center">
+          <div className="relative overflow-hidden rounded-3xl bg-[#0F4C3A] text-white px-6 py-14 sm:px-12 sm:py-16 border border-[#22C55E]/25 shadow-2xl text-center">
             <BorderBeam durationSec={7} />
             <BackgroundBeams className="opacity-45" />
             <FloatingParticles />
@@ -31,7 +31,7 @@ export default function SaaSFooter() {
               }}
             />
             <div className="relative z-10 max-w-2xl mx-auto space-y-5">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-3.5 py-1 rounded-full">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#86EFAC] bg-[#22C55E]/15 border border-[#22C55E]/30 px-3.5 py-1 rounded-full">
                 <UiverseLiveDot />
                 <span>تفعيل فوري خلال 60 ثانية</span>
               </span>
@@ -56,9 +56,9 @@ export default function SaaSFooter() {
                   rel="noopener noreferrer"
                   whileHover={{ y: -2, scale: 1.015 }}
                   whileTap={{ scale: 0.98 }}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/[0.06] hover:bg-emerald-500/15 border border-white/15 hover:border-emerald-400/40 text-white font-bold text-sm transition-colors"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/[0.06] hover:bg-white/15 border border-white/15 hover:border-[#4ADE80]/40 text-white font-bold text-sm transition-colors"
                 >
-                  <MessageCircle className="w-4 h-4 text-emerald-400" />
+                  <MessageCircle className="w-4 h-4 text-[#22C55E]" />
                   <span>محادثة المبيعات عبر الواتساب</span>
                 </motion.a>
               </div>
@@ -77,7 +77,7 @@ export default function SaaSFooter() {
                 منظومة سحابية هجينة لإدارة نقاط البيع، المخازن، الفوترة الإلكترونية، والمحاسبة عبر سطح المكتب والويب والموبايل.
               </p>
               <div className="flex items-center gap-2 text-xs text-zinc-500 pt-1">
-                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <ShieldCheck className="w-4 h-4 text-[#22C55E] shrink-0" />
                 <span>جاهز لمتطلبات الفاتورة الإلكترونية ZATCA و ETA</span>
               </div>
             </div>
@@ -85,31 +85,31 @@ export default function SaaSFooter() {
             <div className="space-y-3">
               <h4 className="text-xs font-extrabold text-white uppercase tracking-wider">المنصات</h4>
               <ul className="space-y-2 text-xs sm:text-sm">
-                <li><a href="#platforms" className="hover:text-emerald-400 transition-colors">تطبيق سطح المكتب (Windows / Mac)</a></li>
-                <li><a href="#platforms" className="hover:text-emerald-400 transition-colors">لوحة التحكم السحابية</a></li>
-                <li><a href="#platforms" className="hover:text-emerald-400 transition-colors">تطبيق الموبايل والمناديب</a></li>
-                <li><a href="#features" className="hover:text-emerald-400 transition-colors">محرك الأوفلاين SQLite</a></li>
+                <li><a href="#platforms" className="hover:text-[#22C55E] transition-colors">تطبيق سطح المكتب (Windows / Mac)</a></li>
+                <li><a href="#platforms" className="hover:text-[#22C55E] transition-colors">لوحة التحكم السحابية</a></li>
+                <li><a href="#platforms" className="hover:text-[#22C55E] transition-colors">تطبيق الموبايل والمناديب</a></li>
+                <li><a href="#features" className="hover:text-[#22C55E] transition-colors">محرك الأوفلاين SQLite</a></li>
               </ul>
             </div>
 
             <div className="space-y-3">
               <h4 className="text-xs font-extrabold text-white uppercase tracking-wider">القطاعات</h4>
               <ul className="space-y-2 text-xs sm:text-sm">
-                <li><a href="#solutions" className="hover:text-emerald-400 transition-colors">المطاعم وشاشات KDS</a></li>
-                <li><a href="#solutions" className="hover:text-emerald-400 transition-colors">السوبرماركت والموازين</a></li>
-                <li><a href="#solutions" className="hover:text-emerald-400 transition-colors">الملابس والتجزئة</a></li>
-                <li><a href="#solutions" className="hover:text-emerald-400 transition-colors">مراكز الصيانة والخدمات</a></li>
+                <li><a href="#solutions" className="hover:text-[#22C55E] transition-colors">المطاعم وشاشات KDS</a></li>
+                <li><a href="#solutions" className="hover:text-[#22C55E] transition-colors">السوبرماركت والموازين</a></li>
+                <li><a href="#solutions" className="hover:text-[#22C55E] transition-colors">الملابس والتجزئة</a></li>
+                <li><a href="#solutions" className="hover:text-[#22C55E] transition-colors">مراكز الصيانة والخدمات</a></li>
               </ul>
             </div>
 
             <div className="space-y-3">
               <h4 className="text-xs font-extrabold text-white uppercase tracking-wider">روابط سريعة</h4>
               <ul className="space-y-2 text-xs sm:text-sm">
-                <li><Link href="/admin" className="hover:text-emerald-400 transition-colors">دخول التجار</Link></li>
-                <li><a href="#pricing" className="hover:text-emerald-400 transition-colors">الأسعار والباقات</a></li>
-                <li><Link href="/terms" className="hover:text-emerald-400 transition-colors">الشروط والأحكام</Link></li>
-                <li><Link href="/privacy" className="hover:text-emerald-400 transition-colors">سياسة الخصوصية</Link></li>
-                <li><Link href="/contact" className="hover:text-emerald-400 transition-colors">مركز المساعدة</Link></li>
+                <li><Link href="/admin" className="hover:text-[#22C55E] transition-colors">دخول التجار</Link></li>
+                <li><a href="#pricing" className="hover:text-[#22C55E] transition-colors">الأسعار والباقات</a></li>
+                <li><Link href="/terms" className="hover:text-[#22C55E] transition-colors">الشروط والأحكام</Link></li>
+                <li><Link href="/privacy" className="hover:text-[#22C55E] transition-colors">سياسة الخصوصية</Link></li>
+                <li><Link href="/contact" className="hover:text-[#22C55E] transition-colors">مركز المساعدة</Link></li>
               </ul>
             </div>
           </div>

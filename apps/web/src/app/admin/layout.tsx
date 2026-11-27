@@ -190,7 +190,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]" dir="rtl">
         <div className="text-center space-y-4">
-          <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
+          <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-bold text-slate-500">جاري التحقق من صلاحيات الدخول...</p>
         </div>
       </div>
@@ -237,9 +237,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 )}
               </button>
 
-              <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-800 px-3 py-1 rounded-full border border-emerald-200/70 shadow-2xs">
-                <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-                <Wifi className="size-3.5 text-emerald-600" />
+              <span className="inline-flex items-center gap-1.5 bg-[#ECFDF5] text-[#0F4C3A] px-3 py-1 rounded-full border border-[#BBF7D0]/70 shadow-2xs">
+                <span className="size-2 rounded-full bg-[#22C55E] animate-pulse" />
+                <Wifi className="size-3.5 text-primary" />
                 <span>سحابي متصل (Online)</span>
               </span>
 
@@ -266,7 +266,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             {/* Quick POS Screen Button */}
             <Link
               href="/admin/pos"
-              className="group relative flex items-center gap-2 bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 hover:from-emerald-700 hover:to-teal-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/25 hover:shadow-lg hover:shadow-emerald-600/35 transition-all duration-200 active:scale-98"
+              className="group relative flex items-center gap-2 bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98"
             >
               <ShoppingCart className="size-4 transition-transform group-hover:scale-110" />
               <span>شاشة الكاشير السريع</span>

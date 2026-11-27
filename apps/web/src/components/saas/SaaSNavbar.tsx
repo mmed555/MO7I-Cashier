@@ -30,7 +30,7 @@ export default function SaaSNavbar() {
     <header
       className={`sticky top-0 z-50 transition-all duration-300 text-white ${
         scrolled
-          ? "bg-[#0F4C3A]/95 backdrop-blur-2xl border-b border-emerald-500/25 shadow-[0_10px_40px_rgba(15,76,58,0.45)]"
+          ? "bg-[#0F4C3A]/95 backdrop-blur-2xl border-b border-[#22C55E]/25 shadow-[0_10px_40px_rgba(15,76,58,0.45)]"
           : "bg-[#0F4C3A]/90 backdrop-blur-xl border-b border-white/[0.08]"
       }`}
     >
@@ -44,7 +44,7 @@ export default function SaaSNavbar() {
           >
             <div className="flex items-center gap-2">
               <MuqtarinLogo size={40} wordmarkVariant="light" showWordmark />
-              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#22C55E]/15 text-[#86EFAC] border border-[#22C55E]/30">
                 <UiverseLiveDot />
                 <span>POS + ERP</span>
               </span>
@@ -71,7 +71,7 @@ export default function SaaSNavbar() {
                 <motion.span
                   layoutId="navbar-hover-pill"
                   transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                  className="absolute inset-0 rounded-xl bg-white/[0.08] border border-emerald-400/20"
+                  className="absolute inset-0 rounded-xl bg-white/[0.08] border border-[#4ADE80]/20"
                 />
               )}
               <span className="relative z-10">{link.label}</span>
@@ -83,9 +83,9 @@ export default function SaaSNavbar() {
         <div className="hidden md:flex items-center gap-3 shrink-0">
           <Link
             href="/admin"
-            className="flex items-center gap-2 text-sm font-semibold text-zinc-200 hover:text-white px-4 py-2 rounded-xl border border-white/10 hover:border-emerald-400/35 bg-white/[0.03] hover:bg-white/[0.08] transition-all"
+            className="flex items-center gap-2 text-sm font-semibold text-zinc-200 hover:text-white px-4 py-2 rounded-xl border border-white/10 hover:border-[#4ADE80]/35 bg-white/[0.03] hover:bg-white/[0.08] transition-all"
           >
-            <LogIn className="w-4 h-4 text-emerald-400" />
+            <LogIn className="w-4 h-4 text-[#22C55E]" />
             <span>دخول التجار</span>
           </Link>
           <ShimmerButton href="#pricing" variant="light" className="px-5 py-2.5 text-sm">
@@ -121,7 +121,7 @@ export default function SaaSNavbar() {
                     key={link.href}
                     href={link.href}
                     onClick={() => setMobileMenuOpen(false)}
-                    className="text-base font-medium text-zinc-200 hover:text-emerald-400 py-1"
+                    className="text-base font-medium text-zinc-200 hover:text-[#22C55E] py-1"
                   >
                     {link.label}
                   </a>
@@ -133,7 +133,7 @@ export default function SaaSNavbar() {
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center justify-center gap-2 w-full py-3 rounded-xl border border-white/15 text-white font-semibold bg-white/[0.04]"
                 >
-                  <LogIn className="w-4 h-4 text-emerald-400" />
+                  <LogIn className="w-4 h-4 text-[#22C55E]" />
                   <span>دخول التجار</span>
                 </Link>
                 <a

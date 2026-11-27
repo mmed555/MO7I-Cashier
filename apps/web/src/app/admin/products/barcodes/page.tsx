@@ -814,8 +814,8 @@ export default function BarcodesAndScalesMasterPage() {
               </div>
 
               {/* PLU Export */}
-              <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-3">
-                <span className="text-xs font-bold text-emerald-900 block">
+              <div className="p-4 bg-[#ECFDF5] border border-[#BBF7D0] rounded-2xl space-y-3">
+                <span className="text-xs font-bold text-[#052E1C] block">
                   تصدير الأصناف الموزونة للموازين (PLU Sync File):
                 </span>
                 <div className="grid grid-cols-2 gap-2">
@@ -831,7 +831,7 @@ export default function BarcodesAndScalesMasterPage() {
                   </select>
                   <button
                     onClick={() => alert(`تم توليد وتنزيل ملف PLU المتوافق مع ميزان ${scaleBrand.toUpperCase()} بنجاح!`)}
-                    className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold p-2 shadow-sm"
+                    className="flex items-center justify-center gap-1.5 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl text-xs font-bold p-2 shadow-sm"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>تنزيل ملف الـ PLU</span>
@@ -885,7 +885,7 @@ export default function BarcodesAndScalesMasterPage() {
                 <div className="bg-gray-50 border border-border rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between border-b border-border pb-2">
                     <span className="text-xs font-black text-primary">تم التفكيك بنجاح ✅</span>
-                    <span className="text-[10px] font-mono bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
+                    <span className="text-[10px] font-mono bg-[#DCFCE7] text-[#0F4C3A] px-2 py-0.5 rounded-full font-bold">
                       {simulatorResult.mode}
                     </span>
                   </div>
@@ -908,7 +908,7 @@ export default function BarcodesAndScalesMasterPage() {
 
                     <div className="bg-white p-2.5 rounded-xl border border-border">
                       <span className="text-[10px] text-text-muted block">إجمالي السعر في الكاشير:</span>
-                      <span className="font-black text-emerald-700">{simulatorResult.calculatedPrice || simulatorResult.totalPrice}</span>
+                      <span className="font-black text-[#0A3A2C]">{simulatorResult.calculatedPrice || simulatorResult.totalPrice}</span>
                     </div>
                   </div>
                 </div>
@@ -968,9 +968,9 @@ export default function BarcodesAndScalesMasterPage() {
               </div>
             </div>
 
-            <div className="p-5 bg-emerald-50/70 border border-emerald-200 text-foreground rounded-2xl text-center space-y-3">
-              <span className="text-xs text-emerald-800 font-bold block">الباركود المولد الجاهز للاستخدام:</span>
-              <div className="text-2xl font-mono font-black tracking-widest text-primary bg-white py-2 px-4 rounded-xl border border-emerald-200 inline-block shadow-xs">
+            <div className="p-5 bg-[#ECFDF5]/70 border border-[#BBF7D0] text-foreground rounded-2xl text-center space-y-3">
+              <span className="text-xs text-[#0F4C3A] font-bold block">الباركود المولد الجاهز للاستخدام:</span>
+              <div className="text-2xl font-mono font-black tracking-widest text-primary bg-white py-2 px-4 rounded-xl border border-[#BBF7D0] inline-block shadow-xs">
                 {generatedBarcode}
               </div>
               <div>

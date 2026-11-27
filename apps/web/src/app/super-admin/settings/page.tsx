@@ -77,7 +77,8 @@ export default function ThemeSettingsPage() {
     secondaryColor: "#DCFCE7",
     backgroundColor: "#F8FAFC",
     textColor: "#1F2937",
-    borderRadius: "12px",
+    fontFamily: "Tajawal",
+    borderRadius: "8px",
     buttonEffect: "Flat",
     alertStyle: "Soft Bordered",
     successColor: "#22C55E",
@@ -168,8 +169,9 @@ export default function ThemeSettingsPage() {
     setGlobalSettings((prev) => ({ ...prev, [key]: value }));
     // Instantly update the current UI for live preview if it affects global CSS
     const cssMappableKeys = [
-      "primaryColor", "secondaryColor", "backgroundColor", 
-      "textColor", "borderRadius", "successColor", "dangerColor", "warningColor"
+      "primaryColor", "secondaryColor", "backgroundColor",
+      "textColor", "borderRadius", "successColor", "dangerColor", "warningColor",
+      "fontFamily",
     ];
     if (cssMappableKeys.includes(key)) {
       updateTheme({ [key]: value });
@@ -507,7 +509,7 @@ export default function ThemeSettingsPage() {
                     type="text" 
                     value={globalSettings.systemNameEn} 
                     onChange={(e) => handleGlobalChange("systemNameEn", e.target.value)}
-                    className="w-full border border-border rounded-[var(--radius)] px-4 py-2.5 font-bold text-sm focus:border-primary outline-none bg-gray-50 text-left" 
+                    className="w-full border border-border rounded-[var(--radius)] px-4 py-2.5 font-bold text-sm focus:border-primary outline-none bg-gray-50 text-left font-latin" dir="ltr" 
                   />
                 </div>
                 <div className="md:col-span-2">
@@ -685,6 +687,28 @@ export default function ThemeSettingsPage() {
                     <input type="text" value={globalSettings.textColor} onChange={(e) => handleGlobalChange("textColor", e.target.value)} className="border border-border rounded-lg px-2 flex-1 text-xs outline-none uppercase font-mono text-center" />
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* Part 2b: Typography */}
+            <div className="space-y-4">
+              <h4 className="font-bold text-base text-gray-700 flex items-center gap-2">
+                <Type className="w-4.5 h-4.5 text-primary" />
+                <span>الخطوط (Typography)</span>
+              </h4>
+              <div>
+                <label className="block text-sm text-text-muted font-bold mb-2">عائلة الخط الافتراضية</label>
+                <select
+                  value={globalSettings.fontFamily || "Tajawal"}
+                  onChange={(e) => handleGlobalChange("fontFamily", e.target.value)}
+                  className="w-full md:max-w-md border border-border rounded-[var(--radius)] px-4 py-2.5 font-bold text-sm focus:border-primary outline-none bg-gray-50"
+                >
+                  <option value="Tajawal">Tajawal — العربي (افتراضي MUQTARIN)</option>
+                  <option value="Inter">Inter — الإنجليزي / LTR</option>
+                </select>
+                <p className="text-[11px] text-text-muted mt-1.5">
+                  العربي بدون letter-spacing مع liga/calt. الإنجليزي عبر Inter عند اختياره أو على عناصر LTR.
+                </p>
               </div>
             </div>
 

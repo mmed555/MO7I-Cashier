@@ -27,7 +27,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ar" dir="rtl" className={`${tajawal.variable} ${inter.variable} h-full antialiased`} suppressHydrationWarning>
-      <body className="min-h-full flex flex-col font-tajawal bg-[var(--bg-color,#ffffff)] text-[var(--text-color,#1f2937)]" style={{ fontFamily: "var(--font-family, Tajawal)" }} suppressHydrationWarning>
+      <body
+        className="min-h-full flex flex-col font-tajawal bg-[var(--bg-color,#F8FAFC)] text-[var(--text-color,#1F2937)]"
+        style={{ fontFamily: "var(--font-family, var(--font-tajawal), Tajawal, sans-serif)" }}
+        suppressHydrationWarning
+      >
         <ThemeProvider>
           {children}
         </ThemeProvider>

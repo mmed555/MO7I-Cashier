@@ -21,7 +21,7 @@ const SelectTrigger = React.forwardRef<
     ref={ref}
     className={cn(
       "flex h-9 w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-2xs transition-all duration-200",
-      "hover:border-slate-300 hover:bg-slate-50/80 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20",
+      "hover:border-slate-300 hover:bg-slate-50/80 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
       "disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 cursor-pointer",
       className
     )}
@@ -128,13 +128,13 @@ const SelectItem = React.forwardRef<
     ref={ref}
     className={cn(
       "relative flex w-full cursor-pointer select-none items-center rounded-lg py-2 pr-8 pl-2.5 text-xs font-bold text-slate-700 outline-none transition-colors",
-      "hover:bg-slate-100 hover:text-slate-900 focus:bg-emerald-50 focus:text-emerald-950",
+      "hover:bg-slate-100 hover:text-slate-900 focus:bg-[#ECFDF5] focus:text-[#052E1C]",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
     {...props}
   >
-    <span className="absolute right-2 flex size-3.5 items-center justify-center text-emerald-600">
+    <span className="absolute right-2 flex size-3.5 items-center justify-center text-primary">
       <SelectPrimitive.ItemIndicator>
         <Check className="size-3.5 stroke-[2.5]" />
       </SelectPrimitive.ItemIndicator>

@@ -206,7 +206,7 @@ export default function DeliveryAgentsDirectoryPage() {
   const getAgentStatusBadge = (st: string) => {
     switch (st) {
       case "available":
-        return <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200"><span className="size-1.5 rounded-full bg-emerald-500 animate-pulse"></span>متاح</span>;
+        return <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] px-2.5 py-0.5 rounded-full border border-[#BBF7D0]"><span className="size-1.5 rounded-full bg-[#22C55E] animate-pulse"></span>متاح</span>;
       case "on_delivery":
         return <span className="inline-flex items-center gap-1 text-xs font-bold text-sky-700 bg-sky-50 px-2.5 py-0.5 rounded-full border border-sky-200"><span className="size-1.5 rounded-full bg-sky-500"></span>في مهمة توصيل</span>;
       case "busy":
@@ -222,12 +222,12 @@ export default function DeliveryAgentsDirectoryPage() {
     <div className="space-y-6" dir="rtl">
       {/* Feedback Alerts */}
       {feedbackMsg && (
-        <div className="flex items-center justify-between p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-sm font-bold shadow-xs">
+        <div className="flex items-center justify-between p-4 bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] rounded-xl text-sm font-bold shadow-xs">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-5 text-emerald-600" />
+            <CheckCircle2 className="size-5 text-primary" />
             <span>{feedbackMsg}</span>
           </div>
-          <button onClick={() => setFeedbackMsg("")} className="text-emerald-700 hover:text-emerald-900">
+          <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C] hover:text-[#052E1C]">
             <X className="size-4" />
           </button>
         </div>
@@ -386,7 +386,7 @@ export default function DeliveryAgentsDirectoryPage() {
                     </td>
                     <td className="p-3 font-mono text-slate-700">
                       <div className="flex items-center gap-1.5">
-                        <Phone className="size-3 text-emerald-600" />
+                        <Phone className="size-3 text-primary" />
                         <a href={`tel:${ag.phone}`} className="hover:underline">{ag.phone}</a>
                       </div>
                     </td>

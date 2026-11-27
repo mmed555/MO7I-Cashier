@@ -16,7 +16,7 @@ import SaaSFooter from "./SaaSFooter";
 export default function SaaSPlatformLandingPage() {
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen flex flex-col bg-white text-slate-900 font-tajawal selection:bg-emerald-500 selection:text-white">
+      <div className="min-h-screen flex flex-col bg-white text-slate-900 font-tajawal selection:bg-[#22C55E] selection:text-white">
         <ScrollProgressBar />
         <SaaSNavbar />
 

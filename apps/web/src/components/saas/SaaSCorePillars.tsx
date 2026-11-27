@@ -14,11 +14,11 @@ import {
 
 export default function SaaSCorePillars() {
   const barHeights = [
-    { h: "h-5", color: "bg-emerald-100" },
-    { h: "h-8", color: "bg-emerald-200" },
-    { h: "h-11", color: "bg-emerald-300" },
-    { h: "h-14", color: "bg-emerald-500" },
-    { h: "h-16", color: "bg-emerald-600" },
+    { h: "h-5", color: "bg-[#DCFCE7]" },
+    { h: "h-8", color: "bg-[#BBF7D0]" },
+    { h: "h-11", color: "bg-[#86EFAC]" },
+    { h: "h-14", color: "bg-[#22C55E]" },
+    { h: "h-16", color: "bg-primary" },
   ];
 
   return (
@@ -28,13 +28,13 @@ export default function SaaSCorePillars() {
         <MotionReveal>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end mb-12">
             <div className="lg:col-span-6 space-y-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-                <UiverseLiveDot colorClass="bg-emerald-500" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1 rounded-full">
+                <UiverseLiveDot colorClass="bg-[#22C55E]" />
                 <span>المعايير الهندسية</span>
               </span>
               <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950 leading-tight">
                 أبنِ مبيعاتك على{" "}
-                <span className="text-emerald-600">النظام الأسرع والأكثر ثباتاً</span>
+                <span className="text-primary">النظام الأسرع والأكثر ثباتاً</span>
               </h2>
             </div>
             <p className="lg:col-span-6 text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl lg:mr-auto">
@@ -47,18 +47,18 @@ export default function SaaSCorePillars() {
         <StaggerContainer className="grid grid-cols-1 md:grid-cols-12 gap-5">
           {/* Card 1: Tall #1 Hybrid POS Feature Card */}
           <StaggerItem className="md:col-span-5 md:row-span-2">
-            <SpotlightCard className="h-full rounded-3xl bg-[#F7F9F8] border border-slate-200/80 hover:border-emerald-300/80 p-7 shadow-xs hover:shadow-xl transition-all">
+            <SpotlightCard className="h-full rounded-3xl bg-[#F7F9F8] border border-slate-200/80 hover:border-[#86EFAC]/80 p-7 shadow-xs hover:shadow-xl transition-all">
               <div className="relative py-8 flex items-center justify-center">
                 <motion.div
                   animate={{ scale: [1, 1.12, 1], opacity: [0.35, 0.6, 0.35] }}
                   transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
-                  className="absolute w-32 h-32 rounded-full bg-emerald-400/20 blur-2xl"
+                  className="absolute w-32 h-32 rounded-full bg-[#4ADE80]/20 blur-2xl"
                 />
                 <motion.div
                   animate={{ y: [0, -6, 0] }}
                   transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
                   dir="ltr"
-                  className="relative text-7xl sm:text-8xl font-black tracking-tighter bg-gradient-to-b from-emerald-400 via-emerald-500 to-emerald-700 bg-clip-text text-transparent select-none"
+                  className="relative text-7xl sm:text-8xl font-black tracking-tighter bg-gradient-to-b from-[#22C55E] via-[#166534] to-[#0A3A2C] bg-clip-text text-transparent select-none"
                 >
                   #1
                 </motion.div>
@@ -77,19 +77,19 @@ export default function SaaSCorePillars() {
                 {/* Mini Tech Proof Pills */}
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 grid grid-cols-2 gap-2.5 text-xs">
                   <div className="flex items-center gap-2 font-semibold text-slate-700 group-hover:translate-x-[-2px] transition-transform">
-                    <Cpu className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <Cpu className="w-4 h-4 text-primary shrink-0" />
                     <span dir="ltr">&lt; 50MB RAM</span>
                   </div>
                   <div className="flex items-center gap-2 font-semibold text-slate-700 group-hover:translate-x-[-2px] transition-transform">
-                    <WifiOff className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <WifiOff className="w-4 h-4 text-primary shrink-0" />
                     <span>عمل أوفلاين كامل</span>
                   </div>
                   <div className="flex items-center gap-2 font-semibold text-slate-700 group-hover:translate-x-[-2px] transition-transform">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
                     <span>ZATCA &amp; ETA</span>
                   </div>
                   <div className="flex items-center gap-2 font-semibold text-slate-700 group-hover:translate-x-[-2px] transition-transform">
-                    <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <Sparkles className="w-4 h-4 text-primary shrink-0" />
                     <span>Nova AI مدمج</span>
                   </div>
                 </div>
@@ -99,7 +99,7 @@ export default function SaaSCorePillars() {
 
           {/* Card 2: Speed Growth Line Chart with Self-Drawing SVG Path */}
           <StaggerItem className="md:col-span-7">
-            <SpotlightCard className="h-full rounded-3xl bg-[#F7F9F8] border border-slate-200/80 hover:border-emerald-300/80 p-6 shadow-xs hover:shadow-xl transition-all">
+            <SpotlightCard className="h-full rounded-3xl bg-[#F7F9F8] border border-slate-200/80 hover:border-[#86EFAC]/80 p-6 shadow-xs hover:shadow-xl transition-all">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <div className="text-3xl font-black text-slate-950">
@@ -112,8 +112,8 @@ export default function SaaSCorePillars() {
                     دعم مباشر لقارئ الباركود، الموازين، وفتح الدرج دون نوافذ طباعة معطِّلة.
                   </p>
                 </div>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full shrink-0">
-                  <UiverseLiveDot colorClass="bg-emerald-500" />
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0A3A2C] bg-[#DCFCE7] px-2.5 py-1 rounded-full shrink-0">
+                  <UiverseLiveDot colorClass="bg-[#22C55E]" />
                   <span>ESC/POS مباشر</span>
                 </span>
               </div>
@@ -122,14 +122,14 @@ export default function SaaSCorePillars() {
               <div className="mt-4 bg-white rounded-2xl border border-slate-200/70 p-3 overflow-hidden">
                 <svg viewBox="0 0 360 64" className="w-full h-14 overflow-visible" aria-hidden="true">
                   <defs>
-                    <linearGradient id="mo7iSparkFill" x1="0" y1="0" x2="0" y2="1">
+                    <linearGradient id="muqtarinSparkFill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#10b981" stopOpacity="0.28" />
                       <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
                     </linearGradient>
                   </defs>
                   <motion.path
                     d="M0 54 C55 52, 95 42, 150 38 C205 34, 245 18, 300 14 L360 6 L360 64 L0 64 Z"
-                    fill="url(#mo7iSparkFill)"
+                    fill="url(#muqtarinSparkFill)"
                     initial={{ opacity: 0 }}
                     whileInView={{ opacity: 1 }}
                     viewport={{ once: true, amount: 0.4 }}
@@ -162,7 +162,7 @@ export default function SaaSCorePillars() {
 
           {/* Card 3: Bar Metric (Local SQLite Response) */}
           <StaggerItem className="md:col-span-3">
-            <SpotlightCard className="h-full rounded-3xl bg-[#F7F9F8] border border-slate-200/80 hover:border-emerald-300/80 p-6 shadow-xs hover:shadow-xl transition-all">
+            <SpotlightCard className="h-full rounded-3xl bg-[#F7F9F8] border border-slate-200/80 hover:border-[#86EFAC]/80 p-6 shadow-xs hover:shadow-xl transition-all">
               <div className="flex items-end gap-1.5 h-16 mb-4" dir="ltr">
                 {barHeights.map((bar, idx) => (
                   <motion.div
@@ -194,7 +194,7 @@ export default function SaaSCorePillars() {
 
           {/* Card 4: Nova AI Mini Assistant Bubble */}
           <StaggerItem className="md:col-span-4">
-            <SpotlightCard className="h-full rounded-3xl bg-[#F7F9F8] border border-slate-200/80 hover:border-emerald-300/80 p-6 shadow-xs hover:shadow-xl transition-all">
+            <SpotlightCard className="h-full rounded-3xl bg-[#F7F9F8] border border-slate-200/80 hover:border-[#86EFAC]/80 p-6 shadow-xs hover:shadow-xl transition-all">
               <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 space-y-2.5 mb-4">
                 <motion.div
                   initial={{ opacity: 0, x: 14 }}
@@ -210,7 +210,7 @@ export default function SaaSCorePillars() {
                   whileInView={{ opacity: 1, x: 0 }}
                   viewport={{ once: true, amount: 0.3 }}
                   transition={{ duration: 0.5, delay: 0.2 }}
-                  className="text-[11px] bg-gradient-to-l from-emerald-600 to-emerald-500 text-white rounded-xl px-3 py-2 mr-auto w-fit font-medium flex items-center gap-1.5 shadow-sm"
+                  className="text-[11px] bg-gradient-to-l from-[#0F4C3A] to-[#22C55E] text-white rounded-xl px-3 py-2 mr-auto w-fit font-medium flex items-center gap-1.5 shadow-sm"
                 >
                   <Sparkles className="w-3 h-3 shrink-0 animate-pulse" />
                   <span>3 منتجات تكفي ليومين فقط، جهّزت لك أمر الشراء.</span>
@@ -227,7 +227,7 @@ export default function SaaSCorePillars() {
 
           {/* Card 5: Bottom Full-Width Offline Continuity Bar with Animated Progress Fill */}
           <StaggerItem className="md:col-span-12">
-            <SpotlightCard className="relative rounded-3xl bg-[#F7F9F8] border border-slate-200/80 hover:border-emerald-300/80 p-6 sm:p-7 shadow-xs hover:shadow-xl transition-all">
+            <SpotlightCard className="relative rounded-3xl bg-[#F7F9F8] border border-slate-200/80 hover:border-[#86EFAC]/80 p-6 sm:p-7 shadow-xs hover:shadow-xl transition-all">
               <BorderBeam
                 color="rgba(16, 185, 129, 0.4)"
                 secondaryColor="rgba(16, 185, 129, 0.05)"
@@ -245,7 +245,7 @@ export default function SaaSCorePillars() {
                 <div className="lg:col-span-7 space-y-2">
                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                     <span>ثبات البيع أوفلاين وأونلاين</span>
-                    <span className="text-emerald-600">
+                    <span className="text-primary">
                       <NumberTicker value={99.98} decimals={2} suffix="% Uptime" />
                     </span>
                   </div>
@@ -255,7 +255,7 @@ export default function SaaSCorePillars() {
                       whileInView={{ width: "94%" }}
                       viewport={{ once: true, amount: 0.3 }}
                       transition={{ duration: 1.4, ease: [0.16, 1, 0.3, 1] }}
-                      className="relative h-full rounded-lg bg-gradient-to-l from-emerald-600 via-emerald-500 to-emerald-300 overflow-hidden"
+                      className="relative h-full rounded-lg bg-gradient-to-l from-[#0F4C3A] via-[#166534] to-[#86EFAC] overflow-hidden"
                     >
                       <span
                         aria-hidden="true"
