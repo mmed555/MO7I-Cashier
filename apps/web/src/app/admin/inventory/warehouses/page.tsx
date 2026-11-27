@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 import Link from "next/link";
 import {
   Warehouse,
@@ -22,60 +23,9 @@ import {
 } from "lucide-react";
 import type { Warehouse as WarehouseType } from "@/lib/domain-types";
 
-// Initial mock data mirroring backend schema for offline/client preview
-const INITIAL_WAREHOUSES: WarehouseType[] = [
-  {
-    id: 1,
-    code: "WH-001",
-    name: "مخزن الفرع الرئيسي (النرجس)",
-    address: "شارع التسعين الشمالي، التجمع الخامس، القاهرة",
-    phone: "+20 100 234 5678",
-    status: "active",
-    total_stock: 1420,
-    inventory_count: 85,
-    keeper: { id: 101, name: "م. إبراهيم كمال", email: "ibrahim@muqtarin.example" },
-    notes: "المستودع الرئيسي المغذي لجميع نقاط البيع بالقاهرة الجديدة",
-  },
-  {
-    id: 2,
-    code: "WH-002",
-    name: "مستودع التبريد والتجميد المركزي",
-    address: "المنطقة الصناعية الثالثة، مدينة بدر",
-    phone: "+20 111 889 4433",
-    status: "active",
-    total_stock: 580,
-    inventory_count: 24,
-    keeper: { id: 102, name: "أحمد عبد الله", email: "abdullah@muqtarin.example" },
-    notes: "مخصص للمنتجات الغذائية المبردة والمجمدة وسلسلة التبريد",
-  },
-  {
-    id: 3,
-    code: "WH-003",
-    name: "مستودع العبور اللوجستي",
-    address: "سوق العبور، قطاع ج",
-    phone: "+20 122 765 4321",
-    status: "active",
-    total_stock: 2150,
-    inventory_count: 140,
-    keeper: { id: 103, name: "سامح الدسوقي", email: "sameh@muqtarin.example" },
-    notes: "استقبال البضائع وشحنات الموردين والفرز وإعادة التوزيع",
-  },
-  {
-    id: 4,
-    code: "WH-004",
-    name: "مخزن المعادي القديم",
-    address: "شارع النصر، المعادي، القاهرة",
-    phone: "+20 102 334 1122",
-    status: "suspended",
-    total_stock: 0,
-    inventory_count: 0,
-    keeper: { id: 104, name: "محمد فؤاد", email: "fouad@muqtarin.example" },
-    notes: "موقوف مؤقتاً لأعمال الصيانة والتجديد السنوية",
-  },
-];
-
 export default function WarehousesPage() {
-  const [warehouses, setWarehouses] = useState<WarehouseType[]>(INITIAL_WAREHOUSES);
+  const [warehouses, setWarehouses] = useState<WarehouseType[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -91,6 +41,30 @@ export default function WarehousesPage() {
     keeper_name: "",
     notes: "",
   });
+
+  const fetchWarehouses = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/inventory/warehouses?search=${encodeURIComponent(search)}`;
+      if (statusFilter !== "all") url += `&status=${statusFilter}`;
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setWarehouses(data.data as WarehouseType[]);
+      } else {
+        setWarehouses([]);
+      }
+    } catch (err) {
+      console.error("Error fetching warehouses:", err);
+      setWarehouses([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    fetchWarehouses();
+  }, [fetchWarehouses]);
 
   const filteredWarehouses = warehouses.filter((wh) => {
     const matchesSearch =
@@ -293,7 +267,15 @@ export default function WarehousesPage() {
 
       {/* Warehouses Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-        {filteredWarehouses.map((wh) => (
+        {isLoading ? (
+          <div className="col-span-full py-12 text-center text-text-muted font-bold">جاري تحميل المستودعات...</div>
+        ) : filteredWarehouses.length === 0 ? (
+          <div className="col-span-full py-12 text-center text-text-muted">
+            <Warehouse className="w-10 h-10 text-border mx-auto mb-2" />
+            <p className="font-bold">لا توجد مستودعات مسجلة</p>
+          </div>
+        ) : (
+        filteredWarehouses.map((wh) => (
           <div
             key={wh.id}
             className="bg-white rounded-2xl border border-border p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
@@ -398,7 +380,7 @@ export default function WarehousesPage() {
               </div>
             </div>
           </div>
-        ))}
+        )))}
       </div>
 
       {/* Create Warehouse Modal */}

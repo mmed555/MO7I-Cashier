@@ -9,6 +9,9 @@ Route::get('/user', function (Request $request) {
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
+});
+
+Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
     Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
 });
 
@@ -19,6 +22,9 @@ Route::middleware('auth:sanctum')->prefix('store')->group(function () {
         Route::patch('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'update']);
     });
 });
+
+// Public marketing & read-only APIs (no auth)
+Route::get('public/plans', [\App\Http\Controllers\Api\PublicPlansController::class, 'index']);
 
 // Public Theme & PageGuard Read-Only APIs
 Route::get('theme/active', [\App\Http\Controllers\ThemeController::class, 'active']);
@@ -137,7 +143,7 @@ Route::prefix('accounting')->group(function () {
 });
 
 // Module 08 - Multi-Warehouse Management & Inventory Control APIs
-Route::prefix('inventory')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group(function () {
     // Warehouses
     Route::get('warehouses', [\App\Http\Controllers\Api\WarehouseController::class, 'index']);
     Route::post('warehouses', [\App\Http\Controllers\Api\WarehouseController::class, 'store']);
@@ -346,7 +352,7 @@ Route::prefix('delivery')->group(function () {
 });
 
 // Module 09 - Suppliers Directory & Purchasing Management APIs
-Route::prefix('suppliers')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('suppliers')->group(function () {
     Route::get('summary/kpis', [\App\Http\Controllers\Api\SupplierController::class, 'summaryKPIs']);
     Route::get('/', [\App\Http\Controllers\Api\SupplierController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\SupplierController::class, 'store']);
@@ -356,7 +362,7 @@ Route::prefix('suppliers')->group(function () {
     Route::get('{id}/statement', [\App\Http\Controllers\Api\SupplierController::class, 'statement']);
 });
 
-Route::prefix('purchases')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('purchases')->group(function () {
     // Invoices
     Route::get('invoices', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'index']);
     Route::post('invoices', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'store']);
@@ -469,6 +475,7 @@ Route::prefix('whatsapp')->group(function () {
 
 // Ticket 18: Comprehensive Reports & Analytics Engine
 Route::middleware(['auth:sanctum', 'store_manager'])->prefix('reports')->group(function () {
+    Route::get('dashboard-summary', [\App\Http\Controllers\Api\ReportEngineController::class, 'dashboardSummary']);
     Route::get('sales', [\App\Http\Controllers\Api\ReportEngineController::class, 'sales']);
     Route::get('purchases', [\App\Http\Controllers\Api\ReportEngineController::class, 'purchases']);
     Route::get('inventory', [\App\Http\Controllers\Api\ReportEngineController::class, 'inventory']);

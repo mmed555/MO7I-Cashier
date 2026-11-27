@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 import Link from "next/link";
 import {
   FolderTree,
@@ -43,189 +44,13 @@ interface Category {
   children?: Category[];
 }
 
-const INITIAL_CATEGORIES: Category[] = [
-  {
-    id: 1,
-    code: "CAT-001",
-    nameAr: "البقالة والأغذية الأساسية",
-    nameEn: "Groceries & Staples",
-    parentId: null,
-    icon: "🌾",
-    color: "#10b981",
-    sortOrder: 1,
-    isActive: true,
-    showInStore: true,
-    slug: "groceries",
-    productsCount: 145,
-    inventoryValue: 128500,
-    children: [
-      {
-        id: 11,
-        code: "CAT-001-1",
-        nameAr: "الأرز والحبوب",
-        nameEn: "Rice & Grains",
-        parentId: 1,
-        icon: "🍚",
-        color: "#10b981",
-        sortOrder: 1,
-        isActive: true,
-        showInStore: true,
-        slug: "rice-grains",
-        productsCount: 42,
-        inventoryValue: 48000,
-        children: [
-          {
-            id: 111,
-            code: "CAT-001-1-1",
-            nameAr: "أرز بسمتي",
-            nameEn: "Basmati Rice",
-            parentId: 11,
-            icon: "🌾",
-            color: "#10b981",
-            sortOrder: 1,
-            isActive: true,
-            showInStore: true,
-            slug: "basmati-rice",
-            productsCount: 18,
-            inventoryValue: 24000,
-          },
-          {
-            id: 112,
-            code: "CAT-001-1-2",
-            nameAr: "أرز مصري",
-            nameEn: "Egyptian Rice",
-            parentId: 11,
-            icon: "🌾",
-            color: "#10b981",
-            sortOrder: 2,
-            isActive: true,
-            showInStore: true,
-            slug: "egyptian-rice",
-            productsCount: 24,
-            inventoryValue: 24000,
-          },
-        ],
-      },
-      {
-        id: 12,
-        code: "CAT-001-2",
-        nameAr: "المكرونة والمعجنات",
-        nameEn: "Pasta & Noodles",
-        parentId: 1,
-        icon: "🍝",
-        color: "#10b981",
-        sortOrder: 2,
-        isActive: true,
-        showInStore: true,
-        slug: "pasta",
-        productsCount: 38,
-        inventoryValue: 22500,
-      },
-      {
-        id: 13,
-        code: "CAT-001-3",
-        nameAr: "السكر والمحليات",
-        nameEn: "Sugar & Sweeteners",
-        parentId: 1,
-        icon: "🍬",
-        color: "#10b981",
-        sortOrder: 3,
-        isActive: true,
-        showInStore: true,
-        slug: "sugar",
-        productsCount: 20,
-        inventoryValue: 35000,
-      },
-    ],
-  },
-  {
-    id: 2,
-    code: "CAT-002",
-    nameAr: "الألبان والأجبان والبيض",
-    nameEn: "Dairy, Cheese & Eggs",
-    parentId: null,
-    icon: "🥛",
-    color: "#3b82f6",
-    sortOrder: 2,
-    isActive: true,
-    showInStore: true,
-    slug: "dairy-eggs",
-    productsCount: 88,
-    inventoryValue: 84200,
-    children: [
-      {
-        id: 21,
-        code: "CAT-002-1",
-        nameAr: "حليب طازج ومعبأ",
-        nameEn: "Milk",
-        parentId: 2,
-        icon: "🥛",
-        color: "#3b82f6",
-        sortOrder: 1,
-        isActive: true,
-        showInStore: true,
-        slug: "milk",
-        productsCount: 30,
-        inventoryValue: 28000,
-      },
-      {
-        id: 22,
-        code: "CAT-002-2",
-        nameAr: "أجبان متنوعة",
-        nameEn: "Cheese",
-        parentId: 2,
-        icon: "🧀",
-        color: "#3b82f6",
-        sortOrder: 2,
-        isActive: true,
-        showInStore: true,
-        slug: "cheese",
-        productsCount: 45,
-        inventoryValue: 45000,
-      },
-    ],
-  },
-  {
-    id: 3,
-    code: "CAT-003",
-    nameAr: "الزيوت والدهون والصلصات",
-    nameEn: "Oils, Fats & Sauces",
-    parentId: null,
-    icon: "🫒",
-    color: "#f59e0b",
-    sortOrder: 3,
-    isActive: true,
-    showInStore: true,
-    slug: "oils-sauces",
-    productsCount: 65,
-    inventoryValue: 92000,
-  },
-  {
-    id: 4,
-    code: "CAT-004",
-    nameAr: "المشروبات والعصائر",
-    nameEn: "Beverages & Drinks",
-    parentId: null,
-    icon: "🧃",
-    color: "#8b5cf6",
-    sortOrder: 4,
-    isActive: true,
-    showInStore: true,
-    slug: "beverages",
-    productsCount: 110,
-    inventoryValue: 56000,
-  },
-];
 
 export default function CategoriesPage() {
-  const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [expandedNodes, setExpandedNodes] = useState<Record<number, boolean>>({
-    1: true,
-    11: true,
-    2: true,
-  });
-  const [selectedCategory, setSelectedCategory] = useState<Category | null>(INITIAL_CATEGORIES[0]);
+  const [expandedNodes, setExpandedNodes] = useState<Record<number, boolean>>({});
+  const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
 
@@ -243,6 +68,55 @@ export default function CategoriesPage() {
     slug: "",
     description: "",
   });
+
+  const fetchCategories = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const candidates = [`${API_BASE}/products/categories`, `${API_BASE}/products`];
+      for (const url of candidates) {
+        const res = await fetch(url, { headers: getAuthHeaders() });
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (url.endsWith("/categories") && data.status === "success" && Array.isArray(data.data)) {
+          setCategories(data.data as Category[]);
+          return;
+        }
+        if (data.status === "success") {
+          const rows = (data.data?.data ?? data.data ?? []) as Array<Record<string, unknown>>;
+          const names = Array.from(
+            new Set(rows.map((p) => String(p.category ?? "")).filter((name) => name.length > 0)),
+          );
+          const derived: Category[] = names.map((name, index) => ({
+            id: index + 1,
+            code: `CAT-${String(index + 1).padStart(3, "0")}`,
+            nameAr: name,
+            nameEn: name,
+            parentId: null,
+            icon: "📦",
+            color: "#10b981",
+            sortOrder: index + 1,
+            isActive: true,
+            showInStore: true,
+            slug: name.replace(/\s+/g, "-"),
+            productsCount: rows.filter((p) => p.category === name).length,
+            inventoryValue: 0,
+          }));
+          setCategories(derived);
+          return;
+        }
+      }
+      setCategories([]);
+    } catch (err) {
+      console.error("Error loading categories:", err);
+      setCategories([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchCategories();
+  }, [fetchCategories]);
 
   const toggleExpand = (id: number) => {
     setExpandedNodes((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -449,7 +323,17 @@ export default function CategoriesPage() {
 
           {/* Tree Scrollable */}
           <div className="flex-1 overflow-y-auto space-y-1 pr-1">
-            {categories.map((rootNode) => renderTreeNode(rootNode, 0))}
+            {isLoading ? (
+              <p className="text-center text-xs text-text-muted py-8 font-bold">جاري تحميل التصنيفات...</p>
+            ) : categories.length === 0 ? (
+              <div className="text-center text-text-muted py-8">
+                <FolderTree className="w-8 h-8 mx-auto text-border mb-2" />
+                <p className="font-bold text-xs">لا توجد تصنيفات مسجلة بعد</p>
+                <p className="text-[10px] mt-1">يمكنك إضافة تصنيف جديد أو ربطه لاحقاً عند توفر API مخصص</p>
+              </div>
+            ) : (
+              categories.map((rootNode) => renderTreeNode(rootNode, 0))
+            )}
           </div>
         </div>
 

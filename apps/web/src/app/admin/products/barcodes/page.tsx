@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 import Link from "next/link";
 import {
   Barcode,
@@ -46,52 +47,6 @@ interface PrintQueueItem {
   isWeighed?: boolean;
 }
 
-const INITIAL_QUEUE: PrintQueueItem[] = [
-  {
-    id: 1,
-    name: "أرز الضحى 1 كجم فاخر",
-    nameEn: "Eldoha Egyptian Rice 1kg",
-    barcode: "622114400123",
-    sku: "PRD-1042",
-    price: 34.50,
-    oldPrice: 38.00,
-    unit: "كيس",
-    category: "البقالة والأغذية الأساسية",
-    count: 24,
-    batchNo: "BATCH-2026-A",
-    productionDate: "2026-06-01",
-    expiryDate: "2027-06-01",
-  },
-  {
-    id: 2,
-    name: "سكر الأسرة 1 كجم",
-    nameEn: "Al-Osra Sugar 1kg",
-    barcode: "622114400999",
-    sku: "PRD-1043",
-    price: 27.00,
-    unit: "كيس",
-    category: "البقالة والأغذية الأساسية",
-    count: 50,
-    batchNo: "SUG-2026-B",
-    productionDate: "2026-05-15",
-    expiryDate: "2028-05-15",
-  },
-  {
-    id: 3,
-    name: "جبنة رومي قديمة مصرية (وزن)",
-    nameEn: "Aged Roumy Cheese Weighed",
-    barcode: "200045003502",
-    sku: "PRD-2088",
-    price: 280.00,
-    unit: "كجم",
-    category: "الألبان والأجبان",
-    count: 10,
-    isWeighed: true,
-    batchNo: "ROUMY-2026-09",
-    productionDate: "2026-08-01",
-    expiryDate: "2027-02-01",
-  },
-];
 
 export default function BarcodesAndScalesMasterPage() {
   const [activeTab, setActiveTab] = useState<"designer" | "scales" | "generator">("designer");
@@ -110,9 +65,46 @@ export default function BarcodesAndScalesMasterPage() {
   const [fontSize, setFontSize] = useState<"small" | "medium" | "large">("medium");
 
   // Print Queue State (Section 04)
-  const [queue, setQueue] = useState<PrintQueueItem[]>(INITIAL_QUEUE);
+  const [queue, setQueue] = useState<PrintQueueItem[]>([]);
+  const [catalogProducts, setCatalogProducts] = useState<PrintQueueItem[]>([]);
+  const [isCatalogLoading, setIsCatalogLoading] = useState(true);
   const [selectedPreviewIndex, setSelectedPreviewIndex] = useState<number>(0);
   const [searchToAdd, setSearchToAdd] = useState("");
+
+  const fetchCatalog = useCallback(async () => {
+    setIsCatalogLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/products`, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success") {
+        const rows = (data.data?.data ?? data.data ?? []) as Array<Record<string, unknown>>;
+        setCatalogProducts(
+          rows.map((p) => ({
+            id: Number(p.id ?? 0),
+            name: String(p.name ?? ""),
+            nameEn: String(p.name_en ?? p.english_name ?? ""),
+            barcode: String(p.barcode ?? ""),
+            sku: String(p.sku ?? `PRD-${p.id}`),
+            price: Number(p.sale_price ?? p.selling_price ?? p.price ?? 0),
+            unit: String(p.unit ?? "قطعة"),
+            category: String(p.category ?? ""),
+            count: 1,
+          })),
+        );
+      } else {
+        setCatalogProducts([]);
+      }
+    } catch (err) {
+      console.error("Error loading products for barcode queue:", err);
+      setCatalogProducts([]);
+    } finally {
+      setIsCatalogLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchCatalog();
+  }, [fetchCatalog]);
 
   // Electronic Scale Barcode Settings (Section 02)
   const [scalePrefix, setScalePrefix] = useState("20");
@@ -192,19 +184,19 @@ export default function BarcodesAndScalesMasterPage() {
   // Add Item to Queue
   const handleAddToQueue = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchToAdd.trim()) return;
-    const newItem: PrintQueueItem = {
-      id: Date.now(),
-      name: searchToAdd,
-      nameEn: "New Product Item",
-      barcode: `622${Math.floor(1000000000 + Math.random() * 9000000000)}`,
-      sku: `PRD-${Math.floor(1000 + Math.random() * 9000)}`,
-      price: 50.00,
-      unit: "قطعة",
-      category: "البقالة العامة",
-      count: 20,
-    };
-    setQueue([newItem, ...queue]);
+    const query = searchToAdd.trim();
+    if (!query) return;
+    const match = catalogProducts.find(
+      (p) =>
+        p.name.includes(query) ||
+        p.barcode.includes(query) ||
+        p.sku.toLowerCase().includes(query.toLowerCase()),
+    );
+    if (!match) {
+      alert(isCatalogLoading ? "جاري تحميل كتالوج الأصناف..." : "لم يُعثر على صنف مطابق في كتالوج المنتجات");
+      return;
+    }
+    setQueue([{ ...match, count: 1 }, ...queue.filter((q) => q.id !== match.id)]);
     setSearchToAdd("");
     setSelectedPreviewIndex(0);
   };
@@ -643,7 +635,15 @@ export default function BarcodesAndScalesMasterPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border font-medium">
-                    {queue.map((item, idx) => (
+                    {queue.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-text-muted">
+                          <Barcode className="w-8 h-8 mx-auto text-border mb-2" />
+                          <p className="font-bold text-xs">طابور الطباعة فارغ — ابحث عن صنف من كتالوج المنتجات لإضافته</p>
+                        </td>
+                      </tr>
+                    ) : (
+                    queue.map((item, idx) => (
                       <tr
                         key={item.id}
                         className={`hover:bg-gray-50 transition-colors ${
@@ -693,7 +693,7 @@ export default function BarcodesAndScalesMasterPage() {
                           </button>
                         </td>
                       </tr>
-                    ))}
+                    )))}
                   </tbody>
                 </table>
               </div>

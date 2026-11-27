@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 import Link from "next/link";
 import {
   RotateCcw,
@@ -19,71 +20,38 @@ import {
 } from "lucide-react";
 import type { PurchaseReturn, PurchaseReturnRefundMethod } from "@/lib/domain-types";
 
-const INITIAL_RETURNS: PurchaseReturn[] = [
-  {
-    id: 1,
-    return_number: "PRET-20261123-0001",
-    purchase_invoice_id: 1,
-    supplier_id: 1,
-    warehouse_id: 1,
-    return_date: "2026-11-23",
-    total_amount: 1440.0,
-    refund_method: "credit_balance",
-    refund_status: "completed",
-    notes: "استرجاع 6 كراتين حليب بها عيوب تغليف من المصنع",
-    supplier: {
-      id: 1,
-      code: "SUP-001",
-      name: "شركة المراعي لمنتجات الألبان",
-      opening_balance: 15000,
-      balance_type: "credit",
-      current_balance: 24730,
-      status: "active",
-    },
-    warehouse: {
-      id: 1,
-      code: "WH-001",
-      name: "مخزن الفرع الرئيسي (النرجس)",
-      status: "active",
-    },
-    invoice: {
-      id: 1,
-      invoice_number: "PINV-20261123-0001",
-      supplier_id: 1,
-      warehouse_id: 1,
-      invoice_date: "2026-11-23",
-      subtotal: 18500,
-      discount_amount: 500,
-      tax_amount: 2520,
-      shipping_cost: 650,
-      total_amount: 21170,
-      paid_amount: 10000,
-      remaining_amount: 11170,
-      payment_status: "partial",
-    },
-    items: [
-      {
-        id: 1,
-        purchase_return_id: 1,
-        product_id: 1,
-        unit_name: "كرتونة (12)",
-        unit_factor: 12,
-        quantity: 6,
-        unit_price: 240.0,
-        subtotal: 1440.0,
-        batch_number: "ALM-2026-11",
-        product: { id: 1, name: "حليب المراعي كامل الدسم 1 لتر", barcode: "6281001234567" },
-      },
-    ],
-  },
-];
 
 export default function PurchaseReturnsPage() {
-  const [returns, setReturns] = useState<PurchaseReturn[]>(INITIAL_RETURNS);
+  const [returns, setReturns] = useState<PurchaseReturn[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<string>("all");
   const [selectedReturn, setSelectedReturn] = useState<PurchaseReturn | null>(null);
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+
+  const fetchReturns = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/purchases/returns?search=${encodeURIComponent(search)}`;
+      if (methodFilter !== "all") url += `&refund_method=${methodFilter}`;
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setReturns(data.data as PurchaseReturn[]);
+      } else {
+        setReturns([]);
+      }
+    } catch (err) {
+      console.error("Error fetching purchase returns:", err);
+      setReturns([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, methodFilter]);
+
+  useEffect(() => {
+    fetchReturns();
+  }, [fetchReturns]);
 
   // Form State for new Return
   const [formSupplierId, setFormSupplierId] = useState("1");
@@ -235,7 +203,13 @@ export default function PurchaseReturnsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.length > 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-text-muted font-bold">
+                    جاري تحميل مرتجعات الشراء...
+                  </td>
+                </tr>
+              ) : filtered.length > 0 ? (
                 filtered.map((ret) => (
                   <tr key={ret.id} className="hover:bg-accent/20 transition-colors">
                     <td className="py-3.5 px-4 font-black text-foreground">{ret.return_number}</td>

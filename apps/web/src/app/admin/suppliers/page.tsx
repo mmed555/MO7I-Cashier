@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   Building2,
@@ -22,77 +24,13 @@ import {
   Receipt,
   UserCheck,
 } from "lucide-react";
-import type { Supplier, SupplierSummaryKPIs, SupplierBalanceType } from "@/lib/domain-types";
+import type { Supplier, SupplierBalanceType } from "@/lib/domain-types";
 
-const INITIAL_SUPPLIERS: Supplier[] = [
-  {
-    id: 1,
-    code: "SUP-001",
-    name: "شركة المراعي لمنتجات الألبان",
-    phone: "+20 100 234 5678",
-    address: "المنطقة الصناعية، العبور، القاهرة",
-    tax_number: "200-345-981",
-    opening_balance: 15000,
-    balance_type: "credit",
-    current_balance: 24730, // عليا كام (Credit: store owes supplier)
-    notes: "مورد رئيسي لجميع مشتقات الحليب والأجبان والعصائر",
-    status: "active",
-    invoices_count: 8,
-    payments_count: 5,
-    returns_count: 1,
-  },
-  {
-    id: 2,
-    code: "SUP-002",
-    name: "مجموعة الأهرام للمواد الغذائية واللحوم",
-    phone: "+20 111 889 4433",
-    address: "المنطقة الاستثمارية، العاشر من رمضان",
-    tax_number: "198-442-771",
-    opening_balance: 0,
-    balance_type: "credit",
-    current_balance: 0, // رصيد مسوى 0
-    notes: "مورد اللحوم المستوردة والمصنعات الغذائية المجمدة",
-    status: "active",
-    invoices_count: 12,
-    payments_count: 12,
-    returns_count: 0,
-  },
-  {
-    id: 3,
-    code: "SUP-003",
-    name: "شركة النور للزيوت والسلع الاستهلاكية",
-    phone: "+20 122 765 4321",
-    address: "سوق الجملة، السادس من أكتوبر",
-    tax_number: "301-889-112",
-    opening_balance: 8000,
-    balance_type: "credit",
-    current_balance: 22600, // عليا كام
-    notes: "توريد السمن والزيوت والمكرونات ومواد التعبئة",
-    status: "active",
-    invoices_count: 4,
-    payments_count: 2,
-    returns_count: 0,
-  },
-  {
-    id: 4,
-    code: "SUP-004",
-    name: "مؤسسة البركة لتوريدات السكر والأرز",
-    phone: "+20 106 332 1199",
-    address: "كوم حمادة، البحيرة",
-    tax_number: "411-998-334",
-    opening_balance: 5000,
-    balance_type: "debit",
-    current_balance: -5000, // ليا كام (Debit: supplier owes store / advance payment)
-    notes: "دفعة مقدمة تحت حساب شحنة أرز بلدي عريض الحبة",
-    status: "active",
-    invoices_count: 1,
-    payments_count: 2,
-    returns_count: 0,
-  },
-];
 
 export default function SuppliersDirectoryPage() {
-  const [suppliers, setSuppliers] = useState<Supplier[]>(INITIAL_SUPPLIERS);
+  const { symbol: currencySymbol } = useStoreCurrency();
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [balanceFilter, setBalanceFilter] = useState<string>("all");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -105,6 +43,32 @@ export default function SuppliersDirectoryPage() {
   const [formOpeningBalance, setFormOpeningBalance] = useState("0");
   const [formBalanceType, setFormBalanceType] = useState<SupplierBalanceType>("credit");
   const [formNotes, setFormNotes] = useState("");
+
+  const fetchSuppliers = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/suppliers?search=${encodeURIComponent(search)}`;
+      if (balanceFilter !== "all") {
+        url += `&balance_status=${balanceFilter === "credit" ? "payables" : balanceFilter}`;
+      }
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setSuppliers(data.data as Supplier[]);
+      } else {
+        setSuppliers([]);
+      }
+    } catch (err) {
+      console.error("Error fetching suppliers:", err);
+      setSuppliers([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, balanceFilter]);
+
+  useEffect(() => {
+    fetchSuppliers();
+  }, [fetchSuppliers]);
 
   // KPIs
   const totalPayables = suppliers
@@ -352,7 +316,13 @@ export default function SuppliersDirectoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredSuppliers.length > 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-text-muted font-bold">
+                    جاري تحميل الموردين...
+                  </td>
+                </tr>
+              ) : filteredSuppliers.length > 0 ? (
                 filteredSuppliers.map((supplier) => (
                   <tr key={supplier.id} className="hover:bg-accent/20 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-bold text-primary">{supplier.code}</td>
@@ -441,7 +411,9 @@ export default function SuppliersDirectoryPage() {
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-text-muted">
                     <Building2 className="w-10 h-10 text-border mx-auto mb-2" />
-                    <p className="font-bold">لا يوجد موردون مطابقون للبحث</p>
+                    <p className="font-bold">
+                      {suppliers.length === 0 ? "لا يوجد موردون مسجلون بعد" : "لا يوجد موردون مطابقون للبحث"}
+                    </p>
                   </td>
                 </tr>
               )}

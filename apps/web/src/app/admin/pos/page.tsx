@@ -74,7 +74,7 @@ interface CartItem {
 }
 
 export default function PosPage() {
-  const { symbol: currencySymbol } = useStoreCurrency();
+  const { symbol: currencySymbol, vatRate, vatMode, calcTax } = useStoreCurrency();
 
   // Products & Categories
   const [products, setProducts] = useState<Product[]>([]);
@@ -765,11 +765,13 @@ export default function PosPage() {
     setLoyaltyDiscount(0);
   };
 
-  // Calculations
+  // Calculations — VAT from store settings (inclusive extracts tax; exclusive adds tax)
   const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
   const totalDiscount = Math.min(subtotal, (couponDiscount || 0) + (loyaltyDiscount || 0) + (promoDiscount || 0));
-  const taxAmount = (subtotal - totalDiscount) * 0.15 / 1.15; // 15% inclusive VAT
-  const totalAmount = Math.max(0, subtotal - totalDiscount);
+  const taxableBase = Math.max(0, subtotal - totalDiscount);
+  const taxBreakdown = calcTax(taxableBase);
+  const taxAmount = taxBreakdown.tax;
+  const totalAmount = vatMode === "exclusive" ? taxBreakdown.gross : taxableBase;
   const totalItemsCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const numericPaid = parseFloat(paidAmount) || totalAmount;
   const changeAmount = Math.max(0, numericPaid - totalAmount);
@@ -1388,7 +1390,10 @@ export default function PosPage() {
                 </div>
               )}
               <div className="flex justify-between text-slate-500">
-                <span>ضريبة القيمة المضافة (15%):</span>
+                <span>
+                  ضريبة القيمة المضافة ({vatRate}%
+                  {vatMode === "inclusive" ? " شامل" : " غير شامل"}):
+                </span>
                 <span className="font-bold text-slate-800 font-mono">{taxAmount.toFixed(2)} {currencySymbol}</span>
               </div>
               <div className="flex justify-between items-center pt-2 border-t border-border">

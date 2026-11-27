@@ -19,8 +19,10 @@ import {
   RefreshCw,
   X
 } from "lucide-react";
+import { useStoreCurrency } from "@/lib/store-currency";
 
 export default function PriceCheckerPage() {
+  const { symbol: currencySymbol, vatRate, vatMode, calcTax } = useStoreCurrency();
   const [barcodeInput, setBarcodeInput] = useState("");
   const [productData, setProductData] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -206,7 +208,9 @@ export default function PriceCheckerPage() {
 
           <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-border font-medium text-slate-600 shadow-2xs">
             <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            <span>الأسعار شاملة ضريبة القيمة المضافة 15%</span>
+            <span>
+              الأسعار {vatMode === "inclusive" ? "شاملة" : "غير شاملة"} ضريبة القيمة المضافة {vatRate}%
+            </span>
           </div>
         </div>
 
@@ -346,14 +350,20 @@ export default function PriceCheckerPage() {
               )}
 
               {/* Price Banner */}
+              {(() => {
+                const price = Number(productData.sale_price ?? productData.price) || 0;
+                const breakdown = calcTax(price);
+                return (
               <div className="bg-gradient-to-r from-[#ECFDF5] via-[#DCFCE7]/50 to-emerald-50 rounded-2xl p-6 border border-[#BBF7D0] flex flex-col sm:flex-row items-center justify-between gap-6 text-right">
                 <div>
-                  <span className="text-xs font-bold text-[#0F4C3A] block mb-1">السعر النهائي شامل الضريبة</span>
+                  <span className="text-xs font-bold text-[#0F4C3A] block mb-1">
+                    {vatMode === "inclusive" ? "السعر النهائي شامل الضريبة" : "السعر قبل الضريبة (يُضاف عليها)"}
+                  </span>
                   <div className="flex items-baseline gap-2">
                     <span className="text-5xl font-black text-[#0A3A2C] font-mono tracking-tight">
-                      {Number(productData.sale_price ?? productData.price).toFixed(2)}
+                      {(vatMode === "inclusive" ? breakdown.gross : breakdown.net).toFixed(2)}
                     </span>
-                    <span className="text-base font-bold text-[#052E1C]">ريال سعودي</span>
+                    <span className="text-base font-bold text-[#052E1C]">{currencySymbol}</span>
                   </div>
                 </div>
 
@@ -362,17 +372,25 @@ export default function PriceCheckerPage() {
                   <div className="flex justify-between text-slate-500">
                     <span>قبل الضريبة:</span>
                     <span className="font-bold text-slate-800">
-                      {(Number(productData.sale_price ?? productData.price) / 1.15).toFixed(2)} ر.س
+                      {breakdown.net.toFixed(2)} {currencySymbol}
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-500">
-                    <span>ضريبة القيمة المضافة (15%):</span>
+                    <span>ضريبة القيمة المضافة ({vatRate}%):</span>
                     <span className="font-bold text-slate-800">
-                      {(Number(productData.sale_price ?? productData.price) * 0.15 / 1.15).toFixed(2)} ر.س
+                      {breakdown.tax.toFixed(2)} {currencySymbol}
                     </span>
                   </div>
+                  {vatMode === "exclusive" && (
+                    <div className="flex justify-between text-slate-700 font-bold pt-1 border-t border-slate-100">
+                      <span>الإجمالي شامل الضريبة:</span>
+                      <span>{breakdown.gross.toFixed(2)} {currencySymbol}</span>
+                    </div>
+                  )}
                 </div>
               </div>
+                );
+              })()}
 
               {/* Wholesale Tier Notice if exists */}
               {productData.wholesale_price && Number(productData.wholesale_price) > 0 && (

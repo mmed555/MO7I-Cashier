@@ -33,6 +33,7 @@ import {
 } from "@/lib/super-admin-api";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
+import { formatSubscriptionEnd } from "@/lib/format-subscription-end";
 
 export default function TenantsPage() {
   const [tenants, setTenants] = useState<TenantRecord[]>([]);
@@ -435,7 +436,7 @@ export default function TenantsPage() {
                     )}
                   </td>
                   <td className="p-4 text-xs text-gray-500 font-mono">
-                    {t.subscription_expires_at ? t.subscription_expires_at.split("T")[0] : "--"}
+                    {formatSubscriptionEnd(t.subscription_expires_at)}
                   </td>
                   <td className="p-4 sticky start-0 z-10 bg-white shadow-[inset_1px_0_0_0_rgb(243_244_246)]">
                     <div className="flex flex-wrap items-center justify-center gap-2 min-w-[12rem]">
@@ -570,7 +571,7 @@ export default function TenantsPage() {
                         <div className="flex justify-between">
                           <span className="text-gray-500">تاريخ انتهاء الاشتراك:</span>
                           <span className="font-mono text-gray-700">
-                            {selectedTenant.subscription_expires_at || "غير محدد"}
+                            {formatSubscriptionEnd(selectedTenant.subscription_expires_at)}
                           </span>
                         </div>
                       </div>

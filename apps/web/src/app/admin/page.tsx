@@ -1,103 +1,153 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency, formatMoney } from "@/lib/store-currency";
 import {
-  TrendingUp,
-  TrendingDown,
   DollarSign,
   ShoppingCart,
-  Package,
   AlertTriangle,
   ArrowUpRight,
-  ArrowDownLeft,
   Plus,
   Receipt,
   Boxes,
-  Users,
   Wallet,
   Clock,
-  CheckCircle2,
-  Calendar,
-  Filter,
   Eye,
-  Printer,
-  Sparkles
+  Loader2,
 } from "lucide-react";
 
-export default function SupermarketDashboardPage() {
-  const [dateRange, setDateRange] = useState("اليوم");
+type DashboardRecentInvoice = {
+  id: number;
+  invoice_number: string;
+  total_amount: number;
+  created_at: string;
+  cashier_name?: string;
+};
 
-  // Sample Live Data for Supermarket KPIs
+type DashboardLowStockItem = {
+  id: number;
+  name: string;
+  stock_quantity: number;
+  min_stock_level: number;
+};
+
+type DashboardSummary = {
+  today_sales_total: number;
+  today_invoices_count: number;
+  treasury_balance: number;
+  low_stock_count: number;
+  recent_invoices: DashboardRecentInvoice[];
+  low_stock_items: DashboardLowStockItem[];
+};
+
+function formatInvoiceTime(iso: string | undefined): string {
+  if (!iso) return "—";
+  try {
+    return new Intl.DateTimeFormat("ar-EG", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(new Date(iso));
+  } catch {
+    return "—";
+  }
+}
+
+export default function SupermarketDashboardPage() {
+  const { currencyCode } = useStoreCurrency();
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const fetchSummary = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetch(`${API_BASE}/reports/dashboard-summary`, {
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json();
+      if (json.status === "success" && json.data) {
+        setSummary(json.data as DashboardSummary);
+      } else {
+        setSummary(null);
+        setLoadError("تعذّر تحميل ملخص لوحة القيادة");
+      }
+    } catch {
+      setSummary(null);
+      setLoadError("تعذّر الاتصال بالخادم لتحميل بيانات اليوم");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSummary();
+  }, [fetchSummary]);
+
+  const averageInvoice =
+    summary && summary.today_invoices_count > 0
+      ? summary.today_sales_total / summary.today_invoices_count
+      : 0;
+
   const stats = [
     {
       title: "إجمالي مبيعات اليوم",
-      value: "14,850 ج.م",
-      change: "+18.2%",
-      isPositive: true,
-      subtext: "مقارنة بالأمس (12,560 ج.م)",
+      value: isLoading ? "..." : formatMoney(summary?.today_sales_total ?? 0, currencyCode),
+      subtext: "إجمالي صافي المبيعات لليوم الحالي",
       icon: DollarSign,
-      color: "bg-[#22C55E]",
-      lightColor: "bg-[#ECFDF5] text-[#0A3A2C] border-[#BBF7D0]"
+      lightColor: "bg-[#ECFDF5] text-[#0A3A2C] border-[#BBF7D0]",
     },
     {
       title: "عدد الفواتير الصادرة",
-      value: "184 فاتورة",
-      change: "+12",
-      isPositive: true,
-      subtext: "متوسط الفاتورة: 80.70 ج.م",
+      value: isLoading ? "..." : `${summary?.today_invoices_count ?? 0} فاتورة`,
+      subtext: isLoading
+        ? "جاري التحميل..."
+        : summary && summary.today_invoices_count > 0
+          ? `متوسط الفاتورة: ${formatMoney(averageInvoice, currencyCode)}`
+          : "لا توجد فواتير مبيعات اليوم حتى الآن",
       icon: ShoppingCart,
-      color: "bg-blue-500",
-      lightColor: "bg-blue-50 text-blue-700 border-blue-200"
+      lightColor: "bg-blue-50 text-blue-700 border-blue-200",
     },
     {
       title: "نقدية الخزينة الحالية",
-      value: "9,640 ج.م",
-      change: "مطابقة",
-      isPositive: true,
-      subtext: "العهدة الافتتاحية: 1,000 ج.م",
+      value: isLoading ? "..." : formatMoney(summary?.treasury_balance ?? 0, currencyCode),
+      subtext: "مجموع أرصدة الخزائن النشطة",
       icon: Wallet,
-      color: "bg-purple-500",
-      lightColor: "bg-purple-50 text-purple-700 border-purple-200"
+      lightColor: "bg-purple-50 text-purple-700 border-purple-200",
     },
     {
-      title: "تنبيهات النواقص والصلاحية",
-      value: "14 صنف",
-      change: "تتطلب إجراء",
-      isPositive: false,
-      subtext: "8 نواقص مخزن - 6 قريبة انتهاء",
+      title: "تنبيهات النواقص",
+      value: isLoading ? "..." : `${summary?.low_stock_count ?? 0} صنف`,
+      subtext:
+        summary && summary.low_stock_count > 0
+          ? "أصناف تحت الحد الأدنى أو نافدة"
+          : "لا توجد تنبيهات مخزون عاجلة",
       icon: AlertTriangle,
-      color: "bg-amber-500",
-      lightColor: "bg-amber-50 text-amber-700 border-amber-200"
+      lightColor: "bg-amber-50 text-amber-700 border-amber-200",
     },
   ];
 
-  // Recent Invoices
-  const recentInvoices = [
-    { id: "INV-2026-0842", time: "16:42", cashier: "أحمد علي", total: 345.50, itemsCount: 6, payment: "نقدي", status: "مكتملة" },
-    { id: "INV-2026-0841", time: "16:38", cashier: "أحمد علي", total: 120.00, itemsCount: 2, payment: "فيزا / شبكة", status: "مكتملة" },
-    { id: "INV-2026-0840", time: "16:25", cashier: "سارة محمود", total: 890.00, itemsCount: 14, payment: "نقدي", status: "مكتملة" },
-    { id: "INV-2026-0839", time: "16:10", cashier: "سارة محمود", total: 55.00, itemsCount: 1, payment: "آجل (عميل مميز)", status: "مكتملة" },
-    { id: "INV-2026-0838", time: "15:55", cashier: "أحمد علي", total: -75.00, itemsCount: 1, payment: "مرتجع نقدي", status: "مرتجع" },
-  ];
-
-  // Low Stock Items
-  const lowStockItems = [
-    { name: "أرز الضحى 1 كجم", barcode: "622114400123", currentStock: 3, minLimit: 20, unit: "كيس" },
-    { name: "زيت عافية ذرة 800 مل", barcode: "622114400456", currentStock: 5, minLimit: 24, unit: "زجاجة" },
-    { name: "حليب جهينة كامل الدسم 1 لتر", barcode: "622114400789", currentStock: 8, minLimit: 30, unit: "علبة" },
-    { name: "سكر الأسرة 1 كجم", barcode: "622114400999", currentStock: 2, minLimit: 25, unit: "كيس" },
-  ];
+  const recentInvoices = summary?.recent_invoices ?? [];
+  const lowStockItems = summary?.low_stock_items ?? [];
 
   return (
     <div className="space-y-6">
+      {loadError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800">
+          {loadError}
+        </div>
+      )}
+
       {/* Top Header & Actions */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div>
           <h2 className="text-xl font-black text-foreground flex items-center gap-2">
             لوحة قيادة السوبر ماركت
             <span className="text-xs bg-primary/10 text-primary font-bold px-2.5 py-1 rounded-lg">
-              الفرع الرئيسي
+              اليوم
             </span>
           </h2>
           <p className="text-xs text-text-muted mt-1">
@@ -106,22 +156,6 @@ export default function SupermarketDashboardPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl text-xs font-semibold">
-            {["اليوم", "أمس", "هذا الأسبوع", "هذا الشهر"].map((range) => (
-              <button
-                key={range}
-                onClick={() => setDateRange(range)}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
-                  dateRange === range
-                    ? "bg-white text-foreground shadow-sm font-bold"
-                    : "text-text-muted hover:text-foreground"
-                }`}
-              >
-                {range}
-              </button>
-            ))}
-          </div>
-
           <Link
             href="/admin/pos"
             className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105"
@@ -225,21 +259,11 @@ export default function SupermarketDashboardPage() {
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold text-text-muted">{stat.title}</span>
                 <div className={`p-2.5 rounded-xl ${stat.lightColor}`}>
-                  <Icon className="w-5 h-5" />
+                  {isLoading ? <Loader2 className="w-5 h-5 animate-spin opacity-60" /> : <Icon className="w-5 h-5" />}
                 </div>
               </div>
               <div className="flex items-baseline gap-2">
                 <span className="text-2xl font-black text-foreground">{stat.value}</span>
-                <span
-                  className={`text-xs font-bold px-2 py-0.5 rounded-md flex items-center gap-0.5 ${
-                    stat.isPositive
-                      ? "bg-[#ECFDF5] text-[#0A3A2C]"
-                      : "bg-amber-50 text-amber-700"
-                  }`}
-                >
-                  {stat.isPositive ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-                  {stat.change}
-                </span>
               </div>
               <p className="text-[11px] text-text-muted mt-2">{stat.subtext}</p>
             </div>
@@ -253,8 +277,8 @@ export default function SupermarketDashboardPage() {
         <div className="lg:col-span-2 bg-white rounded-2xl border border-border shadow-sm p-5 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-base font-bold text-foreground">آخر فواتير المبيعات الحية</h3>
-              <p className="text-xs text-text-muted">محدث تلقائياً لحظة بلحظة من شاشات الكاشير</p>
+              <h3 className="text-base font-bold text-foreground">آخر فواتير المبيعات</h3>
+              <p className="text-xs text-text-muted">أحدث الفواتير المسجلة في النظام</p>
             </div>
             <Link
               href="/admin/sales"
@@ -264,49 +288,54 @@ export default function SupermarketDashboardPage() {
             </Link>
           </div>
 
-          <div className="overflow-x-auto flex-1">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-gray-50 text-text-muted font-bold border-y border-border">
-                <tr>
-                  <th className="py-3 px-3">رقم الفاتورة</th>
-                  <th className="py-3 px-3">الوقت</th>
-                  <th className="py-3 px-3">الكاشير</th>
-                  <th className="py-3 px-3">الأصناف</th>
-                  <th className="py-3 px-3">طريقة الدفع</th>
-                  <th className="py-3 px-3">الإجمالي</th>
-                  <th className="py-3 px-3 text-center">إجراء</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {recentInvoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-gray-50/80 transition-colors font-medium">
-                    <td className="py-3 px-3 font-bold text-foreground font-mono">{inv.id}</td>
-                    <td className="py-3 px-3 text-text-muted">{inv.time}</td>
-                    <td className="py-3 px-3">{inv.cashier}</td>
-                    <td className="py-3 px-3">{inv.itemsCount} صنف</td>
-                    <td className="py-3 px-3">
-                      <span className="inline-block px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 text-[11px] font-semibold">
-                        {inv.payment}
-                      </span>
-                    </td>
-                    <td className={`py-3 px-3 font-bold ${inv.total < 0 ? "text-danger" : "text-foreground"}`}>
-                      {inv.total.toFixed(2)} ج.م
-                    </td>
-                    <td className="py-3 px-3 text-center">
-                      <button className="p-1.5 rounded-lg text-text-muted hover:text-primary hover:bg-gray-100">
-                        <Eye className="w-4 h-4" />
-                      </button>
-                    </td>
+          {isLoading ? (
+            <div className="flex flex-1 items-center justify-center py-16 text-text-muted gap-2 text-sm font-semibold">
+              <Loader2 className="w-5 h-5 animate-spin" />
+              جاري تحميل الفواتير...
+            </div>
+          ) : recentInvoices.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center py-16 text-center text-text-muted text-sm">
+              <p className="font-bold">لا توجد فواتير مبيعات مسجلة لعرضها</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto flex-1">
+              <table className="w-full text-right text-xs">
+                <thead className="bg-gray-50 text-text-muted font-bold border-y border-border">
+                  <tr>
+                    <th className="py-3 px-3">رقم الفاتورة</th>
+                    <th className="py-3 px-3">الوقت</th>
+                    <th className="py-3 px-3">الكاشير</th>
+                    <th className="py-3 px-3">الإجمالي</th>
+                    <th className="py-3 px-3 text-center">إجراء</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {recentInvoices.map((inv) => (
+                    <tr key={inv.id} className="hover:bg-gray-50/80 transition-colors font-medium">
+                      <td className="py-3 px-3 font-bold text-foreground font-mono">{inv.invoice_number}</td>
+                      <td className="py-3 px-3 text-text-muted">{formatInvoiceTime(inv.created_at)}</td>
+                      <td className="py-3 px-3">{inv.cashier_name ?? "—"}</td>
+                      <td className="py-3 px-3 font-bold text-foreground">
+                        {formatMoney(inv.total_amount, currencyCode)}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <Link
+                          href="/admin/sales"
+                          className="inline-flex p-1.5 rounded-lg text-text-muted hover:text-primary hover:bg-gray-100"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
-        {/* Low Stock Alerts & Payment Breakdown (1 Col) */}
+        {/* Low Stock Alerts */}
         <div className="space-y-6">
-          {/* Low Stock Box */}
           <div className="bg-white rounded-2xl border border-border shadow-sm p-5">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -315,7 +344,7 @@ export default function SupermarketDashboardPage() {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-foreground">نواقص المخزن العاجلة</h3>
-                  <p className="text-[11px] text-text-muted">أصناف وصلت للحد الأدنى</p>
+                  <p className="text-[11px] text-text-muted">أصناف وصلت للحد الأدنى أو نافدة</p>
                 </div>
               </div>
               <Link href="/admin/inventory" className="text-xs text-primary font-bold hover:underline">
@@ -323,58 +352,41 @@ export default function SupermarketDashboardPage() {
               </Link>
             </div>
 
-            <div className="space-y-3">
-              {lowStockItems.map((item, i) => (
-                <div key={i} className="flex items-center justify-between p-2.5 rounded-xl bg-gray-50 border border-border">
-                  <div>
-                    <p className="text-xs font-bold text-foreground">{item.name}</p>
-                    <p className="text-[10px] text-text-muted font-mono">{item.barcode}</p>
+            {isLoading ? (
+              <div className="flex items-center justify-center py-10 text-text-muted gap-2 text-xs font-semibold">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                جاري تحميل المخزون...
+              </div>
+            ) : lowStockItems.length === 0 ? (
+              <div className="py-10 text-center text-text-muted text-xs font-bold">
+                لا توجد أصناف ناقصة أو تحت الحد الأدنى
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {lowStockItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-gray-50 border border-border"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-foreground">{item.name}</p>
+                    </div>
+                    <div className="text-left">
+                      <span
+                        className={`text-xs font-black px-2 py-0.5 rounded-md ${
+                          item.stock_quantity <= 0
+                            ? "text-danger bg-red-50"
+                            : "text-amber-800 bg-amber-50"
+                        }`}
+                      >
+                        متبقي: {item.stock_quantity}
+                      </span>
+                      <p className="text-[10px] text-text-muted mt-0.5">حد الطلب: {item.min_stock_level}</p>
+                    </div>
                   </div>
-                  <div className="text-left">
-                    <span className="text-xs font-black text-danger bg-red-50 px-2 py-0.5 rounded-md">
-                      متبقي: {item.currentStock} {item.unit}
-                    </span>
-                    <p className="text-[10px] text-text-muted mt-0.5">حد الطلب: {item.minLimit}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Payment Methods Breakdown */}
-          <div className="bg-white rounded-2xl border border-border shadow-sm p-5">
-            <h3 className="text-sm font-bold text-foreground mb-3">توزيع طرق الدفع اليوم</h3>
-            <div className="space-y-3 text-xs">
-              <div>
-                <div className="flex justify-between font-semibold mb-1">
-                  <span>نقدي (Cash)</span>
-                  <span className="font-bold text-foreground">9,640 ج.م (65%)</span>
-                </div>
-                <div className="w-full bg-gray-100 rounded-full h-2">
-                  <div className="bg-[#22C55E] h-2 rounded-full" style={{ width: "65%" }}></div>
-                </div>
+                ))}
               </div>
-
-              <div>
-                <div className="flex justify-between font-semibold mb-1">
-                  <span>بطاقات وبنك (Visa / POS)</span>
-                  <span className="font-bold text-foreground">3,710 ج.م (25%)</span>
-                </div>
-                <div className="w-full bg-gray-100 rounded-full h-2">
-                  <div className="bg-blue-500 h-2 rounded-full" style={{ width: "25%" }}></div>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between font-semibold mb-1">
-                  <span>آجل ومحافظ إلكترونية</span>
-                  <span className="font-bold text-foreground">1,500 ج.م (10%)</span>
-                </div>
-                <div className="w-full bg-gray-100 rounded-full h-2">
-                  <div className="bg-purple-500 h-2 rounded-full" style={{ width: "10%" }}></div>
-                </div>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       </div>

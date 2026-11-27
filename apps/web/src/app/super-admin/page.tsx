@@ -20,6 +20,7 @@ import {
   type SaaSAnalyticsResponse, 
   type SystemHealthResponse 
 } from "@/lib/super-admin-api";
+import { formatSubscriptionEnd } from "@/lib/format-subscription-end";
 
 export default function SuperAdminDashboard() {
   const [analytics, setAnalytics] = useState<SaaSAnalyticsResponse | null>(null);
@@ -167,7 +168,7 @@ export default function SuperAdminDashboard() {
                 <div>
                   <div className="font-bold text-gray-900">{item.tenant_name}</div>
                   <div className="text-xs text-gray-400 font-mono">
-                    ينتهي: {item.subscription_expires_at?.split("T")[0] || "--"}
+                    ينتهي: {formatSubscriptionEnd(item.subscription_expires_at)}
                   </div>
                 </div>
                 <span className="px-3 py-1 bg-amber-100 text-amber-800 rounded-full text-xs font-bold flex items-center gap-1">

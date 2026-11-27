@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   Wallet,
@@ -19,89 +21,17 @@ import {
 } from "lucide-react";
 import type { SupplierPayment, SupplierPaymentMethod } from "@/lib/domain-types";
 
-const INITIAL_PAYMENTS: SupplierPayment[] = [
-  {
-    id: 1,
-    payment_number: "SPAY-20261123-0001",
-    supplier_id: 1,
-    safe_id: 1,
-    amount: 10000.0,
-    payment_method: "cash",
-    payment_date: "2026-11-23",
-    reference_number: "REC-9941",
-    notes: "دفعة نقدية مسددة تحت حساب شحنة الألبان الأسبوعية",
-    supplier: {
-      id: 1,
-      code: "SUP-001",
-      name: "شركة المراعي لمنتجات الألبان",
-      opening_balance: 15000,
-      balance_type: "credit",
-      current_balance: 24730,
-      status: "active",
-    },
-    safe: {
-      id: 1,
-      name: "الخزينة الرئيسية",
-      current_balance: 45000,
-    },
-    creator: { id: 1, name: "مسؤول الخزينة" },
-  },
-  {
-    id: 2,
-    payment_number: "SPAY-20261122-0002",
-    supplier_id: 2,
-    safe_id: 2,
-    amount: 38820.0,
-    payment_method: "bank_transfer",
-    payment_date: "2026-11-22",
-    reference_number: "BNK-TRF-88219",
-    notes: "تحويل بنكي كامل لفاتورة اللحوم المجمدة",
-    supplier: {
-      id: 2,
-      code: "SUP-002",
-      name: "مجموعة الأهرام للمواد الغذائية واللحوم",
-      opening_balance: 0,
-      balance_type: "credit",
-      current_balance: 0,
-      status: "active",
-    },
-    safe: {
-      id: 2,
-      name: "حساب بنك مصر التجاري",
-      current_balance: 180000,
-    },
-    creator: { id: 1, name: "مسؤول الخزينة" },
-  },
-  {
-    id: 3,
-    payment_number: "SPAY-20261115-0003",
-    supplier_id: 3,
-    safe_id: 1,
-    amount: 5000.0,
-    payment_method: "cash",
-    payment_date: "2026-11-15",
-    reference_number: "CASH-REC-112",
-    notes: "سداد جزء من مديونية الزيوت السابقة",
-    supplier: {
-      id: 3,
-      code: "SUP-003",
-      name: "شركة النور للزيوت والسلع الاستهلاكية",
-      opening_balance: 8000,
-      balance_type: "credit",
-      current_balance: 22600,
-      status: "active",
-    },
-    safe: {
-      id: 1,
-      name: "الخزينة الرئيسية",
-      current_balance: 45000,
-    },
-    creator: { id: 1, name: "كاشير الوردية" },
-  },
-];
+function normalizePayment(raw: SupplierPayment & { safe?: { name_ar?: string; name?: string } }): SupplierPayment {
+  if (raw.safe?.name_ar && !raw.safe.name) {
+    return { ...raw, safe: { ...raw.safe, name: raw.safe.name_ar } };
+  }
+  return raw;
+}
 
 export default function SupplierPaymentsPage() {
-  const [payments, setPayments] = useState<SupplierPayment[]>(INITIAL_PAYMENTS);
+  const { symbol: currencySymbol } = useStoreCurrency();
+  const [payments, setPayments] = useState<SupplierPayment[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<string>("all");
   const [isDisburseModalOpen, setIsDisburseModalOpen] = useState(false);
@@ -114,6 +44,30 @@ export default function SupplierPaymentsPage() {
   const [formMethod, setFormMethod] = useState<SupplierPaymentMethod>("cash");
   const [formRefNumber, setFormRefNumber] = useState("");
   const [formNotes, setFormNotes] = useState("");
+
+  const fetchPayments = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/purchases/payments?search=${encodeURIComponent(search)}`;
+      if (methodFilter !== "all") url += `&payment_method=${methodFilter}`;
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setPayments((data.data as SupplierPayment[]).map(normalizePayment));
+      } else {
+        setPayments([]);
+      }
+    } catch (err) {
+      console.error("Error fetching supplier payments:", err);
+      setPayments([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, methodFilter]);
+
+  useEffect(() => {
+    fetchPayments();
+  }, [fetchPayments]);
 
   const filtered = payments.filter((p) => {
     const matchesSearch =
@@ -283,7 +237,13 @@ export default function SupplierPaymentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.length > 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-text-muted font-bold">
+                    جاري تحميل المدفوعات...
+                  </td>
+                </tr>
+              ) : filtered.length > 0 ? (
                 filtered.map((pay) => (
                   <tr key={pay.id} className="hover:bg-accent/20 transition-colors">
                     <td className="py-3.5 px-4 font-black text-foreground">{pay.payment_number}</td>
@@ -332,7 +292,9 @@ export default function SupplierPaymentsPage() {
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-text-muted">
                     <Wallet className="w-10 h-10 text-border mx-auto mb-2" />
-                    <p className="font-bold">لا توجد سندات صرف مطابقة للبحث</p>
+                    <p className="font-bold">
+                      {payments.length === 0 ? "لا توجد مدفوعات موردين مسجلة" : "لا توجد سندات صرف مطابقة للبحث"}
+                    </p>
                   </td>
                 </tr>
               )}

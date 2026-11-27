@@ -28,7 +28,34 @@ import {
   type StoredImpersonationState,
 } from "@/lib/super-admin-api";
 
-const CASHIER_BLOCKED_PREFIXES = ["/admin/settings", "/admin/reports"];
+const CASHIER_ALLOWED_PREFIXES = ["/admin/pos", "/admin/sales"];
+
+const CASHIER_BLOCKED_PREFIXES = [
+  "/admin/settings",
+  "/admin/reports",
+  "/admin/products",
+  "/admin/inventory",
+  "/admin/purchases",
+  "/admin/suppliers",
+  "/admin/accounting",
+  "/admin/employees",
+  "/admin/treasury",
+  "/admin/maintenance",
+  "/admin/digital-services",
+  "/admin/kds",
+  "/admin/quotations",
+  "/admin/customers",
+  "/admin/nova",
+  "/admin/delivery",
+  "/admin/loyalty",
+  "/admin/coupons",
+];
+
+function isCashierAllowedAdminPath(pathname: string): boolean {
+  return CASHIER_ALLOWED_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -169,6 +196,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
   }, [router]);
 
+  const isCashier = sessionUser?.user_type === "cashier";
+
+  useEffect(() => {
+    if (!authorized || !isCashier) return;
+    if (pathname === "/admin") {
+      router.replace("/admin/pos");
+    }
+  }, [authorized, isCashier, pathname, router]);
+
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(() => {});
@@ -179,12 +215,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   };
 
-  const isCashier = sessionUser?.user_type === "cashier";
   const isCashierBlockedRoute =
     isCashier &&
-    CASHIER_BLOCKED_PREFIXES.some(
-      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-    );
+    !isCashierAllowedAdminPath(pathname) &&
+    (pathname === "/admin" ||
+      CASHIER_BLOCKED_PREFIXES.some(
+        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+      ) ||
+      pathname.startsWith("/admin/"));
 
   if (!authorized) {
     return (

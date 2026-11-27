@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Tenant;
+use App\Support\VatCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -13,6 +14,7 @@ use Illuminate\Validation\Rule;
 class StoreSettingsController extends Controller
 {
     private const ALLOWED_CURRENCIES = ['SAR', 'EGP', 'USD', 'AED', 'KWD', 'BHD', 'OMR', 'QAR'];
+    private const ALLOWED_VAT_MODES = ['inclusive', 'exclusive'];
 
     public function show(Request $request): JsonResponse
     {
@@ -28,10 +30,7 @@ class StoreSettingsController extends Controller
 
         return response()->json([
             'status' => 'success',
-            'data' => [
-                'currency' => strtoupper((string) ($tenant?->currency ?: 'SAR')),
-                'store_name' => $tenant?->name,
-            ],
+            'data' => $this->payload($tenant),
         ]);
     }
 
@@ -47,18 +46,47 @@ class StoreSettingsController extends Controller
 
         $validated = $request->validate([
             'currency' => ['required', 'string', 'max:10', Rule::in(self::ALLOWED_CURRENCIES)],
+            'vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'vat_mode' => ['nullable', 'string', Rule::in(self::ALLOWED_VAT_MODES)],
         ]);
 
         $tenant = Tenant::findOrFail($user->tenant_id);
-        $tenant->currency = strtoupper($validated['currency']);
+        $currency = strtoupper($validated['currency']);
+        $defaults = VatCalculator::defaultsForCurrency($currency);
+
+        $tenant->currency = $currency;
+        $tenant->vat_rate = array_key_exists('vat_rate', $validated) && $validated['vat_rate'] !== null
+            ? round((float) $validated['vat_rate'], 2)
+            : (float) ($tenant->vat_rate ?? $defaults['vat_rate']);
+        $tenant->vat_mode = !empty($validated['vat_mode'])
+            ? strtolower((string) $validated['vat_mode'])
+            : (string) ($tenant->vat_mode ?: $defaults['vat_mode']);
         $tenant->save();
 
         return response()->json([
             'status' => 'success',
             'message' => 'تم تحديث إعدادات المتجر بنجاح.',
-            'data' => [
-                'currency' => $tenant->currency,
-            ],
+            'data' => $this->payload($tenant),
         ]);
+    }
+
+    /**
+     * @return array{currency: string, vat_rate: float, vat_mode: string, store_name: ?string}
+     */
+    private function payload(?Tenant $tenant): array
+    {
+        $currency = strtoupper((string) ($tenant?->currency ?: 'SAR'));
+        $defaults = VatCalculator::defaultsForCurrency($currency);
+        $vatRate = $tenant?->vat_rate !== null ? (float) $tenant->vat_rate : $defaults['vat_rate'];
+        $vatMode = in_array($tenant?->vat_mode, self::ALLOWED_VAT_MODES, true)
+            ? (string) $tenant->vat_mode
+            : $defaults['vat_mode'];
+
+        return [
+            'currency' => $currency,
+            'vat_rate' => $vatRate,
+            'vat_mode' => $vatMode,
+            'store_name' => $tenant?->name,
+        ];
     }
 }

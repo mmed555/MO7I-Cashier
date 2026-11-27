@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   Package,
@@ -122,258 +124,72 @@ export interface FullProduct {
   updatedAt: string;
 }
 
-const INITIAL_PRODUCTS_DATABASE: FullProduct[] = [
-  {
-    id: 1,
-    name: "أرز الضحى 1 كجم فاخر",
-    nameEn: "Eldoha Egyptian Rice 1kg",
-    sku: "PRD-1042",
-    barcode: "622114400123",
-    category: "البقالة والأغذية الأساسية",
-    subCategory: "الأرز والحبوب",
-    brand: "شركة الضحى",
-    productType: "standard",
-    stockBaseQuantity: 1565, // 1565 pieces = 13 cartons (120/ea) + 0 boxes (10/ea) + 5 pieces
-    baseUnit: "قطعة",
-    minStockLimit: 200,
-    reorderQuantity: 600,
-    initialStock: 500,
-    status: "active",
-    hasMovements: true,
-    costPrice: 28.00,
-    retailPrice: 34.50,
-    semiWholesalePrice: 32.00,
-    wholesalePrice: 30.00,
-    minSalePrice: 29.00,
-    taxRate: 0,
+function mapApiProduct(raw: Record<string, unknown>): FullProduct {
+  const price = Number(raw.sale_price ?? raw.selling_price ?? raw.price ?? 0);
+  const cost = Number(raw.purchase_price ?? raw.cost_price ?? 0);
+  const stock = Number(raw.stock_quantity ?? raw.quantity ?? raw.stock ?? 0);
+  const barcode = String(raw.barcode ?? "");
+  const category = String(raw.category ?? "غير مصنف");
+  const unit = String(raw.unit ?? "قطعة");
+  const id = Number(raw.id ?? 0);
+
+  return {
+    id,
+    name: String(raw.name ?? ""),
+    nameEn: String(raw.name_en ?? raw.english_name ?? ""),
+    sku: String(raw.sku ?? raw.code ?? `PRD-${id}`),
+    barcode,
+    category,
+    subCategory: String(raw.sub_category ?? ""),
+    brand: String(raw.brand ?? ""),
+    productType: (raw.product_type as FullProduct["productType"]) ?? "standard",
+    stockBaseQuantity: stock,
+    baseUnit: unit,
+    minStockLimit: Number(raw.min_stock ?? raw.reorder_level ?? 0),
+    reorderQuantity: Number(raw.reorder_quantity ?? 0),
+    initialStock: stock,
+    status: raw.status === "inactive" || raw.is_active === false ? "inactive" : "active",
+    hasMovements: Boolean(raw.has_movements),
+    costPrice: cost,
+    retailPrice: price,
+    semiWholesalePrice: Number(raw.semi_wholesale_price ?? price),
+    wholesalePrice: Number(raw.wholesale_price ?? price),
+    minSalePrice: Number(raw.min_sale_price ?? price),
+    taxRate: Number(raw.tax_rate ?? 0),
     allowBelowMinPrice: false,
-    smartStockDisplay: "13 كرتونة و 0 علبة و 5 قطعة",
     units: [
-      { id: "u1", name: "قطعة", type: "base", parentUnit: "أساسية", factor: 1, barcode: "622114400123", isDefaultSale: true, isDefaultPurchase: false, costPrice: 28.0, salePriceRetail: 34.5, salePriceSemiWholesale: 32.0, salePriceWholesale: 30.0, minSalePrice: 29.0 },
-      { id: "u2", name: "علبة (10 قطع)", type: "large", parentUnit: "قطعة", factor: 10, barcode: "622114400124", isDefaultSale: false, isDefaultPurchase: false, costPrice: 275.0, salePriceRetail: 340.0, salePriceSemiWholesale: 315.0, salePriceWholesale: 295.0, minSalePrice: 285.0 },
-      { id: "u3", name: "كرتونة (12 علبة / 120 قطعة)", type: "large", parentUnit: "علبة", factor: 12, barcode: "622114400125", isDefaultSale: false, isDefaultPurchase: true, costPrice: 3200.0, salePriceRetail: 3950.0, salePriceSemiWholesale: 3700.0, salePriceWholesale: 3500.0, minSalePrice: 3350.0 },
+      {
+        id: "u1",
+        name: unit,
+        type: "base",
+        parentUnit: "",
+        factor: 1,
+        barcode,
+        isDefaultSale: true,
+        isDefaultPurchase: true,
+        costPrice: cost,
+        salePriceRetail: price,
+        salePriceSemiWholesale: price,
+        salePriceWholesale: price,
+        minSalePrice: price,
+      },
     ],
-    suppliers: [
-      { name: "شركة الضحى للصناعات الغذائية", isPreferred: true, isLast: true, lastCost: 28.00, avgCost: 27.80, minCost: 26.50, maxCost: 28.50, deliveryDays: 2, lastPurchaseDate: "2026-09-12", totalPurchasedQty: 4500 },
-      { name: "مؤسسة الأهرام للتوزيع والتوكيلات", isPreferred: false, isLast: false, lastCost: 28.50, avgCost: 28.20, minCost: 27.00, maxCost: 29.00, deliveryDays: 4, lastPurchaseDate: "2026-07-20", totalPurchasedQty: 1200 },
-    ],
-    showInStore: true,
-    allowDelivery: true,
-    allowPickup: true,
-    shortDesc: "أرز مصري فاخر ناصع البياض منقى ومغسول آلياً",
-    slug: "eldoha-egyptian-rice-1kg",
-    createdAt: "2026-01-10",
-    updatedAt: "2026-09-18",
-  },
-  {
-    id: 2,
-    name: "جبنة رومي قديمة مصرية (وزن)",
-    nameEn: "Aged Roumy Cheese Weighed",
-    sku: "PRD-2088",
-    barcode: "990144002341",
-    category: "الألبان والأجبان",
-    subCategory: "الأجبان الموزونة",
-    brand: "مزارع دينا",
-    productType: "weighted_expiry",
-    stockBaseQuantity: 18.750, // 18.75 kg
-    baseUnit: "كجم",
-    minStockLimit: 5.0,
-    reorderQuantity: 25.0,
-    initialStock: 20.0,
-    status: "active",
-    hasMovements: true,
-    costPrice: 220.00,
-    retailPrice: 280.00,
-    semiWholesalePrice: 265.00,
-    wholesalePrice: 250.00,
-    minSalePrice: 245.00,
-    taxRate: 0,
-    allowBelowMinPrice: false,
-    smartStockDisplay: "18.750 كجم (يدعم كسور الميزان 0.125 / 0.250)",
-    batchNumber: "ROUMY-2026-09",
-    productionDate: "2026-08-01",
-    expiryDate: "2027-02-01",
-    units: [
-      { id: "u_w1", name: "كيلوجرام", type: "base", parentUnit: "أساسية", factor: 1, barcode: "990144002341", isDefaultSale: true, isDefaultPurchase: true, costPrice: 220.0, salePriceRetail: 280.0, salePriceSemiWholesale: 265.0, salePriceWholesale: 250.0, minSalePrice: 245.0 },
-    ],
-    suppliers: [
-      { name: "مزارع دينا للألبان", isPreferred: true, isLast: true, lastCost: 220.0, avgCost: 218.0, minCost: 210.0, maxCost: 225.0, deliveryDays: 1, lastPurchaseDate: "2026-09-15", totalPurchasedQty: 320 },
-    ],
-    showInStore: true,
-    allowDelivery: true,
-    allowPickup: true,
-    shortDesc: "جبن رومي مصري معتق طبيعياً خالي من الزيوت النباتية",
-    slug: "aged-roumy-cheese-weighed",
-    createdAt: "2026-02-01",
-    updatedAt: "2026-09-18",
-  },
-  {
-    id: 3,
-    name: "حليب جهينة كامل الدسم 1 لتر",
-    nameEn: "Juhayna Full Cream Milk 1L",
-    sku: "PRD-1046",
-    barcode: "622114400789",
-    category: "الألبان والأجبان",
-    subCategory: "الحليب المعبأ",
-    brand: "شركة جهينة",
-    productType: "expiry",
-    stockBaseQuantity: 8, // Low stock
-    baseUnit: "علبة",
-    minStockLimit: 30,
-    reorderQuantity: 120,
-    initialStock: 60,
-    status: "active",
-    hasMovements: true,
-    costPrice: 35.00,
-    retailPrice: 42.00,
-    semiWholesalePrice: 40.00,
-    wholesalePrice: 38.50,
-    minSalePrice: 37.00,
-    taxRate: 0,
-    allowBelowMinPrice: false,
-    smartStockDisplay: "8 علب (نواقص عاجلة - أقل من الحد 30)",
-    batchNumber: "JUH-2026-AUG",
-    productionDate: "2026-08-15",
-    expiryDate: "2026-11-15",
-    units: [
-      { id: "u1", name: "علبة", type: "base", parentUnit: "أساسية", factor: 1, barcode: "622114400789", isDefaultSale: true, isDefaultPurchase: false, costPrice: 35.0, salePriceRetail: 42.0, salePriceSemiWholesale: 40.0, salePriceWholesale: 38.5, minSalePrice: 37.0 },
-      { id: "u2", name: "كرتونة (12 علبة)", type: "large", parentUnit: "علبة", factor: 12, barcode: "622114400790", isDefaultSale: false, isDefaultPurchase: true, costPrice: 410.0, salePriceRetail: 495.0, salePriceSemiWholesale: 470.0, salePriceWholesale: 450.0, minSalePrice: 435.0 },
-    ],
-    suppliers: [
-      { name: "شركة جهينة للصناعات الغذائية", isPreferred: true, isLast: true, lastCost: 35.0, avgCost: 34.5, minCost: 33.0, maxCost: 35.5, deliveryDays: 2, lastPurchaseDate: "2026-09-02", totalPurchasedQty: 1800 },
-    ],
-    showInStore: true,
-    allowDelivery: true,
-    allowPickup: true,
-    shortDesc: "حليب طبيعي معقم 100% كامل الدسم بدون مواد حافظة",
-    slug: "juhayna-full-cream-milk-1l",
-    createdAt: "2026-03-12",
-    updatedAt: "2026-09-17",
-  },
-  {
-    id: 4,
-    name: "صلصة هاينز طماطم 360 جم",
-    nameEn: "Heinz Tomato Paste 360g",
-    sku: "PRD-1049",
-    barcode: "622114400222",
-    category: "المعلبات والصلصات",
-    subCategory: "صلصة الطماطم",
-    brand: "هاينز كرافت",
-    productType: "expiry",
-    stockBaseQuantity: 0, // Out of stock
-    baseUnit: "برطمان",
-    minStockLimit: 20,
-    reorderQuantity: 100,
-    initialStock: 40,
-    status: "active",
-    hasMovements: true,
-    costPrice: 18.00,
-    retailPrice: 24.00,
-    semiWholesalePrice: 22.00,
-    wholesalePrice: 20.50,
-    minSalePrice: 19.50,
-    taxRate: 14,
-    allowBelowMinPrice: false,
-    smartStockDisplay: "0 برطمان (نفذ الرصيد بالكامل)",
-    batchNumber: "HNZ-9912",
-    productionDate: "2026-05-10",
-    expiryDate: "2027-05-10",
-    units: [
-      { id: "u1", name: "برطمان", type: "base", parentUnit: "أساسية", factor: 1, barcode: "622114400222", isDefaultSale: true, isDefaultPurchase: false, costPrice: 18.0, salePriceRetail: 24.0, salePriceSemiWholesale: 22.0, salePriceWholesale: 20.5, minSalePrice: 19.5 },
-      { id: "u2", name: "كرتونة (24 برطمان)", type: "large", parentUnit: "برطمان", factor: 24, barcode: "622114400223", isDefaultSale: false, isDefaultPurchase: true, costPrice: 420.0, salePriceRetail: 560.0, salePriceSemiWholesale: 515.0, salePriceWholesale: 480.0, minSalePrice: 460.0 },
-    ],
-    suppliers: [
-      { name: "الشركة المصرية لتوزيع الأغذية", isPreferred: true, isLast: true, lastCost: 18.0, avgCost: 17.8, minCost: 17.0, maxCost: 18.5, deliveryDays: 3, lastPurchaseDate: "2026-08-20", totalPurchasedQty: 600 },
-    ],
-    showInStore: true,
-    allowDelivery: true,
-    allowPickup: true,
-    shortDesc: "صلصة طماطم هاينز المركزة الغنية بلون طبيعي ونكهة مميزة",
-    slug: "heinz-tomato-paste-360g",
-    createdAt: "2026-04-05",
-    updatedAt: "2026-09-18",
-  },
-  {
-    id: 5,
-    name: "خدمة توصيل الطلبات للمنازل السريع",
-    nameEn: "Express Home Delivery Service",
-    sku: "SRV-1001",
-    barcode: "SRV-DELIV-01",
-    category: "الخدمات والرسوم",
-    subCategory: "خدمات التوصيل والشحن",
-    brand: "خدمات المتجر",
-    productType: "service", // Service type: No stock, no inventory
-    stockBaseQuantity: 0,
-    baseUnit: "خدمة",
-    minStockLimit: 0,
-    reorderQuantity: 0,
-    initialStock: 0,
-    status: "active",
-    hasMovements: false,
-    costPrice: 15.00,
-    retailPrice: 25.00,
-    semiWholesalePrice: 25.00,
-    wholesalePrice: 25.00,
-    minSalePrice: 20.00,
-    taxRate: 14,
-    allowBelowMinPrice: false,
-    smartStockDisplay: "خدمة لا تتطلب مخزون أو جرد",
-    units: [
-      { id: "u_srv", name: "خدمة", type: "base", parentUnit: "أساسية", factor: 1, barcode: "SRV-DELIV-01", isDefaultSale: true, isDefaultPurchase: false, costPrice: 15.0, salePriceRetail: 25.0, salePriceSemiWholesale: 25.0, salePriceWholesale: 25.0, minSalePrice: 20.0 },
-    ],
+    smartStockDisplay: `${stock} ${unit}`,
     suppliers: [],
-    showInStore: false,
-    allowDelivery: true,
-    allowPickup: false,
-    shortDesc: "خدمة توصيل سريعة حتى باب المنزل خلال 45 دقيقة",
-    slug: "express-home-delivery-service",
-    createdAt: "2026-01-01",
-    updatedAt: "2026-09-10",
-  },
-  {
-    id: 6,
-    name: "زيت عافية ذرة نقي 800 مل",
-    nameEn: "Afia Pure Corn Oil 800ml",
-    sku: "PRD-1044",
-    barcode: "622114400456",
-    category: "الزيوت والسمن",
-    subCategory: "زيوت الطعام",
-    brand: "عافية الدولية",
-    productType: "standard",
-    stockBaseQuantity: 5, // Low stock
-    baseUnit: "زجاجة",
-    minStockLimit: 24,
-    reorderQuantity: 120,
-    initialStock: 48,
-    status: "active",
-    hasMovements: true,
-    costPrice: 65.00,
-    retailPrice: 78.00,
-    semiWholesalePrice: 74.00,
-    wholesalePrice: 71.00,
-    minSalePrice: 69.00,
-    taxRate: 0,
-    allowBelowMinPrice: false,
-    smartStockDisplay: "5 زجاجات (نواقص عاجلة - الحد الأدنى 24)",
-    units: [
-      { id: "u1", name: "زجاجة", type: "base", parentUnit: "أساسية", factor: 1, barcode: "622114400456", isDefaultSale: true, isDefaultPurchase: false, costPrice: 65.0, salePriceRetail: 78.0, salePriceSemiWholesale: 74.0, salePriceWholesale: 71.0, minSalePrice: 69.0 },
-      { id: "u2", name: "كرتونة (12 زجاجة)", type: "large", parentUnit: "زجاجة", factor: 12, barcode: "622114400457", isDefaultSale: false, isDefaultPurchase: true, costPrice: 760.0, salePriceRetail: 920.0, salePriceSemiWholesale: 875.0, salePriceWholesale: 840.0, minSalePrice: 810.0 },
-    ],
-    suppliers: [
-      { name: "شركة صافولا للأغذية والتوزيع", isPreferred: true, isLast: true, lastCost: 65.0, avgCost: 64.0, minCost: 62.0, maxCost: 66.0, deliveryDays: 2, lastPurchaseDate: "2026-09-08", totalPurchasedQty: 720 },
-    ],
-    showInStore: true,
+    showInStore: raw.show_in_store !== false,
     allowDelivery: true,
     allowPickup: true,
-    shortDesc: "زيت ذرة نقي 100% غني بفيتامين هـ لصحة القلب والطهي الصحي",
-    slug: "afia-pure-corn-oil-800ml",
-    createdAt: "2026-02-15",
-    updatedAt: "2026-09-18",
-  },
-];
+    shortDesc: String(raw.description ?? ""),
+    slug: String(raw.slug ?? `product-${id}`),
+    createdAt: String(raw.created_at ?? "").slice(0, 10),
+    updatedAt: String(raw.updated_at ?? "").slice(0, 10),
+  };
+}
 
 export default function ProductsDirectoryPage() {
-  const [products, setProducts] = useState<FullProduct[]>(INITIAL_PRODUCTS_DATABASE);
+  const { symbol: currencySymbol } = useStoreCurrency();
+  const [products, setProducts] = useState<FullProduct[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   
   // 6-Dimension Search & Filtering State (Section 11)
   const [searchQuery, setSearchQuery] = useState("");
@@ -392,6 +208,32 @@ export default function ProductsDirectoryPage() {
   const [deleteSecurityModalOpen, setDeleteSecurityModalOpen] = useState(false);
   const [reorderSheetModalOpen, setReorderSheetModalOpen] = useState(false);
   const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
+
+  const fetchProducts = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/products?search=${encodeURIComponent(searchQuery)}`;
+      if (categoryFilter !== "all") url += `&category=${encodeURIComponent(categoryFilter)}`;
+
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success") {
+        const rows = (data.data?.data ?? data.data ?? []) as Record<string, unknown>[];
+        setProducts(rows.map(mapApiProduct));
+      } else {
+        setProducts([]);
+      }
+    } catch (err) {
+      console.error("Error fetching products:", err);
+      setProducts([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [searchQuery, categoryFilter]);
+
+  useEffect(() => {
+    fetchProducts();
+  }, [fetchProducts]);
 
   // Filter Logic
   const filteredProducts = products.filter((p) => {
@@ -811,11 +653,22 @@ export default function ProductsDirectoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border font-medium">
-              {filteredProducts.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-text-muted">
+                    <RefreshCw className="w-8 h-8 mx-auto text-primary animate-spin mb-2" />
+                    <p className="font-bold">جاري تحميل الأصناف...</p>
+                  </td>
+                </tr>
+              ) : filteredProducts.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-text-muted">
                     <Package className="w-10 h-10 mx-auto text-gray-300 mb-2" />
-                    <p className="font-bold">لا توجد أصناف مطابقة لمعايير البحث الحالية</p>
+                    <p className="font-bold">
+                      {products.length === 0
+                        ? "لا توجد أصناف مسجلة بعد"
+                        : "لا توجد أصناف مطابقة لمعايير البحث الحالية"}
+                    </p>
                     <p className="text-[11px] mt-1">جرب تغيير كلمات البحث أو إعادة ضبط الفلاتر</p>
                   </td>
                 </tr>

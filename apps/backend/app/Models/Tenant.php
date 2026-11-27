@@ -21,6 +21,7 @@ class Tenant extends Model
         'subscription_expires_at' => 'datetime',
         'grace_period_expires_at' => 'datetime',
         'domain_verified_at' => 'datetime',
+        'vat_rate' => 'float',
     ];
 
     protected static function booted(): void

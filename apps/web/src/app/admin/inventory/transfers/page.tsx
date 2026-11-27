@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 import Link from "next/link";
 import {
   ArrowRightLeft,
@@ -21,94 +22,10 @@ import {
 } from "lucide-react";
 import type { WarehouseTransfer } from "@/lib/domain-types";
 
-const INITIAL_TRANSFERS: WarehouseTransfer[] = [
-  {
-    id: 1,
-    transfer_number: "TRF-20261123-0001",
-    from_warehouse_id: 1,
-    to_warehouse_id: 2,
-    status: "approved",
-    notes: "تحويل بضاعة تموينية لدعم فرع التجمع قبل عطلة نهاية الأسبوع",
-    fromWarehouse: { id: 1, code: "WH-001", name: "المخزن الرئيسي (النرجس)", status: "active" },
-    toWarehouse: { id: 2, code: "WH-002", name: "مستودع التبريد المركزي", status: "active" },
-    created_by: 1,
-    approved_by: 2,
-    creator: { id: 1, name: "إبراهيم كمال" },
-    approver: { id: 2, name: "مدير العمليات" },
-    approved_at: "2026-11-23 09:30",
-    created_at: "2026-11-23 08:15",
-    items: [
-      {
-        id: 1,
-        warehouse_transfer_id: 1,
-        product_id: 101,
-        quantity: 50,
-        product: { id: 101, name: "جبن أبيض دومتي 500 جم", barcode: "6221101", unit: "علبة" },
-      },
-      {
-        id: 2,
-        warehouse_transfer_id: 1,
-        product_id: 102,
-        quantity: 30,
-        product: { id: 102, name: "زبادي طبيعي جهينة 100 جم", barcode: "6221102", unit: "كوب" },
-      },
-    ],
-  },
-  {
-    id: 2,
-    transfer_number: "TRF-20261122-0004",
-    from_warehouse_id: 3,
-    to_warehouse_id: 1,
-    status: "received",
-    notes: "شحنة أرز وسكر مفرزة من مستودع العبور اللوجستي",
-    fromWarehouse: { id: 3, code: "WH-003", name: "مستودع العبور اللوجستي", status: "active" },
-    toWarehouse: { id: 1, code: "WH-001", name: "المخزن الرئيسي (النرجس)", status: "active" },
-    created_by: 3,
-    approved_by: 2,
-    received_by: 1,
-    creator: { id: 3, name: "سامح الدسوقي" },
-    approver: { id: 2, name: "مدير العمليات" },
-    receiver: { id: 1, name: "إبراهيم كمال" },
-    approved_at: "2026-11-22 14:00",
-    received_at: "2026-11-22 16:45",
-    created_at: "2026-11-22 11:20",
-    items: [
-      {
-        id: 3,
-        warehouse_transfer_id: 2,
-        product_id: 103,
-        quantity: 200,
-        received_quantity: 200,
-        product: { id: 103, name: "أرز مصري ممتاز 5 كجم", barcode: "6221001", unit: "شيكارة" },
-      },
-    ],
-  },
-  {
-    id: 3,
-    transfer_number: "TRF-20261123-0002",
-    from_warehouse_id: 1,
-    to_warehouse_id: 3,
-    status: "pending",
-    notes: "طلب استعارة طارئ لفرع مدينة نصر",
-    fromWarehouse: { id: 1, code: "WH-001", name: "المخزن الرئيسي (النرجس)", status: "active" },
-    toWarehouse: { id: 3, code: "WH-003", name: "مستودع العبور اللوجستي", status: "active" },
-    created_by: 1,
-    creator: { id: 1, name: "إبراهيم كمال" },
-    created_at: "2026-11-23 10:10",
-    items: [
-      {
-        id: 4,
-        warehouse_transfer_id: 3,
-        product_id: 104,
-        quantity: 40,
-        product: { id: 104, name: "زيت عباد الشمس 1.5 لتر", barcode: "6221002", unit: "زجاجة" },
-      },
-    ],
-  },
-];
 
 export default function TransfersPage() {
-  const [transfers, setTransfers] = useState<WarehouseTransfer[]>(INITIAL_TRANSFERS);
+  const [transfers, setTransfers] = useState<WarehouseTransfer[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedTransfer, setSelectedTransfer] = useState<WarehouseTransfer | null>(null);
@@ -120,6 +37,30 @@ export default function TransfersPage() {
   const [newNotes, setNewNotes] = useState("");
   const [selectedProduct, setSelectedProduct] = useState("101");
   const [transferQuantity, setTransferQuantity] = useState("20");
+
+  const fetchTransfers = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/inventory/transfers`;
+      if (statusFilter !== "all") url += `?status=${statusFilter}`;
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setTransfers(data.data as WarehouseTransfer[]);
+      } else {
+        setTransfers([]);
+      }
+    } catch (err) {
+      console.error("Error fetching transfers:", err);
+      setTransfers([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [statusFilter]);
+
+  useEffect(() => {
+    fetchTransfers();
+  }, [fetchTransfers]);
 
   const filteredTransfers = transfers.filter((tr) => {
     const matchesSearch =
@@ -389,7 +330,21 @@ export default function TransfersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredTransfers.map((tr) => (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-text-muted font-bold">
+                    جاري تحميل تحويلات المخزون...
+                  </td>
+                </tr>
+              ) : filteredTransfers.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-text-muted">
+                    <ArrowRightLeft className="w-10 h-10 text-border mx-auto mb-2" />
+                    <p className="font-bold">لا توجد تحويلات مخزنية مسجلة</p>
+                  </td>
+                </tr>
+              ) : (
+              filteredTransfers.map((tr) => (
                 <tr key={tr.id} className="hover:bg-gray-50/60 transition-colors">
                   <td className="py-3 px-4">
                     <span className="font-mono font-bold text-foreground">{tr.transfer_number}</span>
@@ -477,7 +432,7 @@ export default function TransfersPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>

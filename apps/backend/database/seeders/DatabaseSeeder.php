@@ -242,5 +242,8 @@ class DatabaseSeeder extends Seeder
             'route_path' => '/return-policy', 'icon_class' => 'RefreshCcw',
             'sort_order' => 3, 'is_menu_item' => true, 'is_active' => true, 'status' => 'active',
         ]);
+
+        // Coarse action matrix (no-op if default roles 2–4 are missing)
+        $this->call(ActionPermissionSeeder::class);
     }
 }

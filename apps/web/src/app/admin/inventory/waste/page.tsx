@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -21,82 +22,10 @@ import {
 } from "lucide-react";
 import type { DamagedGoods } from "@/lib/domain-types";
 
-const INITIAL_WASTE_ITEMS: DamagedGoods[] = [
-  {
-    id: 1,
-    tracking_number: "DMG-20261123-0001",
-    warehouse_id: 1,
-    product_id: 101,
-    quantity: 6,
-    cost_value: 28,
-    total_cost: 168,
-    reason: "damaged",
-    disposal_status: "disposed",
-    notes: "سقوط الكراتين أثناء التفريغ من شاحنة المورد",
-    warehouse: { id: 1, code: "WH-001", name: "المخزن الرئيسي (النرجس)", status: "active" },
-    product: {
-      id: 101,
-      name: "زيت عباد الشمس 1.5 لتر",
-      barcode: "6221002",
-      price: 65,
-      purchase_price: 28,
-      unit: "زجاجة",
-    },
-    recorder: { id: 10, name: "إبراهيم كمال" },
-    created_at: "2026-11-23 09:15",
-    disposed_at: "2026-11-23 09:30",
-  },
-  {
-    id: 2,
-    tracking_number: "DMG-20261122-0003",
-    warehouse_id: 2,
-    product_id: 102,
-    quantity: 15,
-    cost_value: 12,
-    total_cost: 180,
-    reason: "expired",
-    disposal_status: "written_off",
-    notes: "انتهاء فترة الصلاحية في ثلاجة حفظ الألبان",
-    warehouse: { id: 2, code: "WH-002", name: "مستودع التبريد المركزي", status: "active" },
-    product: {
-      id: 102,
-      name: "زبادي طبيعي جهينة 100 جم",
-      barcode: "6221102",
-      price: 18,
-      purchase_price: 12,
-      unit: "كوب",
-    },
-    recorder: { id: 11, name: "أحمد عبد الله" },
-    created_at: "2026-11-22 14:00",
-    disposed_at: "2026-11-22 15:00",
-  },
-  {
-    id: 3,
-    tracking_number: "DMG-20261121-0002",
-    warehouse_id: 1,
-    product_id: 103,
-    quantity: 2,
-    cost_value: 85,
-    total_cost: 170,
-    reason: "lost",
-    disposal_status: "pending",
-    notes: "عجز غير مبرر في الرفوف جاري مراجعة كاميرات المراقبة",
-    warehouse: { id: 1, code: "WH-001", name: "المخزن الرئيسي (النرجس)", status: "active" },
-    product: {
-      id: 103,
-      name: "دجاج مجمد الوطنية 1 كجم",
-      barcode: "6221201",
-      price: 110,
-      purchase_price: 85,
-      unit: "كيس",
-    },
-    recorder: { id: 10, name: "إبراهيم كمال" },
-    created_at: "2026-11-21 16:30",
-  },
-];
 
 export default function WastePage() {
-  const [wasteItems, setWasteItems] = useState<DamagedGoods[]>(INITIAL_WASTE_ITEMS);
+  const [wasteItems, setWasteItems] = useState<DamagedGoods[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [reasonFilter, setReasonFilter] = useState<string>("all");
   const [isRecordOpen, setIsRecordOpen] = useState(false);
@@ -111,6 +40,30 @@ export default function WastePage() {
     reason: "damaged" as "damaged" | "expired" | "lost" | "other",
     notes: "",
   });
+
+  const fetchWasteItems = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/inventory/waste`;
+      if (reasonFilter !== "all") url += `?reason=${reasonFilter}`;
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setWasteItems(data.data as DamagedGoods[]);
+      } else {
+        setWasteItems([]);
+      }
+    } catch (err) {
+      console.error("Error fetching damaged goods:", err);
+      setWasteItems([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [reasonFilter]);
+
+  useEffect(() => {
+    fetchWasteItems();
+  }, [fetchWasteItems]);
 
   const filteredItems = wasteItems.filter((item) => {
     const matchesSearch =
@@ -328,7 +281,21 @@ export default function WastePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredItems.map((item) => (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-text-muted font-bold">
+                    جاري تحميل سجلات الهالك والتالف...
+                  </td>
+                </tr>
+              ) : filteredItems.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-text-muted">
+                    <AlertTriangle className="w-10 h-10 text-border mx-auto mb-2" />
+                    <p className="font-bold">لا توجد سجلات هالك أو تالف مسجلة</p>
+                  </td>
+                </tr>
+              ) : (
+              filteredItems.map((item) => (
                 <tr key={item.id} className="hover:bg-gray-50/60 transition-colors">
                   <td className="py-3 px-4 font-mono font-bold text-foreground">
                     {item.tracking_number}
@@ -391,7 +358,7 @@ export default function WastePage() {
                     </button>
                   </td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>

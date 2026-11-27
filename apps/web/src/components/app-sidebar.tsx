@@ -111,11 +111,12 @@ interface NavSection {
   items: NavItem[];
 }
 
-const CASHIER_HIDDEN_URL_PREFIXES = ["/admin/reports", "/admin/settings"];
+const CASHIER_ALLOWED_URL_PREFIXES = ["/admin/pos", "/admin/sales"];
 
 function isCashierBlockedNavUrl(url?: string): boolean {
   if (!url) return false;
-  return CASHIER_HIDDEN_URL_PREFIXES.some(
+  if (url === "/admin") return true;
+  return !CASHIER_ALLOWED_URL_PREFIXES.some(
     (prefix) => url === prefix || url.startsWith(`${prefix}/`),
   );
 }

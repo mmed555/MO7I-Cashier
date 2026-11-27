@@ -9,20 +9,38 @@ import {
   Coins,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { cacheStoreCurrency, currencySymbol, useStoreCurrency } from "@/lib/store-currency";
+import {
+  cacheStoreCurrency,
+  cacheStoreVat,
+  currencySymbol,
+  defaultsForCurrency,
+  useStoreCurrency,
+  type VatMode,
+} from "@/lib/store-currency";
 
 const CURRENCY_OPTIONS = ["SAR", "EGP", "USD", "AED", "KWD", "BHD", "OMR", "QAR"];
 
 export default function StoreSettingsPage() {
-  const { currencyCode, refresh } = useStoreCurrency();
+  const { currencyCode, vatRate, vatMode, refresh } = useStoreCurrency();
   const [selectedCurrency, setSelectedCurrency] = useState("SAR");
+  const [selectedVatRate, setSelectedVatRate] = useState(15);
+  const [selectedVatMode, setSelectedVatMode] = useState<VatMode>("inclusive");
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     setSelectedCurrency(currencyCode);
-  }, [currencyCode]);
+    setSelectedVatRate(vatRate);
+    setSelectedVatMode(vatMode);
+  }, [currencyCode, vatRate, vatMode]);
+
+  const handleCurrencyChange = (code: string) => {
+    setSelectedCurrency(code);
+    const defaults = defaultsForCurrency(code);
+    setSelectedVatRate(defaults.vatRate);
+    setSelectedVatMode(defaults.vatMode);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,7 +51,11 @@ export default function StoreSettingsPage() {
       const res = await fetch(`${API_BASE}/store/settings`, {
         method: "PATCH",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ currency: selectedCurrency }),
+        body: JSON.stringify({
+          currency: selectedCurrency,
+          vat_rate: selectedVatRate,
+          vat_mode: selectedVatMode,
+        }),
       });
       const data = await res.json();
 
@@ -43,6 +65,7 @@ export default function StoreSettingsPage() {
       }
 
       cacheStoreCurrency(selectedCurrency);
+      cacheStoreVat(selectedVatRate, selectedVatMode);
       await refresh();
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -90,7 +113,7 @@ export default function StoreSettingsPage() {
               <Coins className="w-4 h-4 text-primary shrink-0" />
               <select
                 value={selectedCurrency}
-                onChange={(e) => setSelectedCurrency(e.target.value)}
+                onChange={(e) => handleCurrencyChange(e.target.value)}
                 className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
               >
                 {CURRENCY_OPTIONS.map((code) => (
@@ -171,18 +194,34 @@ export default function StoreSettingsPage() {
               <label className="block text-xs font-bold text-foreground mb-1">نسبة ضريبة القيمة المضافة (%)</label>
               <input
                 type="number"
-                defaultValue="14"
+                min={0}
+                max={100}
+                step={0.01}
+                value={selectedVatRate}
+                onChange={(e) => setSelectedVatRate(Number(e.target.value))}
                 className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-foreground mb-1">حجم ورق الإيصال</label>
-              <select className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground">
-                <option>80 مم (قياسي للكاشير)</option>
-                <option>58 مم (طابعات البلوتوث والمحمولة)</option>
-                <option>A4 (فواتير شركات)</option>
+              <label className="block text-xs font-bold text-foreground mb-1">طريقة احتساب الضريبة</label>
+              <select
+                value={selectedVatMode}
+                onChange={(e) => setSelectedVatMode(e.target.value as VatMode)}
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+              >
+                <option value="inclusive">شامل الضريبة (Inclusive)</option>
+                <option value="exclusive">غير شامل (Exclusive)</option>
               </select>
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-foreground mb-1">حجم ورق الإيصال</label>
+            <select className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground">
+              <option>80 مم (قياسي للكاشير)</option>
+              <option>58 مم (طابعات البلوتوث والمحمولة)</option>
+              <option>A4 (فواتير شركات)</option>
+            </select>
           </div>
 
           <div>
