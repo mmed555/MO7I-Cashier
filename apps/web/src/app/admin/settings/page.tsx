@@ -1,27 +1,56 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  Settings,
   Printer,
-  Receipt,
-  Percent,
-  Barcode,
   Save,
   CheckCircle2,
   Building,
-  Phone,
-  Mail,
-  MapPin
+  Coins,
 } from "lucide-react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { cacheStoreCurrency, currencySymbol, useStoreCurrency } from "@/lib/store-currency";
+
+const CURRENCY_OPTIONS = ["SAR", "EGP", "USD", "AED", "KWD", "BHD", "OMR", "QAR"];
 
 export default function StoreSettingsPage() {
+  const { currencyCode, refresh } = useStoreCurrency();
+  const [selectedCurrency, setSelectedCurrency] = useState("SAR");
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleSave = (e: React.FormEvent) => {
+  useEffect(() => {
+    setSelectedCurrency(currencyCode);
+  }, [currencyCode]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    setSaving(true);
+    setError("");
+
+    try {
+      const res = await fetch(`${API_BASE}/store/settings`, {
+        method: "PATCH",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ currency: selectedCurrency }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setError(data.message || "تعذر حفظ إعدادات المتجر.");
+        return;
+      }
+
+      cacheStoreCurrency(selectedCurrency);
+      await refresh();
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch {
+      setError("تعذر الاتصال بالخادم.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -32,7 +61,7 @@ export default function StoreSettingsPage() {
             إعدادات المتجر والفرع والطابعات
           </h2>
           <p className="text-xs text-text-muted mt-1">
-            ضبط البيانات الضريبية، طابعات الإيصالات الحرارية، نسب القيمة المضافة، وقارئات الباركود
+            ضبط البيانات الضريبية، عملة المتجر، طابعات الإيصالات الحرارية، نسب القيمة المضافة، وقارئات الباركود
           </p>
         </div>
 
@@ -43,12 +72,38 @@ export default function StoreSettingsPage() {
         )}
       </div>
 
+      {error && (
+        <p className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-2">
+          {error}
+        </p>
+      )}
+
       <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Store Profile */}
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm space-y-4">
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
             <Building className="w-4 h-4 text-primary" /> البيانات الأساسية والضريبية للمتجر
           </h3>
+
+          <div>
+            <label className="block text-xs font-bold text-foreground mb-1">عملة المتجر الافتراضية</label>
+            <div className="flex items-center gap-2">
+              <Coins className="w-4 h-4 text-primary shrink-0" />
+              <select
+                value={selectedCurrency}
+                onChange={(e) => setSelectedCurrency(e.target.value)}
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+              >
+                {CURRENCY_OPTIONS.map((code) => (
+                  <option key={code} value={code}>
+                    {code} ({currencySymbol(code)})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-[10px] text-text-muted mt-1">
+              تُستخدم في نقطة البيع، الكوبونات، الولاء، والتقارير. قواعد البيانات الحية قد تحتاج تحديث عملة يدوياً للسجلات القديمة.
+            </p>
+          </div>
 
           <div>
             <label className="block text-xs font-bold text-foreground mb-1">اسم المتجر التجاري</label>
@@ -97,7 +152,6 @@ export default function StoreSettingsPage() {
           </div>
         </div>
 
-        {/* POS & Printer Config */}
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm space-y-4">
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
             <Printer className="w-4 h-4 text-primary" /> إعدادات نقطة البيع والطباعة الحرارية
@@ -143,10 +197,11 @@ export default function StoreSettingsPage() {
           <div className="pt-3">
             <button
               type="submit"
-              className="w-full bg-primary hover:bg-primary/90 text-white py-3 rounded-xl text-xs font-black shadow-md shadow-primary/20 flex items-center justify-center gap-2"
+              disabled={saving}
+              className="w-full bg-primary hover:bg-primary/90 disabled:opacity-60 text-white py-3 rounded-xl text-xs font-black shadow-md shadow-primary/20 flex items-center justify-center gap-2"
             >
               <Save className="w-4 h-4" />
-              <span>حفظ كل الإعدادات</span>
+              <span>{saving ? "جاري الحفظ..." : "حفظ كل الإعدادات"}</span>
             </button>
           </div>
         </div>

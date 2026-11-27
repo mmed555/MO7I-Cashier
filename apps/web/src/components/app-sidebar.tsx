@@ -110,6 +110,15 @@ interface NavSection {
   items: NavItem[];
 }
 
+const CASHIER_HIDDEN_URL_PREFIXES = ["/admin/reports", "/admin/settings"];
+
+function isCashierBlockedNavUrl(url?: string): boolean {
+  if (!url) return false;
+  return CASHIER_HIDDEN_URL_PREFIXES.some(
+    (prefix) => url === prefix || url.startsWith(`${prefix}/`),
+  );
+}
+
 const NAVIGATION_ITEMS: NavSection[] = [
   {
     groupTitle: "العمليات السريعة والذكاء الاصطناعي",
@@ -354,12 +363,33 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     window.location.href = "/login";
   };
 
+  const navigationForRole = React.useMemo(() => {
+    if (currentUser?.user_type !== "cashier") return NAVIGATION_ITEMS;
+
+    return NAVIGATION_ITEMS.map((section) => ({
+      ...section,
+      items: section.items
+        .map((item) => {
+          if (isCashierBlockedNavUrl(item.url)) return null;
+
+          const subItems = item.items?.filter((sub) => !isCashierBlockedNavUrl(sub.url));
+          if (subItems && item.items && subItems.length === 0) return null;
+
+          return {
+            ...item,
+            items: subItems,
+          };
+        })
+        .filter(Boolean) as NavItem[],
+    })).filter((section) => section.items.length > 0);
+  }, [currentUser?.user_type]);
+
   // Filter sections by search query
   const filteredSections = React.useMemo(() => {
-    if (!searchQuery.trim()) return NAVIGATION_ITEMS;
+    if (!searchQuery.trim()) return navigationForRole;
     const q = searchQuery.toLowerCase().trim();
 
-    return NAVIGATION_ITEMS.map((section) => {
+    return navigationForRole.map((section) => {
       const items = section.items
         .map((item) => {
           const itemMatches = item.title.toLowerCase().includes(q);
@@ -382,7 +412,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         items,
       };
     }).filter((section) => section.items.length > 0);
-  }, [searchQuery]);
+  }, [navigationForRole, searchQuery]);
 
   return (
     <Sidebar dir="rtl" side="right" collapsible="icon" className="border-slate-200 bg-white shadow-xs" {...props}>

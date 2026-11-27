@@ -7,8 +7,18 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
-Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
+    Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
+});
+
+Route::middleware('auth:sanctum')->prefix('store')->group(function () {
+    Route::get('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'show']);
+    Route::middleware('store_manager')->group(function () {
+        Route::put('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'update']);
+        Route::patch('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'update']);
+    });
+});
 
 // Public Theme & PageGuard Read-Only APIs
 Route::get('theme/active', [\App\Http\Controllers\ThemeController::class, 'active']);
@@ -240,7 +250,12 @@ Route::prefix('payroll')->group(function () {
 });
 
 // Ticket 17: Granular Action-Level Permissions & Supervisor Overrides (RBAC)
-Route::prefix('rbac')->group(function () {
+Route::middleware('auth:sanctum')->prefix('rbac')->group(function () {
+    Route::post('check', [\App\Http\Controllers\Api\RbacController::class, 'checkPermission']);
+    Route::post('supervisor-overrides/authorize', [\App\Http\Controllers\Api\RbacController::class, 'authorizeSupervisorOverride']);
+});
+
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('rbac')->group(function () {
     Route::get('actions', [\App\Http\Controllers\Api\RbacController::class, 'actions']);
     Route::get('roles', [\App\Http\Controllers\Api\RbacController::class, 'roles']);
     Route::post('roles', [\App\Http\Controllers\Api\RbacController::class, 'storeRole']);
@@ -249,17 +264,18 @@ Route::prefix('rbac')->group(function () {
     Route::get('roles/{id}/permissions', [\App\Http\Controllers\Api\RbacController::class, 'getRolePermissions']);
     Route::post('matrix', [\App\Http\Controllers\Api\RbacController::class, 'updateMatrix']);
     Route::post('toggle', [\App\Http\Controllers\Api\RbacController::class, 'togglePermission']);
-    Route::post('check', [\App\Http\Controllers\Api\RbacController::class, 'checkPermission']);
-
-    // Supervisor Overrides & Fraud Guard
-    Route::post('supervisor-overrides/authorize', [\App\Http\Controllers\Api\RbacController::class, 'authorizeSupervisorOverride']);
     Route::get('supervisor-overrides', [\App\Http\Controllers\Api\RbacController::class, 'supervisorOverrides']);
     Route::get('fraud-alerts', [\App\Http\Controllers\Api\RbacController::class, 'fraudAlerts']);
     Route::post('fraud-alerts/{id}/resolve', [\App\Http\Controllers\Api\RbacController::class, 'resolveFraudAlert']);
     Route::post('shift-lockout/unlock', [\App\Http\Controllers\Api\RbacController::class, 'unlockShift']);
 });
 
-Route::prefix('permissions')->group(function () {
+Route::middleware('auth:sanctum')->prefix('permissions')->group(function () {
+    Route::post('check', [\App\Http\Controllers\Api\PermissionController::class, 'checkPermission']);
+    Route::post('supervisor-override', [\App\Http\Controllers\Api\PermissionController::class, 'authorizeSupervisorOverride']);
+});
+
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('permissions')->group(function () {
     Route::get('actions', [\App\Http\Controllers\Api\PermissionController::class, 'actions']);
     Route::get('roles', [\App\Http\Controllers\Api\PermissionController::class, 'roles']);
     Route::post('roles', [\App\Http\Controllers\Api\PermissionController::class, 'storeRole']);
@@ -268,8 +284,6 @@ Route::prefix('permissions')->group(function () {
     Route::get('roles/{id}/permissions', [\App\Http\Controllers\Api\PermissionController::class, 'getRolePermissions']);
     Route::post('matrix', [\App\Http\Controllers\Api\PermissionController::class, 'updateMatrix']);
     Route::post('toggle', [\App\Http\Controllers\Api\PermissionController::class, 'togglePermission']);
-    Route::post('check', [\App\Http\Controllers\Api\PermissionController::class, 'checkPermission']);
-    Route::post('supervisor-override', [\App\Http\Controllers\Api\PermissionController::class, 'authorizeSupervisorOverride']);
     Route::get('supervisor-overrides', [\App\Http\Controllers\Api\PermissionController::class, 'supervisorOverrides']);
     Route::get('fraud-alerts', [\App\Http\Controllers\Api\PermissionController::class, 'fraudAlerts']);
 });
@@ -454,7 +468,7 @@ Route::prefix('whatsapp')->group(function () {
 });
 
 // Ticket 18: Comprehensive Reports & Analytics Engine
-Route::prefix('reports')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('reports')->group(function () {
     Route::get('sales', [\App\Http\Controllers\Api\ReportEngineController::class, 'sales']);
     Route::get('purchases', [\App\Http\Controllers\Api\ReportEngineController::class, 'purchases']);
     Route::get('inventory', [\App\Http\Controllers\Api\ReportEngineController::class, 'inventory']);

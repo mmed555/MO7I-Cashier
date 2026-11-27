@@ -109,5 +109,52 @@ class SubscriptionPlanSeeder extends Seeder
                 $planData,
             );
         }
+
+        self::reconcileEnterpriseLimitsAgainstGrowth();
+    }
+
+    /**
+     * Ensure Enterprise tier limits are never below Growth (null = unlimited).
+     */
+    public static function reconcileEnterpriseLimitsAgainstGrowth(): void
+    {
+        $growth = SubscriptionPlan::where('slug', 'growth')->first();
+        $enterprise = SubscriptionPlan::where('slug', 'enterprise')->first();
+
+        if (!$growth || !$enterprise) {
+            return;
+        }
+
+        $limitColumns = [
+            'max_employees',
+            'max_branches',
+            'max_products',
+            'max_warehouses',
+            'max_invoices',
+            'max_devices',
+        ];
+
+        $updates = [];
+
+        foreach ($limitColumns as $column) {
+            $growthVal = $growth->{$column};
+            $enterpriseVal = $enterprise->{$column};
+
+            if ($enterpriseVal === null) {
+                continue;
+            }
+
+            if ($growthVal === null) {
+                continue;
+            }
+
+            if ((int) $enterpriseVal < (int) $growthVal) {
+                $updates[$column] = (int) $growthVal;
+            }
+        }
+
+        if (!empty($updates)) {
+            $enterprise->update($updates);
+        }
     }
 }

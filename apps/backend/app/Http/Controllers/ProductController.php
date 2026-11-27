@@ -18,6 +18,10 @@ class ProductController extends Controller
             ? app('current_tenant_id')
             : config('tenant.current_id');
 
+        if (!$tenantId && $request->user()?->tenant_id) {
+            $tenantId = (int) $request->user()->tenant_id;
+        }
+
         if (!$tenantId) {
             return response()->json([
                 'status' => 'success',
@@ -42,7 +46,15 @@ class ProductController extends Controller
             });
         }
         
-        $products = $query->orderBy('id', 'asc')->get();
+        $products = $query->orderBy('id', 'asc')->get()->map(function (\App\Models\Product $product) {
+            $salePrice = $product->selling_price ?? $product->price ?? 0;
+
+            return array_merge($product->toArray(), [
+                'sale_price' => (float) $salePrice,
+                'price' => (float) ($product->price ?? $salePrice),
+                'selling_price' => (float) ($product->selling_price ?? $salePrice),
+            ]);
+        });
         
         return response()->json([
             'status' => 'success',

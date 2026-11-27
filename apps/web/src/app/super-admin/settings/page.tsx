@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme, ThemeProperties } from "../../../providers/ThemeProvider";
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { 
   Type, 
   Square, 
@@ -20,7 +20,8 @@ import {
   Globe,
   Upload,
   UserCheck,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Paintbrush as PaintbrushIcon,
 } from "lucide-react";
 import Dropdown from "../../../components/Dropdown";
 import Alert from "../../../components/Alert";
@@ -768,7 +769,7 @@ export default function ThemeSettingsPage() {
           </div>
         </div>
       ) : (
-        /* Tenants Themes Section */
+        <TenantsThemeTabErrorBoundary>
         <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-300">
           <div className="p-6 border-b border-border flex justify-between items-center bg-gray-50/50">
             <div>
@@ -894,6 +895,7 @@ export default function ThemeSettingsPage() {
             </table>
           </div>
         </div>
+        </TenantsThemeTabErrorBoundary>
       )}
 
       {/* Drawer Overlay for Editing Tenant Theme */}
@@ -1321,26 +1323,41 @@ export default function ThemeSettingsPage() {
   );
 }
 
-// Custom simple PaintbrushIcon SVG
-function PaintbrushIcon({ className, style }: { className?: string; style?: React.CSSProperties }) {
-  return (
-    <svg 
-      xmlns="http://www.w3.org/2000/svg" 
-      width="24" 
-      height="24" 
-      viewBox="0 0 24 24" 
-      fill="none" 
-      stroke="currentColor" 
-      strokeWidth="2" 
-      strokeLinecap="round" 
-      strokeLinejoin="round" 
-      className={className}
-      style={style}
-    >
-      <path d="m12 22 1-1c1.4-1.4 2.4-3.2 3-5.2L18 9l-5-5-6.8 2c-2 .7-3.8 1.6-5.2 3l-1 1" />
-      <path d="m18 9 4-4" />
-      <path d="M22 14c.2-.5.5-1 1-1.3.5-.3 1-.3 1.5-.2.5.1.9.4 1.2.9.3.5.3 1 .2 1.5-.1.5-.4.9-.9 1.2-.5.3-1 .3-1.5.2-.5-.1-.9-.4-1.2-.9-.3-.5-.3-1-.2-1.5Z" />
-      <path d="M6 18c-.2.5-.5 1-1 1.3-.5.3-1 .3-1.5.2-.5-.1-.9-.4-1.2-.9-.3-.5-.3-1-.2-1.5.1-.5.4-.9.9-1.2.5-.3 1-.3 1.5-.2.5.1.9.4 1.2.9.3.5.3 1 .2 1.5Z" />
-    </svg>
-  );
+class TenantsThemeTabErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error("Tenants theme tab render error", error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="bg-white rounded-2xl border border-rose-200 p-10 text-center" dir="rtl">
+          <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto mb-3" />
+          <p className="font-bold text-foreground">تعذر تحميل تبويب المستأجرين</p>
+          <p className="text-sm text-text-muted mt-2">حدّث الصفحة أو عد إلى إعدادات النظام العامة.</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="mt-4 text-sm font-bold text-primary hover:underline"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
 }
