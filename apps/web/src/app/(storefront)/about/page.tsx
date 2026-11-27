@@ -22,10 +22,10 @@ export default function AboutPage() {
     <PageGuard pageKey="storefront_about">
     <div className="bg-[#f9fafb] min-h-screen">
       {/* Hero Section */}
-      <div className="relative bg-[#008e5c] text-white py-24 overflow-hidden">
+      <div className="relative bg-[#0F4C3A] text-white py-24 overflow-hidden">
         {/* Abstract Background Shapes */}
         <div className="absolute top-0 right-0 -mr-20 -mt-20 w-72 h-72 rounded-full bg-white opacity-5 blur-3xl"></div>
-        <div className="absolute bottom-0 left-0 -ml-20 -mb-20 w-96 h-96 rounded-full bg-[#0e8c56] opacity-50 blur-3xl"></div>
+        <div className="absolute bottom-0 left-0 -ml-20 -mb-20 w-96 h-96 rounded-full bg-[#0D3F31] opacity-50 blur-3xl"></div>
         
         <div className="container mx-auto px-4 relative z-10 text-center">
           <motion.h1 
@@ -74,7 +74,7 @@ export default function AboutPage() {
             className="bg-white rounded-3xl p-10 shadow-sm border border-gray-100 hover:shadow-md transition-shadow relative overflow-hidden group"
           >
             <div className="absolute top-0 right-0 w-32 h-32 bg-green-50 rounded-bl-full -z-0 transition-transform group-hover:scale-110"></div>
-            <Target size={40} className="text-[#008e5c] mb-6 relative z-10" />
+            <Target size={40} className="text-[#0F4C3A] mb-6 relative z-10" />
             <h2 className="text-3xl font-bold text-gray-900 mb-4 relative z-10">رؤيتنا</h2>
             <p className="text-gray-600 leading-relaxed text-lg relative z-10">
               نطمح لأن نكون المتجر الإلكتروني الرائد في تقديم المنتجات الطازجة والاستهلاكية، والوجهة الأولى التي يعتمد عليها ملايين المستخدمين لتلبية احتياجاتهم بكل سهولة وسرعة، مع الالتزام التام بالاستدامة ودعم المزارع المحلية.
@@ -102,7 +102,7 @@ export default function AboutPage() {
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"
         >
           {[
-            { icon: <Leaf size={32} />, title: "جودة لا تُضاهى", desc: "ننتقي منتجاتنا بعناية فائقة من أفضل المزارع لنضمن لك الطزاجة والمذاق الرائع.", color: "bg-green-50 text-[#008e5c]" },
+            { icon: <Leaf size={32} />, title: "جودة لا تُضاهى", desc: "ننتقي منتجاتنا بعناية فائقة من أفضل المزارع لنضمن لك الطزاجة والمذاق الرائع.", color: "bg-green-50 text-[#0F4C3A]" },
             { icon: <Truck size={32} />, title: "توصيل مبرد وسريع", desc: "أسطولنا مجهز بأحدث تقنيات التبريد ليصلك طلبك في أسرع وقت وبأفضل حالة.", color: "bg-blue-50 text-blue-500" },
             { icon: <ShieldCheck size={32} />, title: "أسعار تنافسية", desc: "نقدم لك أفضل المنتجات بأسعار مدروسة تناسب ميزانيتك مع عروض يومية.", color: "bg-orange-50 text-orange-500" },
             { icon: <Clock size={32} />, title: "دعم على مدار الساعة", desc: "فريق خدمة العملاء جاهز للرد على استفساراتك وحل مشكلاتك في أي وقت.", color: "bg-purple-50 text-purple-500" },

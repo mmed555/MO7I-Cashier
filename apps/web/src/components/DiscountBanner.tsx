@@ -2,12 +2,12 @@ export default function DiscountBanner() {
   return (
     <section className="my-16 grid grid-cols-1 md:grid-cols-2 gap-6">
       {/* Banner 1 */}
-      <div className="bg-[#008e5c] rounded-2xl p-8 flex items-center justify-between text-white relative overflow-hidden group cursor-pointer">
+      <div className="bg-[#0F4C3A] rounded-2xl p-8 flex items-center justify-between text-white relative overflow-hidden group cursor-pointer">
         <div className="z-10 w-2/3">
           <p className="text-yellow-300 text-sm font-bold mb-2">عروض خاصة</p>
           <h3 className="text-3xl font-bold mb-4">$5 خصم على طلبك الأول</h3>
           <p className="text-white/80 text-sm mb-6">احصل على خصم فوري عند تسجيل الدخول والتسوق</p>
-          <button className="bg-white text-[#008e5c] px-6 py-2 rounded-full font-bold flex items-center gap-2 hover:bg-gray-100 transition-colors">
+          <button className="bg-white text-[#0F4C3A] px-6 py-2 rounded-full font-bold flex items-center gap-2 hover:bg-gray-100 transition-colors">
             تسوق الآن
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </button>
@@ -20,12 +20,12 @@ export default function DiscountBanner() {
       </div>
 
       {/* Banner 2 */}
-      <div className="bg-[#0e8c56] rounded-2xl p-8 flex items-center justify-between text-white relative overflow-hidden group cursor-pointer">
+      <div className="bg-[#0D3F31] rounded-2xl p-8 flex items-center justify-between text-white relative overflow-hidden group cursor-pointer">
         <div className="z-10 w-2/3">
           <p className="text-yellow-300 text-sm font-bold mb-2">توصيل مجاني</p>
           <h3 className="text-3xl font-bold mb-4">$5 خصم على طلبك الأول</h3>
           <p className="text-white/80 text-sm mb-6">اطلب بـ 100 ريال واحصل على توصيل مجاني</p>
-          <button className="bg-white text-[#0e8c56] px-6 py-2 rounded-full font-bold flex items-center gap-2 hover:bg-gray-100 transition-colors">
+          <button className="bg-white text-[#0D3F31] px-6 py-2 rounded-full font-bold flex items-center gap-2 hover:bg-gray-100 transition-colors">
             تسوق الآن
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </button>

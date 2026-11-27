@@ -14,7 +14,7 @@ export default function AddressesPage() {
         {!showAddForm && (
           <button 
             onClick={() => setShowAddForm(true)}
-            className="bg-[#008e5c] text-white px-4 py-2 rounded-xl text-sm font-bold hover:bg-[#0e8c56] transition-colors flex items-center gap-2"
+            className="bg-[#0F4C3A] text-white px-4 py-2 rounded-xl text-sm font-bold hover:bg-[#0D3F31] transition-colors flex items-center gap-2"
           >
             <Plus size={18} />
             <span>إضافة عنوان جديد</span>
@@ -26,7 +26,7 @@ export default function AddressesPage() {
         <div className="animate-in fade-in slide-in-from-bottom-4">
           <div className="flex justify-between items-center mb-6">
             <h3 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <MapPin className="text-[#008e5c]" />
+              <MapPin className="text-[#0F4C3A]" />
               إضافة عنوان جديد
             </h3>
             <button onClick={() => setShowAddForm(false)} className="text-gray-400 hover:text-red-500 bg-gray-50 hover:bg-red-50 rounded-full p-2 transition-colors">
@@ -40,17 +40,17 @@ export default function AddressesPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">اسم العنوان</label>
-                  <input type="text" placeholder="مثال: المنزل، العمل" className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#008e5c] focus:border-[#008e5c] outline-none transition-colors" />
+                  <input type="text" placeholder="مثال: المنزل، العمل" className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#0F4C3A] focus:border-[#0F4C3A] outline-none transition-colors" />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">رقم الجوال</label>
-                  <input type="tel" placeholder="05xxxxxxxx" className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#008e5c] focus:border-[#008e5c] outline-none transition-colors text-left" dir="ltr" />
+                  <input type="tel" placeholder="05xxxxxxxx" className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#0F4C3A] focus:border-[#0F4C3A] outline-none transition-colors text-left" dir="ltr" />
                 </div>
               </div>
               
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">المدينة</label>
-                <div className="w-full bg-gray-50 border border-gray-200 rounded-xl focus-within:border-[#008e5c] transition-colors">
+                <div className="w-full bg-gray-50 border border-gray-200 rounded-xl focus-within:border-[#0F4C3A] transition-colors">
                   <Dropdown 
                     options={[
                       { value: "riyadh", label: "الرياض" },
@@ -65,11 +65,11 @@ export default function AddressesPage() {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">تفاصيل العنوان</label>
-                <textarea rows={3} placeholder="اسم الشارع، رقم المبنى، الدور..." className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#008e5c] focus:border-[#008e5c] outline-none transition-colors resize-none"></textarea>
+                <textarea rows={3} placeholder="اسم الشارع، رقم المبنى، الدور..." className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#0F4C3A] focus:border-[#0F4C3A] outline-none transition-colors resize-none"></textarea>
               </div>
 
               <div className="pt-4 flex gap-4">
-                <button className="flex-1 bg-[#008e5c] text-white py-3 rounded-xl font-bold hover:bg-[#0e8c56] transition-colors shadow-sm">
+                <button className="flex-1 bg-[#0F4C3A] text-white py-3 rounded-xl font-bold hover:bg-[#0D3F31] transition-colors shadow-sm">
                   حفظ العنوان
                 </button>
                 <button onClick={() => setShowAddForm(false)} className="flex-1 bg-white border border-gray-200 text-gray-700 py-3 rounded-xl font-bold hover:bg-gray-50 transition-colors">
@@ -79,12 +79,12 @@ export default function AddressesPage() {
             </div>
 
             {/* Map Placeholder */}
-            <div className="bg-gray-100 rounded-2xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center min-h-[300px] text-gray-400 relative overflow-hidden group cursor-pointer hover:border-[#008e5c] hover:text-[#008e5c] transition-colors">
+            <div className="bg-gray-100 rounded-2xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center min-h-[300px] text-gray-400 relative overflow-hidden group cursor-pointer hover:border-[#0F4C3A] hover:text-[#0F4C3A] transition-colors">
               <MapIcon size={48} className="mb-4 opacity-50 group-hover:scale-110 transition-transform" />
               <p className="font-bold text-lg">اختر من الخريطة</p>
               <p className="text-sm mt-2 opacity-70">لتحديد موقعك بدقة أكثر</p>
-              <div className="absolute inset-0 bg-[#008e5c]/5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <button className="bg-white text-[#008e5c] font-bold px-6 py-2 rounded-full shadow-md">فتح الخريطة</button>
+              <div className="absolute inset-0 bg-[#0F4C3A]/5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                <button className="bg-white text-[#0F4C3A] font-bold px-6 py-2 rounded-full shadow-md">فتح الخريطة</button>
               </div>
             </div>
           </div>
@@ -92,11 +92,11 @@ export default function AddressesPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-in fade-in">
           {/* Address Card 1 */}
-          <div className="border-2 border-[#008e5c] rounded-xl p-6 relative bg-green-50/30">
-            <span className="absolute top-4 left-4 bg-[#008e5c] text-white text-xs font-bold px-2 py-1 rounded-md">الافتراضي</span>
+          <div className="border-2 border-[#0F4C3A] rounded-xl p-6 relative bg-green-50/30">
+            <span className="absolute top-4 left-4 bg-[#0F4C3A] text-white text-xs font-bold px-2 py-1 rounded-md">الافتراضي</span>
             
             <div className="flex items-start gap-4 mb-4">
-              <div className="text-[#008e5c] mt-1 bg-white p-2 rounded-lg border border-green-100 shadow-sm"><Home size={24} /></div>
+              <div className="text-[#0F4C3A] mt-1 bg-white p-2 rounded-lg border border-green-100 shadow-sm"><Home size={24} /></div>
               <div>
                 <h3 className="font-bold text-gray-900 text-lg">المنزل</h3>
                 <p className="text-sm text-gray-600 mt-1 line-clamp-2">السعودية، الرياض، حي الياسمين، شارع أنس بن مالك، مبنى رقم 12، شقة 4</p>

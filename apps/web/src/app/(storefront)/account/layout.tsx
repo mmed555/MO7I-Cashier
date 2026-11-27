@@ -21,7 +21,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* Breadcrumb */}
       <div className="bg-white border-b border-gray-100 py-4 mb-8">
         <div className="container mx-auto px-4 flex items-center gap-2 text-sm text-gray-500">
-          <Link href="/" className="hover:text-[#008e5c]">الرئيسية</Link>
+          <Link href="/" className="hover:text-[#0F4C3A]">الرئيسية</Link>
           <span>/</span>
           <span className="text-gray-800 font-bold">حسابي</span>
         </div>
@@ -32,7 +32,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <aside className="w-full lg:w-1/4">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="p-6 border-b border-gray-100 flex items-center gap-4">
-              <div className="w-14 h-14 bg-[#e8f5e9] rounded-full flex items-center justify-center text-[#008e5c]">
+              <div className="w-14 h-14 bg-[#ECFDF5] rounded-full flex items-center justify-center text-[#0F4C3A]">
                 <User size={28} />
               </div>
               <div>
@@ -47,7 +47,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <Link 
                     key={item.name} 
                     href={item.href}
-                    className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${isActive ? "bg-[#008e5c] text-white font-bold" : "text-gray-600 hover:bg-gray-50 hover:text-[#008e5c]"}`}
+                    className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${isActive ? "bg-[#0F4C3A] text-white font-bold" : "text-gray-600 hover:bg-gray-50 hover:text-[#0F4C3A]"}`}
                   >
                     <span>{item.icon}</span>
                     <span>{item.name}</span>

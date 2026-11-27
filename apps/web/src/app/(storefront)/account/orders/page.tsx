@@ -23,7 +23,7 @@ export default function OrdersPage() {
       
       <div className="space-y-4">
         {orders.map((order) => (
-          <div key={order.id} className="border border-gray-100 rounded-xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 hover:border-[#008e5c] transition-colors">
+          <div key={order.id} className="border border-gray-100 rounded-xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 hover:border-[#0F4C3A] transition-colors">
             <div className="flex items-start gap-4">
               <div className="w-14 h-14 bg-gray-50 text-gray-500 rounded-xl flex items-center justify-center shrink-0">
                 <ShoppingBag size={24} />
@@ -49,7 +49,7 @@ export default function OrdersPage() {
             </div>
             
             <div className="flex gap-2 w-full md:w-auto mt-4 md:mt-0">
-              <Link href={`/account/orders/${order.id}`} className="flex-1 md:flex-none text-center text-[#008e5c] bg-[#e8f5e9] px-4 py-2 rounded-lg text-sm font-bold hover:bg-[#008e5c] hover:text-white transition-colors">
+              <Link href={`/account/orders/${order.id}`} className="flex-1 md:flex-none text-center text-[#0F4C3A] bg-[#ECFDF5] px-4 py-2 rounded-lg text-sm font-bold hover:bg-[#0F4C3A] hover:text-white transition-colors">
                 عرض التفاصيل
               </Link>
             </div>

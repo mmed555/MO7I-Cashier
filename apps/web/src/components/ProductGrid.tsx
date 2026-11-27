@@ -32,10 +32,10 @@ export default function ProductGrid() {
       <div className="flex justify-between items-end mb-8">
         <h3 className="text-2xl font-bold text-gray-900">مبيعات سريعة اليوم</h3>
         <div className="flex items-center gap-2">
-          <button className="text-sm font-medium text-gray-500 hover:text-[#008e5c]">عرض كل الصفقات</button>
+          <button className="text-sm font-medium text-gray-500 hover:text-[#0F4C3A]">عرض كل الصفقات</button>
           <div className="flex gap-1">
-            <button className="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center hover:bg-[#008e5c] hover:text-white hover:border-[#008e5c] transition-colors">&lt;</button>
-            <button className="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center hover:bg-[#008e5c] hover:text-white hover:border-[#008e5c] transition-colors">&gt;</button>
+            <button className="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center hover:bg-[#0F4C3A] hover:text-white hover:border-[#0F4C3A] transition-colors">&lt;</button>
+            <button className="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center hover:bg-[#0F4C3A] hover:text-white hover:border-[#0F4C3A] transition-colors">&gt;</button>
           </div>
         </div>
       </div>
@@ -48,12 +48,12 @@ export default function ProductGrid() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-50px" }}
             transition={{ duration: 0.5, delay: index * 0.1 }}
-            className="bg-white rounded-2xl p-4 border border-gray-100 hover:border-[#008e5c] hover:shadow-lg transition-all group flex flex-col relative"
+            className="bg-white rounded-2xl p-4 border border-gray-100 hover:border-[#0F4C3A] hover:shadow-lg transition-all group flex flex-col relative"
           >
             
             {/* Badge */}
             {product.badge && (
-              <div className="absolute top-4 right-4 bg-[#e8f5e9] text-[#008e5c] text-xs font-bold px-2 py-1 rounded-md z-10">
+              <div className="absolute top-4 right-4 bg-[#ECFDF5] text-[#0F4C3A] text-xs font-bold px-2 py-1 rounded-md z-10">
                 {product.badge}
               </div>
             )}
@@ -66,7 +66,7 @@ export default function ProductGrid() {
             {/* Details */}
             <div className="flex-1 flex flex-col">
               <div className="flex items-center gap-2 mb-2">
-                <span className="text-xl font-bold text-[#008e5c]">${product.price}</span>
+                <span className="text-xl font-bold text-[#0F4C3A]">${product.price}</span>
                 {product.oldPrice && (
                   <span className="text-sm text-gray-400 line-through">${product.oldPrice}</span>
                 )}
@@ -85,7 +85,7 @@ export default function ProductGrid() {
               <p className="text-xs text-gray-400 mb-4">بواسطة محيي سوبر ماركت</p>
               
               {/* Add Button */}
-              <button className="mt-auto w-full bg-[#e8f5e9] text-[#008e5c] font-bold py-2 rounded-xl hover:bg-[#008e5c] hover:text-white transition-colors flex items-center justify-center gap-2">
+              <button className="mt-auto w-full bg-[#ECFDF5] text-[#0F4C3A] font-bold py-2 rounded-xl hover:bg-[#0F4C3A] hover:text-white transition-colors flex items-center justify-center gap-2">
                 <span>إضافة</span>
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>
               </button>

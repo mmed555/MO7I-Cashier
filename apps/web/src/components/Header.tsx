@@ -53,7 +53,7 @@ export default function Header() {
 
         {/* Search Bar (Smart Search) */}
         <div className="flex-1 max-w-3xl flex items-center w-full order-last md:order-none mt-4 md:mt-0 relative z-40" ref={searchRef}>
-          <div className="flex w-full border-2 border-[#008e5c] rounded-full bg-white relative">
+          <div className="flex w-full border-2 border-[#0F4C3A] rounded-full bg-white relative">
             <div className="border-l border-gray-200 shrink-0 relative z-50 h-full">
                <Dropdown 
                  options={[
@@ -80,7 +80,7 @@ export default function Header() {
                 if (searchQuery.length > 0) setShowSuggestions(true);
               }}
             />
-            <button className="bg-[#008e5c] text-white px-8 flex items-center justify-center hover:bg-[#0e8c56] transition-colors rounded-l-full z-40 relative">
+            <button className="bg-[#0F4C3A] text-white px-8 flex items-center justify-center hover:bg-[#0D3F31] transition-colors rounded-l-full z-40 relative">
               <Search size={20} />
             </button>
           </div>
@@ -118,12 +118,12 @@ export default function Header() {
           {/* Icons */}
           <div className="flex items-center gap-4 relative">
             {/* Account */}
-            <Link href="/account" className="relative text-gray-600 hover:text-[#008e5c] transition-colors p-2">
+            <Link href="/account" className="relative text-gray-600 hover:text-[#0F4C3A] transition-colors p-2">
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             </Link>
 
             {/* Wishlist */}
-            <Link href="/wishlist" className="relative text-gray-600 hover:text-[#008e5c] transition-colors p-2">
+            <Link href="/wishlist" className="relative text-gray-600 hover:text-[#0F4C3A] transition-colors p-2">
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
               <span className="absolute top-0 right-0 bg-orange-500 text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center">0</span>
             </Link>
@@ -132,10 +132,10 @@ export default function Header() {
             <div className="relative" ref={cartRef}>
               <button 
                 onClick={() => setShowMiniCart(!showMiniCart)}
-                className="relative text-gray-600 hover:text-[#008e5c] transition-colors p-2"
+                className="relative text-gray-600 hover:text-[#0F4C3A] transition-colors p-2"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
-                <span className="absolute top-0 right-0 bg-[#008e5c] text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center">{cartItems.length}</span>
+                <span className="absolute top-0 right-0 bg-[#0F4C3A] text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center">{cartItems.length}</span>
               </button>
 
               {/* Mini Cart Dropdown */}
@@ -168,13 +168,13 @@ export default function Header() {
                   <div className="p-4 bg-gray-50 border-t border-gray-100">
                     <div className="flex justify-between items-center mb-4">
                       <span className="text-gray-600">المجموع:</span>
-                      <span className="font-bold text-lg text-[#008e5c]">${cartTotal.toFixed(2)}</span>
+                      <span className="font-bold text-lg text-[#0F4C3A]">${cartTotal.toFixed(2)}</span>
                     </div>
                     <div className="flex gap-2">
-                      <Link href="/cart" onClick={() => setShowMiniCart(false)} className="flex-1 text-center bg-white border border-[#008e5c] text-[#008e5c] py-2 rounded-xl text-sm font-bold hover:bg-gray-50 transition-colors">
+                      <Link href="/cart" onClick={() => setShowMiniCart(false)} className="flex-1 text-center bg-white border border-[#0F4C3A] text-[#0F4C3A] py-2 rounded-xl text-sm font-bold hover:bg-gray-50 transition-colors">
                         عرض السلة
                       </Link>
-                      <Link href="/checkout" onClick={() => setShowMiniCart(false)} className="flex-1 text-center bg-[#008e5c] text-white py-2 rounded-xl text-sm font-bold hover:bg-[#0e8c56] transition-colors">
+                      <Link href="/checkout" onClick={() => setShowMiniCart(false)} className="flex-1 text-center bg-[#0F4C3A] text-white py-2 rounded-xl text-sm font-bold hover:bg-[#0D3F31] transition-colors">
                         الدفع
                       </Link>
                     </div>

@@ -42,7 +42,7 @@ export default function DashboardOverview() {
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden mt-8">
         <div className="p-6 border-b border-gray-100 flex justify-between items-center">
           <h3 className="font-bold text-gray-900 text-lg">أحدث الطلبات</h3>
-          <a href="/account/orders" className="text-sm text-[#008e5c] hover:underline font-bold">عرض الكل</a>
+          <a href="/account/orders" className="text-sm text-[#0F4C3A] hover:underline font-bold">عرض الكل</a>
         </div>
         <div className="p-6">
           <div className="border border-gray-100 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4">
@@ -62,7 +62,7 @@ export default function DashboardOverview() {
                 <p className="text-sm text-gray-500 mb-1">الإجمالي</p>
                 <p className="font-bold text-gray-900">124.50 ج.م</p>
               </div>
-              <button className="text-[#008e5c] bg-[#e8f5e9] px-4 py-2 rounded-lg text-sm font-bold hover:bg-[#008e5c] hover:text-white transition-colors">
+              <button className="text-[#0F4C3A] bg-[#ECFDF5] px-4 py-2 rounded-lg text-sm font-bold hover:bg-[#0F4C3A] hover:text-white transition-colors">
                 تتبع الطلب
               </button>
             </div>

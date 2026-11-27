@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export default function TopBar() {
   return (
-    <div className="bg-[#0e8c56] text-white text-xs sm:text-sm py-2">
+    <div className="bg-[#0D3F31] text-white text-xs sm:text-sm py-2">
       <div className="container mx-auto px-4 flex flex-col sm:flex-row justify-between items-center">
         {/* Right side (Arabic is RTL, so this is visually right) */}
         <div className="flex items-center gap-4 mb-2 sm:mb-0">
