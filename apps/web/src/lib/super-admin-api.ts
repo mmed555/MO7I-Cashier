@@ -154,6 +154,7 @@ export interface TenantRecord {
   plan?: SubscriptionPlanRecord | null;
   is_active: boolean;
   is_demo?: boolean;
+  currency?: string | null;
   demo_expires_at?: string | null;
   subscription_expires_at?: string | null;
   grace_period_expires_at?: string | null;
