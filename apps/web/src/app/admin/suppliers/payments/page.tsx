@@ -21,9 +21,13 @@ import {
 } from "lucide-react";
 import type { SupplierPayment, SupplierPaymentMethod } from "@/lib/domain-types";
 
-function normalizePayment(raw: SupplierPayment & { safe?: { name_ar?: string; name?: string } }): SupplierPayment {
-  if (raw.safe?.name_ar && !raw.safe.name) {
-    return { ...raw, safe: { ...raw.safe, name: raw.safe.name_ar } };
+function normalizePayment(raw: SupplierPayment): SupplierPayment {
+  const safe = raw.safe as
+    | (NonNullable<SupplierPayment["safe"]> & { name_ar?: string })
+    | null
+    | undefined;
+  if (safe?.name_ar && !safe.name) {
+    return { ...raw, safe: { ...safe, name: safe.name_ar } };
   }
   return raw;
 }
