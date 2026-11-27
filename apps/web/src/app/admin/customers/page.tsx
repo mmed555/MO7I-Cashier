@@ -30,6 +30,7 @@ import {
   Sparkles
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export default function CustomersDirectoryPage() {
   const [customers, setCustomers] = useState<any[]>([]);
@@ -350,9 +351,14 @@ export default function CustomersDirectoryPage() {
                 ))
               ) : customers.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-12 text-center text-slate-400">
-                    <Users className="w-10 h-10 stroke-1 mx-auto mb-2 text-slate-300" />
-                    لا يوجد عملاء مطابقين للبحث أو الفلتر
+                  <td colSpan={8}>
+                    <EmptyState
+                      icon={Users}
+                      title="لا يوجد عملاء"
+                      description="سجّل أول عميل لربط المبيعات الآجلة، النقاط، والكشوف، أو عدّل البحث والفلتر."
+                      actionLabel="إضافة عميل جديد"
+                      actionHref="/admin/customers/new"
+                    />
                   </td>
                 </tr>
               ) : (

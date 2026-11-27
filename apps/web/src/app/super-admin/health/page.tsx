@@ -25,6 +25,52 @@ import {
   type ErrorLogEntry, 
   type BackupRecord 
 } from "@/lib/super-admin-api";
+import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/ui/table-skeleton";
+
+function formatRamUsage(health: SystemHealthResponse | null): string {
+  if (!health) return "—";
+  const used = health.memory_used_mb;
+  const limit = health.memory_limit_mb;
+  if (used != null && limit != null && limit > 0) {
+    const pct = Math.min(100, Math.round((used / limit) * 100));
+    return `${used} MB / ${limit} MB (${pct}%)`;
+  }
+  if (used != null) {
+    return `${used} MB / غير محدود`;
+  }
+  return health.ram || "—";
+}
+
+function ramProgressWidth(health: SystemHealthResponse | null): string {
+  if (!health) return "0%";
+  const used = health.memory_used_mb;
+  const limit = health.memory_limit_mb;
+  if (used != null && limit != null && limit > 0) {
+    const pct = Math.min(100, Math.round((used / limit) * 100));
+    return `${pct}%`;
+  }
+  const raw = health.ram || "";
+  if (raw.endsWith("%")) return raw;
+  return "0%";
+}
+
+function formatLastBackup(
+  health: SystemHealthResponse | null,
+  backupCount: number,
+): string {
+  if (backupCount === 0 && !health?.last_backup) {
+    return "لا توجد نسخ";
+  }
+  if (!health?.last_backup) {
+    return "لا توجد نسخ";
+  }
+  try {
+    return new Date(health.last_backup).toLocaleString("ar-EG");
+  } catch {
+    return health.last_backup;
+  }
+}
 
 export default function HealthPage() {
   const [health, setHealth] = useState<SystemHealthResponse | null>(null);
@@ -102,6 +148,17 @@ export default function HealthPage() {
     }
   };
 
+  const ramLabel = loading ? "جاري التحميل..." : formatRamUsage(health);
+  const ramBar = loading ? "0%" : ramProgressWidth(health);
+  const dbConnected = !loading && health?.database === "connected";
+  const cpuLabel = loading ? "—" : health?.cpu || "—";
+  const cpuBar = loading ? "0%" : health?.cpu || "0%";
+  const diskLabel = loading
+    ? "جاري التحميل..."
+    : health?.disk_free_gb
+      ? `${health.disk_free_gb} GB متاح`
+      : health?.disk_space || "—";
+
   const handleTriggerBackup = async () => {
     setActionLoading(true);
     try {
@@ -173,17 +230,28 @@ export default function HealthPage() {
             <Database className="w-5 h-5 text-primary" />
           </div>
           <div className="flex items-center gap-2">
-            <span
-              className={`w-3 h-3 rounded-full ${
-                health?.database === "connected" ? "bg-green-500 animate-pulse" : "bg-red-500"
-              }`}
-            />
-            <span className="text-lg font-black text-gray-900">
-              {health?.database === "connected" ? "متصلة ومستقرة" : "غير متصلة"}
-            </span>
+            {loading ? (
+              <Skeleton className="h-6 w-32" />
+            ) : (
+              <>
+                <span
+                  className={`w-3 h-3 rounded-full ${
+                    dbConnected ? "bg-green-500 animate-pulse" : "bg-red-500"
+                  }`}
+                />
+                <span className="text-lg font-black text-gray-900">
+                  {dbConnected ? "متصلة ومستقرة" : "غير متصلة"}
+                </span>
+              </>
+            )}
           </div>
           <div className="text-xs text-gray-400 mt-2 font-mono">
-            زمن الاستجابة: {health?.db_latency_ms != null ? `${health.db_latency_ms} ms` : "--"}
+            زمن الاستجابة:{" "}
+            {loading
+              ? "جاري القياس..."
+              : health?.db_latency_ms != null
+                ? `${health.db_latency_ms} ms`
+                : "--"}
           </div>
         </div>
 
@@ -193,11 +261,11 @@ export default function HealthPage() {
             <span className="text-xs font-bold text-gray-500">استهلاك المعالج (CPU)</span>
             <Cpu className="w-5 h-5 text-indigo-500" />
           </div>
-          <div className="text-2xl font-black text-gray-900">{health?.cpu || "0%"}</div>
+          <div className="text-2xl font-black text-gray-900">{cpuLabel}</div>
           <div className="w-full bg-gray-100 rounded-full h-2 mt-3 overflow-hidden">
             <div
               className="bg-indigo-500 h-2 transition-all duration-700"
-              style={{ width: health?.cpu || "0%" }}
+              style={{ width: cpuBar }}
             />
           </div>
         </div>
@@ -208,11 +276,11 @@ export default function HealthPage() {
             <span className="text-xs font-bold text-gray-500">استهلاك الذاكرة (RAM)</span>
             <Server className="w-5 h-5 text-purple-500" />
           </div>
-          <div className="text-2xl font-black text-gray-900">{health?.ram || "0%"}</div>
+          <div className="text-lg font-black text-gray-900 leading-snug">{ramLabel}</div>
           <div className="w-full bg-gray-100 rounded-full h-2 mt-3 overflow-hidden">
             <div
               className="bg-purple-500 h-2 transition-all duration-700"
-              style={{ width: health?.ram || "0%" }}
+              style={{ width: ramBar }}
             />
           </div>
         </div>
@@ -223,11 +291,10 @@ export default function HealthPage() {
             <span className="text-xs font-bold text-gray-500">سعة القرص الصلب</span>
             <HardDrive className="w-5 h-5 text-amber-500" />
           </div>
-          <div className="text-lg font-black text-gray-900">
-            {health?.disk_free_gb ? `${health.disk_free_gb} GB متاح` : health?.disk_space || "--"}
-          </div>
+          <div className="text-lg font-black text-gray-900">{diskLabel}</div>
           <div className="text-xs text-gray-400 mt-2">
-            إجمالي السعة: {health?.disk_total_gb ? `${health.disk_total_gb} GB` : "--"}
+            إجمالي السعة:{" "}
+            {loading ? "—" : health?.disk_total_gb ? `${health.disk_total_gb} GB` : "--"}
           </div>
         </div>
       </div>
@@ -293,19 +360,34 @@ export default function HealthPage() {
               <div className="py-2.5 flex justify-between">
                 <span className="text-gray-500">حالة نبض المجدول</span>
                 <span className="font-bold text-green-600">
-                  {health?.scheduler_healthy !== false ? "يعمل بصحة جيدة" : "متوقف"}
+                  {loading
+                    ? "جاري التحميل..."
+                    : health?.scheduler_healthy === true
+                      ? "يعمل بصحة جيدة"
+                      : health?.scheduler_healthy === false
+                        ? "متوقف"
+                        : "غير متوفر"}
                 </span>
               </div>
               <div className="py-2.5 flex justify-between">
                 <span className="text-gray-500">آخر إشارة نبض</span>
                 <span className="font-mono text-gray-700">
-                  {health?.scheduler_last_heartbeat || "قبل دقيقة واحدة"}
+                  {loading
+                    ? "—"
+                    : health?.scheduler_last_heartbeat || "لا توجد إشارة مسجلة"}
                 </span>
               </div>
               <div className="py-2.5 flex justify-between">
                 <span className="text-gray-500">آخر نسخة احتياطية</span>
-                <span className="font-mono text-gray-700">{health?.last_backup || "اليوم"}</span>
+                <span className="font-mono text-gray-700">
+                  {loading ? "جاري التحميل..." : formatLastBackup(health, backups.length)}
+                </span>
               </div>
+              {backups.length === 0 && !loading && (
+                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+                  لا توجد أرشيفات نسخ احتياطية على الخادم. استخدم «أخذ نسخة احتياطية فورية» لإنشاء أول نسخة.
+                </p>
+              )}
             </div>
           </div>
 
@@ -371,7 +453,8 @@ export default function HealthPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {failedJobs.map((job) => (
+                {!loading &&
+                  failedJobs.map((job) => (
                   <tr key={job.id} className="hover:bg-gray-50/50">
                     <td className="p-3 font-mono font-bold">#{job.id}</td>
                     <td className="p-3 font-mono">{job.queue}</td>
@@ -390,7 +473,10 @@ export default function HealthPage() {
                     </td>
                   </tr>
                 ))}
-                {failedJobs.length === 0 && (
+                {loading && (
+                  <TableSkeleton columns={5} rows={4} cellClassName="p-3" />
+                )}
+                {!loading && failedJobs.length === 0 && (
                   <tr>
                     <td colSpan={5} className="p-8 text-center text-gray-400 font-medium">
                       طابور المهام نظيف ولا توجد أي مهام فاشلة حالياً! 🎉
@@ -421,7 +507,7 @@ export default function HealthPage() {
           </div>
 
           <div className="bg-gray-900 text-gray-100 font-mono text-xs rounded-2xl p-5 overflow-x-auto shadow-inner space-y-2 max-h-[500px]">
-            {logs.map((log, idx) => (
+            {!loading && logs.map((log, idx) => (
               <div key={idx} className="border-b border-gray-800 pb-2 last:border-0">
                 <span className="text-gray-500">[{log.timestamp}]</span>{" "}
                 <span
@@ -436,7 +522,14 @@ export default function HealthPage() {
                 <span className="text-gray-300">{log.message}</span>
               </div>
             ))}
-            {logs.length === 0 && (
+            {loading && (
+              <div className="space-y-2 py-4">
+                <Skeleton className="h-4 w-full bg-gray-800" />
+                <Skeleton className="h-4 w-5/6 bg-gray-800" />
+                <Skeleton className="h-4 w-4/6 bg-gray-800" />
+              </div>
+            )}
+            {!loading && logs.length === 0 && (
               <div className="text-center text-gray-500 py-8">لا توجد سجلات أخطاء مسجلة.</div>
             )}
           </div>
@@ -458,7 +551,7 @@ export default function HealthPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {backups.map((b, idx) => (
+                {!loading && backups.map((b, idx) => (
                   <tr key={idx} className="hover:bg-gray-50/50">
                     <td className="p-4 font-mono font-bold text-gray-800">{b.filename}</td>
                     <td className="p-4 text-gray-600">{b.size_human || `${(b.size_bytes / 1024 / 1024).toFixed(2)} MB`}</td>
@@ -473,10 +566,11 @@ export default function HealthPage() {
                     </td>
                   </tr>
                 ))}
-                {backups.length === 0 && (
+                {loading && <TableSkeleton columns={4} rows={3} cellClassName="p-4" />}
+                {!loading && backups.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="p-8 text-center text-gray-400">
-                      لا توجد نسخ احتياطية مؤرشفة حالياً. اضغط "أخذ نسخة احتياطية فورية" لإنشاء أول ملف.
+                    <td colSpan={4} className="p-8 text-center text-gray-400 font-bold">
+                      لا توجد نسخ احتياطية مؤرشفة حالياً. اضغط «أخذ نسخة احتياطية فورية» لإنشاء أول ملف.
                     </td>
                   </tr>
                 )}

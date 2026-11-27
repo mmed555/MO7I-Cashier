@@ -29,6 +29,8 @@ import {
   Zap,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   WhatsAppSession,
   WhatsAppTemplate,
@@ -439,7 +441,21 @@ export default function WhatsAppHubPage({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {sessions.map((session) => {
+            {isLoading &&
+              [1, 2, 3].map((i) => <Skeleton key={i} className="h-44 w-full rounded-2xl" />)}
+            {!isLoading && sessions.length === 0 && (
+              <div className="col-span-full border border-dashed border-slate-200 rounded-2xl bg-white">
+                <EmptyState
+                  icon={MessageSquare}
+                  title="لا توجد جلسات واتساب"
+                  description="أضف جلسة رقم وامسح رمز QR لربط الحساب، ثم أنشئ قوالب وحملات للإرسال."
+                  actionLabel="إضافة جلسة"
+                  onAction={() => setIsNewSessionModalOpen(true)}
+                />
+              </div>
+            )}
+            {!isLoading &&
+              sessions.map((session) => {
               const isConnected = session.status === "connected";
               return (
                 <div

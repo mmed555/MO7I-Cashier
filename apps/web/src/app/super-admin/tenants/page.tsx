@@ -19,7 +19,8 @@ import {
   ChevronRight,
   ShieldCheck,
   Ban,
-  Trash2
+  Trash2,
+  Building2,
 } from "lucide-react";
 import { 
   superAdminApi, 
@@ -30,6 +31,8 @@ import {
   type CreateTenantDto,
   type CreateDemoTenantDto
 } from "@/lib/super-admin-api";
+import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export default function TenantsPage() {
   const [tenants, setTenants] = useState<TenantRecord[]>([]);
@@ -374,7 +377,7 @@ export default function TenantsPage() {
       {/* Tenants Table */}
       <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-sm">
+          <table className="w-full min-w-[72rem] text-right text-sm">
             <thead className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-bold">
               <tr>
                 <th className="p-4">ID</th>
@@ -383,11 +386,15 @@ export default function TenantsPage() {
                 <th className="p-4">الباقة</th>
                 <th className="p-4">الحالة</th>
                 <th className="p-4">تاريخ الانتهاء</th>
-                <th className="p-4 text-center">الإجراءات</th>
+                <th className="p-4 text-center sticky start-0 z-10 bg-gray-50/95 backdrop-blur-sm shadow-[inset_1px_0_0_0_rgb(229_231_235)]">
+                  الإجراءات
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filteredTenants.map((t) => (
+              {loading && <TableSkeleton columns={7} rows={6} cellClassName="p-4" />}
+              {!loading &&
+                filteredTenants.map((t) => (
                 <tr key={t.id} className="hover:bg-gray-50/60 transition-colors">
                   <td className="p-4 font-mono font-bold text-gray-400">#{t.id}</td>
                   <td className="p-4 font-bold text-gray-900">
@@ -430,8 +437,8 @@ export default function TenantsPage() {
                   <td className="p-4 text-xs text-gray-500 font-mono">
                     {t.subscription_expires_at ? t.subscription_expires_at.split("T")[0] : "--"}
                   </td>
-                  <td className="p-4">
-                    <div className="flex items-center justify-center gap-2">
+                  <td className="p-4 sticky start-0 z-10 bg-white shadow-[inset_1px_0_0_0_rgb(243_244_246)]">
+                    <div className="flex flex-wrap items-center justify-center gap-2 min-w-[12rem]">
                       <button
                         onClick={() => openDrawer(t)}
                         className="px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-100 text-xs font-bold text-gray-700 transition-colors"
@@ -461,10 +468,16 @@ export default function TenantsPage() {
                 </tr>
               ))}
 
-              {filteredTenants.length === 0 && !loading && (
+              {!loading && filteredTenants.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="p-12 text-center text-gray-400">
-                    لا توجد شركات مطابقة لمعايير البحث.
+                  <td colSpan={7}>
+                    <EmptyState
+                      icon={Building2}
+                      title="لا يوجد مشتركون بعد"
+                      description="أضف أول شركة مشتركة في المنصة، أو عدّل عوامل البحث والتصفية إذا كنت تتوقع نتائج."
+                      actionLabel="إنشاء مشترك جديد"
+                      onAction={() => setShowCreateModal(true)}
+                    />
                   </td>
                 </tr>
               )}

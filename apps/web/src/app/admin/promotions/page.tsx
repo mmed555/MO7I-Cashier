@@ -24,6 +24,7 @@ import {
   Info
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 import type { Promotion, PromotionType } from "@mo7i/shared-types";
 
 export default function PromotionsPage() {
@@ -340,11 +341,13 @@ export default function PromotionsPage() {
             <Skeleton className="h-10 w-full" />
           </div>
         ) : promotions.length === 0 ? (
-          <div className="text-center py-12 px-4">
-            <Sparkles className="size-10 text-slate-300 mx-auto mb-3" />
-            <p className="text-sm font-bold text-slate-700">لا توجد عروض ترويجية مطابقة</p>
-            <p className="text-xs text-slate-400 mt-1">ابدأ بإنشاء أول عرض ترويجي لتحفيز المبيعات</p>
-          </div>
+          <EmptyState
+            icon={Sparkles}
+            title="لا توجد عروض ترويجية"
+            description="أنشئ عرضاً بخصم نسبة أو مبلغ وحدد شروط الصلاحية ليُطبَّق تلقائياً في نقطة البيع والمتجر."
+            actionLabel="إنشاء عرض جديد"
+            onAction={() => setIsModalOpen(true)}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-right border-collapse">
