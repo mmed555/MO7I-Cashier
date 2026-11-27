@@ -22,8 +22,10 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Coupon, CouponDiscountType } from "@mo7i/shared-types";
+import { useStoreCurrency } from "@/lib/store-currency";
 
 export default function CouponsPage() {
+  const { currencyCode, symbol } = useStoreCurrency();
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -262,7 +264,7 @@ export default function CouponsPage() {
           >
             <option value="all">كافة أنواع الخصم</option>
             <option value="percentage">نسبة مئوية (%)</option>
-            <option value="fixed">مبلغ ثابت (SAR)</option>
+            <option value="fixed">مبلغ ثابت ({currencyCode})</option>
           </select>
 
           <select
@@ -341,15 +343,15 @@ export default function CouponsPage() {
                           </span>
                         ) : (
                           <span className="font-bold text-emerald-700">
-                            {coupon.discount_value} SAR خصم
+                            {coupon.discount_value} {symbol} خصم
                           </span>
                         )}
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-700">
-                        {Number(coupon.min_spend) > 0 ? `${coupon.min_spend} SAR` : "بدون حد"}
+                        {Number(coupon.min_spend) > 0 ? `${coupon.min_spend} ${symbol}` : "بدون حد"}
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-700">
-                        {coupon.max_discount ? `${coupon.max_discount} SAR` : "غير محدود"}
+                        {coupon.max_discount ? `${coupon.max_discount} ${symbol}` : "غير محدود"}
                       </td>
                       <td className="py-3 px-4">
                         <div className="space-y-1">
@@ -471,7 +473,7 @@ export default function CouponsPage() {
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden"
                   >
                     <option value="percentage">نسبة مئوية (%)</option>
-                    <option value="fixed">مبلغ ثابت (SAR)</option>
+                    <option value="fixed">مبلغ ثابت ({currencyCode})</option>
                   </select>
                 </div>
 
@@ -491,7 +493,7 @@ export default function CouponsPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">الحد الأدنى للإنفاق (SAR)</label>
+                  <label className="block font-bold text-slate-700 mb-1">الحد الأدنى للإنفاق ({currencyCode})</label>
                   <input
                     type="number"
                     step="0.01"
@@ -503,7 +505,7 @@ export default function CouponsPage() {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">أقصى حد للخصم (SAR - للمئوية)</label>
+                  <label className="block font-bold text-slate-700 mb-1">أقصى حد للخصم ({currencyCode} - للمئوية)</label>
                   <input
                     type="number"
                     step="0.01"

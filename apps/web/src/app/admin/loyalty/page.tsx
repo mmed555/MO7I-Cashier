@@ -21,8 +21,10 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { LoyaltyPointRecord, LoyaltyBalanceResponse } from "@mo7i/shared-types";
+import { useStoreCurrency } from "@/lib/store-currency";
 
 export default function LoyaltyPage() {
+  const { symbol } = useStoreCurrency();
   const [customers, setCustomers] = useState<any[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null);
   const [customerBalance, setCustomerBalance] = useState<LoyaltyBalanceResponse | null>(null);
@@ -171,7 +173,7 @@ export default function LoyaltyPage() {
             <Sparkles className="size-4 text-emerald-600" />
           </div>
           <div className="text-2xl font-black text-emerald-800 font-mono">
-            {totalValueInSystem.toLocaleString()} <span className="text-xs text-emerald-600 font-normal">SAR</span>
+            {totalValueInSystem.toLocaleString()} <span className="text-xs text-emerald-600 font-normal">{symbol}</span>
           </div>
           <div className="text-[11px] text-emerald-600 mt-1">رصيد خصم متاح للاستبدال</div>
         </div>
@@ -181,7 +183,7 @@ export default function LoyaltyPage() {
             <span className="text-xs font-semibold">معدل الاكتساب (Earn Rate)</span>
             <TrendingUp className="size-4 text-blue-600" />
           </div>
-          <div className="text-lg font-black text-blue-800">1 نقطة / 10 SAR</div>
+          <div className="text-lg font-black text-blue-800">1 نقطة / 10 {symbol}</div>
           <div className="text-[11px] text-blue-600 mt-1">تكتسب تلقائياً عند الدفع</div>
         </div>
 
@@ -190,7 +192,7 @@ export default function LoyaltyPage() {
             <span className="text-xs font-semibold">معدل الاستبدال (Burn Rate)</span>
             <Award className="size-4 text-purple-600" />
           </div>
-          <div className="text-lg font-black text-purple-800">100 نقطة = 10 SAR</div>
+          <div className="text-lg font-black text-purple-800">100 نقطة = 10 {symbol}</div>
           <div className="text-[11px] text-purple-600 mt-1">خصم مباشر من فاتورة الكاشير</div>
         </div>
       </div>
@@ -271,7 +273,7 @@ export default function LoyaltyPage() {
                     <div className="text-xs text-emerald-200">قيمة الخصم النقدي</div>
                     <div className="text-2xl font-black font-mono text-white">
                       {customerBalance.discount_value}{" "}
-                      <span className="text-xs font-normal text-emerald-300">SAR</span>
+                      <span className="text-xs font-normal text-emerald-300">{symbol}</span>
                     </div>
                   </div>
                 </div>
@@ -343,7 +345,7 @@ export default function LoyaltyPage() {
                               <div>{rec.notes || "عملية نقاط"}</div>
                               {rec.invoice && (
                                 <span className="text-[10px] text-slate-400 font-mono">
-                                  فاتورة #{rec.invoice.invoice_no} ({rec.invoice.total_net} SAR)
+                                  فاتورة #{rec.invoice.invoice_no} ({rec.invoice.total_net} {symbol})
                                 </span>
                               )}
                             </td>

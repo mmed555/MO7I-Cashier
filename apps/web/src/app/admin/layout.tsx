@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize, Sparkles } from "lucide-react";
 import {
   SidebarProvider,
@@ -10,6 +10,8 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import { CashierAccessDenied } from "@/components/CashierAccessDenied";
+import { cacheStoreCurrency } from "@/lib/store-currency";
 import { NovaAiDrawer } from "@/components/nova-ai-drawer";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import {
@@ -26,12 +28,16 @@ import {
   type StoredImpersonationState,
 } from "@/lib/super-admin-api";
 
+const CASHIER_BLOCKED_PREFIXES = ["/admin/settings", "/admin/reports"];
+
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [authorized, setAuthorized] = useState(false);
+  const [sessionUser, setSessionUser] = useState<Record<string, unknown> | null>(null);
   const [isNovaOpen, setIsNovaOpen] = useState(false);
   const [impersonationState, setImpersonationState] = useState<ImpersonationClaim | null>(null);
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -84,6 +90,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         const resolvedTenantId = me.tenant?.id ?? me.user.tenant_id ?? null;
         setAuthSession(token, me.user as unknown as Record<string, unknown>, resolvedTenantId);
+        if (me.tenant?.currency) {
+          cacheStoreCurrency(String(me.tenant.currency));
+        }
+        if (!cancelled) {
+          setSessionUser(me.user as unknown as Record<string, unknown>);
+        }
 
         if ("impersonation" in me) {
           if (me.impersonation) {
@@ -166,6 +178,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       }
     }
   };
+
+  const isCashier = sessionUser?.user_type === "cashier";
+  const isCashierBlockedRoute =
+    isCashier &&
+    CASHIER_BLOCKED_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    );
 
   if (!authorized) {
     return (
@@ -269,7 +288,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {/* Page Content */}
         <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
-          {children}
+          {isCashierBlockedRoute ? <CashierAccessDenied /> : children}
         </main>
 
         {/* Global Nova AI Assistant Drawer */}
