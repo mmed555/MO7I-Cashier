@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
 import { Lock, Mail, ArrowLeft, AlertCircle, ShieldCheck, KeyRound, ArrowRight } from "lucide-react";
 import { ApiError, clearAuthSession, getDeviceFingerprint, setAuthSession } from "@/lib/api";
 import { superAdminApi, type SuperAdminUser } from "@/lib/super-admin-api";
@@ -104,8 +105,14 @@ export default function SuperAdminLogin() {
     >
       <div className="bg-surface p-10 rounded-3xl shadow-2xl border border-border w-full max-w-md animate-in fade-in zoom-in-95 duration-500">
         <div className="text-center mb-8">
-          <div className="w-20 h-20 bg-primary text-white rounded-3xl flex items-center justify-center text-3xl font-black mx-auto mb-6 shadow-xl shadow-primary/30 transform rotate-3 hover:rotate-0 transition-transform duration-300">
-            {otpRequired ? <ShieldCheck className="w-10 h-10" /> : "CA"}
+          <div className="flex justify-center mx-auto mb-6">
+            {otpRequired ? (
+              <div className="w-20 h-20 bg-[#0F4C3A] text-white rounded-3xl flex items-center justify-center shadow-xl shadow-[#0F4C3A]/30">
+                <ShieldCheck className="w-10 h-10" />
+              </div>
+            ) : (
+              <MuqtarinLogo size={72} wordmarkVariant="dark" layout="stacked" />
+            )}
           </div>
           <h1 className="text-3xl font-black text-foreground">
             {otpRequired ? "التحقق الثنائي (2FA)" : "المدير الخارق"}

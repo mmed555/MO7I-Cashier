@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import PageGuard from "@/components/PageGuard";
+import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
 import { AlertCircle, ArrowLeft, ArrowRight, ShieldCheck, ShoppingBag } from "lucide-react";
 
 export default function LoginPage() {
@@ -86,11 +87,11 @@ export default function LoginPage() {
 
         <div className="max-w-md w-full mx-auto bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
           <div className="px-8 pt-8 pb-6 text-center">
-            <div className="w-16 h-16 bg-emerald-600 text-white rounded-2xl flex items-center justify-center text-3xl font-bold mx-auto mb-4 shadow-lg shadow-emerald-600/20">
-              🛒
+            <div className="flex justify-center mb-4">
+              <MuqtarinLogo size={56} wordmarkVariant="dark" layout="stacked" />
             </div>
             <h2 className="text-3xl font-bold text-gray-900 mb-2">تسجيل الدخول</h2>
-            <p className="text-sm text-gray-500">مرحباً بك في منظومة MO7I-Cashier</p>
+            <p className="text-sm text-gray-500">مرحباً بك في منظومة MUQTARIN-Cashier / مقترن كاشير</p>
           </div>
 
           <div className="px-8 pb-8">

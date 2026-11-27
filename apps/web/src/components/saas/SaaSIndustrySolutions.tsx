@@ -120,7 +120,7 @@ export default function SaaSIndustrySolutions() {
                 مصمم خصيصاً ليناسب <span className="text-emerald-600">طبيعة مجالك</span>
               </h2>
               <p className="text-sm sm:text-base text-slate-600">
-                اختر نشاطك التجاري لتشاهد كيف يتكيف MO7I-Cashier مع تفاصيل عملك اليومية دون أي تعقيد.
+                اختر نشاطك التجاري لتشاهد كيف يتكيف MUQTARIN-Cashier مع تفاصيل عملك اليومية دون أي تعقيد.
               </p>
             </div>
           </MotionReveal>

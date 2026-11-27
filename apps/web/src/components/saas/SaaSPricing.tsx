@@ -203,7 +203,7 @@ export default function SaaSPricing() {
                   <motion.div
                     whileHover={{ y: -6 }}
                     transition={{ type: "spring", stiffness: 300, damping: 24 }}
-                    className="relative h-full rounded-3xl p-7 sm:p-8 flex flex-col justify-between bg-gradient-to-b from-[#07150F] to-[#050A08] text-white border border-emerald-500/45 shadow-[0_24px_64px_rgba(16,185,129,0.22)] overflow-hidden"
+                    className="relative h-full rounded-3xl p-7 sm:p-8 flex flex-col justify-between bg-gradient-to-b from-[#0F4C3A] to-[#0A2218] text-white border border-emerald-500/45 shadow-[0_24px_64px_rgba(34,197,94,0.22)] overflow-hidden"
                   >
                     <BorderBeam durationSec={5} borderWidth={2} />
                     <FloatingParticles className="opacity-50" />

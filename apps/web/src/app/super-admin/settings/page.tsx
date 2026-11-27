@@ -52,9 +52,9 @@ export default function ThemeSettingsPage() {
 
   // Global system settings state with 11 logo sizes
   const [globalSettings, setGlobalSettings] = useState({
-    systemNameAr: "كاشير",
-    systemNameEn: "CASHER",
-    copyright: "جميع الحقوق محفوظة © CASHER 2026",
+    systemNameAr: "مقترن كاشير",
+    systemNameEn: "MUQTARIN-Cashier",
+    copyright: "جميع الحقوق محفوظة © MUQTARIN-Cashier 2026",
     
     // Logos
     logoLarge: "/logo-large.png",
@@ -72,16 +72,16 @@ export default function ThemeSettingsPage() {
     fav16: "/fav-16.png",
 
     // Color Theme variables
-    primaryColor: "#008e5c",
-    secondaryColor: "#e8f5e9",
-    backgroundColor: "#ffffff",
-    textColor: "#1f2937",
+    primaryColor: "#0F4C3A",
+    secondaryColor: "#DCFCE7",
+    backgroundColor: "#F8FAFC",
+    textColor: "#1F2937",
     borderRadius: "12px",
     buttonEffect: "Flat",
     alertStyle: "Soft Bordered",
-    successColor: "#10b981",
+    successColor: "#22C55E",
     dangerColor: "#ef4444",
-    warningColor: "#f59e0b",
+    warningColor: "#F6C667",
     infoColor: "#3b82f6"
   });
 
@@ -107,16 +107,16 @@ export default function ThemeSettingsPage() {
     fav16: "",
 
     // Colors & Styles
-    primaryColor: "#008e5c",
-    secondaryColor: "#e8f5e9",
-    backgroundColor: "#ffffff",
-    textColor: "#1f2937",
+    primaryColor: "#0F4C3A",
+    secondaryColor: "#DCFCE7",
+    backgroundColor: "#F8FAFC",
+    textColor: "#1F2937",
     borderRadius: "12px",
     buttonEffect: "Flat",
     alertStyle: "Soft Bordered",
-    successColor: "#10b981",
+    successColor: "#22C55E",
     dangerColor: "#ef4444",
-    warningColor: "#f59e0b",
+    warningColor: "#F6C667",
     infoColor: "#3b82f6"
   });
 
@@ -237,8 +237,8 @@ export default function ThemeSettingsPage() {
       fav32: currentSettings.fav32 || "",
       fav16: currentSettings.fav16 || "",
 
-      primaryColor: currentSettings.primaryColor || "#008e5c",
-      secondaryColor: currentSettings.secondaryColor || "#e8f5e9",
+      primaryColor: currentSettings.primaryColor || "#0F4C3A",
+      secondaryColor: currentSettings.secondaryColor || "#DCFCE7",
       backgroundColor: currentSettings.backgroundColor || "#ffffff",
       textColor: currentSettings.textColor || "#1f2937",
       borderRadius: currentSettings.borderRadius || "12px",
@@ -804,7 +804,7 @@ export default function ThemeSettingsPage() {
                       <td className="p-5">
                         <div className="flex items-center gap-3">
                           <div 
-                            style={{ backgroundColor: ts.primaryColor || '#008e5c' }}
+                            style={{ backgroundColor: ts.primaryColor || '#0F4C3A' }}
                             className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-white shadow-inner uppercase"
                           >
                             {t.name?.charAt(0)}
@@ -829,13 +829,13 @@ export default function ThemeSettingsPage() {
                         {/* Render dots representing theme colors */}
                         <div className="flex gap-2">
                           <span 
-                            title={`الأساسي: ${ts.primaryColor || '#008e5c'}`} 
-                            style={{ backgroundColor: ts.primaryColor || '#008e5c' }} 
+                            title={`الأساسي: ${ts.primaryColor || '#0F4C3A'}`} 
+                            style={{ backgroundColor: ts.primaryColor || '#0F4C3A' }} 
                             className="w-5 h-5 rounded-full border border-gray-300 shadow-sm block"
                           />
                           <span 
-                            title={`الثانوي: ${ts.secondaryColor || '#e8f5e9'}`} 
-                            style={{ backgroundColor: ts.secondaryColor || '#e8f5e9' }} 
+                            title={`الثانوي: ${ts.secondaryColor || '#DCFCE7'}`} 
+                            style={{ backgroundColor: ts.secondaryColor || '#DCFCE7' }} 
                             className="w-5 h-5 rounded-full border border-gray-300 shadow-sm block"
                           />
                           <span 

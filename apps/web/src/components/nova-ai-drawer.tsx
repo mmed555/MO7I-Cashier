@@ -524,7 +524,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
               </button>
             </form>
             <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400 px-1">
-              <span>مدعوم بنموذج الاستدلال المتعدد لـ MO7I-Cashier</span>
+              <span>مدعوم بنموذج الاستدلال المتعدد لـ MUQTARIN-Cashier</span>
               <span>اضغط Esc للإغلاق</span>
             </div>
           </div>

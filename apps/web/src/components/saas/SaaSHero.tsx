@@ -41,7 +41,7 @@ export default function SaaSHero() {
   const dynamicWords = ["متجرك", "مطعمك", "صيدليتك", "فروعك"];
 
   return (
-    <section className="relative overflow-hidden bg-[#050A08] text-white">
+    <section className="relative overflow-hidden bg-[#0A2E23] text-white">
       {/* Aceternity UI Background Beams + Magic UI Ambient Particles */}
       <BackgroundBeams />
       <FloatingParticles />
@@ -84,7 +84,7 @@ export default function SaaSHero() {
             </h1>
 
             <p className="text-base sm:text-lg text-zinc-300/90 leading-relaxed max-w-xl font-normal">
-              منظومة MO7I-Cashier تجمع كاشير سطح المكتب فائق السرعة (Tauri &amp; Rust) مع لوحة الويب السحابية، الفاتورة الإلكترونية المعتمدة، ومساعد الذكاء الاصطناعي Nova، وتعمل بكفاءة كاملة حتى عند انقطاع الإنترنت.
+              منظومة MUQTARIN-Cashier / مقترن كاشير تجمع كاشير سطح المكتب فائق السرعة (Tauri &amp; Rust) مع لوحة الويب السحابية، الفاتورة الإلكترونية المعتمدة، ومساعد الذكاء الاصطناعي Nova، وتعمل بكفاءة كاملة حتى عند انقطاع الإنترنت.
             </p>
 
             {/* Primary Shimmer Button + Secondary Uiverse Glow CTA */}

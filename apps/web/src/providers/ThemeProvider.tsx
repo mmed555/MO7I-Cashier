@@ -34,8 +34,8 @@ export const useTheme = () => useContext(ThemeContext);
 
 export default function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<ThemeProperties>({
-    primaryColor: "#008e5c",
-    secondaryColor: "#e8f5e9",
+    primaryColor: "#0F4C3A",
+    secondaryColor: "#DCFCE7",
     fontFamily: "Cairo",
     borderRadius: "12px",
     backgroundColor: "#ffffff",

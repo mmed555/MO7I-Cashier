@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { MuqtarinMark } from "@/components/brand/MuqtarinLogo";
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -393,8 +394,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild className="hover:bg-slate-50">
               <Link href="/admin" className={`flex items-center ${isCollapsed ? "justify-center" : "gap-3"}`}>
-                <div className="flex aspect-square size-10 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-500 text-white font-black text-lg shadow-sm shadow-emerald-600/30 ring-1 ring-emerald-400/40 shrink-0">
-                  C
+                <div className="flex aspect-square size-10 items-center justify-center shrink-0 overflow-hidden rounded-xl ring-1 ring-emerald-400/30 shadow-sm">
+                  <MuqtarinMark size={40} className="rounded-xl" />
                 </div>
                 {!isCollapsed && (
                   <div className="grid flex-1 text-right text-xs leading-tight">
@@ -402,7 +403,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       سوبر ماركت الهدى
                     </span>
                     <span className="truncate text-[10px] font-extrabold text-emerald-700 flex items-center gap-1 mt-0.5">
-                      <Sparkles className="size-2.5 text-emerald-600" /> كاشير كلاود SaaS
+                      <Sparkles className="size-2.5 text-[#16A34A]" /> مقترن كاشير
                     </span>
                   </div>
                 )}

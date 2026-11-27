@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { ArrowLeft, MessageCircle, ShieldCheck, Store } from "lucide-react";
+import { ArrowLeft, MessageCircle, ShieldCheck } from "lucide-react";
+import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
 import {
   BackgroundBeams,
   BorderBeam,
@@ -18,7 +19,7 @@ export default function SaaSFooter() {
       {/* Pre-Footer Rounded Dark Spotlight CTA Card */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
         <MotionReveal>
-          <div className="relative overflow-hidden rounded-3xl bg-[#050C09] text-white px-6 py-14 sm:px-12 sm:py-16 border border-emerald-500/25 shadow-2xl text-center">
+          <div className="relative overflow-hidden rounded-3xl bg-[#0F4C3A] text-white px-6 py-14 sm:px-12 sm:py-16 border border-emerald-500/25 shadow-2xl text-center">
             <BorderBeam durationSec={7} />
             <BackgroundBeams className="opacity-45" />
             <FloatingParticles />
@@ -38,7 +39,7 @@ export default function SaaSFooter() {
                 متجرك وكاشيرك السحابي على بُعد دقائق
               </h2>
               <p className="text-sm sm:text-base text-zinc-300 leading-relaxed">
-                انضم إلى آلاف التجار الذين يديرون مبيعاتهم ومخازنهم وفروعهم بسرعة وثبات على MO7I-Cashier.
+                انضم إلى آلاف التجار الذين يديرون مبيعاتهم ومخازنهم وفروعهم بسرعة وثبات على MUQTARIN-Cashier / مقترن كاشير.
               </p>
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3.5">
                 <ShimmerButton
@@ -67,18 +68,11 @@ export default function SaaSFooter() {
       </div>
 
       {/* Minimal Dark Footer */}
-      <footer className="bg-[#040806] text-zinc-400 border-t border-white/[0.08]">
+      <footer className="bg-[#0A2218] text-zinc-400 border-t border-white/[0.08]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10">
             <div className="lg:col-span-2 space-y-4">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.35)]">
-                  <Store className="w-5 h-5" />
-                </div>
-                <span className="text-lg font-black text-white">
-                  MO7I<span className="text-emerald-400">-Cashier</span>
-                </span>
-              </div>
+              <MuqtarinLogo size={36} wordmarkVariant="light" />
               <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed max-w-sm">
                 منظومة سحابية هجينة لإدارة نقاط البيع، المخازن، الفوترة الإلكترونية، والمحاسبة عبر سطح المكتب والويب والموبايل.
               </p>
@@ -121,7 +115,7 @@ export default function SaaSFooter() {
           </div>
 
           <div className="mt-12 pt-6 border-t border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-            <div>© {new Date().getFullYear()} منظومة MO7I-Cashier SaaS. جميع الحقوق محفوظة.</div>
+            <div>© {new Date().getFullYear()} منظومة MUQTARIN-Cashier / مقترن كاشير. جميع الحقوق محفوظة.</div>
             <div>صُمم لسرعة وثبات المتاجر في الوطن العربي</div>
           </div>
         </div>

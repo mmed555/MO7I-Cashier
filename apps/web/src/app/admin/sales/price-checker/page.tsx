@@ -442,7 +442,7 @@ export default function PriceCheckerPage() {
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="text-[11px] text-slate-400 font-mono">CASHER POS Price Checker v2.1</span>
+            <span className="text-[11px] text-slate-400 font-mono">MUQTARIN POS Price Checker v2.1</span>
           </div>
         </div>
       </div>

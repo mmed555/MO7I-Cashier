@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Tajawal } from "next/font/google";
+import { Inter, Tajawal } from "next/font/google";
 import "./globals.css";
 import ThemeProvider from "../providers/ThemeProvider";
 
@@ -9,9 +9,15 @@ const tajawal = Tajawal({
   weight: ["300", "400", "500", "700", "800", "900"],
 });
 
+const inter = Inter({
+  variable: "--font-inter",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+});
+
 export const metadata: Metadata = {
-  title: "Casher | نظام كاشير السحابي",
-  description: "نظام إدارة المتاجر المتقدم",
+  title: "MUQTARIN-Cashier | مقترن كاشير — نقاط البيع والـ ERP السحابي",
+  description: "منظومة مقترن كاشير السحابية لإدارة نقاط البيع، المخازن، والفوترة الإلكترونية عبر الويب وسطح المكتب والموبايل.",
 };
 
 export default function RootLayout({
@@ -20,7 +26,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ar" dir="rtl" className={`${tajawal.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="ar" dir="rtl" className={`${tajawal.variable} ${inter.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="min-h-full flex flex-col font-tajawal bg-[var(--bg-color,#ffffff)] text-[var(--text-color,#1f2937)]" style={{ fontFamily: "var(--font-family, Tajawal)" }} suppressHydrationWarning>
         <ThemeProvider>
           {children}

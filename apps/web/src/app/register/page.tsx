@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import PageGuard from "@/components/PageGuard";
+import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
 import { ArrowRight } from "lucide-react";
 
 export default function RegisterPage() {
@@ -23,11 +24,11 @@ export default function RegisterPage() {
 
         <div className="max-w-md w-full mx-auto bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
           <div className="px-8 pt-8 pb-4 text-center">
-            <div className="w-16 h-16 bg-emerald-600 text-white rounded-2xl flex items-center justify-center text-3xl font-bold mx-auto mb-4 shadow-lg shadow-emerald-600/20">
-              ✨
+            <div className="flex justify-center mb-4">
+              <MuqtarinLogo size={56} wordmarkVariant="dark" layout="stacked" />
             </div>
             <h2 className="text-3xl font-bold text-gray-900 mb-2">إنشاء حساب جديد</h2>
-            <p className="text-sm text-gray-500">انضم إلى منظومة MO7I-Cashier الذكية</p>
+            <p className="text-sm text-gray-500">انضم إلى منظومة MUQTARIN-Cashier / مقترن كاشير</p>
           </div>
 
           <div className="px-8 pb-8">

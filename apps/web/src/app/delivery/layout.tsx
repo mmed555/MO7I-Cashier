@@ -1,7 +1,7 @@
 import React from "react";
 
 export const metadata = {
-  title: "بوابة كابتن التوصيل الميداني | MO7I Cashier",
+  title: "بوابة كابتن التوصيل الميداني | MUQTARIN-Cashier",
   description: "شاشة السائق الميداني المتنقلة لإدارة وتأكيد تسليم الطلبات وتحصيل النقدية",
 };
 

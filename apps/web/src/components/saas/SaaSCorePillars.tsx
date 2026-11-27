@@ -38,7 +38,7 @@ export default function SaaSCorePillars() {
               </h2>
             </div>
             <p className="lg:col-span-6 text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl lg:mr-auto">
-              صُمم MO7I-Cashier ليمنح متجرك استجابة لحظية عند المحاسبة، وحماية كاملة لفواتيرك عند انقطاع الإنترنت، مع رقابة سحابية حية على المخزون والأرباح.
+              صُمم MUQTARIN-Cashier / مقترن كاشير ليمنح متجرك استجابة لحظية عند المحاسبة، وحماية كاملة لفواتيرك عند انقطاع الإنترنت، مع رقابة سحابية حية على المخزون والأرباح.
             </p>
           </div>
         </MotionReveal>

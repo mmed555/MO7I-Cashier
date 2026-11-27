@@ -311,7 +311,7 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
   if (loading) {
     return (
       <div className="min-h-[40vh] flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-gray-200 border-t-[#008e5c] rounded-full animate-spin" />
+        <div className="w-8 h-8 border-4 border-gray-200 border-t-[#0F4C3A] rounded-full animate-spin" />
       </div>
     );
   }

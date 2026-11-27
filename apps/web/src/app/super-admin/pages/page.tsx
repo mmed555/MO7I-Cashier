@@ -482,7 +482,7 @@ export default function PagesManagementPage() {
       {/* Main Pages List */}
       <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden min-h-[500px]">
         <div className="p-5 border-b border-border bg-gray-50/50 flex justify-between items-center">
-          <h3 className="font-extrabold text-base text-foreground">شجرة شاشات وصفحات منصة CASHER</h3>
+          <h3 className="font-extrabold text-base text-foreground">شجرة شاشات وصفحات منصة MUQTARIN-Cashier</h3>
           <span className="text-xs text-text-muted">يتم بناء السايد بار للكاشير والمدير آلياً وفقاً لهيكلة هذه الشجرة.</span>
         </div>
 

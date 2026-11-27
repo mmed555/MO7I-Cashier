@@ -568,7 +568,7 @@ export default function SaaSPlatformShowcase() {
                     <Cloud className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="text-xs font-black">سحابة MO7I</div>
+                    <div className="text-xs font-black">سحابة مقترن</div>
                     <div className="text-[11px] text-emerald-300">تحديث لحظي مشفر</div>
                   </div>
                 </div>
@@ -692,7 +692,7 @@ export default function SaaSPlatformShowcase() {
       </section>
 
       {/* 3. Dark Emerald Spotlight Band for Nova AI (Aceternity Beams + Magic UI Orbit) */}
-      <section className="relative overflow-hidden py-20 lg:py-24 bg-[#050A08] text-white">
+      <section className="relative overflow-hidden py-20 lg:py-24 bg-[#0A2E23] text-white">
         <BackgroundBeams className="opacity-40" />
         <FloatingParticles />
         <div

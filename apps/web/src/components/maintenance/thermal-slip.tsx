@@ -53,7 +53,7 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
           >
             {/* Store Branding Header */}
             <div className="text-center pb-2 border-b border-dashed border-neutral-300">
-              <h2 className="text-lg font-black tracking-wide">MO7I CASHIER & TECH</h2>
+              <h2 className="text-lg font-black tracking-wide">MUQTARIN-Cashier & Tech</h2>
               <p className="text-xs text-neutral-600">مركز الصيانة والدعم الفني المعتمد</p>
               <p className="text-[11px] text-neutral-500 font-sans mt-0.5">هاتف: 0501112233 | الرقم الضريبي: 300987654300003</p>
               <div className="mt-1.5 inline-block rounded-sm bg-neutral-900 px-2.5 py-0.5 text-[11px] font-bold text-white print:bg-black">

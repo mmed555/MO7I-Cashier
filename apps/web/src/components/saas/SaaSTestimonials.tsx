@@ -12,7 +12,7 @@ export default function SaaSTestimonials() {
   const testimonials = [
     {
       quote:
-        "انقطاع الإنترنت كان يعطّل طابور المحاسبة في المتجر. مع كاشير MO7I لسطح المكتب، الفاتورة تُطبع والدرج يفتح في جزء من الثانية دون شبكة، ثم تتم المزامنة آلياً.",
+        "انقطاع الإنترنت كان يعطّل طابور المحاسبة في المتجر. مع كاشير MUQTARIN لسطح المكتب، الفاتورة تُطبع والدرج يفتح في جزء من الثانية دون شبكة، ثم تتم المزامنة آلياً.",
       author: "عبدالله الشمري",
       role: "المدير التنفيذي",
       business: "أسواق البركة · الرياض",
@@ -42,7 +42,7 @@ export default function SaaSTestimonials() {
               تجارب التجار
             </span>
             <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950">
-              ماذا يقول التجار عن العمل على <span className="text-emerald-600">MO7I-Cashier</span>؟
+              ماذا يقول التجار عن العمل على <span className="text-[#16A34A]">MUQTARIN-Cashier</span>؟
             </h2>
             <p className="text-sm sm:text-base text-slate-600">
               آراء أصحاب متاجر ومطاعم انتقلوا من البرامج التقليدية إلى المنظومة الهجينة.

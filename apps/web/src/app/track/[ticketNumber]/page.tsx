@@ -77,7 +77,7 @@ export default function CustomerTrackingPortalPage({
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500 text-white shadow-lg shadow-amber-500/20">
             <Wrench className="h-7 w-7" />
           </div>
-          <h1 className="text-xl font-black tracking-tight">MO7I TECH & MAINTENANCE</h1>
+          <h1 className="text-xl font-black tracking-tight">MUQTARIN-Cashier Tech</h1>
           <p className="text-xs text-neutral-500">بوابة متابعة وتتبع حالة إصلاح الأجهزة للعملاء</p>
         </div>
 
