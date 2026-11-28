@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { MuqtarinMark } from "@/components/brand/MuqtarinLogo";
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -108,6 +109,16 @@ interface NavItem {
 interface NavSection {
   groupTitle: string;
   items: NavItem[];
+}
+
+const CASHIER_ALLOWED_URL_PREFIXES = ["/admin/pos", "/admin/sales"];
+
+function isCashierBlockedNavUrl(url?: string): boolean {
+  if (!url) return false;
+  if (url === "/admin") return true;
+  return !CASHIER_ALLOWED_URL_PREFIXES.some(
+    (prefix) => url === prefix || url.startsWith(`${prefix}/`),
+  );
 }
 
 const NAVIGATION_ITEMS: NavSection[] = [
@@ -354,12 +365,33 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     window.location.href = "/login";
   };
 
+  const navigationForRole = React.useMemo(() => {
+    if (currentUser?.user_type !== "cashier") return NAVIGATION_ITEMS;
+
+    return NAVIGATION_ITEMS.map((section) => ({
+      ...section,
+      items: section.items
+        .map((item) => {
+          if (isCashierBlockedNavUrl(item.url)) return null;
+
+          const subItems = item.items?.filter((sub) => !isCashierBlockedNavUrl(sub.url));
+          if (subItems && item.items && subItems.length === 0) return null;
+
+          return {
+            ...item,
+            items: subItems,
+          };
+        })
+        .filter(Boolean) as NavItem[],
+    })).filter((section) => section.items.length > 0);
+  }, [currentUser?.user_type]);
+
   // Filter sections by search query
   const filteredSections = React.useMemo(() => {
-    if (!searchQuery.trim()) return NAVIGATION_ITEMS;
+    if (!searchQuery.trim()) return navigationForRole;
     const q = searchQuery.toLowerCase().trim();
 
-    return NAVIGATION_ITEMS.map((section) => {
+    return navigationForRole.map((section) => {
       const items = section.items
         .map((item) => {
           const itemMatches = item.title.toLowerCase().includes(q);
@@ -382,7 +414,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         items,
       };
     }).filter((section) => section.items.length > 0);
-  }, [searchQuery]);
+  }, [navigationForRole, searchQuery]);
 
   return (
     <Sidebar dir="rtl" side="right" collapsible="icon" className="border-slate-200 bg-white shadow-xs" {...props}>
@@ -393,16 +425,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild className="hover:bg-slate-50">
               <Link href="/admin" className={`flex items-center ${isCollapsed ? "justify-center" : "gap-3"}`}>
-                <div className="flex aspect-square size-10 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-500 text-white font-black text-lg shadow-sm shadow-emerald-600/30 ring-1 ring-emerald-400/40 shrink-0">
-                  C
+                <div className="flex aspect-square size-10 items-center justify-center shrink-0 overflow-hidden rounded-xl ring-1 ring-[#4ADE80]/30 shadow-sm">
+                  <MuqtarinMark size={40} className="rounded-xl" />
                 </div>
                 {!isCollapsed && (
                   <div className="grid flex-1 text-right text-xs leading-tight">
                     <span className="truncate font-black text-slate-900 text-sm">
                       سوبر ماركت الهدى
                     </span>
-                    <span className="truncate text-[10px] font-extrabold text-emerald-700 flex items-center gap-1 mt-0.5">
-                      <Sparkles className="size-2.5 text-emerald-600" /> كاشير كلاود SaaS
+                    <span className="truncate text-[10px] font-extrabold text-[#0A3A2C] flex items-center gap-1 mt-0.5">
+                      <Sparkles className="size-2.5 text-[#16A34A]" /> مقترن كاشير
                     </span>
                   </div>
                 )}
@@ -416,7 +448,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <div className="mt-1 px-1">
             <Select value={selectedBranch} onValueChange={setSelectedBranch}>
               <SelectTrigger
-                icon={<Store className="size-3.5 text-emerald-600 shrink-0" />}
+                icon={<Store className="size-3.5 text-primary shrink-0" />}
                 className="h-8.5 bg-slate-50 border-slate-200 text-xs font-bold text-slate-800 rounded-xl hover:bg-slate-100/70"
               >
                 <SelectValue placeholder="اختر الفرع" />
@@ -438,7 +470,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="بحث سريع (Ctrl+K)..."
-              className="h-8.5 bg-slate-100/80 border-slate-200 text-xs font-bold text-slate-900 placeholder:text-slate-400 pr-8 pl-7 rounded-xl focus-visible:ring-emerald-500 focus-visible:bg-white"
+              className="h-8.5 bg-slate-100/80 border-slate-200 text-xs font-bold text-slate-900 placeholder:text-slate-400 pr-8 pl-7 rounded-xl focus-visible:ring-primary focus-visible:bg-white"
             />
             {searchQuery && (
               <button
@@ -537,13 +569,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                             tooltip={item.title}
                             className={
                               isAnyChildActive
-                                ? "text-emerald-900 font-extrabold bg-emerald-50 border border-emerald-200/80"
+                                ? "text-[#052E1C] font-extrabold bg-[#ECFDF5] border border-[#BBF7D0]/80"
                                 : "text-slate-700 hover:bg-slate-100 hover:text-slate-900 font-bold"
                             }
                           >
-                            <ItemIcon className={isAnyChildActive ? "text-emerald-700" : "text-slate-500"} />
+                            <ItemIcon className={isAnyChildActive ? "text-[#0A3A2C]" : "text-slate-500"} />
                             <span>{item.title}</span>
-                            <ChevronDown className="mr-auto size-3.5 text-slate-400 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-180 group-data-[state=open]/collapsible:text-emerald-700" />
+                            <ChevronDown className="mr-auto size-3.5 text-slate-400 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-180 group-data-[state=open]/collapsible:text-[#0A3A2C]" />
                           </SidebarMenuButton>
                         </CollapsibleTrigger>
 
@@ -590,9 +622,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           {!isCollapsed && (
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="sm">
-                <Link href="/" target="_blank" className="text-slate-600 hover:text-emerald-700 hover:bg-slate-100 font-bold">
+                <Link
+                  href="/?mode=storefront&tenant=store"
+                  target="_blank"
+                  className="text-slate-600 hover:text-[#0A3A2C] hover:bg-slate-100 font-bold"
+                >
                   <ExternalLink className="size-3.5" />
-                  <span>معاينة المتجر أونلاين</span>
+                  <span>معاينة واجهة المتجر (وضع العرض)</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -603,7 +639,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             {isCollapsed ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <div className="size-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-bold text-xs ring-1 ring-emerald-500/30 shadow-2xs mx-auto cursor-pointer">
+                  <div className="size-9 rounded-xl bg-gradient-to-tr from-[#0F4C3A] to-[#22C55E] text-white flex items-center justify-center font-bold text-xs ring-1 ring-[#22C55E]/30 shadow-2xs mx-auto cursor-pointer">
                     {currentUser?.name ? currentUser.name.slice(0, 2) : "م.ت"}
                   </div>
                 </TooltipTrigger>
@@ -615,10 +651,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               <div className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200 shadow-2xs">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="relative shrink-0">
-                    <div className="size-7 rounded-lg bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-bold text-xs ring-1 ring-emerald-500/20 shadow-2xs">
+                    <div className="size-7 rounded-lg bg-gradient-to-tr from-[#0F4C3A] to-[#22C55E] text-white flex items-center justify-center font-bold text-xs ring-1 ring-[#22C55E]/20 shadow-2xs">
                       {currentUser?.name ? currentUser.name.slice(0, 2) : "م.ت"}
                     </div>
-                    <span className="absolute -bottom-0.5 -right-0.5 size-2 bg-emerald-500 border-2 border-white rounded-full" />
+                    <span className="absolute -bottom-0.5 -right-0.5 size-2 bg-[#22C55E] border-2 border-white rounded-full" />
                   </div>
                   <div className="grid flex-1 text-right text-xs leading-tight">
                     <span className="truncate font-bold text-slate-900 text-xs">

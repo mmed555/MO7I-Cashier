@@ -16,7 +16,7 @@ export default function ComparePage() {
       {/* Breadcrumb */}
       <div className="bg-white border-b border-gray-100 py-4 mb-8">
         <div className="container mx-auto px-4 flex items-center gap-2 text-sm text-gray-500">
-          <Link href="/" className="hover:text-[#008e5c]">الرئيسية</Link>
+          <Link href="/" className="hover:text-[#0F4C3A]">الرئيسية</Link>
           <span>/</span>
           <span className="text-gray-800 font-bold">المقارنة</span>
         </div>
@@ -43,8 +43,8 @@ export default function ComparePage() {
                       {p.img}
                     </div>
                     <h4 className="font-bold text-gray-900 text-lg mb-2 line-clamp-2">{p.name}</h4>
-                    <p className="text-[#008e5c] font-bold text-xl mb-4">{p.price} ج.م</p>
-                    <button className="bg-[#e8f5e9] text-[#008e5c] font-bold py-2 px-6 rounded-xl hover:bg-[#008e5c] hover:text-white transition-colors inline-flex items-center gap-2">
+                    <p className="text-[#0F4C3A] font-bold text-xl mb-4">{p.price} ج.م</p>
+                    <button className="bg-[#ECFDF5] text-[#0F4C3A] font-bold py-2 px-6 rounded-xl hover:bg-[#0F4C3A] hover:text-white transition-colors inline-flex items-center gap-2">
                       <span>إضافة للسلة</span>
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>
                     </button>

@@ -44,6 +44,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 
 interface Product {
   id: number;
@@ -73,6 +74,8 @@ interface CartItem {
 }
 
 export default function PosPage() {
+  const { symbol: currencySymbol, vatRate, vatMode, calcTax } = useStoreCurrency();
+
   // Products & Categories
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<string[]>(["الكل"]);
@@ -184,14 +187,28 @@ export default function PosPage() {
         headers: getAuthHeaders(),
       });
       const data = await res.json();
-      const rawList = Array.isArray(data) ? data : data?.data?.data || data?.data || [];
-      if (Array.isArray(rawList) && rawList.length > 0) {
+      const rawList = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.data)
+          ? data.data
+          : data?.data?.data ?? [];
+
+      if (Array.isArray(rawList)) {
         const fetched = rawList.map((p: any) => ({
           id: p.id,
           name: p.name,
           barcode: p.barcode || "",
-          sale_price: Number(p.sale_price) || Number(p.price) || 0,
-          wholesale_price: Number(p.wholesale_price) || Number(p.sale_price) || Number(p.price) || 0,
+          sale_price:
+            Number(p.sale_price) ||
+            Number(p.selling_price) ||
+            Number(p.price) ||
+            0,
+          wholesale_price:
+            Number(p.wholesale_price) ||
+            Number(p.sale_price) ||
+            Number(p.selling_price) ||
+            Number(p.price) ||
+            0,
           category: (typeof p.category === "object" ? p.category?.name : p.category) || "عام",
           stock: p.stock_quantity ?? p.stock ?? 50,
           unit: p.unit || "حبة",
@@ -199,7 +216,6 @@ export default function PosPage() {
         }));
         setProducts(fetched);
 
-        // Extract unique categories
         const cats = Array.from(new Set(fetched.map((p: any) => p.category as string))) as string[];
         setCategories(["الكل", ...cats]);
       }
@@ -217,8 +233,11 @@ export default function PosPage() {
         headers: getAuthHeaders(),
       });
       const data = await res.json();
-      if (data.status === "success") {
-        setCurrentShift(data.data);
+      if (data.status === "success" && data.data) {
+        const shiftPayload = data.data.shift ?? data.data;
+        setCurrentShift(shiftPayload?.id ? shiftPayload : null);
+      } else {
+        setCurrentShift(null);
       }
     } catch (err) {}
   };
@@ -746,11 +765,13 @@ export default function PosPage() {
     setLoyaltyDiscount(0);
   };
 
-  // Calculations
+  // Calculations — VAT from store settings (inclusive extracts tax; exclusive adds tax)
   const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
   const totalDiscount = Math.min(subtotal, (couponDiscount || 0) + (loyaltyDiscount || 0) + (promoDiscount || 0));
-  const taxAmount = (subtotal - totalDiscount) * 0.15 / 1.15; // 15% inclusive VAT
-  const totalAmount = Math.max(0, subtotal - totalDiscount);
+  const taxableBase = Math.max(0, subtotal - totalDiscount);
+  const taxBreakdown = calcTax(taxableBase);
+  const taxAmount = taxBreakdown.tax;
+  const totalAmount = vatMode === "exclusive" ? taxBreakdown.gross : taxableBase;
   const totalItemsCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const numericPaid = parseFloat(paidAmount) || totalAmount;
   const changeAmount = Math.max(0, numericPaid - totalAmount);
@@ -877,9 +898,14 @@ export default function PosPage() {
       <div className="bg-white px-4 py-2.5 rounded-2xl border border-border shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
         {/* Shift & Cashier Info */}
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-emerald-50 text-emerald-800 px-3 py-1.5 rounded-xl border border-emerald-100 font-bold">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-            <span>الوردية: {currentShift ? `#${currentShift.id} - ${currentShift.cashier?.name || "الكاشير"}` : "نشطة"}</span>
+          <div className="flex items-center gap-2 bg-[#ECFDF5] text-[#0F4C3A] px-3 py-1.5 rounded-xl border border-[#DCFCE7] font-bold">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#22C55E] animate-ping" />
+            <span>
+              الوردية:{" "}
+              {currentShift?.id
+                ? `#${currentShift.id} - ${currentShift.cashier?.name || currentShift.cashier_name || "الكاشير"}`
+                : "لا توجد وردية نشطة"}
+            </span>
           </div>
 
           <div className="hidden sm:flex items-center gap-2 text-slate-500 bg-slate-50 px-3 py-1.5 rounded-xl border border-border">
@@ -899,7 +925,7 @@ export default function PosPage() {
                 : "bg-slate-50 border-border text-slate-700"
             }`}>
               <DollarSign className="w-3.5 h-3.5" />
-              <span>نقدية الدرج: {Number(drawerStatus.current_balance).toFixed(2)} ج.م</span>
+              <span>نقدية الدرج: {Number(drawerStatus.current_balance).toFixed(2)} {currencySymbol}</span>
               {drawerStatus.is_limit_exceeded && (
                 <span className="bg-rose-600 text-white text-[9px] px-1.5 py-0.5 rounded-md animate-pulse">
                   تجاوز الحد
@@ -915,7 +941,7 @@ export default function PosPage() {
             className="p-2 bg-slate-50 hover:bg-slate-100 border border-border text-slate-700 rounded-xl font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
             title="شاشة فحص الأسعار"
           >
-            <Barcode className="w-4 h-4 text-emerald-600" />
+            <Barcode className="w-4 h-4 text-primary" />
             <span className="hidden md:inline">فاحص الأسعار</span>
           </Link>
 
@@ -1015,11 +1041,11 @@ export default function PosPage() {
               <div className="text-xs font-black flex items-center gap-2">
                 <span>⚠️ تنبيه أمان للدرج [{drawerStatus.safe?.name_ar || "درج 1"}]: تم تجاوز سقف الأمان النقدي المسموح به!</span>
                 <span className="bg-white text-rose-700 px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-xs">
-                  فائض: {Number(drawerStatus.excess_amount).toFixed(2)} ج.م
+                  فائض: {Number(drawerStatus.excess_amount).toFixed(2)} {currencySymbol}
                 </span>
               </div>
               <p className="text-[11px] text-rose-100 font-medium">
-                الرصيد الفعلي بالدرج ({Number(drawerStatus.current_balance).toFixed(2)} ج.م) تخطى السقف المسموح به ({Number(drawerStatus.max_balance_limit).toFixed(2)} ج.م). يرجى إيداع الفائض بالخزينة الرئيسية فوراً.
+                الرصيد الفعلي بالدرج ({Number(drawerStatus.current_balance).toFixed(2)} {currencySymbol}) تخطى السقف المسموح به ({Number(drawerStatus.max_balance_limit).toFixed(2)} {currencySymbol}). يرجى إيداع الفائض بالخزينة الرئيسية فوراً.
               </p>
             </div>
           </div>
@@ -1052,12 +1078,12 @@ export default function PosPage() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="امسح الباركود السريع أو ابحث باسم الصنف (Enter للإضافة)..."
-                  className="w-full bg-white border border-border rounded-xl pr-11 pl-4 py-2 text-xs font-bold focus:outline-hidden focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+                  className="w-full bg-white border border-border rounded-xl pr-11 pl-4 py-2 text-xs font-bold focus:outline-hidden focus:border-primary focus:ring-1 focus:ring-primary"
                 />
               </div>
               <button
                 type="submit"
-                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                className="bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 إضافة
@@ -1073,7 +1099,7 @@ export default function PosPage() {
                   onClick={() => setActiveCategory(cat)}
                   className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                     activeCategory === cat
-                      ? "bg-emerald-600 text-white shadow-xs"
+                      ? "bg-primary text-white shadow-xs"
                       : "bg-white text-slate-600 hover:bg-slate-100 border border-border"
                   }`}
                 >
@@ -1116,7 +1142,7 @@ export default function PosPage() {
                     key={p.id}
                     type="button"
                     onClick={() => addToCart(p)}
-                    className="p-3 bg-slate-50/70 hover:bg-emerald-50/50 hover:border-emerald-300 border border-border rounded-xl text-right flex flex-col justify-between transition-all cursor-pointer group active:scale-95"
+                    className="p-3 bg-slate-50/70 hover:bg-[#ECFDF5]/50 hover:border-[#86EFAC] border border-border rounded-xl text-right flex flex-col justify-between transition-all cursor-pointer group active:scale-95"
                   >
                     <div>
                       <div className="flex items-center justify-between mb-1">
@@ -1127,15 +1153,15 @@ export default function PosPage() {
                           </span>
                         )}
                       </div>
-                      <p className="font-bold text-xs text-slate-800 line-clamp-2 group-hover:text-emerald-800">
+                      <p className="font-bold text-xs text-slate-800 line-clamp-2 group-hover:text-[#0F4C3A]">
                         {p.name}
                       </p>
                     </div>
 
                     <div className="mt-3 pt-2 border-t border-border flex items-baseline justify-between">
                       <span className="text-[10px] text-slate-400">{p.unit || "حبة"}</span>
-                      <span className="font-black text-xs text-emerald-600 font-mono">
-                        {price.toFixed(2)} ر.س
+                      <span className="font-black text-xs text-primary font-mono">
+                        {price.toFixed(2)} {currencySymbol}
                       </span>
                     </div>
                   </button>
@@ -1150,9 +1176,9 @@ export default function PosPage() {
           {/* Cart Header */}
           <div className="p-3 border-b border-border bg-slate-50/50 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <ShoppingCart className="w-4 h-4 text-emerald-600" />
+              <ShoppingCart className="w-4 h-4 text-primary" />
               <h3 className="font-bold text-xs text-slate-800">فاتورة المبيعات الحالية</h3>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+              <span className="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#0F4C3A] font-bold text-[10px]">
                 {totalItemsCount} قطعة
               </span>
             </div>
@@ -1214,7 +1240,7 @@ export default function PosPage() {
               <div className="flex items-center justify-between bg-amber-50 border border-amber-200/80 rounded-lg p-2 text-[11px]">
                 <div className="flex items-center gap-1.5 font-bold text-amber-800">
                   <Coins className="w-3.5 h-3.5 text-amber-600" />
-                  <span>نقاط الولاء: {customerLoyalty.points} نقطة ({customerLoyalty.discountValue} ر.س)</span>
+                  <span>نقاط الولاء: {customerLoyalty.points} نقطة ({customerLoyalty.discountValue} {currencySymbol})</span>
                 </div>
                 {redeemedPoints > 0 ? (
                   <button
@@ -1222,7 +1248,7 @@ export default function PosPage() {
                     onClick={handleCancelRedeemPoints}
                     className="text-rose-600 hover:text-rose-700 font-bold underline cursor-pointer"
                   >
-                    إلغاء الخصم ({loyaltyDiscount} ر.س)
+                    إلغاء الخصم ({loyaltyDiscount} {currencySymbol})
                   </button>
                 ) : (
                   <button
@@ -1240,7 +1266,7 @@ export default function PosPage() {
             {appliedPromotions.length > 0 && (
               <div className="flex items-center gap-1.5 bg-blue-50 border border-blue-200/80 text-blue-800 rounded-lg p-2 text-[11px] font-bold">
                 <Tag className="w-3.5 h-3.5 text-blue-600" />
-                <span>عروض ترويجية نشطة: وفرت {promoDiscount.toFixed(2)} ر.س تلقائياً</span>
+                <span>عروض ترويجية نشطة: وفرت {promoDiscount.toFixed(2)} {currencySymbol} تلقائياً</span>
               </div>
             )}
           </div>
@@ -1259,7 +1285,7 @@ export default function PosPage() {
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-xs text-slate-800 truncate">{item.name}</p>
                     <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-500">
-                      <span>{item.unit_price.toFixed(2)} ر.س / {item.unit}</span>
+                      <span>{item.unit_price.toFixed(2)} {currencySymbol} / {item.unit}</span>
                       {item.is_scale && <span className="text-blue-600 font-bold">• ميزان</span>}
                     </div>
                   </div>
@@ -1287,8 +1313,8 @@ export default function PosPage() {
 
                   {/* Total Item Price */}
                   <div className="text-left min-w-16">
-                    <span className="font-black text-xs text-emerald-700 font-mono block">
-                      {item.subtotal.toFixed(2)} ر.س
+                    <span className="font-black text-xs text-[#0A3A2C] font-mono block">
+                      {item.subtotal.toFixed(2)} {currencySymbol}
                     </span>
                   </div>
 
@@ -1310,10 +1336,10 @@ export default function PosPage() {
             {/* Coupon Code Input & Applied Coupon Badge (Ticket 12) */}
             <div className="space-y-1.5">
               {appliedCoupon ? (
-                <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 text-emerald-800 px-2.5 py-1.5 rounded-xl text-xs font-bold">
+                <div className="flex items-center justify-between bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] px-2.5 py-1.5 rounded-xl text-xs font-bold">
                   <div className="flex items-center gap-1.5">
-                    <Ticket className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>كوبون {appliedCoupon.code}: وفرت {couponDiscount.toFixed(2)} ر.س</span>
+                    <Ticket className="w-3.5 h-3.5 text-primary" />
+                    <span>كوبون {appliedCoupon.code}: وفرت {couponDiscount.toFixed(2)} {currencySymbol}</span>
                   </div>
                   <button
                     type="button"
@@ -1333,7 +1359,7 @@ export default function PosPage() {
                       placeholder="أدخل كود الكوبون..."
                       value={couponCodeInput}
                       onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
-                      className="w-full bg-white border border-border rounded-xl pr-8 pl-2 py-1.5 text-xs font-mono font-bold uppercase focus:outline-hidden focus:border-emerald-500"
+                      className="w-full bg-white border border-border rounded-xl pr-8 pl-2 py-1.5 text-xs font-mono font-bold uppercase focus:outline-hidden focus:border-primary"
                     />
                   </div>
                   <button
@@ -1355,22 +1381,25 @@ export default function PosPage() {
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-slate-500">
                 <span>المجموع قبل الضريبة والخصم:</span>
-                <span className="font-bold text-slate-800 font-mono">{subtotal.toFixed(2)} ر.س</span>
+                <span className="font-bold text-slate-800 font-mono">{subtotal.toFixed(2)} {currencySymbol}</span>
               </div>
               {totalDiscount > 0 && (
-                <div className="flex justify-between text-emerald-700 font-bold">
+                <div className="flex justify-between text-[#0A3A2C] font-bold">
                   <span>إجمالي الخصومات والكوبونات:</span>
-                  <span className="font-mono">-{totalDiscount.toFixed(2)} ر.س</span>
+                  <span className="font-mono">-{totalDiscount.toFixed(2)} {currencySymbol}</span>
                 </div>
               )}
               <div className="flex justify-between text-slate-500">
-                <span>ضريبة القيمة المضافة (15%):</span>
-                <span className="font-bold text-slate-800 font-mono">{taxAmount.toFixed(2)} ر.س</span>
+                <span>
+                  ضريبة القيمة المضافة ({vatRate}%
+                  {vatMode === "inclusive" ? " شامل" : " غير شامل"}):
+                </span>
+                <span className="font-bold text-slate-800 font-mono">{taxAmount.toFixed(2)} {currencySymbol}</span>
               </div>
               <div className="flex justify-between items-center pt-2 border-t border-border">
                 <span className="font-bold text-slate-800 text-sm">المجموع الكلي:</span>
-                <span className="font-black text-xl text-emerald-700 font-mono">
-                  {totalAmount.toFixed(2)} ر.س
+                <span className="font-black text-xl text-[#0A3A2C] font-mono">
+                  {totalAmount.toFixed(2)} {currencySymbol}
                 </span>
               </div>
             </div>
@@ -1384,7 +1413,7 @@ export default function PosPage() {
                   setPaymentModalOpen(true);
                 }}
                 disabled={cart.length === 0}
-                className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                className="bg-primary hover:bg-[#0A3A2C] disabled:opacity-50 text-white py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
               >
                 <Banknote className="w-4 h-4" />
                 دفع نقدي (F2)
@@ -1412,7 +1441,7 @@ export default function PosPage() {
           <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-border shadow-2xl space-y-5">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
-                <DollarSign className="w-5 h-5 text-emerald-600" />
+                <DollarSign className="w-5 h-5 text-primary" />
                 <h3 className="font-bold text-slate-800 text-sm">تحصيل قيمة الفاتورة</h3>
               </div>
               <button
@@ -1425,10 +1454,10 @@ export default function PosPage() {
             </div>
 
             {/* Total Required */}
-            <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-100 text-center space-y-1">
-              <span className="text-xs font-bold text-emerald-800">المبلغ المطلوب سداده</span>
-              <div className="text-3xl font-black text-emerald-700 font-mono">
-                {totalAmount.toFixed(2)} <span className="text-sm font-bold">ر.س</span>
+            <div className="bg-[#ECFDF5]/70 p-4 rounded-2xl border border-[#DCFCE7] text-center space-y-1">
+              <span className="text-xs font-bold text-[#0F4C3A]">المبلغ المطلوب سداده</span>
+              <div className="text-3xl font-black text-[#0A3A2C] font-mono">
+                {totalAmount.toFixed(2)} <span className="text-sm font-bold">{currencySymbol}</span>
               </div>
             </div>
 
@@ -1448,7 +1477,7 @@ export default function PosPage() {
                     onClick={() => setPaymentMethod(m.id as any)}
                     className={`p-3 rounded-xl border flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
                       isSelected
-                        ? "border-emerald-500 bg-emerald-50 text-emerald-800 shadow-xs"
+                        ? "border-[#22C55E] bg-[#ECFDF5] text-[#0F4C3A] shadow-xs"
                         : "border-border bg-slate-50 text-slate-600 hover:bg-slate-100"
                     }`}
                   >
@@ -1467,7 +1496,7 @@ export default function PosPage() {
                 value={paidAmount}
                 onChange={(e) => setPaidAmount(e.target.value)}
                 placeholder={totalAmount.toFixed(2)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-3 text-center text-xl font-black font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-3 text-center text-xl font-black font-mono focus:outline-hidden focus:border-primary"
                 autoFocus
               />
             </div>
@@ -1481,7 +1510,7 @@ export default function PosPage() {
                   onClick={() => setPaidAmount(String(amt))}
                   className="flex-1 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-bold text-slate-700 transition-colors"
                 >
-                  {amt} ر.س
+                  {amt} {currencySymbol}
                 </button>
               ))}
             </div>
@@ -1490,7 +1519,7 @@ export default function PosPage() {
             <div className="bg-slate-50 p-3 rounded-xl border border-border flex justify-between items-center text-xs">
               <span className="font-bold text-slate-600">المتبقي للعميل (الباقي):</span>
               <span className="font-black text-sm text-rose-600 font-mono">
-                {changeAmount.toFixed(2)} ر.س
+                {changeAmount.toFixed(2)} {currencySymbol}
               </span>
             </div>
 
@@ -1499,7 +1528,7 @@ export default function PosPage() {
               type="button"
               onClick={handleCompleteSale}
               disabled={isSubmitting}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white py-3.5 rounded-xl font-bold text-sm shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full bg-primary hover:bg-[#0A3A2C] disabled:opacity-50 text-white py-3.5 rounded-xl font-bold text-sm shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               {isSubmitting ? (
                 <>
@@ -1521,7 +1550,7 @@ export default function PosPage() {
       {receiptModalOpen && completedInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-border shadow-2xl space-y-4 text-center">
-            <div className="w-12 h-12 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded-full flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 bg-[#ECFDF5] text-primary border border-[#DCFCE7] rounded-full flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-7 h-7" />
             </div>
 
@@ -1536,15 +1565,15 @@ export default function PosPage() {
             <div className="bg-slate-50 p-4 rounded-2xl border border-border text-xs text-right space-y-2 font-mono">
               <div className="flex justify-between">
                 <span className="text-slate-500">إجمالي الفاتورة:</span>
-                <span className="font-bold text-slate-800">{Number(completedInvoice.total_amount).toFixed(2)} ر.س</span>
+                <span className="font-bold text-slate-800">{Number(completedInvoice.total_amount).toFixed(2)} {currencySymbol}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">المدفوع:</span>
-                <span className="font-bold text-slate-800">{Number(completedInvoice.paid_amount || completedInvoice.total_amount).toFixed(2)} ر.س</span>
+                <span className="font-bold text-slate-800">{Number(completedInvoice.paid_amount || completedInvoice.total_amount).toFixed(2)} {currencySymbol}</span>
               </div>
-              <div className="flex justify-between text-emerald-700 font-bold border-t border-border pt-1.5">
+              <div className="flex justify-between text-[#0A3A2C] font-bold border-t border-border pt-1.5">
                 <span>الباقي للعميل:</span>
-                <span>{Number(completedInvoice.change_amount || 0).toFixed(2)} ر.س</span>
+                <span>{Number(completedInvoice.change_amount || 0).toFixed(2)} {currencySymbol}</span>
               </div>
             </div>
 
@@ -1560,7 +1589,7 @@ export default function PosPage() {
               <button
                 type="button"
                 onClick={() => setReceiptModalOpen(false)}
-                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-bold text-xs transition-colors cursor-pointer"
+                className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs transition-colors cursor-pointer"
               >
                 فاتورة جديدة
               </button>
@@ -1601,14 +1630,14 @@ export default function PosPage() {
                         {h.customer_name || "عميل نقدي"} <span className="font-mono text-slate-400">#{h.id}</span>
                       </p>
                       <p className="text-[11px] text-slate-400">
-                        {h.items_data?.length || 0} صنف • {Number(h.total_amount).toFixed(2)} ر.س
+                        {h.items_data?.length || 0} صنف • {Number(h.total_amount).toFixed(2)} {currencySymbol}
                       </p>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => restoreHeld(h)}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer"
+                      className="bg-primary hover:bg-[#0A3A2C] text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer"
                     >
                       <Play className="w-3 h-3 fill-current" />
                       استرجاع
@@ -1700,7 +1729,7 @@ export default function PosPage() {
                 <select
                   value={drawerOpenReason}
                   onChange={(e) => setDrawerOpenReason(e.target.value)}
-                  className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2 font-bold text-slate-800 focus:outline-hidden focus:border-emerald-500"
+                  className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2 font-bold text-slate-800 focus:outline-hidden focus:border-primary"
                 >
                   <option value="change_exchange">🪙 تبديل نقدي / فكة (Exchange Change)</option>
                   <option value="safe_drop">🚚 تسليم نقدية للمشرف / إخلاء أمان (Safe-Drop)</option>
@@ -1718,7 +1747,7 @@ export default function PosPage() {
                   onChange={(e) => setDrawerOpenNotes(e.target.value)}
                   placeholder={drawerOpenReason === "other" ? "يرجى كتابة سبب الفتح بالتفصيل..." : "ملاحظات اختيارية..."}
                   required={drawerOpenReason === "other"}
-                  className="w-full bg-slate-50 border border-border rounded-xl p-3 text-slate-800 font-medium focus:outline-hidden focus:border-emerald-500"
+                  className="w-full bg-slate-50 border border-border rounded-xl p-3 text-slate-800 font-medium focus:outline-hidden focus:border-primary"
                 />
               </div>
 
@@ -1730,7 +1759,7 @@ export default function PosPage() {
                   onChange={(e) => setDrawerOpenPin(e.target.value)}
                   placeholder="••••"
                   maxLength={6}
-                  className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2 font-mono text-center tracking-widest text-base font-black text-slate-800 focus:outline-hidden focus:border-emerald-500"
+                  className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2 font-mono text-center tracking-widest text-base font-black text-slate-800 focus:outline-hidden focus:border-primary"
                 />
               </div>
 
@@ -1800,21 +1829,21 @@ export default function PosPage() {
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="p-2.5 bg-slate-50 rounded-xl border border-border">
                 <span className="text-[10px] text-slate-400 font-bold block">رصيد الدرج</span>
-                <span className="font-black text-slate-800 text-xs">{Number(drawerStatus?.current_balance || 0).toFixed(2)} ج.م</span>
+                <span className="font-black text-slate-800 text-xs">{Number(drawerStatus?.current_balance || 0).toFixed(2)} {currencySymbol}</span>
               </div>
               <div className="p-2.5 bg-slate-50 rounded-xl border border-border">
                 <span className="text-[10px] text-slate-400 font-bold block">سقف الأمان</span>
-                <span className="font-black text-slate-800 text-xs">{Number(drawerStatus?.max_balance_limit || 5000).toFixed(2)} ج.م</span>
+                <span className="font-black text-slate-800 text-xs">{Number(drawerStatus?.max_balance_limit || 5000).toFixed(2)} {currencySymbol}</span>
               </div>
               <div className="p-2.5 bg-rose-50 rounded-xl border border-rose-200 text-rose-700">
                 <span className="text-[10px] font-bold block">الفائض المقترح</span>
-                <span className="font-black text-xs">{Number(drawerStatus?.excess_amount || 0).toFixed(2)} ج.م</span>
+                <span className="font-black text-xs">{Number(drawerStatus?.excess_amount || 0).toFixed(2)} {currencySymbol}</span>
               </div>
             </div>
 
             <form onSubmit={submitSafeDrop} className="space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">المبلغ المراد إخلاؤه (ج.م) <span className="text-rose-500">*</span></label>
+                <label className="block font-bold text-slate-700 mb-1">المبلغ المراد إخلاؤه ({currencySymbol}) <span className="text-rose-500">*</span></label>
                 <div className="relative">
                   <input
                     type="number"
@@ -1947,7 +1976,7 @@ export default function PosPage() {
                           +
                         </button>
                       </div>
-                      <span className="text-[10px] text-slate-400 font-bold block">{subtotal.toFixed(1)} ج.م</span>
+                      <span className="text-[10px] text-slate-400 font-bold block">{subtotal.toFixed(1)} {currencySymbol}</span>
                     </div>
                   );
                 })}
@@ -1957,7 +1986,7 @@ export default function PosPage() {
               <div className="bg-purple-900 text-white rounded-2xl p-4 flex items-center justify-between shadow-lg shadow-purple-950/20">
                 <div>
                   <span className="text-purple-300 text-xs font-bold block">إجمالي قيمة الفكة المطلوبة:</span>
-                  <span className="text-xl font-black">{totalChangeRequested.toFixed(2)} ج.م</span>
+                  <span className="text-xl font-black">{totalChangeRequested.toFixed(2)} {currencySymbol}</span>
                 </div>
                 <div className="text-left">
                   <span className="text-[11px] text-purple-200 block">إلى: {drawerStatus?.safe?.name_ar || "درج كاشير 1"}</span>

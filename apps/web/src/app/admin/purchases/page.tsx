@@ -192,7 +192,7 @@ export default function PurchasesOverviewPage() {
     switch (status) {
       case "paid":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#22C55E]/10 text-primary border border-[#22C55E]/20">
             <CheckCircle2 className="w-3.5 h-3.5" />
             مسددة بالكامل
           </span>
@@ -243,7 +243,7 @@ export default function PurchasesOverviewPage() {
           </Link>
           <Link
             href="/admin/suppliers/payments"
-            className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
+            className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all"
           >
             <Wallet className="w-4 h-4" />
             <span>صرف دفعة لمورد</span>
@@ -274,7 +274,7 @@ export default function PurchasesOverviewPage() {
             <div className="text-2xl font-black text-foreground">
               {totalPurchases.toLocaleString("ar-EG")} <span className="text-xs font-normal">ج.م</span>
             </div>
-            <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1 mt-1">
+            <span className="text-[11px] text-primary font-bold flex items-center gap-1 mt-1">
               <TrendingUp className="w-3.5 h-3.5" />
               <span>{invoices.length} فواتير واردة</span>
             </span>
@@ -288,14 +288,14 @@ export default function PurchasesOverviewPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <span className="text-xs font-bold text-text-muted block mb-1">المدفوعات النقدية والبنكية</span>
-            <div className="text-2xl font-black text-emerald-600">
+            <div className="text-2xl font-black text-primary">
               {totalPaid.toLocaleString("ar-EG")} <span className="text-xs font-normal">ج.م</span>
             </div>
             <span className="text-[11px] text-text-muted font-medium block mt-1">
               تم سدادها من الخزائن والحسابات
             </span>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#22C55E]/10 text-primary flex items-center justify-center">
             <CheckCircle2 className="w-6 h-6" />
           </div>
         </div>
@@ -372,7 +372,7 @@ export default function PurchasesOverviewPage() {
               <button
                 onClick={() => setStatusFilter("paid")}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  statusFilter === "paid" ? "bg-white text-emerald-600 shadow-sm" : "text-text-muted hover:text-foreground"
+                  statusFilter === "paid" ? "bg-white text-primary shadow-sm" : "text-text-muted hover:text-foreground"
                 }`}
               >
                 مدفوعة
@@ -447,7 +447,7 @@ export default function PurchasesOverviewPage() {
                     <td className="py-3.5 px-4 font-black text-foreground">
                       {inv.total_amount.toLocaleString("ar-EG")} ج.م
                     </td>
-                    <td className="py-3.5 px-4 font-bold text-emerald-600">
+                    <td className="py-3.5 px-4 font-bold text-primary">
                       {inv.paid_amount.toLocaleString("ar-EG")} ج.م
                     </td>
                     <td className="py-3.5 px-4 font-bold text-rose-600">
@@ -535,7 +535,7 @@ export default function PurchasesOverviewPage() {
                 </div>
                 <div>
                   <span className="text-text-muted block mb-0.5">الخزينة المخصومة</span>
-                  <span className="font-bold text-emerald-600">
+                  <span className="font-bold text-primary">
                     {selectedInvoice.safe?.name ?? "بدون خصم نقدي"}
                   </span>
                 </div>
@@ -626,7 +626,7 @@ export default function PurchasesOverviewPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-text-muted">الخصم:</span>
-                    <span className="font-bold text-emerald-600">
+                    <span className="font-bold text-primary">
                       -{selectedInvoice.discount_amount.toFixed(2)} ج.م
                     </span>
                   </div>
@@ -638,7 +638,7 @@ export default function PurchasesOverviewPage() {
                     <span>صافي الفاتورة:</span>
                     <span className="text-primary">{selectedInvoice.total_amount.toFixed(2)} ج.م</span>
                   </div>
-                  <div className="flex justify-between font-bold text-emerald-600">
+                  <div className="flex justify-between font-bold text-primary">
                     <span>المبلغ المسدد:</span>
                     <span>{selectedInvoice.paid_amount.toFixed(2)} ج.م</span>
                   </div>

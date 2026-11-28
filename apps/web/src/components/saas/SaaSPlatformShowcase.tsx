@@ -89,8 +89,8 @@ export default function SaaSPlatformShowcase() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <MotionReveal>
             <div className="text-center max-w-3xl mx-auto space-y-4 mb-10">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-                <UiverseLiveDot colorClass="bg-emerald-500" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1 rounded-full">
+                <UiverseLiveDot colorClass="bg-[#22C55E]" />
                 <span>منصات النظام التفاعلية</span>
               </span>
               <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-slate-950">
@@ -126,9 +126,9 @@ export default function SaaSPlatformShowcase() {
               {/* Top Toolbar + Origin UI Spring Platform Switcher */}
               <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-4 pb-5 mb-5 border-b border-slate-200/80">
                 <div className="flex items-center gap-2 text-xs text-slate-500 font-mono">
-                  <UiverseLiveDot colorClass="bg-emerald-500" />
+                  <UiverseLiveDot colorClass="bg-[#22C55E]" />
                   <span dir="ltr">yourstore.casher.app</span>
-                  <span className="text-[11px] font-sans font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                  <span className="text-[11px] font-sans font-bold text-[#0A3A2C] bg-[#ECFDF5] px-2 py-0.5 rounded-full">
                     مزامنة نشطة
                   </span>
                 </div>
@@ -158,7 +158,7 @@ export default function SaaSPlatformShowcase() {
                         )}
                         <Icon
                           className={`relative z-10 w-4 h-4 ${
-                            active ? "text-emerald-400" : ""
+                            active ? "text-[#22C55E]" : ""
                           }`}
                         />
                         <span className="relative z-10">{tab.label}</span>
@@ -185,7 +185,7 @@ export default function SaaSPlatformShowcase() {
                         <h3 className="font-extrabold text-slate-900 text-sm sm:text-base">
                           اضغط على أي صنف لإضافته للفاتورة التجريبية
                         </h3>
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0A3A2C] bg-[#ECFDF5] px-2.5 py-1 rounded-full">
                           <WifiOff className="w-3 h-3" />
                           <span>أوفلاين 100%</span>
                         </span>
@@ -200,10 +200,10 @@ export default function SaaSPlatformShowcase() {
                             whileTap={{ scale: 0.96 }}
                             transition={{ type: "spring", stiffness: 380, damping: 24 }}
                             onClick={() => addToCart(item)}
-                            className="text-right bg-[#F8FAFB] hover:bg-emerald-50/70 border border-slate-200/80 hover:border-emerald-400 rounded-xl p-3.5 transition-colors flex flex-col justify-between gap-3 group shadow-2xs hover:shadow-md"
+                            className="text-right bg-[#F8FAFB] hover:bg-[#ECFDF5]/70 border border-slate-200/80 hover:border-[#4ADE80] rounded-xl p-3.5 transition-colors flex flex-col justify-between gap-3 group shadow-2xs hover:shadow-md"
                           >
                             <div>
-                              <span className="text-[10px] font-bold text-emerald-700">
+                              <span className="text-[10px] font-bold text-[#0A3A2C]">
                                 {item.category}
                               </span>
                               <div className="font-bold text-xs sm:text-sm text-slate-900 mt-0.5">
@@ -214,7 +214,7 @@ export default function SaaSPlatformShowcase() {
                               <span className="font-extrabold text-sm text-slate-950">
                                 {item.price} ر.س
                               </span>
-                              <span className="w-6 h-6 rounded-lg bg-white border border-slate-200 group-hover:bg-emerald-600 group-hover:text-white group-hover:border-emerald-600 flex items-center justify-center transition-colors">
+                              <span className="w-6 h-6 rounded-lg bg-white border border-slate-200 group-hover:bg-primary group-hover:text-white group-hover:border-primary flex items-center justify-center transition-colors">
                                 <Plus className="w-3.5 h-3.5" />
                               </span>
                             </div>
@@ -224,10 +224,10 @@ export default function SaaSPlatformShowcase() {
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-500 border-t border-slate-100">
                         <span className="inline-flex items-center gap-1.5 font-medium">
-                          <Cpu className="w-3.5 h-3.5 text-emerald-600" />
+                          <Cpu className="w-3.5 h-3.5 text-primary" />
                           <span>استهلاك الذاكرة أقل من 50MB RAM · محرك Rust</span>
                         </span>
-                        <span className="font-mono text-emerald-700 font-bold">
+                        <span className="font-mono text-[#0A3A2C] font-bold">
                           ESC/POS + Drawer Ready
                         </span>
                       </div>
@@ -337,12 +337,12 @@ export default function SaaSPlatformShowcase() {
                             variant="dark"
                             className="py-3 text-xs rounded-xl"
                           >
-                            <Printer className="w-4 h-4 text-emerald-400" />
+                            <Printer className="w-4 h-4 text-[#22C55E]" />
                             <span>دفع وطباعة فورية</span>
                           </ShimmerButton>
                           <a
                             href="#pricing"
-                            className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs py-3 rounded-xl flex items-center justify-center transition-colors"
+                            className="bg-[#ECFDF5] hover:bg-[#DCFCE7] text-[#0F4C3A] border border-[#BBF7D0] font-bold text-xs py-3 rounded-xl flex items-center justify-center transition-colors"
                           >
                             <span>بطاقة / مدى</span>
                           </a>
@@ -369,7 +369,7 @@ export default function SaaSPlatformShowcase() {
                         <div className="text-2xl font-black text-slate-950 mt-1">
                           <NumberTicker value={42890} /> ر.س
                         </div>
-                        <div className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 mt-1">
+                        <div className="inline-flex items-center gap-1 text-xs font-bold text-primary mt-1">
                           <TrendingUp className="w-3.5 h-3.5" />
                           <span>+18.4% عن أمس</span>
                         </div>
@@ -388,8 +388,8 @@ export default function SaaSPlatformShowcase() {
                           المستودعات المتصلة
                         </span>
                         <div className="text-2xl font-black text-slate-950 mt-1">5 مستودعات</div>
-                        <div className="text-xs text-emerald-600 font-semibold mt-1 inline-flex items-center gap-1.5">
-                          <UiverseLiveDot colorClass="bg-emerald-500" />
+                        <div className="text-xs text-primary font-semibold mt-1 inline-flex items-center gap-1.5">
+                          <UiverseLiveDot colorClass="bg-[#22C55E]" />
                           <span>تزامن لحظي نشط</span>
                         </div>
                       </div>
@@ -413,11 +413,11 @@ export default function SaaSPlatformShowcase() {
                           كل فاتورة بيع أو مرتجع أو مصروف تُرحّل آلياً لدفتر الأستاذ مع تقارير ضريبة القيمة المضافة وصافي الربح.
                         </p>
                       </div>
-                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-2.5">
-                        <div className="font-extrabold text-sm text-emerald-950">
+                      <div className="rounded-2xl border border-[#BBF7D0] bg-[#ECFDF5]/50 p-4 space-y-2.5">
+                        <div className="font-extrabold text-sm text-[#052E1C]">
                           تحويلات المخزون بين الفروع
                         </div>
-                        <p className="text-xs text-emerald-900/80 leading-relaxed">
+                        <p className="text-xs text-[#052E1C]/80 leading-relaxed">
                           انقل البضاعة بين المستودعات مع تتبع التكلفة المرجحة وتاريخ الصلاحية وصلاحيات اعتماد لكل مدير فرع.
                         </p>
                       </div>
@@ -435,7 +435,7 @@ export default function SaaSPlatformShowcase() {
                     className="relative z-10 bg-white rounded-2xl border border-slate-200/80 p-6 grid grid-cols-1 md:grid-cols-12 gap-8 items-center"
                   >
                     <div className="md:col-span-7 space-y-4">
-                      <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                      <span className="inline-block text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1 rounded-full">
                         Android &amp; iOS · Expo Native
                       </span>
                       <h3 className="text-2xl font-black text-slate-950">
@@ -446,11 +446,11 @@ export default function SaaSPlatformShowcase() {
                       </p>
                       <div className="space-y-2 text-xs sm:text-sm font-semibold text-slate-700">
                         <div className="flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          <CheckCircle2 className="w-4 h-4 text-primary" />
                           <span>إرسال فوري من طاولة العميل إلى شاشة المطبخ KDS</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          <CheckCircle2 className="w-4 h-4 text-primary" />
                           <span>متجر إلكتروني جاهز لعملائك لطلب التوصيل ومتابعة نقاط الولاء</span>
                         </div>
                       </div>
@@ -463,14 +463,14 @@ export default function SaaSPlatformShowcase() {
                           <div className="w-16 h-1.5 bg-slate-700 rounded-full mx-auto" />
                           <div className="flex items-center justify-between text-xs pt-1">
                             <span className="font-bold">طلب طاولة #04</span>
-                            <span className="text-emerald-400 font-bold inline-flex items-center gap-1">
+                            <span className="text-[#22C55E] font-bold inline-flex items-center gap-1">
                               <UiverseLiveDot />
                               <span>جاهز للمطبخ</span>
                             </span>
                           </div>
                           <div className="bg-white/[0.06] rounded-xl p-3 text-center">
                             <div className="text-[11px] text-zinc-400">الإجمالي</div>
-                            <div className="text-2xl font-black text-emerald-400">142.50 ر.س</div>
+                            <div className="text-2xl font-black text-[#22C55E]">142.50 ر.س</div>
                           </div>
                           <div className="space-y-1.5 text-xs">
                             <div className="flex justify-between bg-white/[0.04] px-3 py-2 rounded-lg">
@@ -482,7 +482,7 @@ export default function SaaSPlatformShowcase() {
                               <span className="font-bold">22.00</span>
                             </div>
                           </div>
-                          <div className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-xs text-center">
+                          <div className="w-full py-2.5 rounded-xl bg-[#22C55E] text-slate-950 font-extrabold text-xs text-center">
                             إرسال للمطبخ KDS
                           </div>
                         </div>
@@ -509,12 +509,12 @@ export default function SaaSPlatformShowcase() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <MotionReveal>
             <div className="text-center max-w-2xl mx-auto space-y-3 mb-12">
-              <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+              <span className="inline-block text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1 rounded-full">
                 ثبات كامل ورؤية لحظية
               </span>
               <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950">
                 رقابة مالية دقيقة مع{" "}
-                <span className="text-emerald-600">مزامنة لا تفقد فاتورة</span>
+                <span className="text-primary">مزامنة لا تفقد فاتورة</span>
               </h2>
               <p className="text-sm sm:text-base text-slate-600">
                 راقب كل وردية كاشير وعجز الدرج ومبيعات الفروع من هاتفك، بينما يعمل محرك SQLite المحلي بلا انقطاع في المتجر.
@@ -527,7 +527,7 @@ export default function SaaSPlatformShowcase() {
             <div className="mb-8 rounded-3xl bg-white border border-slate-200/80 p-5 sm:p-6 shadow-xs">
               <div className="flex flex-col md:flex-row items-center justify-between gap-4">
                 <div className="flex items-center gap-3 bg-[#F8FAFB] border border-slate-200/80 rounded-2xl px-4 py-3 w-full md:w-auto justify-center">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <div className="w-9 h-9 rounded-xl bg-[#DCFCE7] text-[#0A3A2C] flex items-center justify-center">
                     <Laptop className="w-5 h-5" />
                   </div>
                   <div>
@@ -558,18 +558,18 @@ export default function SaaSPlatformShowcase() {
                       transition={{ duration: 2.1, repeat: Infinity, ease: "linear" }}
                     />
                   </svg>
-                  <span className="absolute bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                  <span className="absolute bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
                     SyncQueue التلقائي
                   </span>
                 </div>
 
-                <div className="flex items-center gap-3 bg-emerald-950 text-white border border-emerald-500/40 rounded-2xl px-4 py-3 shadow-md w-full md:w-auto justify-center">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                <div className="flex items-center gap-3 bg-[#052E1C] text-white border border-[#22C55E]/40 rounded-2xl px-4 py-3 shadow-md w-full md:w-auto justify-center">
+                  <div className="w-9 h-9 rounded-xl bg-[#22C55E]/20 text-[#22C55E] flex items-center justify-center">
                     <Cloud className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="text-xs font-black">سحابة MO7I</div>
-                    <div className="text-[11px] text-emerald-300">تحديث لحظي مشفر</div>
+                    <div className="text-xs font-black">سحابة مقترن</div>
+                    <div className="text-[11px] text-[#86EFAC]">تحديث لحظي مشفر</div>
                   </div>
                 </div>
 
@@ -594,13 +594,13 @@ export default function SaaSPlatformShowcase() {
                       transition={{ duration: 2.1, repeat: Infinity, ease: "linear", delay: 0.7 }}
                     />
                   </svg>
-                  <span className="absolute bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                  <span className="absolute bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
                     QR &amp; تقارير حية
                   </span>
                 </div>
 
                 <div className="flex items-center gap-3 bg-[#F8FAFB] border border-slate-200/80 rounded-2xl px-4 py-3 w-full md:w-auto justify-center">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <div className="w-9 h-9 rounded-xl bg-[#DCFCE7] text-[#0A3A2C] flex items-center justify-center">
                     <Smartphone className="w-5 h-5" />
                   </div>
                   <div>
@@ -614,22 +614,22 @@ export default function SaaSPlatformShowcase() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <MotionReveal delay={0.1}>
-              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-emerald-300/80 p-7 shadow-xs hover:shadow-xl transition-all">
+              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-[#86EFAC]/80 p-7 shadow-xs hover:shadow-xl transition-all">
                 <div className="bg-[#F7F9F8] rounded-2xl border border-slate-200/70 p-4 space-y-3 mb-6">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-900 inline-flex items-center gap-1.5">
-                      <RefreshCw className="w-3.5 h-3.5 text-emerald-600 animate-spin" style={{ animationDuration: "7s" }} />
+                      <RefreshCw className="w-3.5 h-3.5 text-primary animate-spin" style={{ animationDuration: "7s" }} />
                       <span>طابور المزامنة SyncQueue</span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold bg-emerald-100 px-2.5 py-0.5 rounded-full">
-                      <UiverseLiveDot colorClass="bg-emerald-500" />
+                    <span className="inline-flex items-center gap-1.5 text-[#0A3A2C] font-bold bg-[#DCFCE7] px-2.5 py-0.5 rounded-full">
+                      <UiverseLiveDot colorClass="bg-[#22C55E]" />
                       <span>متطابق 100%</span>
                     </span>
                   </div>
                   <div className="space-y-2 text-xs">
                     <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 flex items-center justify-between">
                       <span className="font-semibold text-slate-700">حفظ محلي عند انقطاع الإنترنت</span>
-                      <span className="text-emerald-600 font-bold">SQLite المشفر ✓</span>
+                      <span className="text-primary font-bold">SQLite المشفر ✓</span>
                     </div>
                     <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 flex items-center justify-between">
                       <span className="font-semibold text-slate-700">رفع تلقائي عند عودة الشبكة</span>
@@ -650,11 +650,11 @@ export default function SaaSPlatformShowcase() {
             </MotionReveal>
 
             <MotionReveal delay={0.18}>
-              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-emerald-300/80 p-7 shadow-xs hover:shadow-xl transition-all">
+              <SpotlightCard className="h-full bg-white rounded-3xl border border-slate-200/80 hover:border-[#86EFAC]/80 p-7 shadow-xs hover:shadow-xl transition-all">
                 <div className="bg-[#F7F9F8] rounded-2xl border border-slate-200/70 p-4 space-y-3 mb-6">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-900 inline-flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <ShieldCheck className="w-3.5 h-3.5 text-primary" />
                       <span>إغلاق وردية الكاشير #14</span>
                     </span>
                     <span className="text-slate-500 font-mono">Shift Z-Report</span>
@@ -672,9 +672,9 @@ export default function SaaSPlatformShowcase() {
                         <NumberTicker value={9640} />
                       </div>
                     </div>
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
-                      <div className="text-emerald-800 text-[11px]">العجز / الزيادة</div>
-                      <div className="font-black text-emerald-700 mt-0.5">0.00 ✓</div>
+                    <div className="bg-[#ECFDF5] border border-[#BBF7D0] rounded-xl p-2.5">
+                      <div className="text-[#0F4C3A] text-[11px]">العجز / الزيادة</div>
+                      <div className="font-black text-[#0A3A2C] mt-0.5">0.00 ✓</div>
                     </div>
                   </div>
                 </div>
@@ -692,7 +692,7 @@ export default function SaaSPlatformShowcase() {
       </section>
 
       {/* 3. Dark Emerald Spotlight Band for Nova AI (Aceternity Beams + Magic UI Orbit) */}
-      <section className="relative overflow-hidden py-20 lg:py-24 bg-[#050A08] text-white">
+      <section className="relative overflow-hidden py-20 lg:py-24 bg-[#0A2E23] text-white">
         <BackgroundBeams className="opacity-40" />
         <FloatingParticles />
         <div
@@ -704,12 +704,12 @@ export default function SaaSPlatformShowcase() {
         />
         <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <MotionReveal>
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 rounded-full mb-4">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#86EFAC] bg-[#22C55E]/10 border border-[#22C55E]/25 px-3 py-1 rounded-full mb-4">
               <UiverseLiveDot />
               <span>مدمج في صلب المنظومة</span>
             </span>
             <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
-              مساعد <span className="text-emerald-400">Nova AI</span> لإدارة أذكى وأرباح أعلى
+              مساعد <span className="text-[#22C55E]">Nova AI</span> لإدارة أذكى وأرباح أعلى
             </h2>
             <p className="text-sm sm:text-base text-zinc-300 max-w-2xl mx-auto mt-3 leading-relaxed">
               لا تكتفِ بتسجيل الفواتير. دع Nova AI يقرأ حركة مبيعاتك ومخزونك ليخبرك بما سيباع غداً وأين تتسرب أرباحك.
@@ -721,7 +721,7 @@ export default function SaaSPlatformShowcase() {
             <div className="space-y-4">
               <SpotlightCard
                 spotlightColor="rgba(52, 211, 153, 0.22)"
-                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-emerald-400/40 p-4 text-right backdrop-blur-sm transition-colors"
+                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-[#4ADE80]/40 p-4 text-right backdrop-blur-sm transition-colors"
               >
                 <div className="text-sm font-bold text-white">تنبؤ النواقص قبل نفادها</div>
                 <p className="text-xs text-zinc-400 mt-1">
@@ -730,7 +730,7 @@ export default function SaaSPlatformShowcase() {
               </SpotlightCard>
               <SpotlightCard
                 spotlightColor="rgba(52, 211, 153, 0.22)"
-                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-emerald-400/40 p-4 text-right backdrop-blur-sm transition-colors"
+                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-[#4ADE80]/40 p-4 text-right backdrop-blur-sm transition-colors"
               >
                 <div className="text-sm font-bold text-white">تحليل الأصناف الأعلى ربحية</div>
                 <p className="text-xs text-zinc-400 mt-1">
@@ -744,22 +744,22 @@ export default function SaaSPlatformShowcase() {
               <motion.div
                 animate={{ rotate: 360 }}
                 transition={{ duration: 16, repeat: Infinity, ease: "linear" }}
-                className="absolute w-44 h-44 rounded-full border border-dashed border-emerald-400/30"
+                className="absolute w-44 h-44 rounded-full border border-dashed border-[#4ADE80]/30"
               >
-                <span className="absolute -top-1.5 left-1/2 w-3 h-3 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.9)]" />
+                <span className="absolute -top-1.5 left-1/2 w-3 h-3 rounded-full bg-[#4ADE80] shadow-[0_0_12px_rgba(52,211,153,0.9)]" />
               </motion.div>
               <motion.div
                 animate={{ rotate: -360 }}
                 transition={{ duration: 24, repeat: Infinity, ease: "linear" }}
-                className="absolute w-56 h-56 rounded-full border border-emerald-500/15"
+                className="absolute w-56 h-56 rounded-full border border-[#22C55E]/15"
               >
-                <span className="absolute bottom-2 right-6 w-2 h-2 rounded-full bg-teal-300 shadow-[0_0_10px_rgba(94,234,212,0.8)]" />
+                <span className="absolute bottom-2 right-6 w-2 h-2 rounded-full bg-[#5EEAD4] shadow-[0_0_10px_rgba(94,234,212,0.8)]" />
               </motion.div>
 
               <motion.div
                 animate={{ y: [0, -6, 0], scale: [1, 1.04, 1] }}
                 transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-                className="relative w-28 h-28 rounded-3xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex flex-col items-center justify-center text-slate-950 shadow-[0_0_65px_rgba(16,185,129,0.55)] border border-emerald-200/50"
+                className="relative w-28 h-28 rounded-3xl bg-gradient-to-br from-[#22C55E] to-[#16A34A] flex flex-col items-center justify-center text-slate-950 shadow-[0_0_65px_rgba(16,185,129,0.55)] border border-[#BBF7D0]/50"
               >
                 <BorderBeam color="#ffffff" secondaryColor="rgba(255,255,255,0.2)" durationSec={4} />
                 <Sparkles className="w-8 h-8 mb-1" />
@@ -770,7 +770,7 @@ export default function SaaSPlatformShowcase() {
             <div className="space-y-4">
               <SpotlightCard
                 spotlightColor="rgba(52, 211, 153, 0.22)"
-                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-emerald-400/40 p-4 text-right backdrop-blur-sm transition-colors"
+                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-[#4ADE80]/40 p-4 text-right backdrop-blur-sm transition-colors"
               >
                 <div className="text-sm font-bold text-white">كشف شذوذ المرتجعات والخصم</div>
                 <p className="text-xs text-zinc-400 mt-1">
@@ -779,7 +779,7 @@ export default function SaaSPlatformShowcase() {
               </SpotlightCard>
               <SpotlightCard
                 spotlightColor="rgba(52, 211, 153, 0.22)"
-                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-emerald-400/40 p-4 text-right backdrop-blur-sm transition-colors"
+                className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-[#4ADE80]/40 p-4 text-right backdrop-blur-sm transition-colors"
               >
                 <div className="text-sm font-bold text-white">تقارير P&amp;L باللغة العربية</div>
                 <p className="text-xs text-zinc-400 mt-1">

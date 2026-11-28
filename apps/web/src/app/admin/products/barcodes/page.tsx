@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 import Link from "next/link";
 import {
   Barcode,
@@ -46,52 +47,6 @@ interface PrintQueueItem {
   isWeighed?: boolean;
 }
 
-const INITIAL_QUEUE: PrintQueueItem[] = [
-  {
-    id: 1,
-    name: "أرز الضحى 1 كجم فاخر",
-    nameEn: "Eldoha Egyptian Rice 1kg",
-    barcode: "622114400123",
-    sku: "PRD-1042",
-    price: 34.50,
-    oldPrice: 38.00,
-    unit: "كيس",
-    category: "البقالة والأغذية الأساسية",
-    count: 24,
-    batchNo: "BATCH-2026-A",
-    productionDate: "2026-06-01",
-    expiryDate: "2027-06-01",
-  },
-  {
-    id: 2,
-    name: "سكر الأسرة 1 كجم",
-    nameEn: "Al-Osra Sugar 1kg",
-    barcode: "622114400999",
-    sku: "PRD-1043",
-    price: 27.00,
-    unit: "كيس",
-    category: "البقالة والأغذية الأساسية",
-    count: 50,
-    batchNo: "SUG-2026-B",
-    productionDate: "2026-05-15",
-    expiryDate: "2028-05-15",
-  },
-  {
-    id: 3,
-    name: "جبنة رومي قديمة مصرية (وزن)",
-    nameEn: "Aged Roumy Cheese Weighed",
-    barcode: "200045003502",
-    sku: "PRD-2088",
-    price: 280.00,
-    unit: "كجم",
-    category: "الألبان والأجبان",
-    count: 10,
-    isWeighed: true,
-    batchNo: "ROUMY-2026-09",
-    productionDate: "2026-08-01",
-    expiryDate: "2027-02-01",
-  },
-];
 
 export default function BarcodesAndScalesMasterPage() {
   const [activeTab, setActiveTab] = useState<"designer" | "scales" | "generator">("designer");
@@ -110,9 +65,46 @@ export default function BarcodesAndScalesMasterPage() {
   const [fontSize, setFontSize] = useState<"small" | "medium" | "large">("medium");
 
   // Print Queue State (Section 04)
-  const [queue, setQueue] = useState<PrintQueueItem[]>(INITIAL_QUEUE);
+  const [queue, setQueue] = useState<PrintQueueItem[]>([]);
+  const [catalogProducts, setCatalogProducts] = useState<PrintQueueItem[]>([]);
+  const [isCatalogLoading, setIsCatalogLoading] = useState(true);
   const [selectedPreviewIndex, setSelectedPreviewIndex] = useState<number>(0);
   const [searchToAdd, setSearchToAdd] = useState("");
+
+  const fetchCatalog = useCallback(async () => {
+    setIsCatalogLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/products`, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success") {
+        const rows = (data.data?.data ?? data.data ?? []) as Array<Record<string, unknown>>;
+        setCatalogProducts(
+          rows.map((p) => ({
+            id: Number(p.id ?? 0),
+            name: String(p.name ?? ""),
+            nameEn: String(p.name_en ?? p.english_name ?? ""),
+            barcode: String(p.barcode ?? ""),
+            sku: String(p.sku ?? `PRD-${p.id}`),
+            price: Number(p.sale_price ?? p.selling_price ?? p.price ?? 0),
+            unit: String(p.unit ?? "قطعة"),
+            category: String(p.category ?? ""),
+            count: 1,
+          })),
+        );
+      } else {
+        setCatalogProducts([]);
+      }
+    } catch (err) {
+      console.error("Error loading products for barcode queue:", err);
+      setCatalogProducts([]);
+    } finally {
+      setIsCatalogLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchCatalog();
+  }, [fetchCatalog]);
 
   // Electronic Scale Barcode Settings (Section 02)
   const [scalePrefix, setScalePrefix] = useState("20");
@@ -192,19 +184,19 @@ export default function BarcodesAndScalesMasterPage() {
   // Add Item to Queue
   const handleAddToQueue = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchToAdd.trim()) return;
-    const newItem: PrintQueueItem = {
-      id: Date.now(),
-      name: searchToAdd,
-      nameEn: "New Product Item",
-      barcode: `622${Math.floor(1000000000 + Math.random() * 9000000000)}`,
-      sku: `PRD-${Math.floor(1000 + Math.random() * 9000)}`,
-      price: 50.00,
-      unit: "قطعة",
-      category: "البقالة العامة",
-      count: 20,
-    };
-    setQueue([newItem, ...queue]);
+    const query = searchToAdd.trim();
+    if (!query) return;
+    const match = catalogProducts.find(
+      (p) =>
+        p.name.includes(query) ||
+        p.barcode.includes(query) ||
+        p.sku.toLowerCase().includes(query.toLowerCase()),
+    );
+    if (!match) {
+      alert(isCatalogLoading ? "جاري تحميل كتالوج الأصناف..." : "لم يُعثر على صنف مطابق في كتالوج المنتجات");
+      return;
+    }
+    setQueue([{ ...match, count: 1 }, ...queue.filter((q) => q.id !== match.id)]);
     setSearchToAdd("");
     setSelectedPreviewIndex(0);
   };
@@ -643,7 +635,15 @@ export default function BarcodesAndScalesMasterPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border font-medium">
-                    {queue.map((item, idx) => (
+                    {queue.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-text-muted">
+                          <Barcode className="w-8 h-8 mx-auto text-border mb-2" />
+                          <p className="font-bold text-xs">طابور الطباعة فارغ — ابحث عن صنف من كتالوج المنتجات لإضافته</p>
+                        </td>
+                      </tr>
+                    ) : (
+                    queue.map((item, idx) => (
                       <tr
                         key={item.id}
                         className={`hover:bg-gray-50 transition-colors ${
@@ -693,7 +693,7 @@ export default function BarcodesAndScalesMasterPage() {
                           </button>
                         </td>
                       </tr>
-                    ))}
+                    )))}
                   </tbody>
                 </table>
               </div>
@@ -814,8 +814,8 @@ export default function BarcodesAndScalesMasterPage() {
               </div>
 
               {/* PLU Export */}
-              <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-3">
-                <span className="text-xs font-bold text-emerald-900 block">
+              <div className="p-4 bg-[#ECFDF5] border border-[#BBF7D0] rounded-2xl space-y-3">
+                <span className="text-xs font-bold text-[#052E1C] block">
                   تصدير الأصناف الموزونة للموازين (PLU Sync File):
                 </span>
                 <div className="grid grid-cols-2 gap-2">
@@ -831,7 +831,7 @@ export default function BarcodesAndScalesMasterPage() {
                   </select>
                   <button
                     onClick={() => alert(`تم توليد وتنزيل ملف PLU المتوافق مع ميزان ${scaleBrand.toUpperCase()} بنجاح!`)}
-                    className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold p-2 shadow-sm"
+                    className="flex items-center justify-center gap-1.5 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl text-xs font-bold p-2 shadow-sm"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>تنزيل ملف الـ PLU</span>
@@ -885,7 +885,7 @@ export default function BarcodesAndScalesMasterPage() {
                 <div className="bg-gray-50 border border-border rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between border-b border-border pb-2">
                     <span className="text-xs font-black text-primary">تم التفكيك بنجاح ✅</span>
-                    <span className="text-[10px] font-mono bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
+                    <span className="text-[10px] font-mono bg-[#DCFCE7] text-[#0F4C3A] px-2 py-0.5 rounded-full font-bold">
                       {simulatorResult.mode}
                     </span>
                   </div>
@@ -908,7 +908,7 @@ export default function BarcodesAndScalesMasterPage() {
 
                     <div className="bg-white p-2.5 rounded-xl border border-border">
                       <span className="text-[10px] text-text-muted block">إجمالي السعر في الكاشير:</span>
-                      <span className="font-black text-emerald-700">{simulatorResult.calculatedPrice || simulatorResult.totalPrice}</span>
+                      <span className="font-black text-[#0A3A2C]">{simulatorResult.calculatedPrice || simulatorResult.totalPrice}</span>
                     </div>
                   </div>
                 </div>
@@ -968,9 +968,9 @@ export default function BarcodesAndScalesMasterPage() {
               </div>
             </div>
 
-            <div className="p-5 bg-emerald-50/70 border border-emerald-200 text-foreground rounded-2xl text-center space-y-3">
-              <span className="text-xs text-emerald-800 font-bold block">الباركود المولد الجاهز للاستخدام:</span>
-              <div className="text-2xl font-mono font-black tracking-widest text-primary bg-white py-2 px-4 rounded-xl border border-emerald-200 inline-block shadow-xs">
+            <div className="p-5 bg-[#ECFDF5]/70 border border-[#BBF7D0] text-foreground rounded-2xl text-center space-y-3">
+              <span className="text-xs text-[#0F4C3A] font-bold block">الباركود المولد الجاهز للاستخدام:</span>
+              <div className="text-2xl font-mono font-black tracking-widest text-primary bg-white py-2 px-4 rounded-xl border border-[#BBF7D0] inline-block shadow-xs">
                 {generatedBarcode}
               </div>
               <div>

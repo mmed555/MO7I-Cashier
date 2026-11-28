@@ -94,7 +94,7 @@ export default function InventoryDashboardPage() {
             href: "/admin/inventory/audits",
             icon: FileCheck2,
             badge: "تسوية آلية",
-            color: "text-emerald-600 bg-emerald-50",
+            color: "text-primary bg-[#ECFDF5]",
           },
           {
             title: "التالف والهوالك",
@@ -137,7 +137,7 @@ export default function InventoryDashboardPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm">
           <p className="text-xs text-text-muted font-medium">إجمالي الرصيد المخزني الفعلي</p>
           <p className="text-2xl font-black text-foreground mt-1">4,150 وحدة</p>
-          <div className="flex items-center gap-1.5 text-[11px] text-emerald-600 font-semibold mt-1">
+          <div className="flex items-center gap-1.5 text-[11px] text-primary font-semibold mt-1">
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>في 3 مستودعات نشطة ومستودع موقوف</span>
           </div>
@@ -331,7 +331,7 @@ export default function InventoryDashboardPage() {
                   <h4 className="text-sm font-bold text-foreground mt-1">{wh.name}</h4>
                   <p className="text-[11px] text-text-muted">{wh.location}</p>
                 </div>
-                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                <span className="text-[10px] font-bold text-[#0A3A2C] bg-[#ECFDF5] px-2 py-0.5 rounded-full">
                   نشط
                 </span>
               </div>

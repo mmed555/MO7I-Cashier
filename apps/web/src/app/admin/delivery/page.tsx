@@ -29,6 +29,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { EmptyState } from "@/components/ui/empty-state";
+import { TableSkeleton } from "@/components/ui/table-skeleton";
 import {
   DeliveryOrder,
   DeliveryAgent,
@@ -390,8 +392,8 @@ export default function DeliveryDispatcherPage() {
     {
       id: "delivered",
       title: "تم التسليم وتحصيل المبلغ",
-      color: "border-emerald-300 bg-emerald-50/40 text-emerald-900",
-      badgeColor: "bg-emerald-100 text-emerald-800",
+      color: "border-[#86EFAC] bg-[#ECFDF5]/40 text-[#052E1C]",
+      badgeColor: "bg-[#DCFCE7] text-[#0F4C3A]",
       orders: orders.filter((o) => o.status === "delivered"),
     },
     {
@@ -412,7 +414,7 @@ export default function DeliveryDispatcherPage() {
       case "in_transit":
         return <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">بالطريق للعميل</span>;
       case "delivered":
-        return <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">تم التسليم والتحصيل</span>;
+        return <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-[#DCFCE7] text-[#0F4C3A] border border-[#BBF7D0]">تم التسليم والتحصيل</span>;
       case "failed":
         return <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-rose-100 text-rose-800 border border-rose-200">فشل التسليم</span>;
       case "returned":
@@ -442,7 +444,7 @@ export default function DeliveryDispatcherPage() {
   const getAgentStatusBadge = (st: string) => {
     switch (st) {
       case "available":
-        return <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200"><span className="size-1.5 rounded-full bg-emerald-500 animate-pulse"></span>متاح</span>;
+        return <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0A3A2C] bg-[#ECFDF5] px-2 py-0.5 rounded-full border border-[#BBF7D0]"><span className="size-1.5 rounded-full bg-[#22C55E] animate-pulse"></span>متاح</span>;
       case "on_delivery":
         return <span className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-200"><span className="size-1.5 rounded-full bg-sky-500"></span>في مهمة توصيل</span>;
       case "busy":
@@ -458,12 +460,12 @@ export default function DeliveryDispatcherPage() {
     <div className="space-y-6" dir="rtl">
       {/* Feedback Alerts */}
       {feedbackMsg && (
-        <div className="flex items-center justify-between p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-sm font-bold shadow-xs">
+        <div className="flex items-center justify-between p-4 bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] rounded-xl text-sm font-bold shadow-xs">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-5 text-emerald-600" />
+            <CheckCircle2 className="size-5 text-primary" />
             <span>{feedbackMsg}</span>
           </div>
-          <button onClick={() => setFeedbackMsg("")} className="text-emerald-700 hover:text-emerald-900">
+          <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C] hover:text-[#052E1C]">
             <X className="size-4" />
           </button>
         </div>
@@ -512,7 +514,7 @@ export default function DeliveryDispatcherPage() {
 
           <button
             onClick={() => setIsSettleModalOpen(true)}
-            className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-sm shadow-emerald-600/30 transition-all active:scale-95"
+            className="inline-flex items-center gap-2 bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-sm shadow-[#0F4C3A]/30 transition-all active:scale-95"
           >
             <Wallet className="size-4" />
             <span>تسوية نقدية للخزينة</span>
@@ -565,7 +567,7 @@ export default function DeliveryDispatcherPage() {
               <Users className="size-4 text-indigo-500" />
             </div>
             <div className="flex items-center gap-2 mt-1 text-[10px] font-bold text-slate-500">
-              <span className="text-emerald-600 font-bold">{stats.available_agents} متاح</span>
+              <span className="text-primary font-bold">{stats.available_agents} متاح</span>
               <span>•</span>
               <span className="text-sky-600 font-bold">{stats.on_delivery_agents} بالطريق</span>
             </div>
@@ -592,10 +594,10 @@ export default function DeliveryDispatcherPage() {
           <div className="p-3.5 bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
             <span className="text-[11px] font-bold text-slate-500 block">تم تسليمه اليوم</span>
             <div className="flex items-center justify-between mt-1">
-              <span className="text-xl font-black text-emerald-600">{stats.delivered_today}</span>
-              <CheckCircle2 className="size-4 text-emerald-500" />
+              <span className="text-xl font-black text-primary">{stats.delivered_today}</span>
+              <CheckCircle2 className="size-4 text-[#16A34A]" />
             </div>
-            <span className="text-[10px] text-emerald-700 font-bold mt-1 block">مكتمل وناجح</span>
+            <span className="text-[10px] text-[#0A3A2C] font-bold mt-1 block">مكتمل وناجح</span>
           </div>
 
           <div className="p-3.5 bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
@@ -610,10 +612,10 @@ export default function DeliveryDispatcherPage() {
           <div className="p-3.5 bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
             <span className="text-[11px] font-bold text-slate-500 block">تم توريده للخزينة اليوم</span>
             <div className="flex items-center justify-between mt-1">
-              <span className="text-lg font-black text-emerald-600">{Number(stats.total_settled_today).toLocaleString()} <span className="text-[11px] font-bold">ج.م</span></span>
-              <Building2 className="size-4 text-emerald-500" />
+              <span className="text-lg font-black text-primary">{Number(stats.total_settled_today).toLocaleString()} <span className="text-[11px] font-bold">ج.م</span></span>
+              <Building2 className="size-4 text-[#16A34A]" />
             </div>
-            <span className="text-[10px] text-emerald-700 font-bold mt-1 block">تسويات نقدية مقبوضة</span>
+            <span className="text-[10px] text-[#0A3A2C] font-bold mt-1 block">تسويات نقدية مقبوضة</span>
           </div>
         </div>
       )}
@@ -767,7 +769,7 @@ export default function DeliveryDispatcherPage() {
                         <div className="font-bold text-slate-800">{ord.customer_name || "عميل بدون اسم"}</div>
                         {ord.customer_phone && (
                           <div className="flex items-center gap-1.5 text-slate-600 text-[11px]">
-                            <Phone className="size-3 text-emerald-600" />
+                            <Phone className="size-3 text-primary" />
                             <a href={`tel:${ord.customer_phone}`} className="hover:underline font-mono">
                               {ord.customer_phone}
                             </a>
@@ -843,13 +845,21 @@ export default function DeliveryDispatcherPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
-                {orders.length === 0 ? (
+                {isLoading && <TableSkeleton columns={9} rows={5} cellClassName="p-3" />}
+                {!isLoading && orders.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="p-8 text-center text-slate-400">
-                      لا توجد أوامر توصيل مطابقة لمعايير البحث
+                    <td colSpan={9}>
+                      <EmptyState
+                        icon={Truck}
+                        title="لا توجد أوامر توصيل"
+                        description="أنشئ أمر توصيل من فاتورة مبيعات معلّقة، أو عيّن مندوباً وتابع التحصيل (COD)."
+                        actionLabel="إنشاء أمر توصيل"
+                        onAction={() => setIsNewOrderModalOpen(true)}
+                      />
                     </td>
                   </tr>
                 ) : (
+                  !isLoading &&
                   orders.map((ord) => (
                     <tr key={ord.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="p-3 font-mono font-bold text-indigo-700">
@@ -872,7 +882,7 @@ export default function DeliveryDispatcherPage() {
                         {Number(ord.total_to_collect).toLocaleString()} ج.م
                         <span className="text-[10px] text-slate-400 block font-normal">(خدمة: {ord.delivery_fee} ج.م)</span>
                       </td>
-                      <td className="p-3 font-bold text-emerald-600">
+                      <td className="p-3 font-bold text-primary">
                         {Number(ord.cod_collected).toLocaleString()} ج.م
                       </td>
                       <td className="p-3">
@@ -1168,17 +1178,17 @@ export default function DeliveryDispatcherPage() {
               </div>
 
               {newStatus === "delivered" && (
-                <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 space-y-2">
-                  <label className="block text-emerald-900 font-bold">المبلغ النقدي المحصل من العميل (ج.م) *</label>
+                <div className="p-3 bg-[#ECFDF5] rounded-xl border border-[#BBF7D0] space-y-2">
+                  <label className="block text-[#052E1C] font-bold">المبلغ النقدي المحصل من العميل (ج.م) *</label>
                   <input
                     type="number"
                     step="0.01"
                     value={codCollectedAmount}
                     onChange={(e) => setCodCollectedAmount(parseFloat(e.target.value) || 0)}
                     required
-                    className="w-full p-2 rounded-xl border border-emerald-300 bg-white font-black text-emerald-800"
+                    className="w-full p-2 rounded-xl border border-[#86EFAC] bg-white font-black text-[#0F4C3A]"
                   />
-                  <p className="text-[11px] text-emerald-700">
+                  <p className="text-[11px] text-[#0A3A2C]">
                     سيتم إضافة هذا المبلغ تلقائياً إلى رصيد عهدة المندوب ({targetOrderForStatus.agent?.name}) لحين توريده للخزينة.
                   </p>
                 </div>
@@ -1222,9 +1232,9 @@ export default function DeliveryDispatcherPage() {
       {isSettleModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200">
-            <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-emerald-50">
-              <h3 className="text-sm font-black text-emerald-900 flex items-center gap-2">
-                <Wallet className="size-4 text-emerald-600" />
+            <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-[#ECFDF5]">
+              <h3 className="text-sm font-black text-[#052E1C] flex items-center gap-2">
+                <Wallet className="size-4 text-primary" />
                 <span>توريد نقدية تحصيل دليفري من مندوب إلى الخزينة</span>
               </h3>
               <button onClick={() => setIsSettleModalOpen(false)} className="text-slate-400 hover:text-slate-700">
@@ -1246,7 +1256,7 @@ export default function DeliveryDispatcherPage() {
                     }
                   }}
                   required
-                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:border-emerald-500 bg-white"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:border-primary bg-white"
                 >
                   <option value="">-- اختر المندوب --</option>
                   {agents.map((ag) => (
@@ -1264,7 +1274,7 @@ export default function DeliveryDispatcherPage() {
                   value={settleSafeId}
                   onChange={(e) => setSettleSafeId(e.target.value)}
                   required
-                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:border-emerald-500 bg-white"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:border-primary bg-white"
                 >
                   <option value="">-- اختر الخزينة --</option>
                   {safes.map((sf) => (
@@ -1312,7 +1322,7 @@ export default function DeliveryDispatcherPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting || !settleAgentId || !settleSafeId || settleAmount <= 0}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold disabled:opacity-50"
                 >
                   {isSubmitting ? "جاري التوريد..." : "تأكيد إيداع النقدية بالخزينة"}
                 </button>

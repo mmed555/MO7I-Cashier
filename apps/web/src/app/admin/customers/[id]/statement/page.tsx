@@ -145,7 +145,7 @@ export default function CustomerStatementPage() {
           >
             <ArrowRight className="w-5 h-5" />
           </Link>
-          <div className="w-11 h-11 bg-emerald-50 border border-emerald-100 rounded-xl flex items-center justify-center text-emerald-600">
+          <div className="w-11 h-11 bg-[#ECFDF5] border border-[#DCFCE7] rounded-xl flex items-center justify-center text-primary">
             <FileText className="w-6 h-6" />
           </div>
           <div>
@@ -163,7 +163,7 @@ export default function CustomerStatementPage() {
           <button
             type="button"
             onClick={() => setIsWhatsAppModalOpen(true)}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+            className="bg-primary hover:bg-[#0A3A2C] text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
           >
             <Send className="w-4 h-4" />
             <span>إرسال بالواتساب</span>
@@ -175,7 +175,7 @@ export default function CustomerStatementPage() {
             onClick={handleExportCSV}
             className="bg-slate-50 hover:bg-slate-100 text-slate-700 border border-border px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Download className="w-4 h-4 text-emerald-600" />
+            <Download className="w-4 h-4 text-primary" />
             <span>تصدير Excel</span>
           </button>
 
@@ -221,12 +221,12 @@ export default function CustomerStatementPage() {
 
         {/* Total Credit (المدفوعات والمرتجع -) */}
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-xl bg-[#ECFDF5] text-primary flex items-center justify-center shrink-0">
             <TrendingUp className="w-6 h-6" />
           </div>
           <div>
             <span className="text-xs font-bold text-slate-400 block">إجمالي السداد والمرتجع (دائن -)</span>
-            <span className="text-xl font-black text-emerald-700 font-mono">
+            <span className="text-xl font-black text-[#0A3A2C] font-mono">
               {Number(summary?.total_credit || 0).toFixed(2)} ر.س
             </span>
           </div>
@@ -258,7 +258,7 @@ export default function CustomerStatementPage() {
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="bg-white border border-border rounded-xl px-2.5 py-1.5 text-xs font-mono focus:outline-hidden focus:border-emerald-500"
+                className="bg-white border border-border rounded-xl px-2.5 py-1.5 text-xs font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -269,7 +269,7 @@ export default function CustomerStatementPage() {
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="bg-white border border-border rounded-xl px-2.5 py-1.5 text-xs font-mono focus:outline-hidden focus:border-emerald-500"
+                className="bg-white border border-border rounded-xl px-2.5 py-1.5 text-xs font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -277,7 +277,7 @@ export default function CustomerStatementPage() {
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="bg-white border border-border rounded-xl px-3 py-1.5 font-bold text-slate-700 focus:outline-hidden focus:border-emerald-500"
+              className="bg-white border border-border rounded-xl px-3 py-1.5 font-bold text-slate-700 focus:outline-hidden focus:border-primary"
             >
               <option value="all">جميع الحركات</option>
               <option value="invoice">فواتير مبيعات</option>
@@ -299,7 +299,7 @@ export default function CustomerStatementPage() {
                 <th className="p-3.5">نوع الحركة</th>
                 <th className="p-3.5">البيان / التفاصيل</th>
                 <th className="p-3.5 text-center text-rose-700">مدين (عليه - بضاعة)</th>
-                <th className="p-3.5 text-center text-emerald-700">دائن (له - سداد/مرتجع)</th>
+                <th className="p-3.5 text-center text-[#0A3A2C]">دائن (له - سداد/مرتجع)</th>
                 <th className="p-3.5 text-center">الرصيد التراكمي</th>
                 <th className="p-3.5 text-center">المسؤول</th>
               </tr>
@@ -326,7 +326,7 @@ export default function CustomerStatementPage() {
                             row.type_key === "invoice"
                               ? "bg-blue-50 text-blue-700 border border-blue-100"
                               : row.type_key === "collection"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
+                              ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#DCFCE7]"
                               : row.type_key === "return"
                               ? "bg-amber-50 text-amber-700 border border-amber-100"
                               : "bg-slate-100 text-slate-700"
@@ -339,7 +339,7 @@ export default function CustomerStatementPage() {
                       <td className="p-3.5 text-center font-bold text-rose-600">
                         {row.debit > 0 ? `${row.debit.toFixed(2)} ر.س` : "—"}
                       </td>
-                      <td className="p-3.5 text-center font-bold text-emerald-600">
+                      <td className="p-3.5 text-center font-bold text-primary">
                         {row.credit > 0 ? `${row.credit.toFixed(2)} ر.س` : "—"}
                       </td>
                       <td className="p-3.5 text-center font-black text-slate-800">
@@ -361,7 +361,7 @@ export default function CustomerStatementPage() {
                   <td className="p-3.5 text-center text-rose-700 font-mono font-black">
                     {Number(summary?.total_debit || 0).toFixed(2)} ر.س
                   </td>
-                  <td className="p-3.5 text-center text-emerald-700 font-mono font-black">
+                  <td className="p-3.5 text-center text-[#0A3A2C] font-mono font-black">
                     {Number(summary?.total_credit || 0).toFixed(2)} ر.س
                   </td>
                   <td className="p-3.5 text-center text-purple-700 font-mono font-black">
@@ -381,7 +381,7 @@ export default function CustomerStatementPage() {
           <div className="bg-white rounded-3xl p-6 max-w-lg w-full border border-border shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
-                <div className="w-9 h-9 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center">
+                <div className="w-9 h-9 bg-[#ECFDF5] text-primary rounded-xl flex items-center justify-center">
                   <Send className="w-5 h-5" />
                 </div>
                 <div>
@@ -422,7 +422,7 @@ export default function CustomerStatementPage() {
               <button
                 type="button"
                 onClick={handleOpenWhatsAppWeb}
-                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
               >
                 <ExternalLink className="w-4 h-4" />
                 <span>فتح محادثة WhatsApp</span>

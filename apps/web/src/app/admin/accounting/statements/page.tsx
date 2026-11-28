@@ -144,7 +144,7 @@ export default function FinancialStatementsPage() {
         <div
           className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-xl border text-xs font-black flex items-center gap-2 animate-in fade-in zoom-in-95 duration-200 ${
             feedback.type === "success"
-              ? "bg-emerald-600 text-white border-emerald-500 shadow-emerald-600/30"
+              ? "bg-primary text-white border-[#22C55E] shadow-[#0F4C3A]/30"
               : "bg-rose-600 text-white border-rose-500 shadow-rose-600/30"
           }`}
         >
@@ -160,8 +160,8 @@ export default function FinancialStatementsPage() {
             <h1 className="text-xl lg:text-2xl font-black text-slate-900 tracking-tight">
               التقارير والقوائم المالية الختامية (Financial Statements)
             </h1>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300">
-              <span className="size-2 rounded-full bg-emerald-600 animate-pulse" />
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-[#DCFCE7] text-[#052E1C] border border-[#86EFAC]">
+              <span className="size-2 rounded-full bg-primary animate-pulse" />
               الوقت الفعلي Real-Time
             </span>
           </div>
@@ -175,7 +175,7 @@ export default function FinancialStatementsPage() {
             href="/admin/accounting/chart-of-accounts"
             className="px-3.5 py-2 bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 rounded-xl text-xs font-extrabold shadow-2xs flex items-center gap-2 transition-colors"
           >
-            <FolderTree className="size-4 text-emerald-600" />
+            <FolderTree className="size-4 text-primary" />
             <span>شجرة الحسابات</span>
           </Link>
           <Link
@@ -199,7 +199,7 @@ export default function FinancialStatementsPage() {
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs font-bold print:hidden">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-1.5 text-slate-800 font-extrabold">
-            <Calendar className="size-4 text-emerald-600" />
+            <Calendar className="size-4 text-primary" />
             <span>تحديد النطاق الزمني للقوائم المالية:</span>
           </div>
           <div className="flex items-center gap-2">
@@ -207,14 +207,14 @@ export default function FinancialStatementsPage() {
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="bg-slate-50 border border-slate-300 text-slate-900 font-bold font-mono rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-emerald-600 focus:bg-white transition-colors"
+              className="bg-slate-50 border border-slate-300 text-slate-900 font-bold font-mono rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-primary focus:bg-white transition-colors"
             />
             <span className="text-slate-500 font-bold">إلى</span>
             <input
               type="date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="bg-slate-50 border border-slate-300 text-slate-900 font-bold font-mono rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-emerald-600 focus:bg-white transition-colors"
+              className="bg-slate-50 border border-slate-300 text-slate-900 font-bold font-mono rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-primary focus:bg-white transition-colors"
             />
           </div>
           {(fromDate || toDate) && (
@@ -235,7 +235,7 @@ export default function FinancialStatementsPage() {
           onClick={loadData}
           className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
         >
-          <RefreshCw className={`size-3.5 ${isLoading ? "animate-spin text-emerald-600" : ""}`} />
+          <RefreshCw className={`size-3.5 ${isLoading ? "animate-spin text-primary" : ""}`} />
           <span>تحديث البيانات</span>
         </button>
       </div>
@@ -264,7 +264,7 @@ export default function FinancialStatementsPage() {
               : "text-slate-700 hover:text-slate-950 hover:bg-white/60"
           }`}
         >
-          <TrendingUp className={`size-4 ${activeTab === "pnl" ? "text-emerald-600" : "text-slate-500"}`} />
+          <TrendingUp className={`size-4 ${activeTab === "pnl" ? "text-primary" : "text-slate-500"}`} />
           <span>2. قائمة الدخل والأرباح (Income Statement P&L)</span>
         </button>
 
@@ -329,12 +329,12 @@ export default function FinancialStatementsPage() {
               <div
                 className={`px-4 py-1.5 rounded-full text-xs font-black flex items-center gap-2 shadow-2xs border ${
                   trialBalance.is_balanced
-                    ? "bg-emerald-100 text-emerald-900 border-emerald-300"
+                    ? "bg-[#DCFCE7] text-[#052E1C] border-[#86EFAC]"
                     : "bg-rose-100 text-rose-900 border-rose-300"
                 }`}
               >
                 {trialBalance.is_balanced ? (
-                  <CheckCircle2 className="size-4 text-emerald-700" />
+                  <CheckCircle2 className="size-4 text-[#0A3A2C]" />
                 ) : (
                   <AlertCircle className="size-4 text-rose-700" />
                 )}
@@ -476,10 +476,10 @@ export default function FinancialStatementsPage() {
                     <td colSpan={6} className="p-4 text-right font-sans text-sm tracking-wide">
                       إجمالي ميزان المراجعة العام:
                     </td>
-                    <td className="p-4 text-left text-emerald-400 text-sm font-black">
+                    <td className="p-4 text-left text-[#22C55E] text-sm font-black">
                       {Number(trialBalance.total_debit).toLocaleString()} ج.م
                     </td>
-                    <td className="p-4 text-left text-emerald-400 text-sm font-black">
+                    <td className="p-4 text-left text-[#22C55E] text-sm font-black">
                       {Number(trialBalance.total_credit).toLocaleString()} ج.م
                     </td>
                   </tr>
@@ -509,7 +509,7 @@ export default function FinancialStatementsPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 bg-slate-50 border border-slate-200 rounded-2xl text-center">
             <div className="p-2">
               <span className="text-slate-500 text-xs font-bold block mb-1">صافي الإيرادات والمبيعات</span>
-              <span className="text-lg lg:text-xl font-black text-emerald-800 font-mono">
+              <span className="text-lg lg:text-xl font-black text-[#0F4C3A] font-mono">
                 {Number(incomeStmt.total_revenues).toLocaleString()} ج.م
               </span>
             </div>
@@ -523,7 +523,7 @@ export default function FinancialStatementsPage() {
               <span className="text-slate-500 text-xs font-bold block mb-1">صافي الربح التشغيلي (Net Profit)</span>
               <span
                 className={`text-lg lg:text-xl font-black font-mono ${
-                  incomeStmt.net_profit >= 0 ? "text-emerald-700" : "text-rose-700"
+                  incomeStmt.net_profit >= 0 ? "text-[#0A3A2C]" : "text-rose-700"
                 }`}
               >
                 {Number(incomeStmt.net_profit).toLocaleString()} ج.م
@@ -548,7 +548,7 @@ export default function FinancialStatementsPage() {
               </div>
               <div className="py-2.5 flex justify-between font-extrabold bg-slate-100 px-3 rounded-lg text-slate-900">
                 <span>= صافي مبيعات النشاط التجاري</span>
-                <span className="font-mono text-emerald-700">{Number(incomeStmt.net_sales).toLocaleString()} ج.م</span>
+                <span className="font-mono text-[#0A3A2C]">{Number(incomeStmt.net_sales).toLocaleString()} ج.م</span>
               </div>
               {Number(incomeStmt.other_income) > 0 && (
                 <div className="py-2.5 flex justify-between">
@@ -605,7 +605,7 @@ export default function FinancialStatementsPage() {
           <div
             className={`p-5 rounded-2xl border flex flex-wrap items-center justify-between font-black gap-4 ${
               incomeStmt.net_profit >= 0
-                ? "bg-emerald-50 text-emerald-950 border-emerald-300"
+                ? "bg-[#ECFDF5] text-[#052E1C] border-[#86EFAC]"
                 : "bg-rose-50 text-rose-950 border-rose-300"
             }`}
           >
@@ -637,11 +637,11 @@ export default function FinancialStatementsPage() {
             <span
               className={`px-4 py-1.5 rounded-full text-xs font-black flex items-center gap-2 border shadow-2xs ${
                 balanceSheet.is_balanced
-                  ? "bg-emerald-100 text-emerald-950 border-emerald-300"
+                  ? "bg-[#DCFCE7] text-[#052E1C] border-[#86EFAC]"
                   : "bg-rose-100 text-rose-950 border-rose-300"
               }`}
             >
-              {balanceSheet.is_balanced ? <CheckCircle2 className="size-4 text-emerald-700" /> : <AlertCircle className="size-4 text-rose-700" />}
+              {balanceSheet.is_balanced ? <CheckCircle2 className="size-4 text-[#0A3A2C]" /> : <AlertCircle className="size-4 text-rose-700" />}
               <span>
                 {balanceSheet.is_balanced
                   ? "معادلة المركز المالي متزنة: الأصول = الخصوم + حقوق الملكية ✅"
@@ -705,7 +705,7 @@ export default function FinancialStatementsPage() {
                         <span className="font-mono font-bold text-slate-900">{Number(e.balance).toLocaleString()} ج.م</span>
                       </div>
                     ))}
-                    <div className="pt-1.5 flex justify-between text-emerald-800 font-bold">
+                    <div className="pt-1.5 flex justify-between text-[#0F4C3A] font-bold">
                       <span>(+) صافي أرباح الفترة الحالية:</span>
                       <span className="font-mono">{Number(balanceSheet.current_period_net_profit).toLocaleString()} ج.م</span>
                     </div>
@@ -751,7 +751,7 @@ export default function FinancialStatementsPage() {
                 <span className="text-slate-600">الأرباح المرحلة والاحتياطيات:</span>
                 <span className="font-mono font-bold text-slate-900">{Number(zakatTax.zakat.retained_earnings).toLocaleString()} ج.م</span>
               </div>
-              <div className="flex justify-between pt-2 text-emerald-800">
+              <div className="flex justify-between pt-2 text-[#0F4C3A]">
                 <span>(+) صافي أرباح السنة المالية:</span>
                 <span className="font-mono font-bold">{Number(zakatTax.zakat.annual_net_profit).toLocaleString()} ج.م</span>
               </div>

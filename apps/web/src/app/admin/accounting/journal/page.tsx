@@ -185,7 +185,7 @@ export default function JournalEntriesPage() {
         <div
           className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-xl border text-xs font-black flex items-center gap-2 animate-in fade-in zoom-in-95 duration-200 ${
             feedback.type === "success"
-              ? "bg-emerald-600 text-white border-emerald-500 shadow-emerald-500/20"
+              ? "bg-primary text-white border-[#22C55E] shadow-[#22C55E]/20"
               : "bg-red-600 text-white border-red-500 shadow-red-500/20"
           }`}
         >
@@ -361,7 +361,7 @@ export default function JournalEntriesPage() {
                       {entry.notes || "قيد محاسبي"}
                     </td>
                     <td className="p-3.5">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 w-max">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0] flex items-center gap-1 w-max">
                         <Check className="w-3 h-3" /> متزن ومرحل
                       </span>
                     </td>
@@ -528,7 +528,7 @@ export default function JournalEntriesPage() {
                   </div>
                   <div>
                     <span className="text-text-muted">الفارق: </span>
-                    <span className={diff > 0.001 ? "text-red-600 font-black" : "text-emerald-700 font-black"}>
+                    <span className={diff > 0.001 ? "text-red-600 font-black" : "text-[#0A3A2C] font-black"}>
                       {diff.toFixed(2)} ج.م
                     </span>
                   </div>
@@ -537,8 +537,8 @@ export default function JournalEntriesPage() {
 
               {/* Real-time Status Alert */}
               {isBalanced ? (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs font-bold flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <div className="p-3 bg-[#ECFDF5] border border-[#BBF7D0] rounded-xl text-[#0F4C3A] text-xs font-bold flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
                   <span>✅ القيد متزن محاسبياً تماماً وجاهز للترحيل واعتماد التأثير على شجرة الحسابات.</span>
                 </div>
               ) : (

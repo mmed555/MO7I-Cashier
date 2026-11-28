@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 import Link from "next/link";
 import {
   FileCheck2,
@@ -21,98 +22,10 @@ import {
 } from "lucide-react";
 import type { StockAudit } from "@/lib/domain-types";
 
-const INITIAL_AUDITS: StockAudit[] = [
-  {
-    id: 1,
-    audit_number: "AUD-20261123-0001",
-    warehouse_id: 1,
-    type: "guided",
-    status: "in_progress",
-    counted_items: 4,
-    total_variance: -3,
-    notes: "جرد مفاجئ على قسم البقالة والمشروبات بالمخزن الرئيسي",
-    warehouse: { id: 1, code: "WH-001", name: "المخزن الرئيسي (النرجس)", status: "active" },
-    auditor: { id: 10, name: "كريم ممدوح (مراقب مخزون)" },
-    created_at: "2026-11-23 09:00",
-    items: [
-      {
-        id: 1,
-        stock_audit_id: 1,
-        product_id: 101,
-        system_quantity: 450,
-        counted_quantity: 448,
-        variance: -2,
-        notes: "كسر 2 كرتونة أثناء النقل",
-        product: { id: 101, name: "أرز مصري ممتاز 5 كجم", barcode: "6221001", price: 35 },
-      },
-      {
-        id: 2,
-        stock_audit_id: 1,
-        product_id: 102,
-        system_quantity: 320,
-        counted_quantity: 320,
-        variance: 0,
-        product: { id: 102, name: "زيت عباد الشمس 1.5 لتر", barcode: "6221002", price: 65 },
-      },
-      {
-        id: 3,
-        stock_audit_id: 1,
-        product_id: 103,
-        system_quantity: 500,
-        counted_quantity: 499,
-        variance: -1,
-        product: { id: 103, name: "سكر أبيض ناعم 1 كجم", barcode: "6221003", price: 30 },
-      },
-      {
-        id: 4,
-        stock_audit_id: 1,
-        product_id: 104,
-        system_quantity: 150,
-        counted_quantity: 150,
-        variance: 0,
-        product: { id: 104, name: "شاي أسود فاخر 250 جم", barcode: "6221004", price: 40 },
-      },
-    ],
-  },
-  {
-    id: 2,
-    audit_number: "AUD-20261120-0003",
-    warehouse_id: 2,
-    type: "blind",
-    status: "completed",
-    counted_items: 2,
-    total_variance: 5,
-    notes: "جرد أعمى دوري لمستودع التبريد المركزي للتأكد من نزاهة العهدة",
-    warehouse: { id: 2, code: "WH-002", name: "مستودع التبريد المركزي", status: "active" },
-    auditor: { id: 11, name: "محمود زكي (مدقق خارجي)" },
-    completed_at: "2026-11-20 17:30",
-    created_at: "2026-11-20 10:00",
-    items: [
-      {
-        id: 5,
-        stock_audit_id: 2,
-        product_id: 105,
-        system_quantity: 120,
-        counted_quantity: 125,
-        variance: 5,
-        notes: "زيادة استلام بضاعة غير مسجلة في الفاتورة الأخيرة",
-        product: { id: 105, name: "دجاج مجمد الوطنية 1 كجم", barcode: "6221201", price: 110 },
-      },
-      {
-        id: 6,
-        stock_audit_id: 2,
-        product_id: 106,
-        system_quantity: 80,
-        counted_quantity: 80,
-        variance: 0,
-        product: { id: 106, name: "لحم بقري مفروم مجمد 500 جم", barcode: "6221202", price: 160 },
-      },
-    ],
-  },
-];
 
 export default function AuditsPage() {
-  const [audits, setAudits] = useState<StockAudit[]>(INITIAL_AUDITS);
+  const [audits, setAudits] = useState<StockAudit[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedAudit, setSelectedAudit] = useState<StockAudit | null>(null);
@@ -123,6 +36,30 @@ export default function AuditsPage() {
   const [newWarehouseId, setNewWarehouseId] = useState("1");
   const [newAuditType, setNewAuditType] = useState<"guided" | "blind">("guided");
   const [newAuditNotes, setNewAuditNotes] = useState("");
+
+  const fetchAudits = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/inventory/audits`;
+      if (statusFilter !== "all") url += `?status=${statusFilter}`;
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setAudits(data.data as StockAudit[]);
+      } else {
+        setAudits([]);
+      }
+    } catch (err) {
+      console.error("Error fetching stock audits:", err);
+      setAudits([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [statusFilter]);
+
+  useEffect(() => {
+    fetchAudits();
+  }, [fetchAudits]);
 
   const filteredAudits = audits.filter((aud) => {
     const matchesSearch =
@@ -300,12 +237,12 @@ export default function AuditsPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-text-muted font-medium">جلسات معتمدة ومسواة</p>
-            <p className="text-2xl font-black text-emerald-600 mt-1">
+            <p className="text-2xl font-black text-primary mt-1">
               {audits.filter((a) => a.status === "completed").length}
             </p>
-            <span className="text-[11px] text-emerald-600 font-semibold">تم تحديث المخزن آلياً</span>
+            <span className="text-[11px] text-primary font-semibold">تم تحديث المخزن آلياً</span>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
             <CheckCircle2 className="w-6 h-6" />
           </div>
         </div>
@@ -373,7 +310,21 @@ export default function AuditsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredAudits.map((aud) => (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-text-muted font-bold">
+                    جاري تحميل سجلات الجرد...
+                  </td>
+                </tr>
+              ) : filteredAudits.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-text-muted">
+                    <FileCheck2 className="w-10 h-10 text-border mx-auto mb-2" />
+                    <p className="font-bold">لا توجد عمليات جرد مسجلة</p>
+                  </td>
+                </tr>
+              ) : (
+              filteredAudits.map((aud) => (
                 <tr key={aud.id} className="hover:bg-gray-50/60 transition-colors">
                   <td className="py-3 px-4">
                     <span className="font-mono font-bold text-foreground">{aud.audit_number}</span>
@@ -400,7 +351,7 @@ export default function AuditsPage() {
                     <span
                       className={
                         aud.total_variance === 0
-                          ? "text-emerald-600"
+                          ? "text-primary"
                           : aud.total_variance > 0
                           ? "text-blue-600"
                           : "text-red-600"
@@ -413,7 +364,7 @@ export default function AuditsPage() {
                     <span
                       className={`text-[10px] font-black px-2.5 py-1 rounded-full ${
                         aud.status === "completed"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                           : "bg-amber-50 text-amber-700 border border-amber-200"
                       }`}
                     >
@@ -443,7 +394,7 @@ export default function AuditsPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>
@@ -541,7 +492,7 @@ export default function AuditsPage() {
                             <span
                               className={
                                 it.variance === 0
-                                  ? "text-emerald-600"
+                                  ? "text-primary"
                                   : it.variance > 0
                                   ? "text-blue-600 font-bold"
                                   : "text-red-600 font-bold"

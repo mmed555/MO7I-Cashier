@@ -57,6 +57,7 @@ class MultiWarehouseInventoryTest extends TestCase
             'name' => 'Keeper 1',
             'email' => 'keeper1@store1.com',
             'password' => Hash::make('password'),
+            'user_type' => 'admin',
             'is_active' => true,
         ]);
 
@@ -65,6 +66,7 @@ class MultiWarehouseInventoryTest extends TestCase
             'name' => 'Keeper 2',
             'email' => 'keeper2@store2.com',
             'password' => Hash::make('password'),
+            'user_type' => 'admin',
             'is_active' => true,
         ]);
 
@@ -87,6 +89,13 @@ class MultiWarehouseInventoryTest extends TestCase
             'purchase_price' => 3.00,
             'min_stock_level' => 10.00,
         ]);
+    }
+
+    /** Authenticated store-manager request for inventory APIs. */
+    protected function asTenantManager(User $user, int $tenantId): self
+    {
+        return $this->actingAs($user, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => $tenantId]);
     }
 
     public function test_tenant_isolation_on_warehouses_and_inventory(): void
@@ -122,13 +131,13 @@ class MultiWarehouseInventoryTest extends TestCase
         $this->assertEquals('WH-T2', $t2Warehouses->first()->code);
 
         // Via API with X-Tenant-ID
-        $response1 = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $response1 = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->getJson('/api/inventory/warehouses');
         $response1->assertStatus(200);
         $this->assertCount(1, $response1->json('data'));
         $this->assertEquals('WH-T1', $response1->json('data.0.code'));
 
-        $response2 = $this->withHeaders(['X-Tenant-ID' => $this->tenant2->id])
+        $response2 = $this->asTenantManager($this->user2, $this->tenant2->id)
             ->getJson('/api/inventory/warehouses');
         $response2->assertStatus(200);
         $this->assertCount(1, $response2->json('data'));
@@ -154,7 +163,7 @@ class MultiWarehouseInventoryTest extends TestCase
         ]);
 
         // Attempt to suspend warehouse with stock via API
-        $response = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $response = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->putJson("/api/inventory/warehouses/{$wh->id}", [
                 'status' => 'suspended',
             ]);
@@ -165,7 +174,7 @@ class MultiWarehouseInventoryTest extends TestCase
         ]);
 
         // Attempt to archive warehouse with stock via API
-        $archiveResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $archiveResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->putJson("/api/inventory/warehouses/{$wh->id}", [
                 'status' => 'archived',
             ]);
@@ -178,7 +187,7 @@ class MultiWarehouseInventoryTest extends TestCase
         // When stock is zeroed out, suspending succeeds
         WarehouseInventory::where('warehouse_id', $wh->id)->update(['quantity' => 0.00]);
 
-        $successResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $successResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->putJson("/api/inventory/warehouses/{$wh->id}", [
                 'status' => 'suspended',
             ]);
@@ -215,7 +224,7 @@ class MultiWarehouseInventoryTest extends TestCase
         ]);
 
         // Step 1: Create Transfer (pending)
-        $storeResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $storeResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->postJson('/api/inventory/transfers', [
                 'from_warehouse_id' => $fromWh->id,
                 'to_warehouse_id' => $toWh->id,
@@ -237,14 +246,14 @@ class MultiWarehouseInventoryTest extends TestCase
         $this->assertEquals(20.00, (float) $fromInv->reserved_quantity);
 
         // Step 2: Approve Transfer
-        $approveResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $approveResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->postJson("/api/inventory/transfers/{$transferId}/approve");
 
         $approveResponse->assertStatus(200);
         $this->assertEquals('approved', $approveResponse->json('data.status'));
 
         // Step 3: Receive Transfer
-        $receiveResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $receiveResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->postJson("/api/inventory/transfers/{$transferId}/receive");
 
         $receiveResponse->assertStatus(200);
@@ -307,7 +316,7 @@ class MultiWarehouseInventoryTest extends TestCase
             'reserved_quantity' => 0.00,
         ]);
 
-        $storeResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $storeResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->postJson('/api/inventory/transfers', [
                 'from_warehouse_id' => $fromWh->id,
                 'to_warehouse_id' => $toWh->id,
@@ -319,7 +328,7 @@ class MultiWarehouseInventoryTest extends TestCase
         $transferId = $storeResponse->json('data.id');
 
         // Reject transfer
-        $rejectResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $rejectResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->postJson("/api/inventory/transfers/{$transferId}/reject", [
                 'reason' => 'Truck breakdown',
             ]);
@@ -355,7 +364,7 @@ class MultiWarehouseInventoryTest extends TestCase
         ]);
 
         // Start guided audit
-        $startResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $startResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->postJson('/api/inventory/audits', [
                 'warehouse_id' => $wh->id,
                 'type' => 'guided',
@@ -365,7 +374,7 @@ class MultiWarehouseInventoryTest extends TestCase
         $auditId = $startResponse->json('data.id');
 
         // Counted physical quantity found 35 units (deficit of -5)
-        $updateResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $updateResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->postJson("/api/inventory/audits/{$auditId}/items", [
                 'items' => [
                     [
@@ -380,7 +389,7 @@ class MultiWarehouseInventoryTest extends TestCase
         $this->assertEquals(-5.00, (float) $updateResponse->json('data.total_variance'));
 
         // Complete audit & auto-balance inventory
-        $completeResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $completeResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->postJson("/api/inventory/audits/{$auditId}/complete");
 
         $completeResponse->assertStatus(200);
@@ -421,7 +430,7 @@ class MultiWarehouseInventoryTest extends TestCase
         ]);
 
         // Record damaged item
-        $wasteResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $wasteResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->postJson('/api/inventory/waste', [
                 'warehouse_id' => $wh->id,
                 'product_id' => $this->product1->id,
@@ -450,7 +459,7 @@ class MultiWarehouseInventoryTest extends TestCase
         $this->assertEquals(16.00, (float) $tx->balance_after);
 
         // Stats endpoint returns financial loss summary
-        $statsResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $statsResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->getJson('/api/inventory/waste/stats');
 
         $statsResponse->assertStatus(200);
@@ -478,7 +487,7 @@ class MultiWarehouseInventoryTest extends TestCase
             'quantity' => 5.00,
         ]);
 
-        $alertResponse = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $alertResponse = $this->asTenantManager($this->user1, $this->tenant1->id)
             ->getJson('/api/inventory/alerts/low-stock');
 
         $alertResponse->assertStatus(200);

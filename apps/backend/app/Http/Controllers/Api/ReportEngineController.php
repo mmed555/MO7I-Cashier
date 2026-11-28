@@ -36,6 +36,83 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class ReportEngineController extends Controller
 {
     // ==========================================
+    // 0. MERCHANT DASHBOARD SUMMARY (TODAY)
+    // ==========================================
+    public function dashboardSummary(): JsonResponse
+    {
+        $today = Carbon::today()->toDateString();
+
+        $todayInvoicesQuery = SalesInvoice::query()
+            ->whereDate('created_at', $today)
+            ->whereNotIn('status', ['voided']);
+
+        $todaySalesTotal = round((float) (clone $todayInvoicesQuery)->sum('total_net'), 2);
+        $todayInvoicesCount = (int) (clone $todayInvoicesQuery)->count();
+
+        $treasuryBalance = round((float) Safe::query()->sum('current_balance'), 2);
+
+        $products = Product::query()->get();
+        $lowStockItems = [];
+        foreach ($products as $product) {
+            $stock = (float) ($product->stock_quantity ?? 0);
+            $minLevel = (float) ($product->min_stock_level ?? $product->min_stock_alert ?? 5);
+            $isLow = $stock > 0 && $stock <= $minLevel;
+            $isOut = $stock <= 0;
+            if (! $isLow && ! $isOut) {
+                continue;
+            }
+            $lowStockItems[] = [
+                'id' => $product->id,
+                'name' => $product->name,
+                'stock_quantity' => $stock,
+                'min_stock_level' => $minLevel,
+                '_sort_key' => $stock,
+            ];
+        }
+
+        usort($lowStockItems, fn ($a, $b) => $a['_sort_key'] <=> $b['_sort_key']);
+        $lowStockCount = count($lowStockItems);
+        $lowStockItems = array_map(function ($item) {
+            unset($item['_sort_key']);
+
+            return $item;
+        }, array_slice($lowStockItems, 0, 10));
+
+        $recentInvoices = SalesInvoice::query()
+            ->with('cashier:id,name')
+            ->whereNotIn('status', ['voided'])
+            ->orderByDesc('created_at')
+            ->limit(10)
+            ->get()
+            ->map(function (SalesInvoice $invoice) {
+                $row = [
+                    'id' => $invoice->id,
+                    'invoice_number' => $invoice->invoice_no,
+                    'total_amount' => round((float) $invoice->total_net, 2),
+                    'created_at' => $invoice->created_at?->toIso8601String(),
+                ];
+                if ($invoice->cashier?->name) {
+                    $row['cashier_name'] = $invoice->cashier->name;
+                }
+
+                return $row;
+            })
+            ->values();
+
+        return response()->json([
+            'status' => 'success',
+            'data' => [
+                'today_sales_total' => $todaySalesTotal,
+                'today_invoices_count' => $todayInvoicesCount,
+                'treasury_balance' => $treasuryBalance,
+                'low_stock_count' => $lowStockCount,
+                'recent_invoices' => $recentInvoices,
+                'low_stock_items' => $lowStockItems,
+            ],
+        ]);
+    }
+
+    // ==========================================
     // 1. SALES REPORT SUITE
     // ==========================================
     public function sales(Request $request): JsonResponse

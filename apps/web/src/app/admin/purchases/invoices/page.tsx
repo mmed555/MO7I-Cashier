@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   Receipt,
@@ -22,153 +24,40 @@ import {
 } from "lucide-react";
 import type { PurchaseInvoice, PurchasePaymentStatus } from "@/lib/domain-types";
 
-const INITIAL_INVOICES: PurchaseInvoice[] = [
-  {
-    id: 1,
-    invoice_number: "PINV-20261123-0001",
-    supplier_id: 1,
-    warehouse_id: 1,
-    invoice_date: "2026-11-23",
-    subtotal: 18500.0,
-    discount_amount: 500.0,
-    tax_amount: 2520.0,
-    shipping_cost: 650.0,
-    total_amount: 21170.0,
-    paid_amount: 10000.0,
-    remaining_amount: 11170.0,
-    payment_status: "partial",
-    payment_method: "cash",
-    notes: "توريد ألبان وأجبان أسبوعية - فرع النرجس",
-    supplier: {
-      id: 1,
-      code: "SUP-001",
-      name: "شركة المراعي لمنتجات الألبان",
-      phone: "+20 100 234 5678",
-      opening_balance: 15000,
-      balance_type: "credit",
-      current_balance: 26170,
-      status: "active",
-    },
-    warehouse: {
-      id: 1,
-      code: "WH-001",
-      name: "مخزن الفرع الرئيسي (النرجس)",
-      status: "active",
-    },
-    safe: {
-      id: 1,
-      name: "الخزينة الرئيسية",
-      current_balance: 45000,
-    },
-    items: [
-      {
-        id: 101,
-        purchase_invoice_id: 1,
-        product_id: 1,
-        unit_name: "كرتونة (12 عبوة)",
-        unit_factor: 12,
-        quantity: 50,
-        unit_price: 240.0,
-        subtotal: 12000.0,
-        landed_cost: 248.44,
-        batch_number: "ALM-2026-11",
-        expiry_date: "2027-05-15",
-        product: { id: 1, name: "حليب المراعي كامل الدسم 1 لتر", barcode: "6281001234567" },
-      },
-      {
-        id: 102,
-        purchase_invoice_id: 1,
-        product_id: 2,
-        unit_name: "كرتونة (24 علبة)",
-        unit_factor: 24,
-        quantity: 25,
-        unit_price: 260.0,
-        subtotal: 6500.0,
-        landed_cost: 269.14,
-        batch_number: "ALM-YOG-09",
-        expiry_date: "2026-12-30",
-        product: { id: 2, name: "زبادي المراعي طبيعي 105 جم", barcode: "6281009876543" },
-      },
-    ],
-  },
-  {
-    id: 2,
-    invoice_number: "PINV-20261122-0004",
-    supplier_id: 2,
-    warehouse_id: 2,
-    invoice_date: "2026-11-22",
-    subtotal: 34000.0,
-    discount_amount: 1000.0,
-    tax_amount: 4620.0,
-    shipping_cost: 1200.0,
-    total_amount: 38820.0,
-    paid_amount: 38820.0,
-    remaining_amount: 0.0,
-    payment_status: "paid",
-    payment_method: "bank_transfer",
-    notes: "شحنة لحوم ومجمدات برازيلي مستوردة",
-    supplier: {
-      id: 2,
-      code: "SUP-002",
-      name: "مجموعة الأهرام للمواد الغذائية واللحوم",
-      phone: "+20 111 889 4433",
-      opening_balance: 0,
-      balance_type: "credit",
-      current_balance: 0,
-      status: "active",
-    },
-    warehouse: {
-      id: 2,
-      code: "WH-002",
-      name: "مستودع التبريد والتجميد المركزي",
-      status: "active",
-    },
-    safe: {
-      id: 2,
-      name: "حساب بنك مصر التجاري",
-      current_balance: 180000,
-    },
-  },
-  {
-    id: 3,
-    invoice_number: "PINV-20261120-0002",
-    supplier_id: 3,
-    warehouse_id: 1,
-    invoice_date: "2026-11-20",
-    subtotal: 12500.0,
-    discount_amount: 0.0,
-    tax_amount: 1750.0,
-    shipping_cost: 350.0,
-    total_amount: 14600.0,
-    paid_amount: 0.0,
-    remaining_amount: 14600.0,
-    payment_status: "credit",
-    notes: "فاتورة توريد زيوت وسمن آجل استحقاق 30 يوم",
-    supplier: {
-      id: 3,
-      code: "SUP-003",
-      name: "شركة النور للزيوت والسلع الاستهلاكية",
-      phone: "+20 122 765 4321",
-      opening_balance: 8000,
-      balance_type: "credit",
-      current_balance: 22600,
-      status: "active",
-    },
-    warehouse: {
-      id: 1,
-      code: "WH-001",
-      name: "مخزن الفرع الرئيسي (النرجس)",
-      status: "active",
-    },
-  },
-];
 
 export default function PurchaseInvoicesListPage() {
-  const [invoices] = useState<PurchaseInvoice[]>(INITIAL_INVOICES);
+  const { symbol: currencySymbol } = useStoreCurrency();
+  const [invoices, setInvoices] = useState<PurchaseInvoice[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [warehouseFilter, setWarehouseFilter] = useState<string>("all");
   const [selectedInvoice, setSelectedInvoice] = useState<PurchaseInvoice | null>(null);
+
+  const fetchInvoices = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/purchases/invoices?search=${encodeURIComponent(search)}`;
+      if (statusFilter !== "all") url += `&payment_status=${statusFilter}`;
+      if (warehouseFilter !== "all") url += `&warehouse_id=${warehouseFilter}`;
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setInvoices(data.data as PurchaseInvoice[]);
+      } else {
+        setInvoices([]);
+      }
+    } catch (err) {
+      console.error("Error fetching purchase invoices:", err);
+      setInvoices([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, statusFilter, warehouseFilter]);
+
+  useEffect(() => {
+    fetchInvoices();
+  }, [fetchInvoices]);
 
   const filtered = invoices.filter((inv) => {
     const matchesSearch =
@@ -186,7 +75,7 @@ export default function PurchaseInvoicesListPage() {
     switch (status) {
       case "paid":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#22C55E]/10 text-primary border border-[#22C55E]/20">
             <CheckCircle2 className="w-3.5 h-3.5" />
             مسددة بالكامل
           </span>
@@ -302,7 +191,13 @@ export default function PurchaseInvoicesListPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.length > 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-text-muted font-bold">
+                    جاري تحميل فواتير الشراء...
+                  </td>
+                </tr>
+              ) : filtered.length > 0 ? (
                 filtered.map((inv) => (
                   <tr key={inv.id} className="hover:bg-accent/20 transition-colors">
                     <td className="py-3.5 px-4 font-black text-foreground">{inv.invoice_number}</td>
@@ -315,7 +210,7 @@ export default function PurchaseInvoicesListPage() {
                     <td className="py-3.5 px-4 font-black text-foreground">
                       {inv.total_amount.toLocaleString("ar-EG")} ج.م
                     </td>
-                    <td className="py-3.5 px-4 font-bold text-emerald-600">
+                    <td className="py-3.5 px-4 font-bold text-primary">
                       {inv.paid_amount.toLocaleString("ar-EG")} ج.م
                     </td>
                     <td className="py-3.5 px-4 font-bold text-rose-600">
@@ -337,7 +232,9 @@ export default function PurchaseInvoicesListPage() {
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-text-muted">
                     <Receipt className="w-10 h-10 text-border mx-auto mb-2" />
-                    <p className="font-bold">لا توجد فواتير مطابقة للبحث المحدد</p>
+                    <p className="font-bold">
+                      {invoices.length === 0 ? "لا توجد فواتير شراء مسجلة" : "لا توجد فواتير مطابقة للبحث المحدد"}
+                    </p>
                   </td>
                 </tr>
               )}
@@ -398,7 +295,7 @@ export default function PurchaseInvoicesListPage() {
                 </div>
                 <div>
                   <span className="text-text-muted block mb-0.5">الخزينة المخصومة</span>
-                  <span className="font-bold text-emerald-600">
+                  <span className="font-bold text-primary">
                     {selectedInvoice.safe?.name ?? "بدون خصم نقدي"}
                   </span>
                 </div>
@@ -487,7 +384,7 @@ export default function PurchaseInvoicesListPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-text-muted">الخصم:</span>
-                    <span className="font-bold text-emerald-600">
+                    <span className="font-bold text-primary">
                       -{selectedInvoice.discount_amount.toFixed(2)} ج.م
                     </span>
                   </div>
@@ -499,7 +396,7 @@ export default function PurchaseInvoicesListPage() {
                     <span>صافي الفاتورة:</span>
                     <span className="text-primary">{selectedInvoice.total_amount.toFixed(2)} ج.م</span>
                   </div>
-                  <div className="flex justify-between font-bold text-emerald-600">
+                  <div className="flex justify-between font-bold text-primary">
                     <span>المبلغ المسدد:</span>
                     <span>{selectedInvoice.paid_amount.toFixed(2)} ج.م</span>
                   </div>

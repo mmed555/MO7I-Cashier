@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   Receipt,
@@ -61,116 +63,74 @@ interface SalesInvoiceRecord {
   }[];
 }
 
-const INITIAL_INVOICES: SalesInvoiceRecord[] = [
-  {
-    id: "INV-20260918-0842",
-    time: "16:42:15",
-    date: "2026-09-18",
-    cashier: "محمد أحمد",
-    customer: "عميل نقدي يومي",
-    branch: "الفرع الرئيسي - النرجس",
-    warehouse: "المخزن الرئيسي",
-    type: "pos_quick",
-    typeName: "كاشير سريع",
-    subtotal: 345.50,
-    discount: 0,
-    tax: 0,
-    deliveryFee: 0,
-    total: 345.50,
-    paid: 400.00,
-    remaining: 0,
-    paymentMethod: "نقدي",
-    status: "completed",
-    itemsCount: 4,
-    items: [
-      { name: "أرز الضحى 1 كجم فاخر", unit: "كيس", qty: 2, price: 34.50, total: 69.00 },
-      { name: "سكر الأسرة 1 كجم", unit: "كيس", qty: 3, price: 27.00, total: 81.00 },
-      { name: "زيت عافية ذرة 800 مل", unit: "زجاجة", qty: 1, price: 78.00, total: 78.00 },
-      { name: "جبنة دومتي فيتا 500 جم", unit: "علبة", qty: 3, price: 38.00, total: 114.00 },
-    ],
-  },
-  {
-    id: "INV-20260918-0841",
-    time: "16:38:00",
-    date: "2026-09-18",
-    cashier: "محمد أحمد",
-    customer: "محمود حسن (عميل مسجل)",
-    customerPhone: "01099887766",
-    branch: "الفرع الرئيسي - النرجس",
-    warehouse: "المخزن الرئيسي",
-    type: "pos_quick",
-    typeName: "كاشير سريع",
-    subtotal: 120.00,
-    discount: 0,
-    tax: 0,
-    deliveryFee: 0,
-    total: 120.00,
-    paid: 120.00,
-    remaining: 0,
-    paymentMethod: "فيزا",
-    status: "completed",
-    itemsCount: 2,
-    items: [
-      { name: "سمنة روابي 700 جم", unit: "علبة", qty: 1, price: 65.00, total: 65.00 },
-      { name: "مكرونة الملكة 400 جم", unit: "كيس", qty: 4, price: 12.50, total: 55.00 },
-    ],
-  },
-  {
-    id: "INV-20260918-0840",
-    time: "16:25:30",
-    date: "2026-09-18",
-    cashier: "سارة محمود",
-    customer: "شركة الأمل للتوريدات",
-    customerPhone: "01233445566",
-    branch: "الفرع الرئيسي - النرجس",
-    warehouse: "المخزن الرئيسي",
-    type: "standard",
-    typeName: "فاتورة جملة",
-    subtotal: 1250.00,
-    discount: 50.00,
-    tax: 0,
-    deliveryFee: 30.00,
-    total: 1230.00,
-    paid: 500.00,
-    remaining: 730.00,
-    paymentMethod: "آجل",
-    status: "completed",
-    itemsCount: 12,
-    items: [
-      { name: "أرز الضحى (كرتونة 120 قطعة)", unit: "كرتونة", qty: 1, price: 3950.00, total: 3950.00 },
-    ],
-  },
-  {
-    id: "INV-20260918-0839",
-    time: "16:10:12",
-    date: "2026-09-18",
-    cashier: "سارة محمود",
-    customer: "طارق سليم",
-    customerPhone: "01122334455",
-    branch: "الفرع الرئيسي - النرجس",
-    warehouse: "المخزن الرئيسي",
-    type: "delivery",
-    typeName: "توصيل منازل",
-    subtotal: 215.00,
-    discount: 15.00,
-    tax: 0,
-    deliveryFee: 20.00,
-    total: 220.00,
-    paid: 220.00,
-    remaining: 0,
-    paymentMethod: "فودافون كاش",
-    status: "completed",
-    itemsCount: 3,
-    items: [
-      { name: "حليب جهينة 1 لتر", unit: "علبة", qty: 3, price: 42.00, total: 126.00 },
-      { name: "صلصة هاينز 360 جم", unit: "برطمان", qty: 2, price: 24.00, total: 48.00 },
-      { name: "خدمة توصيل سريع", unit: "خدمة", qty: 1, price: 20.00, total: 20.00 },
-    ],
-  },
-];
+const PAYMENT_METHOD_LABELS: Record<string, SalesInvoiceRecord["paymentMethod"]> = {
+  cash: "نقدي",
+  card: "فيزا",
+  credit: "آجل",
+  mixed: "مختلط",
+  vodafone_cash: "فودافون كاش",
+  instapay: "إنستا باي",
+  wallet: "فودافون كاش",
+};
+
+const INVOICE_TYPE_LABELS: Record<string, { type: SalesInvoiceRecord["type"]; typeName: string }> = {
+  pos_quick: { type: "pos_quick", typeName: "كاشير سريع" },
+  standard: { type: "standard", typeName: "فاتورة جملة" },
+  delivery: { type: "delivery", typeName: "توصيل منازل" },
+  takeaway: { type: "takeaway", typeName: "تيك أواي" },
+};
+
+function mapSalesInvoice(row: Record<string, unknown>): SalesInvoiceRecord {
+  const created = String(row.created_at ?? "");
+  const date = created.slice(0, 10);
+  const time = created.includes("T") ? created.slice(11, 19) : "";
+  const rawPayment = String(row.payment_method ?? "cash");
+  const invoiceType = String(row.invoice_type ?? "pos_quick");
+  const typeInfo = INVOICE_TYPE_LABELS[invoiceType] ?? {
+    type: "pos_quick" as const,
+    typeName: invoiceType,
+  };
+  const itemsRaw = Array.isArray(row.items) ? row.items : [];
+  const items = itemsRaw.map((item) => {
+    const it = item as Record<string, unknown>;
+    return {
+      name: String(it.product_name ?? ""),
+      unit: String(it.unit_name ?? "قطعة"),
+      qty: Number(it.quantity ?? 0),
+      price: Number(it.unit_price ?? 0),
+      total: Number(it.total_price ?? 0),
+    };
+  });
+
+  return {
+    id: String(row.invoice_no ?? row.id ?? ""),
+    time,
+    date,
+    cashier: String(row.cashier_name ?? "—"),
+    customer: String(row.client_name ?? "عميل نقدي"),
+    customerPhone: row.client_phone ? String(row.client_phone) : undefined,
+    branch: String(row.branch_name ?? "—"),
+    warehouse: String(row.warehouse_name ?? "—"),
+    type: typeInfo.type,
+    typeName: typeInfo.typeName,
+    subtotal: Number(row.subtotal ?? 0),
+    discount: Number(row.discount_amount ?? 0),
+    tax: Number(row.tax_amount ?? 0),
+    deliveryFee: Number(row.delivery_fee ?? 0),
+    total: Number(row.total_net ?? 0),
+    paid: Number(row.paid_amount ?? 0),
+    remaining: Number(row.remaining_amount ?? 0),
+    paymentMethod: PAYMENT_METHOD_LABELS[rawPayment] ?? "نقدي",
+    status: (row.status as SalesInvoiceRecord["status"]) ?? "completed",
+    itemsCount: items.length,
+    items,
+  };
+}
 
 export default function SalesDirectoryPage() {
-  const [invoices, setInvoices] = useState<SalesInvoiceRecord[]>(INITIAL_INVOICES);
+  const { symbol: currencySymbol } = useStoreCurrency();
+  const [invoices, setInvoices] = useState<SalesInvoiceRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -184,6 +144,41 @@ export default function SalesDirectoryPage() {
   const [voidModalOpen, setVoidModalOpen] = useState(false);
   const [voidReason, setVoidReason] = useState("");
   const [managerPin, setManagerPin] = useState("");
+
+  const fetchInvoices = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/sales/invoices?search=${encodeURIComponent(search)}`;
+      if (statusFilter !== "all") url += `&status=${encodeURIComponent(statusFilter)}`;
+      const paymentApiMap: Record<string, string> = {
+        نقدي: "cash",
+        فيزا: "card",
+        آجل: "credit",
+        "فودافون كاش": "vodafone_cash",
+      };
+      if (paymentFilter !== "all" && paymentApiMap[paymentFilter]) {
+        url += `&payment_method=${paymentApiMap[paymentFilter]}`;
+      }
+
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success") {
+        const rows = (data.data?.data ?? data.data ?? []) as Record<string, unknown>[];
+        setInvoices(rows.map(mapSalesInvoice));
+      } else {
+        setInvoices([]);
+      }
+    } catch (err) {
+      console.error("Error fetching sales invoices:", err);
+      setInvoices([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, statusFilter, paymentFilter]);
+
+  useEffect(() => {
+    fetchInvoices();
+  }, [fetchInvoices]);
 
   const filteredInvoices = invoices.filter((inv) => {
     const matchesSearch =
@@ -231,7 +226,7 @@ export default function SalesDirectoryPage() {
             <h2 className="text-xl font-black text-foreground">
               سجل فواتير المبيعات ونقاط البيع (Sales Invoices)
             </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
               Module 02 - المبيعات ✅
             </span>
           </div>
@@ -243,7 +238,7 @@ export default function SalesDirectoryPage() {
         <div className="flex items-center gap-2.5 flex-wrap">
           <Link
             href="/admin/pos"
-            className="flex items-center gap-2 bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-emerald-600/20 hover:bg-emerald-700 transition-all hover:scale-105"
+            className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all hover:scale-105"
           >
             <ShoppingCart className="w-4 h-4" />
             <span>شاشة الكاشير السريع (F1-F12)</span>
@@ -332,12 +327,12 @@ export default function SalesDirectoryPage() {
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs">
           <div className="flex items-center justify-between text-text-muted text-xs mb-1 font-bold">
             <span>النقدية في الدرج (Cash)</span>
-            <DollarSign className="w-4 h-4 text-emerald-600" />
+            <DollarSign className="w-4 h-4 text-primary" />
           </div>
-          <div className="text-xl font-black text-emerald-700">
+          <div className="text-xl font-black text-[#0A3A2C]">
             {totalCashInDrawer.toFixed(2)} ج.م
           </div>
-          <div className="text-[10px] text-emerald-600 font-bold mt-1">
+          <div className="text-[10px] text-primary font-bold mt-1">
             جاهزة للتسوية عند إغلاق الوردية
           </div>
         </div>
@@ -430,7 +425,7 @@ export default function SalesDirectoryPage() {
               onClick={() => alert("تم تصدير فواتير المبيعات بصيغة Excel!")}
               className="flex items-center gap-1 px-3 py-1.5 bg-white border border-border rounded-xl text-xs font-bold text-text-muted hover:text-foreground"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              <FileSpreadsheet className="w-3.5 h-3.5 text-primary" />
               <span>تصدير Excel</span>
             </button>
           </div>
@@ -452,7 +447,21 @@ export default function SalesDirectoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border font-medium">
-              {filteredInvoices.map((inv) => (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-text-muted font-bold">
+                    جاري تحميل فواتير المبيعات...
+                  </td>
+                </tr>
+              ) : filteredInvoices.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-text-muted">
+                    <Receipt className="w-10 h-10 text-border mx-auto mb-2" />
+                    <p className="font-bold">لا توجد فواتير مبيعات مسجلة</p>
+                  </td>
+                </tr>
+              ) : (
+              filteredInvoices.map((inv) => (
                 <tr key={inv.id} className="hover:bg-gray-50/80 transition-colors">
                   <td className="py-3 px-4 font-mono font-bold text-primary">
                     <button
@@ -506,7 +515,7 @@ export default function SalesDirectoryPage() {
 
                   <td className="py-3 px-4">
                     {inv.status === "completed" && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
                         مكتملة
                       </span>
                     )}
@@ -538,7 +547,7 @@ export default function SalesDirectoryPage() {
                       <button
                         title="إعادة طباعة الإيصال الحراري"
                         onClick={() => alert(`جاري إعادة طباعة الفاتورة ${inv.id} (نسخة مكررة)...`)}
-                        className="p-1.5 text-text-muted hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                        className="p-1.5 text-text-muted hover:text-primary hover:bg-[#ECFDF5] rounded-lg transition-colors"
                       >
                         <Printer className="w-4 h-4" />
                       </button>
@@ -564,7 +573,7 @@ export default function SalesDirectoryPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>
@@ -632,7 +641,7 @@ export default function SalesDirectoryPage() {
               </div>
               <div className="flex justify-between text-text-muted">
                 <span>الخصم المباشر:</span>
-                <span className="font-mono text-emerald-600">-{selectedInvoice.discount.toFixed(2)} ج.م</span>
+                <span className="font-mono text-primary">-{selectedInvoice.discount.toFixed(2)} ج.م</span>
               </div>
               <div className="flex justify-between text-sm font-black text-foreground pt-2 border-t border-border">
                 <span>صافي الفاتورة النهائي:</span>

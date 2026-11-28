@@ -18,6 +18,8 @@ import {
   type ThemeRecord, 
   type UpsertThemeDto 
 } from "@/lib/super-admin-api";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function ThemesPage() {
   const [themes, setThemes] = useState<ThemeRecord[]>([]);
@@ -42,7 +44,7 @@ export default function ThemesPage() {
     name: "",
     slug: "",
     is_default: false,
-    primaryColor: "#008e5c",
+    primaryColor: "#0F4C3A",
     secondaryColor: "#ff8c00",
     surfaceColor: "#ffffff",
     textColor: "#111827",
@@ -80,7 +82,7 @@ export default function ThemesPage() {
       name: "",
       slug: "",
       is_default: false,
-      primaryColor: "#008e5c",
+      primaryColor: "#0F4C3A",
       secondaryColor: "#ff8c00",
       surfaceColor: "#ffffff",
       textColor: "#111827",
@@ -95,7 +97,7 @@ export default function ThemesPage() {
       name: theme.name,
       slug: theme.slug || "",
       is_default: theme.is_default || false,
-      primaryColor: String(theme.properties?.primaryColor || "#008e5c"),
+      primaryColor: String(theme.properties?.primaryColor || "#0F4C3A"),
       secondaryColor: String(theme.properties?.secondaryColor || "#ff8c00"),
       surfaceColor: String(theme.properties?.surfaceColor || "#ffffff"),
       textColor: String(theme.properties?.textColor || "#111827"),
@@ -214,7 +216,7 @@ export default function ThemesPage() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {themes.map((theme) => {
           const isActive = theme.id === activeThemeId || theme.is_default;
-          const pCol = String(theme.properties?.primaryColor || "#008e5c");
+          const pCol = String(theme.properties?.primaryColor || "#0F4C3A");
           const sCol = String(theme.properties?.secondaryColor || "#ff8c00");
 
           return (
@@ -316,9 +318,25 @@ export default function ThemesPage() {
           );
         })}
 
+        {loading && themes.length === 0 && (
+          <div className="col-span-3 grid grid-cols-1 md:grid-cols-3 gap-4">
+            {[1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-48 w-full rounded-2xl" />
+            ))}
+          </div>
+        )}
         {themes.length === 0 && !loading && (
-          <div className="col-span-3 text-center p-12 border-2 border-dashed border-gray-200 rounded-2xl text-gray-400">
-            لا توجد ثيمات مسجلة حالياً. قم بإنشاء ثيمك الأول لتخصيص الهوية.
+          <div className="col-span-3 border-2 border-dashed border-gray-200 rounded-2xl">
+            <EmptyState
+              icon={Palette}
+              title="لا توجد ثيمات بعد"
+              description="أنشئ ثيمك الأول لتعريف الألوان والهوية، ثم فعّله ليُطبَّق على المنصة والمشتركين الجدد."
+              actionLabel="إنشاء ثيم جديد"
+              onAction={() => {
+                setEditingTheme(null);
+                setShowModal(true);
+              }}
+            />
           </div>
         )}
       </div>

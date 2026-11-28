@@ -290,44 +290,51 @@ class KitchenDisplaySystemTest extends TestCase
 
     public function test_kds_statistics_calculation_including_delayed_and_prep_averages(): void
     {
-        // 1. Normal active order
-        KitchenOrder::create([
-            'tenant_id' => $this->tenant->id,
-            'order_number' => 'KDS-STAT-1',
-            'status' => 'preparing',
-            'station' => 'kitchen',
-            'target_prep_minutes' => 20,
-            'created_at' => Carbon::now()->subMinutes(5),
-        ]);
+        // Freeze midday so subMinutes() never crosses the whereDate('created_at', today) boundary.
+        Carbon::setTestNow(Carbon::parse('2026-06-15 12:00:00', config('app.timezone')));
 
-        // 2. Delayed order (exceeded target minutes)
-        KitchenOrder::create([
-            'tenant_id' => $this->tenant->id,
-            'order_number' => 'KDS-STAT-DELAY',
-            'status' => 'preparing',
-            'station' => 'kitchen',
-            'target_prep_minutes' => 10,
-            'created_at' => Carbon::now()->subMinutes(25),
-        ]);
+        try {
+            // 1. Normal active order
+            KitchenOrder::create([
+                'tenant_id' => $this->tenant->id,
+                'order_number' => 'KDS-STAT-1',
+                'status' => 'preparing',
+                'station' => 'kitchen',
+                'target_prep_minutes' => 20,
+                'created_at' => Carbon::now()->subMinutes(5),
+            ]);
 
-        // 3. Completed order today
-        KitchenOrder::create([
-            'tenant_id' => $this->tenant->id,
-            'order_number' => 'KDS-STAT-DONE',
-            'status' => 'served',
-            'station' => 'kitchen',
-            'created_at' => Carbon::now()->subMinutes(15),
-            'ready_at' => Carbon::now()->subMinutes(5),
-            'served_at' => Carbon::now(),
-        ]);
+            // 2. Delayed order (exceeded target minutes)
+            KitchenOrder::create([
+                'tenant_id' => $this->tenant->id,
+                'order_number' => 'KDS-STAT-DELAY',
+                'status' => 'preparing',
+                'station' => 'kitchen',
+                'target_prep_minutes' => 10,
+                'created_at' => Carbon::now()->subMinutes(25),
+            ]);
 
-        $response = $this->getJson('/api/kds/stats');
-        $response->assertStatus(200)
-            ->assertJsonPath('data.active_orders_count', 2)
-            ->assertJsonPath('data.delayed_count', 1)
-            ->assertJsonPath('data.completed_today_count', 1);
+            // 3. Completed order today
+            KitchenOrder::create([
+                'tenant_id' => $this->tenant->id,
+                'order_number' => 'KDS-STAT-DONE',
+                'status' => 'served',
+                'station' => 'kitchen',
+                'created_at' => Carbon::now()->subMinutes(15),
+                'ready_at' => Carbon::now()->subMinutes(5),
+                'served_at' => Carbon::now(),
+            ]);
 
-        $this->assertGreaterThan(0, $response->json('data.avg_prep_minutes'));
+            $response = $this->getJson('/api/kds/stats');
+            $response->assertStatus(200)
+                ->assertJsonPath('data.active_orders_count', 2)
+                ->assertJsonPath('data.delayed_count', 1)
+                ->assertJsonPath('data.completed_today_count', 1);
+
+            $this->assertGreaterThan(0, $response->json('data.avg_prep_minutes'));
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_multi_tenancy_isolation_for_kds_orders(): void

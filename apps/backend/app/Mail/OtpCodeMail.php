@@ -26,7 +26,7 @@ class OtpCodeMail extends Mailable
         $safePurpose = e($this->purpose);
 
         return $this
-            ->subject('MO7I Cashier - Verification Code')
+            ->subject('MUQTARIN-Cashier - Verification Code')
             ->html(
                 "<p>Hello {$safeName},</p>"
                 . "<p>Your verification code for <strong>{$safePurpose}</strong> is: <strong>{$safeCode}</strong></p>"

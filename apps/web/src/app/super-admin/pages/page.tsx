@@ -31,10 +31,12 @@ import {
   Lock,
   ShieldAlert,
   Wrench,
-  Globe
+  Globe,
+  Layers,
 } from "lucide-react";
 import Dropdown from "../../../components/Dropdown";
 import Alert from "../../../components/Alert";
+import { EmptyState } from "@/components/ui/empty-state";
 
 // Map string icon names to Lucide icon components
 const iconComponentMap: any = {
@@ -482,7 +484,7 @@ export default function PagesManagementPage() {
       {/* Main Pages List */}
       <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden min-h-[500px]">
         <div className="p-5 border-b border-border bg-gray-50/50 flex justify-between items-center">
-          <h3 className="font-extrabold text-base text-foreground">شجرة شاشات وصفحات منصة CASHER</h3>
+          <h3 className="font-extrabold text-base text-foreground">شجرة شاشات وصفحات منصة MUQTARIN-Cashier</h3>
           <span className="text-xs text-text-muted">يتم بناء السايد بار للكاشير والمدير آلياً وفقاً لهيكلة هذه الشجرة.</span>
         </div>
 
@@ -491,9 +493,13 @@ export default function PagesManagementPage() {
           {pages.map((p: any) => renderTreeNode(p))}
           
           {pages.length === 0 && !loading && (
-            <div className="p-16 text-center text-gray-500 font-bold">
-              لا توجد صفحات مسجلة حالياً في قاعدة البيانات.
-            </div>
+            <EmptyState
+              icon={Layers}
+              title="شجرة الصفحات فارغة"
+              description="أضف أول صفحة أو قسم في الشجرة ليبني النظام القائمة الجانبية للتاجر والكاشير تلقائياً."
+              actionLabel="إضافة صفحة جديدة"
+              onAction={() => handleOpenAddForm()}
+            />
           )}
 
           {loading && (

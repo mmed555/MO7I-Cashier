@@ -157,14 +157,14 @@ export default function ShiftClosingPage() {
   const mainSafes = safes.filter((s) => s.type === "main_safe" || s.type === "bank_account");
 
   const DENOM_LIST = [
-    { label: "200 جنيه", val: "200", color: "from-emerald-500/10 to-teal-500/10 border-emerald-200" },
-    { label: "100 جنيه", val: "100", color: "from-blue-500/10 to-cyan-500/10 border-blue-200" },
+    { label: "200 جنيه", val: "200", color: "from-[#166534]/10 to-[#22C55E]/10 border-[#BBF7D0]" },
+    { label: "100 جنيه", val: "100", color: "from-blue-500/10 to-[#22C55E]/10 border-blue-200" },
     { label: "50 جنيه", val: "50", color: "from-purple-500/10 to-indigo-500/10 border-purple-200" },
     { label: "20 جنيه", val: "20", color: "from-amber-500/10 to-orange-500/10 border-amber-200" },
     { label: "10 جنيه", val: "10", color: "from-rose-500/10 to-pink-500/10 border-rose-200" },
     { label: "5 جنيه", val: "5", color: "from-slate-500/10 to-gray-500/10 border-slate-200" },
-    { label: "1 جنيه", val: "1", color: "from-emerald-500/10 to-green-500/10 border-emerald-200" },
-    { label: "0.50 قرش", val: "0.50", color: "from-teal-500/10 to-cyan-500/10 border-teal-200" },
+    { label: "1 جنيه", val: "1", color: "from-[#166534]/10 to-green-500/10 border-[#BBF7D0]" },
+    { label: "0.50 قرش", val: "0.50", color: "from-[#22C55E]/10 to-[#22C55E]/10 border-[#BBF7D0]" },
   ];
 
   return (
@@ -174,7 +174,7 @@ export default function ShiftClosingPage() {
         <div
           className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-xl border flex items-center gap-3 text-xs font-bold transition-all duration-300 animate-in fade-in-0 slide-in-from-top-4 ${
             toast.type === "success"
-              ? "bg-emerald-600 text-white border-emerald-500 shadow-emerald-600/25"
+              ? "bg-primary text-white border-[#22C55E] shadow-[#0F4C3A]/25"
               : "bg-rose-600 text-white border-rose-500 shadow-rose-600/25"
           }`}
         >
@@ -199,7 +199,7 @@ export default function ShiftClosingPage() {
           </Link>
           <div>
             <div className="flex items-center gap-2">
-              <div className="size-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold border border-emerald-200/60 shadow-2xs">
+              <div className="size-9 rounded-xl bg-[#ECFDF5] text-[#0A3A2C] flex items-center justify-center font-bold border border-[#BBF7D0]/60 shadow-2xs">
                 <Clock className="size-5" />
               </div>
               <h1 className="text-lg font-black text-slate-900">
@@ -227,7 +227,7 @@ export default function ShiftClosingPage() {
             className="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
             title="تحديث البيانات"
           >
-            <RefreshCw className={`size-4 ${isLoading ? "animate-spin text-emerald-600" : ""}`} />
+            <RefreshCw className={`size-4 ${isLoading ? "animate-spin text-primary" : ""}`} />
             <span className="hidden sm:inline">تحديث</span>
           </button>
         </div>
@@ -238,8 +238,8 @@ export default function ShiftClosingPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5 mb-4">
           <div className="flex items-center gap-3">
             <div className="relative flex size-3">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full size-3 bg-emerald-500" />
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#4ADE80] opacity-75" />
+              <span className="relative inline-flex rounded-full size-3 bg-[#22C55E]" />
             </div>
             <div className="flex items-center gap-2">
               <span className="font-extrabold text-slate-900 text-sm">
@@ -248,14 +248,14 @@ export default function ShiftClosingPage() {
               {isLoading ? (
                 <Skeleton className="h-6 w-24 rounded-lg" />
               ) : (
-                <span className="font-mono font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-lg border border-emerald-200 text-xs">
+                <span className="font-mono font-black text-[#0A3A2C] bg-[#ECFDF5] px-2.5 py-0.5 rounded-lg border border-[#BBF7D0] text-xs">
                   {activeShift ? `#${activeShift.shift_number || activeShift.id}` : "لا توجد وردية نشطة"}
                 </span>
               )}
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-xs px-3 py-1 rounded-full font-bold shadow-2xs">
-            <Sparkles className="size-3.5 text-emerald-600" />
+          <span className="inline-flex items-center gap-1.5 bg-[#ECFDF5] text-[#0F4C3A] border border-[#BBF7D0]/80 text-xs px-3 py-1 rounded-full font-bold shadow-2xs">
+            <Sparkles className="size-3.5 text-primary" />
             جاهزة للتسوية والجرد المالي
           </span>
         </div>
@@ -299,13 +299,13 @@ export default function ShiftClosingPage() {
             )}
           </div>
 
-          <div className="bg-emerald-50/50 p-3 rounded-xl border border-emerald-200/60">
-            <span className="text-emerald-700 block mb-1 font-bold">عهدة الرصيد الافتتاحي:</span>
+          <div className="bg-[#ECFDF5]/50 p-3 rounded-xl border border-[#BBF7D0]/60">
+            <span className="text-[#0A3A2C] block mb-1 font-bold">عهدة الرصيد الافتتاحي:</span>
             {isLoading ? (
               <Skeleton className="h-5 w-20 mt-1" />
             ) : (
-              <div className="flex items-center gap-1.5 font-mono font-black text-emerald-700 text-sm">
-                <Wallet className="size-4 text-emerald-600" />
+              <div className="flex items-center gap-1.5 font-mono font-black text-[#0A3A2C] text-sm">
+                <Wallet className="size-4 text-primary" />
                 <span>{Number(activeShift?.opening_balance || 0).toLocaleString()} ج.م</span>
               </div>
             )}
@@ -315,10 +315,10 @@ export default function ShiftClosingPage() {
 
       {/* 3. Reconciliation Result Banner if completed */}
       {reconcileResult && (
-        <div className="bg-white border-2 border-emerald-500 rounded-2xl p-6 shadow-xl space-y-5 animate-in zoom-in-95 duration-200">
+        <div className="bg-white border-2 border-[#22C55E] rounded-2xl p-6 shadow-xl space-y-5 animate-in zoom-in-95 duration-200">
           <div className="flex flex-wrap items-center justify-between border-b border-slate-100 pb-4 gap-3">
             <div className="flex items-center gap-3">
-              <div className="size-11 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold">
+              <div className="size-11 rounded-2xl bg-[#DCFCE7] text-[#0F4C3A] flex items-center justify-center font-bold">
                 <CheckCircle2 className="size-7" />
               </div>
               <div>
@@ -328,7 +328,7 @@ export default function ShiftClosingPage() {
             </div>
             <span className={`px-4 py-1.5 rounded-full text-xs font-black border ${
               reconcileResult.variance === 0
-                ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                ? "bg-[#ECFDF5] text-[#0F4C3A] border-[#86EFAC]"
                 : reconcileResult.variance > 0
                 ? "bg-blue-50 text-blue-800 border-blue-300"
                 : "bg-rose-50 text-rose-800 border-rose-300"
@@ -354,7 +354,7 @@ export default function ShiftClosingPage() {
 
             <div className={`p-5 rounded-2xl border shadow-2xs ${
               reconcileResult.variance === 0
-                ? "bg-emerald-50/70 border-emerald-200 text-emerald-800"
+                ? "bg-[#ECFDF5]/70 border-[#BBF7D0] text-[#0F4C3A]"
                 : reconcileResult.variance > 0
                 ? "bg-blue-50/70 border-blue-200 text-blue-800"
                 : "bg-rose-50/70 border-rose-200 text-rose-800"
@@ -433,13 +433,13 @@ export default function ShiftClosingPage() {
                             setDenominations((prev) => ({ ...prev, [denom.val]: Math.max(0, v) }));
                           }}
                           placeholder="0 ورقة"
-                          className="w-full bg-white border border-slate-200 rounded-xl py-2 px-2 text-center font-black text-sm text-slate-900 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10 shadow-2xs"
+                          className="w-full bg-white border border-slate-200 rounded-xl py-2 px-2 text-center font-black text-sm text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 shadow-2xs"
                         />
                       </div>
 
                       {/* Subtotal Calculation */}
                       <div className="pt-1 border-t border-slate-200/60">
-                        <span className="text-[11px] text-emerald-700 font-mono font-black block">
+                        <span className="text-[11px] text-[#0A3A2C] font-mono font-black block">
                           = {subtotal.toLocaleString()} ج.م
                         </span>
                       </div>
@@ -451,14 +451,14 @@ export default function ShiftClosingPage() {
               {/* Total Counted Banner */}
               <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white p-5 rounded-2xl flex flex-wrap items-center justify-between gap-4 shadow-md">
                 <div className="flex items-center gap-3">
-                  <div className="size-11 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-400/30 flex items-center justify-center font-bold">
+                  <div className="size-11 rounded-xl bg-[#22C55E]/20 text-[#22C55E] border border-[#4ADE80]/30 flex items-center justify-center font-bold">
                     <DollarSign className="size-6" />
                   </div>
                   <div>
                     <span className="text-xs text-slate-300 font-bold block">
                       إجمالي النقدية الفعلية المعدودة (Total Actual Cash):
                     </span>
-                    <span className="text-2xl sm:text-3xl font-black text-emerald-400 font-mono">
+                    <span className="text-2xl sm:text-3xl font-black text-[#22C55E] font-mono">
                       {totalActualCash.toLocaleString()} <span className="text-sm font-bold text-slate-300">جنيه مصري</span>
                     </span>
                   </div>
@@ -480,7 +480,7 @@ export default function ShiftClosingPage() {
           <div className="lg:col-span-4 space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4 text-xs font-bold">
               <div className="flex items-center gap-2 pb-3 border-b border-slate-100 text-slate-900">
-                <ArrowDownToLine className="size-4 text-emerald-600" />
+                <ArrowDownToLine className="size-4 text-primary" />
                 <h3 className="font-black text-sm">إعدادات ترحيل النقدية والـ Float</h3>
               </div>
 
@@ -494,7 +494,7 @@ export default function ShiftClosingPage() {
                 ) : (
                   <Select value={selectedSafeId} onValueChange={setSelectedSafeId}>
                     <SelectTrigger
-                      icon={<Wallet className="size-3.5 text-emerald-600 shrink-0" />}
+                      icon={<Wallet className="size-3.5 text-primary shrink-0" />}
                       className="w-full bg-slate-50 border-slate-200 text-xs font-bold"
                     >
                       <SelectValue placeholder="اختر الدرج المراد تسويته" />
@@ -556,7 +556,7 @@ export default function ShiftClosingPage() {
                     value={retainedFloat}
                     onChange={(e) => setRetainedFloat(e.target.value)}
                     placeholder="200.00"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs focus:outline-none focus:border-emerald-500 focus:bg-white shadow-2xs"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs focus:outline-none focus:border-primary focus:bg-white shadow-2xs"
                   />
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-mono">
                     ج.م
@@ -593,7 +593,7 @@ export default function ShiftClosingPage() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="أي ملاحظات أو فروقات تخص الوردية..."
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 focus:bg-white font-medium text-xs shadow-2xs"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-primary focus:bg-white font-medium text-xs shadow-2xs"
                 />
               </div>
 
@@ -601,7 +601,7 @@ export default function ShiftClosingPage() {
               <button
                 type="submit"
                 disabled={submitting || totalActualCash <= 0}
-                className="w-full bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 hover:from-emerald-700 hover:to-teal-600 text-white py-3.5 rounded-xl font-black text-xs shadow-md shadow-emerald-600/25 hover:shadow-lg hover:shadow-emerald-600/35 transition-all duration-200 active:scale-98 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:pointer-events-none mt-2"
+                className="w-full bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white py-3.5 rounded-xl font-black text-xs shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:pointer-events-none mt-2"
               >
                 {submitting ? (
                   <RefreshCw className="size-4 animate-spin" />

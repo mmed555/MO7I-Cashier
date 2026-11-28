@@ -324,7 +324,7 @@ export default function NewPurchaseInvoicePage() {
       </div>
 
       {successMessage && (
-        <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 rounded-2xl text-xs font-bold flex items-center gap-2">
+        <div className="p-4 bg-[#22C55E]/10 border border-[#22C55E]/30 text-primary rounded-2xl text-xs font-bold flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4" />
           <span>{successMessage}</span>
         </div>
@@ -647,7 +647,7 @@ export default function NewPurchaseInvoicePage() {
         {/* Safe & Payment Details */}
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm space-y-4">
           <h3 className="font-bold text-xs text-foreground flex items-center gap-2 border-b border-border pb-3">
-            <Wallet className="w-4 h-4 text-emerald-600" />
+            <Wallet className="w-4 h-4 text-primary" />
             <span>تسوية السداد والخزينة</span>
           </h3>
 
@@ -687,7 +687,7 @@ export default function NewPurchaseInvoicePage() {
                 min="0"
                 value={paidAmount}
                 onChange={(e) => setPaidAmount(Number(e.target.value))}
-                className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-bold text-emerald-600 focus:outline-none focus:border-primary"
+                className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-bold text-primary focus:outline-none focus:border-primary"
               />
             </div>
 
@@ -754,7 +754,7 @@ export default function NewPurchaseInvoicePage() {
                   step="0.01"
                   value={discountAmount}
                   onChange={(e) => setDiscountAmount(Number(e.target.value))}
-                  className="w-full bg-accent/40 border border-border rounded-lg px-2 py-1 text-xs font-bold text-emerald-600 text-left focus:outline-none"
+                  className="w-full bg-accent/40 border border-border rounded-lg px-2 py-1 text-xs font-bold text-primary text-left focus:outline-none"
                 />
                 <span className="text-text-muted text-[10px]">ج.م</span>
               </div>
@@ -770,7 +770,7 @@ export default function NewPurchaseInvoicePage() {
               <span className="font-black text-xl text-primary">{netGrandTotal.toFixed(2)} ج.م</span>
             </div>
 
-            <div className="flex justify-between items-center font-bold text-emerald-600 pt-1">
+            <div className="flex justify-between items-center font-bold text-primary pt-1">
               <span>المبلغ المسدد (يخصم من الخزينة):</span>
               <span>{paidAmount.toFixed(2)} ج.م</span>
             </div>

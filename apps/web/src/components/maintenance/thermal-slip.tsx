@@ -29,7 +29,7 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
         {/* Header Bar */}
         <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4 dark:border-neutral-800">
           <div className="flex items-center gap-2">
-            <Printer className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+            <Printer className="h-5 w-5 text-primary dark:text-[#22C55E]" />
             <h3 className="text-base font-bold text-neutral-900 dark:text-white">
               {slipType === "intake" ? "إيصال استلام جهاز صيانة (حراري)" : "فاتورة وإيصال تسليم الصيانة"}
             </h3>
@@ -53,7 +53,7 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
           >
             {/* Store Branding Header */}
             <div className="text-center pb-2 border-b border-dashed border-neutral-300">
-              <h2 className="text-lg font-black tracking-wide">MO7I CASHIER & TECH</h2>
+              <h2 className="text-lg font-black tracking-wide">MUQTARIN-Cashier & Tech</h2>
               <p className="text-xs text-neutral-600">مركز الصيانة والدعم الفني المعتمد</p>
               <p className="text-[11px] text-neutral-500 font-sans mt-0.5">هاتف: 0501112233 | الرقم الضريبي: 300987654300003</p>
               <div className="mt-1.5 inline-block rounded-sm bg-neutral-900 px-2.5 py-0.5 text-[11px] font-bold text-white print:bg-black">
@@ -142,7 +142,7 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
                     <span className="font-bold">{ticket.cost_estimate > 0 ? `${Number(ticket.cost_estimate).toFixed(2)} ر.س` : "تحدد بعد الفحص"}</span>
                   </div>
                   {Number(ticket.paid_amount) > 0 && (
-                    <div className="flex justify-between text-emerald-700 font-bold">
+                    <div className="flex justify-between text-[#0A3A2C] font-bold">
                       <span>الدفعة المقدمة المدفوعة:</span>
                       <span>{Number(ticket.paid_amount).toFixed(2)} ر.س</span>
                     </div>
@@ -162,7 +162,7 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
                     <span>المبلغ الإجمالي النهائي:</span>
                     <span>{Number(ticket.total_price).toFixed(2)} ر.س</span>
                   </div>
-                  <div className="flex justify-between text-emerald-700 font-bold">
+                  <div className="flex justify-between text-[#0A3A2C] font-bold">
                     <span>المدفوع:</span>
                     <span>{Number(ticket.paid_amount).toFixed(2)} ر.س</span>
                   </div>
@@ -221,7 +221,7 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
           </button>
           <button
             onClick={handlePrint}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 active:scale-95 transition-all"
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2 text-sm font-bold text-white shadow-sm hover:bg-[#0A3A2C] active:scale-95 transition-all"
           >
             <Printer className="h-4 w-4" />
             طباعة الإيصال الحراري

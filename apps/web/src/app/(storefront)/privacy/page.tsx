@@ -19,7 +19,7 @@ export default function PrivacyPolicyPage() {
     {
       icon: <Shield size={32} />,
       title: "كيف نستخدم معلوماتك؟",
-      color: "bg-green-50 text-[#008e5c]",
+      color: "bg-green-50 text-[#0F4C3A]",
       items: [
         "معالجة وتوصيل طلباتك بنجاح وفي الوقت المحدد.",
         "تحسين جودة خدماتنا وتخصيص تجربة التسوق لتناسب اهتماماتك.",
@@ -53,7 +53,7 @@ export default function PrivacyPolicyPage() {
             transition={{ type: "spring", stiffness: 200, damping: 20 }}
             className="w-20 h-20 bg-white/10 rounded-full flex items-center justify-center mb-6 backdrop-blur-sm"
           >
-            <Shield size={40} className="text-[#008e5c]" />
+            <Shield size={40} className="text-[#0F4C3A]" />
           </motion.div>
           <motion.h1 
             initial={{ opacity: 0, y: 30 }}
@@ -92,7 +92,7 @@ export default function PrivacyPolicyPage() {
               <ul className="space-y-4">
                 {policy.items.map((item, idx) => (
                   <li key={idx} className="flex items-start gap-3 text-gray-600">
-                    <CheckCircle2 size={20} className="text-[#008e5c] shrink-0 mt-0.5" />
+                    <CheckCircle2 size={20} className="text-[#0F4C3A] shrink-0 mt-0.5" />
                     <span className="leading-relaxed">{item}</span>
                   </li>
                 ))}

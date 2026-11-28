@@ -24,6 +24,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
     protected Employee $cashier1;
     protected Employee $supervisor1;
     protected User $adminUser;
+    protected User $adminUser2;
 
     protected function setUp(): void
     {
@@ -102,11 +103,29 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
             'pin_code' => '5555',
             'is_active' => true,
         ]);
+
+        $this->adminUser2 = User::create([
+            'tenant_id' => $this->tenant2->id,
+            'name' => 'مدير الفجر',
+            'email' => 'manager@alfajr.com',
+            'password' => Hash::make('adminPass123'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+    }
+
+    protected function asStoreAdmin(?User $user = null, ?int $tenantId = null): self
+    {
+        $user = $user ?? $this->adminUser;
+        $tenantId = $tenantId ?? $this->tenant1->id;
+
+        return $this->actingAs($user, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => $tenantId]);
     }
 
     public function test_can_list_action_definitions_with_all_required_fine_grained_actions(): void
     {
-        $response = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $response = $this->asStoreAdmin()
             ->getJson('/api/rbac/actions');
 
         $response->assertStatus(200)
@@ -133,7 +152,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
     public function test_roles_management_and_matrix_permissions(): void
     {
         // 1. Create a custom role for Tenant 1
-        $createRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $createRes = $this->asStoreAdmin()
             ->postJson('/api/rbac/roles', [
                 'name_ar' => 'رئيس الحسابات',
                 'name_en' => 'Chief Accountant',
@@ -145,14 +164,14 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
         $roleId = $createRes->json('data.id');
 
         // 2. Fetch role permissions matrix
-        $matrixRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $matrixRes = $this->asStoreAdmin()
             ->getJson("/api/rbac/roles/{$roleId}/permissions");
 
         $matrixRes->assertStatus(200)
             ->assertJson(['success' => true]);
 
         // 3. Bulk update permissions matrix for this role
-        $updateRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $updateRes = $this->asStoreAdmin()
             ->postJson('/api/rbac/matrix', [
                 'role_id' => $roleId,
                 'permissions' => [
@@ -166,7 +185,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
             ->assertJson(['success' => true]);
 
         // 4. Check single action check endpoint
-        $checkRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $checkRes = $this->asStoreAdmin()
             ->postJson('/api/rbac/check', [
                 'role_id' => $roleId,
                 'action_code' => 'view_cost_price',
@@ -176,7 +195,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
             ->assertJsonPath('data.is_allowed', true);
 
         // 5. Toggle single permission
-        $toggleRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $toggleRes = $this->asStoreAdmin()
             ->postJson('/api/rbac/toggle', [
                 'role_id' => $roleId,
                 'action_code' => 'delete_transaction',
@@ -210,7 +229,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
     public function test_supervisor_pin_authorization_and_override_execution(): void
     {
         // 1. Wrong PIN is rejected
-        $failAuth = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $failAuth = $this->asStoreAdmin()
             ->postJson('/api/rbac/supervisor-overrides/authorize', [
                 'pin_code' => '0000',
                 'cashier_id' => $this->cashier1->id,
@@ -220,7 +239,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
         $failAuth->assertStatus(401);
 
         // 2. Correct Supervisor PIN is approved
-        $authRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $authRes = $this->asStoreAdmin()
             ->postJson('/api/rbac/supervisor-overrides/authorize', [
                 'pin_code' => '9988',
                 'cashier_id' => $this->cashier1->id,
@@ -237,7 +256,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
         $this->assertNotEmpty($overrideToken);
 
         // 3. Now re-try the protected action using the supervisor override token
-        $executeRes = $this->withHeaders([
+        $executeRes = $this->actingAs($this->adminUser, 'sanctum')->withHeaders([
             'X-Tenant-ID' => $this->tenant1->id,
             'X-Employee-ID' => $this->cashier1->id,
             'X-Supervisor-Override-Token' => $overrideToken,
@@ -262,7 +281,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
     {
         // Execute 5 rapid supervisor overrides for the cashier
         for ($i = 1; $i <= 4; $i++) {
-            $res = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            $res = $this->asStoreAdmin()
                 ->postJson('/api/rbac/supervisor-overrides/authorize', [
                     'pin_code' => '9988',
                     'cashier_id' => $this->cashier1->id,
@@ -278,7 +297,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
         }
 
         // 5th override crosses the shift lockout threshold
-        $lockoutRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $lockoutRes = $this->asStoreAdmin()
             ->postJson('/api/rbac/supervisor-overrides/authorize', [
                 'pin_code' => '9988',
                 'cashier_id' => $this->cashier1->id,
@@ -290,7 +309,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
         $this->assertTrue($lockoutRes->json('data.fraud_guard.shift_locked'));
 
         // Next override attempt should be rejected with 423 SHIFT_LOCKED
-        $blockedRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $blockedRes = $this->asStoreAdmin()
             ->postJson('/api/rbac/supervisor-overrides/authorize', [
                 'pin_code' => '9988',
                 'cashier_id' => $this->cashier1->id,
@@ -304,14 +323,14 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
             ]);
 
         // Check active fraud alerts list
-        $alertsRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $alertsRes = $this->asStoreAdmin()
             ->getJson('/api/rbac/fraud-alerts?resolved=false');
 
         $alertsRes->assertStatus(200);
         $this->assertNotEmpty($alertsRes->json('data'));
 
         // Unlock shift
-        $unlockRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $unlockRes = $this->asStoreAdmin()
             ->postJson('/api/rbac/shift-lockout/unlock', [
                 'cashier_id' => $this->cashier1->id,
                 'unlocked_by' => 'مدير النظام الرئيسي',
@@ -321,7 +340,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
             ->assertJson(['success' => true]);
 
         // Cashier can now receive supervisor override again
-        $afterUnlockRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $afterUnlockRes = $this->asStoreAdmin()
             ->postJson('/api/rbac/supervisor-overrides/authorize', [
                 'pin_code' => '9988',
                 'cashier_id' => $this->cashier1->id,
@@ -336,7 +355,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
     public function test_tenant_isolation_on_overrides_and_roles(): void
     {
         // Create override in Tenant 1
-        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+        $this->asStoreAdmin()
             ->postJson('/api/rbac/supervisor-overrides/authorize', [
                 'pin_code' => '9988',
                 'cashier_id' => $this->cashier1->id,
@@ -345,7 +364,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
             ]);
 
         // Tenant 2 queries overrides
-        $tenant2Res = $this->withHeaders(['X-Tenant-ID' => $this->tenant2->id])
+        $tenant2Res = $this->asStoreAdmin($this->adminUser2, $this->tenant2->id)
             ->getJson('/api/rbac/supervisor-overrides');
 
         $tenant2Res->assertStatus(200);

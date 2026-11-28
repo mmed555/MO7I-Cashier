@@ -369,7 +369,7 @@ export default function NewSalesReturnPage() {
             <div className="bg-white p-5 rounded-2xl border border-border shadow-xs space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                  <Receipt className="w-4 h-4 text-emerald-600" />
+                  <Receipt className="w-4 h-4 text-primary" />
                   البحث عن الفاتورة الأصلية
                 </h3>
                 <span className="text-xs text-slate-400">ادخل رقم الفاتورة أو امسح الباركود</span>
@@ -408,15 +408,15 @@ export default function NewSalesReturnPage() {
               )}
 
               {foundInvoice && (
-                <div className="p-4 bg-emerald-50/70 border border-emerald-100 rounded-xl space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-3">
+                <div className="p-4 bg-[#ECFDF5]/70 border border-[#DCFCE7] rounded-xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCFCE7] pb-3">
                     <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                      <CheckCircle2 className="w-5 h-5 text-primary" />
                       <span className="font-bold text-sm text-slate-800">
                         فاتورة رقم: {foundInvoice.invoice_number}
                       </span>
                     </div>
-                    <span className="text-xs bg-white text-emerald-700 px-2.5 py-1 rounded-full border border-emerald-200 font-medium">
+                    <span className="text-xs bg-white text-[#0A3A2C] px-2.5 py-1 rounded-full border border-[#BBF7D0] font-medium">
                       تاريخ: {new Date(foundInvoice.created_at || Date.now()).toLocaleDateString("ar-EG")}
                     </span>
                   </div>
@@ -477,7 +477,7 @@ export default function NewSalesReturnPage() {
                           <p className="font-bold text-slate-800">{p.name}</p>
                           <p className="text-slate-400">{p.barcode || "بدون باركود"}</p>
                         </div>
-                        <span className="font-bold text-emerald-600">
+                        <span className="font-bold text-primary">
                           {(Number(p.sale_price) || Number(p.price) || 0).toFixed(2)} ر.س
                         </span>
                       </button>
@@ -626,7 +626,7 @@ export default function NewSalesReturnPage() {
           {/* Refund Settlement Card */}
           <div className="bg-white p-5 rounded-2xl border border-border shadow-xs space-y-5">
             <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2 border-b border-border pb-3">
-              <Banknote className="w-4 h-4 text-emerald-600" />
+              <Banknote className="w-4 h-4 text-primary" />
               طريقة رد المبلغ وتسوية المرتجع
             </h3>
 
@@ -697,8 +697,8 @@ export default function NewSalesReturnPage() {
                   </span>
                 </div>
                 {isManagerAuthorized ? (
-                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 bg-emerald-100/60 p-2 rounded-lg">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#0A3A2C] bg-[#DCFCE7]/60 p-2 rounded-lg">
+                    <CheckCircle2 className="w-4 h-4 text-primary" />
                     تم اعتماد العملية بنجاح (رمز المدير: مقبول)
                   </div>
                 ) : (
@@ -805,7 +805,7 @@ export default function NewSalesReturnPage() {
                 <span className="text-slate-500">التاريخ والوقت:</span>
                 <span className="font-medium text-slate-700">{successModal.date}</span>
               </div>
-              <div className="flex justify-between text-emerald-700 font-bold border-t border-border pt-2">
+              <div className="flex justify-between text-[#0A3A2C] font-bold border-t border-border pt-2">
                 <span>تحديث المخزن:</span>
                 <span>تم إرجاع الأصناف السليمة للأرصدة</span>
               </div>

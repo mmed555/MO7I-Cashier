@@ -313,7 +313,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
             <div className="flex items-center gap-3">
               <div className="relative size-10 rounded-xl bg-purple-600/30 border border-purple-400/40 flex items-center justify-center shadow-inner">
                 <Sparkles className="size-5 text-amber-300 animate-pulse" />
-                <span className="absolute -top-1 -right-1 size-3 rounded-full bg-emerald-400 ring-2 ring-purple-900" />
+                <span className="absolute -top-1 -right-1 size-3 rounded-full bg-[#4ADE80] ring-2 ring-purple-900" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
@@ -402,7 +402,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
                     className={`size-8 rounded-full flex items-center justify-center shrink-0 ${
                       isNova
                         ? "bg-purple-600 text-white shadow-xs"
-                        : "bg-emerald-600 text-white shadow-xs"
+                        : "bg-primary text-white shadow-xs"
                     }`}
                   >
                     {isNova ? <Bot className="size-4" /> : <User className="size-4" />}
@@ -427,7 +427,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
                             <button
                               onClick={() => handleFeedback(m.id!, 1)}
                               className={`p-1 rounded hover:bg-slate-100 transition-colors ${
-                                m.feedbackRating === 1 ? "text-emerald-600 font-bold" : "text-slate-400"
+                                m.feedbackRating === 1 ? "text-primary font-bold" : "text-slate-400"
                               }`}
                               title="مفيد"
                             >
@@ -524,7 +524,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
               </button>
             </form>
             <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400 px-1">
-              <span>مدعوم بنموذج الاستدلال المتعدد لـ MO7I-Cashier</span>
+              <span>مدعوم بنموذج الاستدلال المتعدد لـ MUQTARIN-Cashier</span>
               <span>اضغط Esc للإغلاق</span>
             </div>
           </div>

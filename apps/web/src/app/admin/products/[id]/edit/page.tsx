@@ -384,16 +384,16 @@ export default function EditProductPage() {
       {/* TAB 2: SMART MULTI-UNITS SYSTEM */}
       {activeTab === "units" && (
         <div className="space-y-6">
-          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3">
-            <div className="p-2 bg-emerald-600 text-white rounded-xl">
+          <div className="bg-[#ECFDF5] border border-[#BBF7D0] rounded-2xl p-4 flex items-start gap-3">
+            <div className="p-2 bg-primary text-white rounded-xl">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-emerald-900">
+              <h4 className="text-xs font-bold text-[#052E1C]">
                 فلسفة نظام الوحدات الذكي (Smart Multi-Unit Engine)
               </h4>
-              <p className="text-[11px] text-emerald-800 mt-1 leading-relaxed">
-                يتم حفظ الرصيد دائماً على أصغر وحدة مرجعية فقط (<code className="font-mono font-bold bg-emerald-100 px-1 py-0.5 rounded">stock_base_quantity</code>). 
+              <p className="text-[11px] text-[#0F4C3A] mt-1 leading-relaxed">
+                يتم حفظ الرصيد دائماً على أصغر وحدة مرجعية فقط (<code className="font-mono font-bold bg-[#DCFCE7] px-1 py-0.5 rounded">stock_base_quantity</code>). 
                 عند بيع كرتونة، يقوم النظام تلقائياً بخصم المعامل الرياضي من رصيد القطع بدون الحاجة لتكرار الصنف!
               </p>
             </div>
@@ -446,7 +446,7 @@ export default function EditProductPage() {
                       </td>
                       <td className="py-3 px-3 text-text-muted">
                         {unit.type === "base" ? (
-                          <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold text-[10px]">صغرى مرجعية</span>
+                          <span className="px-2 py-0.5 bg-[#DCFCE7] text-[#0F4C3A] rounded font-bold text-[10px]">صغرى مرجعية</span>
                         ) : (
                           <span className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded font-bold text-[10px]">كبرى</span>
                         )}
@@ -629,7 +629,7 @@ export default function EditProductPage() {
                           className="w-24 bg-white border border-border rounded-lg p-2 text-xs font-mono text-red-600 font-bold"
                         />
                       </td>
-                      <td className="py-3 px-3 font-bold text-emerald-600">
+                      <td className="py-3 px-3 font-bold text-primary">
                         +{profit.toFixed(2)} ({profitPercent}%)
                       </td>
                     </tr>
@@ -658,7 +658,7 @@ export default function EditProductPage() {
                     </p>
                   </div>
                   {sup.isPreferred && (
-                    <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
+                    <span className="text-[10px] bg-[#DCFCE7] text-[#0F4C3A] px-2 py-0.5 rounded-full font-bold">
                       المورد المفضل ⭐
                     </span>
                   )}

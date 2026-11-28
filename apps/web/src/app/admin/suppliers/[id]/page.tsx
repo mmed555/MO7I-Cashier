@@ -151,7 +151,7 @@ export default function SupplierProfilePage() {
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={`/admin/suppliers/payments?supplier_id=${supplier.id}`}
-            className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
+            className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all"
           >
             <Wallet className="w-4 h-4" />
             <span>صرف دفعة للمورد</span>
@@ -217,11 +217,11 @@ export default function SupplierProfilePage() {
               </div>
             ) : supplier.current_balance < 0 ? (
               <div>
-                <div className="text-3xl font-black text-emerald-600">
+                <div className="text-3xl font-black text-primary">
                   {Math.abs(supplier.current_balance).toLocaleString("ar-EG")}{" "}
                   <span className="text-xs font-normal">ج.م</span>
                 </div>
-                <span className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                <span className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full text-xs font-bold bg-[#22C55E]/10 text-primary border border-[#22C55E]/20">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   ليا عنده (دفعة مقدمة مسجلة)
                 </span>
@@ -255,7 +255,7 @@ export default function SupplierProfilePage() {
             </div>
             <div className="bg-accent/40 p-2.5 rounded-xl border border-border">
               <span className="text-text-muted block text-[11px] mb-1">سندات الصرف</span>
-              <span className="font-black text-base text-emerald-600">{supplier.payments_count}</span>
+              <span className="font-black text-base text-primary">{supplier.payments_count}</span>
             </div>
             <div className="bg-accent/40 p-2.5 rounded-xl border border-border">
               <span className="text-text-muted block text-[11px] mb-1">المرتجعات</span>
@@ -263,7 +263,7 @@ export default function SupplierProfilePage() {
             </div>
           </div>
           <div className="text-[11px] text-text-muted flex items-center gap-1.5 pt-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+            <ShieldCheck className="w-3.5 h-3.5 text-primary" />
             <span>حساب موثق وملتزم بجدول السداد</span>
           </div>
         </div>
@@ -350,7 +350,7 @@ export default function SupplierProfilePage() {
                         </span>
                       )}
                       {entry.type === "supplier_payment" && (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#22C55E]/10 text-primary">
                           سند صرف دفعة
                         </span>
                       )}
@@ -367,7 +367,7 @@ export default function SupplierProfilePage() {
                     <td className="py-3 px-4 font-bold text-rose-600">
                       {entry.credit > 0 ? `${entry.credit.toLocaleString("ar-EG")} ج.م` : "-"}
                     </td>
-                    <td className="py-3 px-4 font-bold text-emerald-600">
+                    <td className="py-3 px-4 font-bold text-primary">
                       {entry.debit > 0 ? `${entry.debit.toLocaleString("ar-EG")} ج.م` : "-"}
                     </td>
                     <td className="py-3 px-4 font-black text-foreground">
@@ -400,12 +400,12 @@ export default function SupplierProfilePage() {
       {/* Tab Content: Payments */}
       {activeTab === "payments" && (
         <div className="bg-white p-6 rounded-2xl border border-border shadow-sm text-xs text-text-muted text-center space-y-2">
-          <Wallet className="w-8 h-8 text-emerald-600 mx-auto mb-1" />
+          <Wallet className="w-8 h-8 text-primary mx-auto mb-1" />
           <p className="font-bold text-foreground">سندات الصرف والمدفوعات</p>
           <p>يمكنك استخراج وطباعة أي سند صرف نقدي من شاشة سندات الصرف المخصصة.</p>
           <Link
             href={`/admin/suppliers/payments?supplier_id=${supplier.id}`}
-            className="inline-flex items-center gap-1 text-emerald-600 font-bold hover:underline mt-2"
+            className="inline-flex items-center gap-1 text-primary font-bold hover:underline mt-2"
           >
             <span>الانتقال لشاشة صرف دفعات الموردين</span>
             <ChevronRight className="w-3.5 h-3.5" />

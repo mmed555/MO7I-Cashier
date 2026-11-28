@@ -245,12 +245,12 @@ export default function EmployeeAdvancesPage() {
     <div className="space-y-6" dir="rtl">
       {/* Feedback Banner */}
       {feedbackMsg && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-sm font-bold flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <CheckCircle2 className="w-5 h-5 text-primary" />
             <span>{feedbackMsg}</span>
           </div>
-          <button onClick={() => setFeedbackMsg("")} className="text-emerald-700 hover:text-emerald-900">
+          <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C] hover:text-[#052E1C]">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -321,9 +321,9 @@ export default function EmployeeAdvancesPage() {
             <h3 className="text-2xl font-black text-slate-800 mt-1">
               {totalDeducted.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
             </h3>
-            <span className="text-[11px] text-emerald-600 font-bold mt-1 inline-block">تمت تسويتها تلقائياً</span>
+            <span className="text-[11px] text-primary font-bold mt-1 inline-block">تمت تسويتها تلقائياً</span>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
             <CheckCircle2 className="w-6 h-6" />
           </div>
         </div>
@@ -472,7 +472,7 @@ export default function EmployeeAdvancesPage() {
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                           adv.status === "deducted"
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                             : adv.status === "disbursed"
                             ? "bg-purple-50 text-purple-700 border border-purple-200"
                             : adv.status === "pending"
@@ -498,7 +498,7 @@ export default function EmployeeAdvancesPage() {
                                 setDisburseTarget(adv);
                                 setDisburseSafeId(String(adv.safe_id));
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700"
+                              className="px-2.5 py-1 rounded-lg bg-primary text-white text-[11px] font-bold hover:bg-[#0A3A2C]"
                             >
                               صرف الآن
                             </button>
@@ -704,7 +704,7 @@ export default function EmployeeAdvancesPage() {
                 type="button"
                 disabled={isDisbursing}
                 onClick={handleConfirmDisburse}
-                className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-[#0A3A2C]"
               >
                 {isDisbursing ? "جاري الصرف..." : "تأكيد الصرف الآن"}
               </button>

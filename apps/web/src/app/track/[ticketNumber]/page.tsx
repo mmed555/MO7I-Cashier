@@ -77,7 +77,7 @@ export default function CustomerTrackingPortalPage({
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500 text-white shadow-lg shadow-amber-500/20">
             <Wrench className="h-7 w-7" />
           </div>
-          <h1 className="text-xl font-black tracking-tight">MO7I TECH & MAINTENANCE</h1>
+          <h1 className="text-xl font-black tracking-tight">MUQTARIN-Cashier Tech</h1>
           <p className="text-xs text-neutral-500">بوابة متابعة وتتبع حالة إصلاح الأجهزة للعملاء</p>
         </div>
 
@@ -93,7 +93,7 @@ export default function CustomerTrackingPortalPage({
             <div
               className={`rounded-xl p-4 text-center ${
                 ticketData.is_ready
-                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800/40 dark:text-emerald-300"
+                  ? "bg-[#ECFDF5] text-[#0F4C3A] border border-[#BBF7D0] dark:bg-[#052E1C]/30 dark:border-[#166534]/40 dark:text-[#86EFAC]"
                   : "bg-blue-50 text-blue-800 border border-blue-200 dark:bg-blue-950/30 dark:border-blue-800/40 dark:text-blue-300"
               }`}
             >
@@ -120,7 +120,7 @@ export default function CustomerTrackingPortalPage({
                       <div
                         className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
                           isDone
-                            ? "bg-emerald-600 text-white"
+                            ? "bg-primary text-white"
                             : "bg-neutral-200 text-neutral-500 dark:bg-neutral-800"
                         }`}
                       >
@@ -155,7 +155,7 @@ export default function CustomerTrackingPortalPage({
               {ticketData.total_price > 0 && (
                 <div className="flex justify-between pt-2 border-t border-neutral-200 dark:border-neutral-700 font-bold">
                   <span>المبلغ المطلوب عند الاستلام:</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-sans">{Number(ticketData.total_price).toFixed(2)} ر.س</span>
+                  <span className="text-primary dark:text-[#22C55E] font-sans">{Number(ticketData.total_price).toFixed(2)} ر.س</span>
                 </div>
               )}
               {ticketData.warranty_duration_days > 0 && (

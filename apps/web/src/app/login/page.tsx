@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import PageGuard from "@/components/PageGuard";
+import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
 import { AlertCircle, ArrowLeft, ArrowRight, ShieldCheck, ShoppingBag } from "lucide-react";
 
 export default function LoginPage() {
@@ -54,10 +55,18 @@ export default function LoginPage() {
         document.cookie = `casher_role=${data.user.user_type}; path=/; max-age=86400`;
       }
 
-      // Redirect by role
+      // Redirect by role; incomplete merchant onboarding goes to wizard first
+      const needsOnboarding =
+        data.user.user_type !== "super_admin" &&
+        data.user.user_type !== "cashier" &&
+        data.tenant &&
+        !data.tenant.onboarding_completed_at;
+
       if (data.user.user_type === "super_admin") {
         window.location.href = "/super-admin";
-      } else if (data.user.user_type === "admin") {
+      } else if (needsOnboarding) {
+        window.location.href = "/onboarding";
+      } else if (data.user.user_type === "admin" || data.user.user_type === "manager") {
         window.location.href = "/admin";
       } else if (data.user.user_type === "cashier") {
         window.location.href = "/admin/pos";
@@ -77,7 +86,7 @@ export default function LoginPage() {
         <div className="mb-6 text-center">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-emerald-700 bg-white px-4 py-2 rounded-full border border-slate-200 shadow-sm transition-all hover:shadow"
+            className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-[#0A3A2C] bg-white px-4 py-2 rounded-full border border-slate-200 shadow-sm transition-all hover:shadow"
           >
             <ArrowRight className="w-4 h-4" />
             <span>العودة للصفحة الرئيسية</span>
@@ -86,11 +95,11 @@ export default function LoginPage() {
 
         <div className="max-w-md w-full mx-auto bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
           <div className="px-8 pt-8 pb-6 text-center">
-            <div className="w-16 h-16 bg-emerald-600 text-white rounded-2xl flex items-center justify-center text-3xl font-bold mx-auto mb-4 shadow-lg shadow-emerald-600/20">
-              🛒
+            <div className="flex justify-center mb-4">
+              <MuqtarinLogo size={56} wordmarkVariant="dark" layout="stacked" />
             </div>
             <h2 className="text-3xl font-bold text-gray-900 mb-2">تسجيل الدخول</h2>
-            <p className="text-sm text-gray-500">مرحباً بك في منظومة MO7I-Cashier</p>
+            <p className="text-sm text-gray-500">مرحباً بك في منظومة MUQTARIN-Cashier / مقترن كاشير</p>
           </div>
 
           <div className="px-8 pb-8">
@@ -113,7 +122,7 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-colors"
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
                   placeholder="manager@casher.app"
                 />
               </div>
@@ -123,7 +132,7 @@ export default function LoginPage() {
                   <label htmlFor="password" className="block text-sm font-bold text-gray-700">
                     كلمة المرور
                   </label>
-                  <Link href="/forgot-password" className="text-sm font-bold text-emerald-600 hover:underline">
+                  <Link href="/forgot-password" className="text-sm font-bold text-primary hover:underline">
                     نسيت كلمة المرور؟
                   </Link>
                 </div>
@@ -134,7 +143,7 @@ export default function LoginPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-colors"
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
                   placeholder="••••••••"
                 />
               </div>
@@ -178,7 +187,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full flex justify-center items-center gap-2 py-3.5 px-4 rounded-xl shadow-md text-base font-bold text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none transition-all duration-200 cursor-pointer"
+                className="w-full flex justify-center items-center gap-2 py-3.5 px-4 rounded-xl shadow-md text-base font-bold text-white bg-primary hover:bg-[#0A3A2C] focus:outline-none transition-all duration-200 cursor-pointer"
               >
                 {loading ? (
                   <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
@@ -195,7 +204,7 @@ export default function LoginPage() {
           <div className="bg-gray-50 px-8 py-5 text-center border-t border-gray-100">
             <p className="text-sm text-gray-600">
               ليس لديك حساب؟{" "}
-              <Link href="/register" className="font-bold text-emerald-600 hover:underline">
+              <Link href="/register" className="font-bold text-primary hover:underline">
                 سجل الآن مجاناً
               </Link>
             </p>

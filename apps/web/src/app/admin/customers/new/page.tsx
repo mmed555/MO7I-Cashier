@@ -123,7 +123,7 @@ export default function NewCustomerPage() {
           >
             <ArrowRight className="w-5 h-5" />
           </Link>
-          <div className="w-11 h-11 bg-emerald-50 border border-emerald-100 rounded-xl flex items-center justify-center text-emerald-600">
+          <div className="w-11 h-11 bg-[#ECFDF5] border border-[#DCFCE7] rounded-xl flex items-center justify-center text-primary">
             <UserPlus className="w-6 h-6" />
           </div>
           <div>
@@ -147,7 +147,7 @@ export default function NewCustomerPage() {
         {/* Section 1: Basic & Personal Info */}
         <div className="bg-white p-6 rounded-2xl border border-border shadow-xs space-y-4">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 border-b border-border pb-3">
-            <User className="w-4 h-4 text-emerald-600" />
+            <User className="w-4 h-4 text-primary" />
             البيانات الشخصية وبيانات الاتصال
           </h3>
 
@@ -161,7 +161,7 @@ export default function NewCustomerPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="الاسم التجاري أو الشخصي..."
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -176,7 +176,7 @@ export default function NewCustomerPage() {
                 value={nationalId}
                 onChange={(e) => setNationalId(e.target.value)}
                 placeholder="29001011234567"
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -189,7 +189,7 @@ export default function NewCustomerPage() {
                 value={phone1}
                 onChange={(e) => setPhone1(e.target.value)}
                 placeholder="01012345678"
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -201,7 +201,7 @@ export default function NewCustomerPage() {
                 value={phone2}
                 onChange={(e) => setPhone2(e.target.value)}
                 placeholder="01234567890"
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -213,7 +213,7 @@ export default function NewCustomerPage() {
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="المنطقة، الشارع، رقم العمارة، الشقة..."
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs focus:outline-hidden focus:border-primary"
               />
             </div>
           </div>
@@ -222,7 +222,7 @@ export default function NewCustomerPage() {
         {/* Section 2: Financials, Credit Limit & Monthly Day */}
         <div className="bg-white p-6 rounded-2xl border border-border shadow-xs space-y-4">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 border-b border-border pb-3">
-            <CreditCard className="w-4 h-4 text-emerald-600" />
+            <CreditCard className="w-4 h-4 text-primary" />
             الحساب المالي والائتمان ومواعيد السداد
           </h3>
 
@@ -236,7 +236,7 @@ export default function NewCustomerPage() {
                 min="0"
                 value={openingBalance}
                 onChange={(e) => setOpeningBalance(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -246,7 +246,7 @@ export default function NewCustomerPage() {
               <select
                 value={balanceType}
                 onChange={(e) => setBalanceType(e.target.value as any)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-primary"
               >
                 <option value="debit">عليه فلوس (مدين - مديونية سابقة)</option>
                 <option value="credit">ليه فلوس (دائن - دفعة مقدمة)</option>
@@ -265,7 +265,7 @@ export default function NewCustomerPage() {
                 value={creditLimit}
                 onChange={(e) => setCreditLimit(e.target.value)}
                 placeholder="3000.00"
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -279,7 +279,7 @@ export default function NewCustomerPage() {
                 value={monthlyPaymentDay}
                 onChange={(e) => setMonthlyPaymentDay(e.target.value)}
                 placeholder="1"
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -294,7 +294,7 @@ export default function NewCustomerPage() {
                 value={discountPercentage}
                 onChange={(e) => setDiscountPercentage(e.target.value)}
                 placeholder="0"
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -306,7 +306,7 @@ export default function NewCustomerPage() {
                 value={promoCode}
                 onChange={(e) => setPromoCode(e.target.value)}
                 placeholder="VIP10"
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs uppercase font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs uppercase font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
           </div>
@@ -315,7 +315,7 @@ export default function NewCustomerPage() {
         {/* Section 3: Family / Corporate Linked Accounts */}
         <div className="bg-white p-6 rounded-2xl border border-border shadow-xs space-y-4">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 border-b border-border pb-3">
-            <Users className="w-4 h-4 text-emerald-600" />
+            <Users className="w-4 h-4 text-primary" />
             الحسابات العائلية والمشتركة (دفتر ديون العائلة)
           </h3>
 
@@ -327,7 +327,7 @@ export default function NewCustomerPage() {
               <select
                 value={parentId}
                 onChange={(e) => setParentId(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-primary"
               >
                 <option value="">حساب مستقل (ليس تابعاً لأحد)</option>
                 {parentOptions.map((p) => (
@@ -346,7 +346,7 @@ export default function NewCustomerPage() {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="صلة القرابة، شروط خاصة، ملاحظات تسليم..."
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs focus:outline-hidden focus:border-primary"
               />
             </div>
           </div>
@@ -363,7 +363,7 @@ export default function NewCustomerPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-8 py-3 rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+            className="bg-primary hover:bg-[#0A3A2C] disabled:opacity-50 text-white px-8 py-3 rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
           >
             {isSubmitting ? (
               <>

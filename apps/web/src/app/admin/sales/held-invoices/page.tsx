@@ -103,7 +103,7 @@ export default function HeldInvoicesPage() {
           </button>
           <Link
             href="/pos"
-            className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 shadow-xs transition-colors"
+            className="bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 shadow-xs transition-colors"
           >
             <Play className="w-4 h-4" />
             الانتقال لشاشة الكاشير (POS)
@@ -124,12 +124,12 @@ export default function HeldInvoicesPage() {
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-xl bg-[#ECFDF5] text-primary flex items-center justify-center shrink-0">
             <DollarSign className="w-6 h-6" />
           </div>
           <div>
             <span className="text-xs font-bold text-slate-400 block">إجمالي قيمة الفواتير المعلقة</span>
-            <span className="text-xl font-black text-emerald-700">{totalHeldAmount.toFixed(2)} ر.س</span>
+            <span className="text-xl font-black text-[#0A3A2C]">{totalHeldAmount.toFixed(2)} ر.س</span>
           </div>
         </div>
 
@@ -255,7 +255,7 @@ export default function HeldInvoicesPage() {
                       </div>
                       <div className="flex justify-between text-slate-500 text-[11px]">
                         <span>إجمالي القيمة:</span>
-                        <span className="font-bold text-emerald-600 text-sm">
+                        <span className="font-bold text-primary text-sm">
                           {Number(inv.total_amount).toFixed(2)} ر.س
                         </span>
                       </div>
@@ -267,7 +267,7 @@ export default function HeldInvoicesPage() {
                     <button
                       type="button"
                       onClick={() => handleRestoreToPos(inv)}
-                      className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
                       استرجاع للـ POS
@@ -347,7 +347,7 @@ export default function HeldInvoicesPage() {
                       <td className="p-2 font-medium text-slate-800">{item.product_name || item.name}</td>
                       <td className="p-2 text-center">{item.quantity || item.qty}</td>
                       <td className="p-2 text-center">{Number(item.price || item.unit_price).toFixed(2)}</td>
-                      <td className="p-2 text-center font-bold text-emerald-600">
+                      <td className="p-2 text-center font-bold text-primary">
                         {Number((item.quantity || item.qty) * (item.price || item.unit_price)).toFixed(2)} ر.س
                       </td>
                     </tr>
@@ -358,7 +358,7 @@ export default function HeldInvoicesPage() {
 
             <div className="flex justify-between items-center bg-slate-50 p-3 rounded-xl border border-border text-xs">
               <span className="font-bold text-slate-600">الإجمالي الكلي:</span>
-              <span className="font-black text-emerald-700 text-base">
+              <span className="font-black text-[#0A3A2C] text-base">
                 {Number(selectedInvoice.total_amount).toFixed(2)} ر.س
               </span>
             </div>
@@ -367,7 +367,7 @@ export default function HeldInvoicesPage() {
               <button
                 type="button"
                 onClick={() => handleRestoreToPos(selectedInvoice)}
-                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2"
+                className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2"
               >
                 <Play className="w-4 h-4 fill-current" />
                 استرجاع للـ POS الآن

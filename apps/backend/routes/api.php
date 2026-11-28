@@ -7,8 +7,25 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
+// Public catalog for storefront / X-Tenant-ID; writes require a store manager.
 Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
-Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
+
+Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
+    Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
+});
+
+Route::middleware('auth:sanctum')->prefix('store')->group(function () {
+    Route::get('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'show']);
+    Route::get('onboarding-status', [\App\Http\Controllers\Api\OnboardingController::class, 'status']);
+    Route::middleware('store_manager')->group(function () {
+        Route::put('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'update']);
+        Route::patch('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'update']);
+        Route::patch('onboarding', [\App\Http\Controllers\Api\OnboardingController::class, 'update']);
+    });
+});
+
+// Public marketing & read-only APIs (no auth)
+Route::get('public/plans', [\App\Http\Controllers\Api\PublicPlansController::class, 'index']);
 
 // Public Theme & PageGuard Read-Only APIs
 Route::get('theme/active', [\App\Http\Controllers\ThemeController::class, 'active']);
@@ -20,6 +37,7 @@ Route::apiResource('page-sections', \App\Http\Controllers\PageSectionController:
 
 // Auth APIs
 Route::post('auth/login', [\App\Http\Controllers\AuthController::class, 'login']);
+Route::post('auth/signup-trial', [\App\Http\Controllers\Api\SignupController::class, 'signupTrial']);
 Route::post('auth/verify-otp', [\App\Http\Controllers\AuthController::class, 'verifyOtp']);
 
 Route::middleware('auth:sanctum')->group(function () {
@@ -127,7 +145,7 @@ Route::prefix('accounting')->group(function () {
 });
 
 // Module 08 - Multi-Warehouse Management & Inventory Control APIs
-Route::prefix('inventory')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group(function () {
     // Warehouses
     Route::get('warehouses', [\App\Http\Controllers\Api\WarehouseController::class, 'index']);
     Route::post('warehouses', [\App\Http\Controllers\Api\WarehouseController::class, 'store']);
@@ -240,7 +258,12 @@ Route::prefix('payroll')->group(function () {
 });
 
 // Ticket 17: Granular Action-Level Permissions & Supervisor Overrides (RBAC)
-Route::prefix('rbac')->group(function () {
+Route::middleware('auth:sanctum')->prefix('rbac')->group(function () {
+    Route::post('check', [\App\Http\Controllers\Api\RbacController::class, 'checkPermission']);
+    Route::post('supervisor-overrides/authorize', [\App\Http\Controllers\Api\RbacController::class, 'authorizeSupervisorOverride']);
+});
+
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('rbac')->group(function () {
     Route::get('actions', [\App\Http\Controllers\Api\RbacController::class, 'actions']);
     Route::get('roles', [\App\Http\Controllers\Api\RbacController::class, 'roles']);
     Route::post('roles', [\App\Http\Controllers\Api\RbacController::class, 'storeRole']);
@@ -249,17 +272,18 @@ Route::prefix('rbac')->group(function () {
     Route::get('roles/{id}/permissions', [\App\Http\Controllers\Api\RbacController::class, 'getRolePermissions']);
     Route::post('matrix', [\App\Http\Controllers\Api\RbacController::class, 'updateMatrix']);
     Route::post('toggle', [\App\Http\Controllers\Api\RbacController::class, 'togglePermission']);
-    Route::post('check', [\App\Http\Controllers\Api\RbacController::class, 'checkPermission']);
-
-    // Supervisor Overrides & Fraud Guard
-    Route::post('supervisor-overrides/authorize', [\App\Http\Controllers\Api\RbacController::class, 'authorizeSupervisorOverride']);
     Route::get('supervisor-overrides', [\App\Http\Controllers\Api\RbacController::class, 'supervisorOverrides']);
     Route::get('fraud-alerts', [\App\Http\Controllers\Api\RbacController::class, 'fraudAlerts']);
     Route::post('fraud-alerts/{id}/resolve', [\App\Http\Controllers\Api\RbacController::class, 'resolveFraudAlert']);
     Route::post('shift-lockout/unlock', [\App\Http\Controllers\Api\RbacController::class, 'unlockShift']);
 });
 
-Route::prefix('permissions')->group(function () {
+Route::middleware('auth:sanctum')->prefix('permissions')->group(function () {
+    Route::post('check', [\App\Http\Controllers\Api\PermissionController::class, 'checkPermission']);
+    Route::post('supervisor-override', [\App\Http\Controllers\Api\PermissionController::class, 'authorizeSupervisorOverride']);
+});
+
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('permissions')->group(function () {
     Route::get('actions', [\App\Http\Controllers\Api\PermissionController::class, 'actions']);
     Route::get('roles', [\App\Http\Controllers\Api\PermissionController::class, 'roles']);
     Route::post('roles', [\App\Http\Controllers\Api\PermissionController::class, 'storeRole']);
@@ -268,8 +292,6 @@ Route::prefix('permissions')->group(function () {
     Route::get('roles/{id}/permissions', [\App\Http\Controllers\Api\PermissionController::class, 'getRolePermissions']);
     Route::post('matrix', [\App\Http\Controllers\Api\PermissionController::class, 'updateMatrix']);
     Route::post('toggle', [\App\Http\Controllers\Api\PermissionController::class, 'togglePermission']);
-    Route::post('check', [\App\Http\Controllers\Api\PermissionController::class, 'checkPermission']);
-    Route::post('supervisor-override', [\App\Http\Controllers\Api\PermissionController::class, 'authorizeSupervisorOverride']);
     Route::get('supervisor-overrides', [\App\Http\Controllers\Api\PermissionController::class, 'supervisorOverrides']);
     Route::get('fraud-alerts', [\App\Http\Controllers\Api\PermissionController::class, 'fraudAlerts']);
 });
@@ -332,7 +354,7 @@ Route::prefix('delivery')->group(function () {
 });
 
 // Module 09 - Suppliers Directory & Purchasing Management APIs
-Route::prefix('suppliers')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('suppliers')->group(function () {
     Route::get('summary/kpis', [\App\Http\Controllers\Api\SupplierController::class, 'summaryKPIs']);
     Route::get('/', [\App\Http\Controllers\Api\SupplierController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\SupplierController::class, 'store']);
@@ -342,7 +364,7 @@ Route::prefix('suppliers')->group(function () {
     Route::get('{id}/statement', [\App\Http\Controllers\Api\SupplierController::class, 'statement']);
 });
 
-Route::prefix('purchases')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('purchases')->group(function () {
     // Invoices
     Route::get('invoices', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'index']);
     Route::post('invoices', [\App\Http\Controllers\Api\PurchaseInvoiceController::class, 'store']);
@@ -454,7 +476,8 @@ Route::prefix('whatsapp')->group(function () {
 });
 
 // Ticket 18: Comprehensive Reports & Analytics Engine
-Route::prefix('reports')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('reports')->group(function () {
+    Route::get('dashboard-summary', [\App\Http\Controllers\Api\ReportEngineController::class, 'dashboardSummary']);
     Route::get('sales', [\App\Http\Controllers\Api\ReportEngineController::class, 'sales']);
     Route::get('purchases', [\App\Http\Controllers\Api\ReportEngineController::class, 'purchases']);
     Route::get('inventory', [\App\Http\Controllers\Api\ReportEngineController::class, 'inventory']);

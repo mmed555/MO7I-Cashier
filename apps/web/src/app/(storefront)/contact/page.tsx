@@ -41,7 +41,7 @@ export default function ContactPage() {
     <PageGuard pageKey="storefront_contact">
     <div className="bg-[#f9fafb] min-h-screen">
       {/* Hero Header */}
-      <div className="bg-[#008e5c] text-white py-20 relative overflow-hidden">
+      <div className="bg-[#0F4C3A] text-white py-20 relative overflow-hidden">
         <div className="absolute top-0 right-0 w-64 h-64 bg-white opacity-5 rounded-full blur-3xl"></div>
         <div className="container mx-auto px-4 relative z-10 text-center">
           <motion.div
@@ -83,12 +83,12 @@ export default function ContactPage() {
             className="w-full lg:w-1/3 space-y-6"
           >
             <motion.div variants={itemVariants} className="bg-white p-8 rounded-3xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow">
-              <div className="w-14 h-14 bg-green-50 text-[#008e5c] rounded-2xl flex items-center justify-center mb-6">
+              <div className="w-14 h-14 bg-green-50 text-[#0F4C3A] rounded-2xl flex items-center justify-center mb-6">
                 <Phone size={28} />
               </div>
               <h3 className="text-xl font-bold text-gray-900 mb-2">الدعم الهاتفي</h3>
               <p className="text-gray-500 mb-4">نستقبل مكالماتكم بكل رحب وسعة.</p>
-              <div className="text-2xl font-bold text-[#008e5c]" dir="ltr">01007708764</div>
+              <div className="text-2xl font-bold text-[#0F4C3A]" dir="ltr">01007708764</div>
             </motion.div>
 
             <motion.div variants={itemVariants} className="bg-white p-8 rounded-3xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow">
@@ -157,7 +157,7 @@ export default function ContactPage() {
                             required
                             value={formData.name}
                             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                            className="w-full px-4 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#008e5c] focus:border-[#008e5c] outline-none transition-colors"
+                            className="w-full px-4 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#0F4C3A] focus:border-[#0F4C3A] outline-none transition-colors"
                             placeholder="أدخل اسمك الكريم"
                           />
                         </div>
@@ -168,7 +168,7 @@ export default function ContactPage() {
                             required
                             value={formData.email}
                             onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                            className="w-full px-4 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#008e5c] focus:border-[#008e5c] outline-none transition-colors"
+                            className="w-full px-4 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#0F4C3A] focus:border-[#0F4C3A] outline-none transition-colors"
                             placeholder="example@domain.com"
                           />
                         </div>
@@ -181,7 +181,7 @@ export default function ContactPage() {
                           required
                           value={formData.subject}
                           onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
-                          className="w-full px-4 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#008e5c] focus:border-[#008e5c] outline-none transition-colors"
+                          className="w-full px-4 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#0F4C3A] focus:border-[#0F4C3A] outline-none transition-colors"
                           placeholder="بخصوص ماذا تود التواصل؟"
                         />
                       </div>
@@ -192,14 +192,14 @@ export default function ContactPage() {
                           required
                           value={formData.message}
                           onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                          className="w-full px-4 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#008e5c] focus:border-[#008e5c] outline-none transition-colors h-40 resize-none"
+                          className="w-full px-4 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#0F4C3A] focus:border-[#0F4C3A] outline-none transition-colors h-40 resize-none"
                           placeholder="اكتب رسالتك هنا بالتفصيل..."
                         ></textarea>
                       </div>
 
                       <button
                         type="submit"
-                        className="w-full md:w-auto bg-[#008e5c] text-white px-10 py-4 rounded-xl font-bold text-lg hover:bg-[#0e8c56] transition-colors flex items-center justify-center gap-2"
+                        className="w-full md:w-auto bg-[#0F4C3A] text-white px-10 py-4 rounded-xl font-bold text-lg hover:bg-[#0D3F31] transition-colors flex items-center justify-center gap-2"
                       >
                         <Send size={20} />
                         إرسال الرسالة

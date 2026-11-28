@@ -16,7 +16,7 @@ export default function WishlistPage() {
       {/* Breadcrumb */}
       <div className="bg-white border-b border-gray-100 py-4 mb-8">
         <div className="container mx-auto px-4 flex items-center gap-2 text-sm text-gray-500">
-          <Link href="/" className="hover:text-[#008e5c]">الرئيسية</Link>
+          <Link href="/" className="hover:text-[#0F4C3A]">الرئيسية</Link>
           <span>/</span>
           <span className="text-gray-800 font-bold">المفضلة</span>
         </div>
@@ -28,7 +28,7 @@ export default function WishlistPage() {
         {wishlistItems.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
             {wishlistItems.map((product) => (
-              <div key={product.id} className="bg-white rounded-2xl p-4 border border-gray-100 hover:border-[#008e5c] hover:shadow-lg transition-all group flex flex-col relative">
+              <div key={product.id} className="bg-white rounded-2xl p-4 border border-gray-100 hover:border-[#0F4C3A] hover:shadow-lg transition-all group flex flex-col relative">
                 
                 {/* Remove from Wishlist Button */}
                 <button className="absolute top-4 left-4 text-red-400 hover:text-red-600 z-10 p-1 bg-red-50 rounded-full">
@@ -43,7 +43,7 @@ export default function WishlistPage() {
                 {/* Details */}
                 <div className="flex-1 flex flex-col">
                   <div className="flex items-center gap-2 mb-2">
-                    <span className="text-xl font-bold text-[#008e5c]">${product.price}</span>
+                    <span className="text-xl font-bold text-[#0F4C3A]">${product.price}</span>
                     {product.oldPrice && (
                       <span className="text-sm text-gray-400 line-through">${product.oldPrice}</span>
                     )}
@@ -53,7 +53,7 @@ export default function WishlistPage() {
                   <h4 className="font-bold text-gray-800 text-sm mb-4 line-clamp-2">{product.name}</h4>
                   
                   {/* Add Button */}
-                  <button className="mt-auto w-full bg-[#008e5c] text-white font-bold py-2 rounded-xl hover:bg-[#0e8c56] transition-colors flex items-center justify-center gap-2">
+                  <button className="mt-auto w-full bg-[#0F4C3A] text-white font-bold py-2 rounded-xl hover:bg-[#0D3F31] transition-colors flex items-center justify-center gap-2">
                     <span>إضافة للسلة</span>
                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>
                   </button>
@@ -66,7 +66,7 @@ export default function WishlistPage() {
             <span className="text-6xl mb-4">💔</span>
             <h3 className="text-2xl font-bold text-gray-800 mb-2">قائمتك المفضلة فارغة!</h3>
             <p className="text-gray-500 mb-6">لم تقم بإضافة أي منتجات إلى المفضلة حتى الآن.</p>
-            <Link href="/" className="bg-[#008e5c] text-white px-8 py-3 rounded-full font-bold hover:bg-[#0e8c56] transition-colors">
+            <Link href="/" className="bg-[#0F4C3A] text-white px-8 py-3 rounded-full font-bold hover:bg-[#0D3F31] transition-colors">
               تصفح المتجر
             </Link>
           </div>

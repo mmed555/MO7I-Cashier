@@ -17,6 +17,7 @@ import {
   Shield,
   Palette,
 } from "lucide-react";
+import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
 import {
   clearAuthSession,
   getStoredToken,
@@ -24,6 +25,10 @@ import {
   setAuthSession,
 } from "@/lib/api";
 import { superAdminApi, type SuperAdminUser } from "@/lib/super-admin-api";
+import {
+  isSuperAdminNavActive,
+  type SuperAdminNavLink,
+} from "@/lib/super-admin-nav";
 
 const PLATFORM_ROLE_LABELS: Record<string, { label: string; className: string }> = {
   owner: {
@@ -40,7 +45,12 @@ const PLATFORM_ROLE_LABELS: Record<string, { label: string; className: string }>
   },
 };
 
-const NAV_LINKS = [
+const NAV_LINKS: Array<{
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  exact?: boolean;
+}> = [
   { href: "/super-admin", label: "الرئيسية والإحصائيات", icon: LayoutDashboard, exact: true },
   { href: "/super-admin/tenants", label: "إدارة المشتركين", icon: Users, exact: false },
   { href: "/super-admin/plans", label: "منشئ الباقات", icon: CreditCard, exact: false },
@@ -49,8 +59,15 @@ const NAV_LINKS = [
   { href: "/super-admin/feedbacks", label: "مقترحات وشكاوى", icon: MessageSquare, exact: false },
   { href: "/super-admin/pages", label: "إدارة صفحات النظام", icon: Layers, exact: false },
   { href: "/super-admin/themes", label: "الثيمات والتصميم", icon: Palette, exact: false },
-  { href: "/super-admin/settings", label: "إعدادات المنصة", icon: Settings, exact: false },
+  {
+    href: "/super-admin/settings",
+    label: "إعدادات المنصة والمظهر",
+    icon: Settings,
+    exact: false,
+  },
 ];
+
+const NAV_MATCH_LINKS: SuperAdminNavLink[] = NAV_LINKS.map(({ href, exact }) => ({ href, exact }));
 
 export default function SuperAdminLayout({
   children,
@@ -176,8 +193,8 @@ export default function SuperAdminLayout({
     <div className="flex h-screen bg-[var(--bg-color,#f9fafb)] overflow-hidden" dir="rtl">
       {/* Sidebar */}
       <aside className="w-72 bg-surface border-l border-border flex flex-col h-full shadow-sm z-10 transition-all">
-        <div className="p-6 border-b border-border flex items-center justify-center bg-primary text-white">
-          <h1 className="text-3xl font-black tracking-wider">CASHER</h1>
+        <div className="p-5 border-b border-border flex items-center justify-center bg-[#0F4C3A] text-white">
+          <MuqtarinLogo size={44} wordmarkVariant="light" layout="stacked" />
         </div>
         <div className="p-5 bg-gray-50 border-b border-border flex items-center gap-3">
           <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center font-bold text-primary shadow-inner shrink-0">
@@ -204,14 +221,12 @@ export default function SuperAdminLayout({
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
           {NAV_LINKS.map((item) => {
             const Icon = item.icon;
-            const isActive = item.exact
-              ? pathname === item.href
-              : pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const isActive = isSuperAdminNavActive(pathname, NAV_MATCH_LINKS, item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] font-bold transition-all duration-300 ${
+                className={`group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] font-bold transition-colors duration-200 ${
                   isActive
                     ? "bg-primary/10 text-primary"
                     : "text-text-muted hover:bg-primary/10 hover:text-primary"
@@ -222,18 +237,6 @@ export default function SuperAdminLayout({
               </Link>
             );
           })}
-          <div className="my-4 border-t border-border" />
-          <Link
-            href="/super-admin/settings"
-            className={`group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] font-bold transition-all duration-300 ${
-              pathname.startsWith("/super-admin/settings")
-                ? "bg-primary/10 text-primary"
-                : "text-text-muted hover:bg-primary/10 hover:text-primary"
-            }`}
-          >
-            <Settings className="w-5 h-5 group-hover:scale-110 transition-transform" />
-            <span>إعدادات النظام والمظهر</span>
-          </Link>
         </nav>
         <div className="p-4 border-t border-border bg-gray-50">
           <button

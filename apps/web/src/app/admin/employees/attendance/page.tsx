@@ -237,12 +237,12 @@ export default function AttendancePage() {
     <div className="space-y-6" dir="rtl">
       {/* Feedback Banner */}
       {feedbackMsg && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-sm font-bold flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <CheckCircle2 className="w-5 h-5 text-primary" />
             <span>{feedbackMsg}</span>
           </div>
-          <button onClick={() => setFeedbackMsg("")} className="text-emerald-700 hover:text-emerald-900">
+          <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C] hover:text-[#052E1C]">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -298,9 +298,9 @@ export default function AttendancePage() {
           <div>
             <p className="text-xs font-bold text-slate-500">الحاضرون اليوم</p>
             <h3 className="text-2xl font-black text-slate-800 mt-1">{presentCount}</h3>
-            <span className="text-[11px] text-emerald-600 font-bold mt-1 inline-block">سجلات حضور مسجلة</span>
+            <span className="text-[11px] text-primary font-bold mt-1 inline-block">سجلات حضور مسجلة</span>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
             <CheckCircle2 className="w-6 h-6" />
           </div>
         </div>
@@ -342,7 +342,7 @@ export default function AttendancePage() {
                 setErrorMsg("");
                 setIsClockInOpen(true);
               }}
-              className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-600 text-white text-xs font-bold py-2 rounded-xl hover:bg-emerald-700 transition-colors"
+              className="flex-1 flex items-center justify-center gap-1.5 bg-primary text-white text-xs font-bold py-2 rounded-xl hover:bg-[#0A3A2C] transition-colors"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>حضور</span>
@@ -468,7 +468,7 @@ export default function AttendancePage() {
                       <div className="text-[11px] font-mono text-slate-400">{log.employee?.code}</div>
                     </td>
                     <td className="py-3.5 px-4 font-mono text-slate-600">{log.date}</td>
-                    <td className="py-3.5 px-4 font-mono font-bold text-emerald-700">
+                    <td className="py-3.5 px-4 font-mono font-bold text-[#0A3A2C]">
                       {log.clock_in ? new Date(log.clock_in).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }) : "—"}
                     </td>
                     <td className="py-3.5 px-4 font-mono font-bold text-rose-700">
@@ -488,7 +488,7 @@ export default function AttendancePage() {
                     </td>
                     <td className="py-3.5 px-4">
                       {log.overtime_minutes > 0 ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
                           +{log.overtime_minutes} دقيقة
                         </span>
                       ) : (
@@ -499,7 +499,7 @@ export default function AttendancePage() {
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                           log.status === "present"
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                             : log.status === "late"
                             ? "bg-amber-50 text-amber-700 border border-amber-200"
                             : "bg-rose-50 text-rose-700 border border-rose-200"
@@ -529,7 +529,7 @@ export default function AttendancePage() {
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-                <LogIn className="w-4 h-4 text-emerald-600" />
+                <LogIn className="w-4 h-4 text-primary" />
                 <span>تسجيل حضور موظف (Clock In)</span>
               </h3>
               <button onClick={() => setIsClockInOpen(false)} className="text-slate-400 hover:text-slate-600">
@@ -607,7 +607,7 @@ export default function AttendancePage() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-[#0A3A2C] transition-colors disabled:opacity-50"
                 >
                   {isSubmitting ? "جاري التسجيل..." : "تأكيد تسجيل الحضور"}
                 </button>

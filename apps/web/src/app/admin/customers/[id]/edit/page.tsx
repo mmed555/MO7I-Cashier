@@ -183,7 +183,7 @@ export default function EditCustomerPage() {
           >
             <ArrowRight className="w-5 h-5" />
           </Link>
-          <div className="w-11 h-11 bg-emerald-50 border border-emerald-100 rounded-xl flex items-center justify-center text-emerald-600">
+          <div className="w-11 h-11 bg-[#ECFDF5] border border-[#DCFCE7] rounded-xl flex items-center justify-center text-primary">
             <UserCheck className="w-6 h-6" />
           </div>
           <div>
@@ -196,7 +196,7 @@ export default function EditCustomerPage() {
           href={`/admin/customers/${id}/statement`}
           className="bg-slate-50 hover:bg-slate-100 text-slate-700 border border-border px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
         >
-          <FileText className="w-4 h-4 text-emerald-600" />
+          <FileText className="w-4 h-4 text-primary" />
           <span>عرض كشف الحساب</span>
         </Link>
       </div>
@@ -213,7 +213,7 @@ export default function EditCustomerPage() {
         {/* Basic Info */}
         <div className="bg-white p-6 rounded-2xl border border-border shadow-xs space-y-4">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 border-b border-border pb-3">
-            <User className="w-4 h-4 text-emerald-600" />
+            <User className="w-4 h-4 text-primary" />
             البيانات الأساسية
           </h3>
 
@@ -225,7 +225,7 @@ export default function EditCustomerPage() {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -236,7 +236,7 @@ export default function EditCustomerPage() {
                 maxLength={14}
                 value={nationalId}
                 onChange={(e) => setNationalId(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -247,7 +247,7 @@ export default function EditCustomerPage() {
                 required
                 value={phone1}
                 onChange={(e) => setPhone1(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -257,7 +257,7 @@ export default function EditCustomerPage() {
                 type="text"
                 value={phone2}
                 onChange={(e) => setPhone2(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -267,7 +267,7 @@ export default function EditCustomerPage() {
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs focus:outline-hidden focus:border-primary"
               />
             </div>
           </div>
@@ -276,7 +276,7 @@ export default function EditCustomerPage() {
         {/* Financials & Status */}
         <div className="bg-white p-6 rounded-2xl border border-border shadow-xs space-y-4">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 border-b border-border pb-3">
-            <CreditCard className="w-4 h-4 text-emerald-600" />
+            <CreditCard className="w-4 h-4 text-primary" />
             الائتمان وحالة الحساب ومواعيد السداد
           </h3>
 
@@ -289,7 +289,7 @@ export default function EditCustomerPage() {
                 min="0"
                 value={creditLimit}
                 onChange={(e) => setCreditLimit(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -298,7 +298,7 @@ export default function EditCustomerPage() {
               <select
                 value={creditStatus}
                 onChange={(e) => setCreditStatus(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-primary"
               >
                 <option value="active">نشط / منتظم 🟢</option>
                 <option value="overdue">متأخر عن السداد 🟡</option>
@@ -314,7 +314,7 @@ export default function EditCustomerPage() {
                 max="31"
                 value={monthlyPaymentDay}
                 onChange={(e) => setMonthlyPaymentDay(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -327,7 +327,7 @@ export default function EditCustomerPage() {
                 max="100"
                 value={discountPercentage}
                 onChange={(e) => setDiscountPercentage(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-bold font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -337,7 +337,7 @@ export default function EditCustomerPage() {
                 type="text"
                 value={promoCode}
                 onChange={(e) => setPromoCode(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs uppercase font-mono focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs uppercase font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -346,7 +346,7 @@ export default function EditCustomerPage() {
               <select
                 value={parentId}
                 onChange={(e) => setParentId(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-primary"
               >
                 <option value="">حساب مستقل</option>
                 {parentOptions.map((p) => (
@@ -366,7 +366,7 @@ export default function EditCustomerPage() {
             rows={2}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="w-full bg-slate-50 border border-border rounded-xl p-3 text-xs focus:outline-hidden focus:border-emerald-500"
+            className="w-full bg-slate-50 border border-border rounded-xl p-3 text-xs focus:outline-hidden focus:border-primary"
           />
         </div>
 
@@ -381,7 +381,7 @@ export default function EditCustomerPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-8 py-3 rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+            className="bg-primary hover:bg-[#0A3A2C] disabled:opacity-50 text-white px-8 py-3 rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
           >
             {isSubmitting ? (
               <>

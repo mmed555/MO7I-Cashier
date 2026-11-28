@@ -369,7 +369,7 @@ export default function NovaAiPage() {
           <div className="flex items-start gap-4">
             <div className="relative size-14 rounded-2xl bg-purple-600/30 border border-purple-400/40 flex items-center justify-center shrink-0 shadow-inner">
               <Sparkles className="size-7 text-amber-300 animate-pulse" />
-              <span className="absolute -top-1 -right-1 size-3.5 rounded-full bg-emerald-400 ring-2 ring-purple-950 animate-ping" />
+              <span className="absolute -top-1 -right-1 size-3.5 rounded-full bg-[#4ADE80] ring-2 ring-purple-950 animate-ping" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -449,7 +449,7 @@ export default function NovaAiPage() {
           <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col h-[650px] overflow-hidden">
             <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="size-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="size-2.5 rounded-full bg-[#22C55E] animate-pulse" />
                 <span className="text-xs font-bold text-slate-800">محرك نوفا الذكي (مباشر ومتصل)</span>
               </div>
               <button
@@ -472,7 +472,7 @@ export default function NovaAiPage() {
                   >
                     <div
                       className={`size-8 rounded-full flex items-center justify-center shrink-0 ${
-                        isNova ? "bg-purple-600 text-white" : "bg-emerald-600 text-white"
+                        isNova ? "bg-purple-600 text-white" : "bg-primary text-white"
                       }`}
                     >
                       {isNova ? <Bot className="size-4" /> : <span className="text-xs font-bold">أنت</span>}
@@ -654,18 +654,18 @@ export default function NovaAiPage() {
 
           {/* Execution Result Box */}
           {voiceExecutionResult && (
-            <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 p-5 rounded-2xl max-w-xl mx-auto space-y-3">
-              <div className="flex items-center gap-2 text-emerald-900 font-bold text-xs">
-                <CheckCircle2 className="size-4 text-emerald-600 shrink-0" />
+            <div className="bg-gradient-to-r from-[#ECFDF5] to-[#ECFDF5] border border-[#BBF7D0] p-5 rounded-2xl max-w-xl mx-auto space-y-3">
+              <div className="flex items-center gap-2 text-[#052E1C] font-bold text-xs">
+                <CheckCircle2 className="size-4 text-primary shrink-0" />
                 <span>تم تنفيذ الأمر بنجاح:</span>
               </div>
-              <p className="text-xs text-slate-800 font-medium bg-white p-3 rounded-xl border border-emerald-100">
+              <p className="text-xs text-slate-800 font-medium bg-white p-3 rounded-xl border border-[#DCFCE7]">
                 {voiceExecutionResult.feedback_message}
               </p>
               {voiceExecutionResult.action_payload?.route && (
                 <button
                   onClick={() => router.push(voiceExecutionResult.action_payload.route)}
-                  className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition-all"
+                  className="inline-flex items-center gap-2 bg-primary hover:bg-[#0A3A2C] text-white text-xs font-bold px-4 py-2 rounded-xl transition-all"
                 >
                   <span>الانتقال إلى الشاشة المطلوبة</span>
                   <ArrowRight className="size-3 rotate-180" />
@@ -726,7 +726,7 @@ export default function NovaAiPage() {
               <button
                 onClick={handleGeneratePo}
                 disabled={generatingPo || selectedReplenishIds.length === 0}
-                className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-md transition-all cursor-pointer active:scale-95"
+                className="flex items-center gap-2 bg-gradient-to-r from-[#0F4C3A] to-[#16A34A] hover:from-[#0A3A2C] hover:to-[#0F766E] disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-md transition-all cursor-pointer active:scale-95"
               >
                 <FileCheck2 className="size-4" />
                 <span>{generatingPo ? "جارٍ الإنشاء..." : `إنشاء أمر شراء تلقائي (${selectedReplenishIds.length})`}</span>
@@ -736,21 +736,21 @@ export default function NovaAiPage() {
 
           {/* Success Banner if PO was created */}
           {poCreatedResult && (
-            <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-2xl flex items-center justify-between animate-in slide-in-from-top duration-200">
+            <div className="bg-[#ECFDF5] border border-[#BBF7D0] p-4 rounded-2xl flex items-center justify-between animate-in slide-in-from-top duration-200">
               <div className="flex items-center gap-3">
-                <CheckCircle2 className="size-5 text-emerald-600" />
+                <CheckCircle2 className="size-5 text-primary" />
                 <div>
-                  <div className="text-xs font-bold text-emerald-950">
-                    تم إنشاء أمر الشراء بنجاح برقم: <span className="font-mono text-emerald-700">{poCreatedResult.invoice_number}</span>
+                  <div className="text-xs font-bold text-[#052E1C]">
+                    تم إنشاء أمر الشراء بنجاح برقم: <span className="font-mono text-[#0A3A2C]">{poCreatedResult.invoice_number}</span>
                   </div>
-                  <div className="text-[11px] text-emerald-800">
+                  <div className="text-[11px] text-[#0F4C3A]">
                     المورد: {poCreatedResult.supplier_name} • عدد الأصناف: {poCreatedResult.items_count} • الإجمالي: {poCreatedResult.total_amount} ج.م
                   </div>
                 </div>
               </div>
               <button
                 onClick={() => router.push("/admin/purchases/invoices")}
-                className="text-xs font-bold text-emerald-800 bg-white hover:bg-emerald-100 px-3 py-1.5 rounded-xl border border-emerald-200 shadow-2xs transition-colors"
+                className="text-xs font-bold text-[#0F4C3A] bg-white hover:bg-[#DCFCE7] px-3 py-1.5 rounded-xl border border-[#BBF7D0] shadow-2xs transition-colors"
               >
                 عرض في فواتير الشراء
               </button>
@@ -795,7 +795,7 @@ export default function NovaAiPage() {
                   ) : replenishmentItems.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="text-center py-10 text-slate-400">
-                        <CheckCircle2 className="size-8 mx-auto mb-2 text-emerald-500" />
+                        <CheckCircle2 className="size-8 mx-auto mb-2 text-[#16A34A]" />
                         <div className="font-bold text-slate-700">لا توجد نواقص حرجة حالياً!</div>
                         <div className="text-[11px] mt-0.5">جميع مستويات المخزون تغطي مبيعات أكثر من 14 يوماً.</div>
                       </td>
@@ -895,10 +895,10 @@ export default function NovaAiPage() {
                 <span>تقوم خوارزميات الأمان بفحص الورديات والخصومات والمخزون...</span>
               </div>
             ) : anomalies.length === 0 ? (
-              <div className="col-span-2 bg-emerald-50 border border-emerald-200 p-8 rounded-2xl text-center">
-                <ShieldCheck className="size-12 text-emerald-600 mx-auto mb-3" />
-                <h3 className="font-bold text-sm text-emerald-950">العمليات التشغيلية آمنة وطبيعية بنسبة 100%</h3>
-                <p className="text-xs text-emerald-800/80 mt-1">
+              <div className="col-span-2 bg-[#ECFDF5] border border-[#BBF7D0] p-8 rounded-2xl text-center">
+                <ShieldCheck className="size-12 text-primary mx-auto mb-3" />
+                <h3 className="font-bold text-sm text-[#052E1C]">العمليات التشغيلية آمنة وطبيعية بنسبة 100%</h3>
+                <p className="text-xs text-[#0F4C3A]/80 mt-1">
                   لم يتم رصد أي عمليات غير طبيعية أو خصومات مخالفة لسياسات التسعير.
                 </p>
               </div>
@@ -1001,13 +1001,13 @@ export default function NovaAiPage() {
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <span className="bg-emerald-100 text-emerald-800 text-xs px-3 py-1 rounded-full font-bold">
+                  <span className="bg-[#DCFCE7] text-[#0F4C3A] text-xs px-3 py-1 rounded-full font-bold">
                     دقة المطابقة: {ocrScanResult.extracted_data.confidence_score}%
                   </span>
                   <button
                     onClick={handleConvertOcrToInvoice}
                     disabled={convertingOcr || !!ocrPoResult}
-                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
+                    className="bg-primary hover:bg-[#0A3A2C] disabled:opacity-50 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
                   >
                     {convertingOcr ? "جارٍ التحويل..." : ocrPoResult ? "تم التحويل بنجاح ✅" : "تحويل لفاتورة شراء رسمية"}
                   </button>
@@ -1015,11 +1015,11 @@ export default function NovaAiPage() {
               </div>
 
               {ocrPoResult && (
-                <div className="bg-emerald-50 border border-emerald-200 p-3.5 rounded-xl text-xs text-emerald-900 font-bold flex items-center justify-between">
+                <div className="bg-[#ECFDF5] border border-[#BBF7D0] p-3.5 rounded-xl text-xs text-[#052E1C] font-bold flex items-center justify-between">
                   <span>تم إنشاء فاتورة الشراء بنجاح برقم {ocrPoResult.invoice_number}.</span>
                   <button
                     onClick={() => router.push("/admin/purchases/invoices")}
-                    className="bg-white text-emerald-800 px-3 py-1 rounded-lg border border-emerald-200 text-xs font-bold"
+                    className="bg-white text-[#0F4C3A] px-3 py-1 rounded-lg border border-[#BBF7D0] text-xs font-bold"
                   >
                     فتح الفاتورة
                   </button>

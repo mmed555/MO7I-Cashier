@@ -19,8 +19,10 @@ import {
   RefreshCw,
   X
 } from "lucide-react";
+import { useStoreCurrency } from "@/lib/store-currency";
 
 export default function PriceCheckerPage() {
+  const { symbol: currencySymbol, vatRate, vatMode, calcTax } = useStoreCurrency();
   const [barcodeInput, setBarcodeInput] = useState("");
   const [productData, setProductData] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -152,7 +154,7 @@ export default function PriceCheckerPage() {
           >
             <ArrowRight className="w-5 h-5" />
           </Link>
-          <div className="w-11 h-11 bg-emerald-50 border border-emerald-100 rounded-xl flex items-center justify-center text-emerald-600">
+          <div className="w-11 h-11 bg-[#ECFDF5] border border-[#DCFCE7] rounded-xl flex items-center justify-center text-primary">
             <Scan className="w-6 h-6" />
           </div>
           <div>
@@ -196,25 +198,27 @@ export default function PriceCheckerPage() {
       </div>
 
       {/* Main Kiosk Container */}
-      <div className="min-h-[640px] bg-gradient-to-b from-white via-slate-50/50 to-emerald-50/20 rounded-3xl border border-border shadow-xs p-5 sm:p-7 flex flex-col justify-between relative overflow-hidden">
+      <div className="min-h-[640px] bg-gradient-to-b from-white via-slate-50/50 to-[#ECFDF5]/20 rounded-3xl border border-border shadow-xs p-5 sm:p-7 flex flex-col justify-between relative overflow-hidden">
         {/* Top Status & Indicators */}
         <div className="flex items-center justify-between text-xs text-slate-500 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-border font-medium text-slate-600 shadow-2xs">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-            <span className="text-emerald-700 font-bold">القارئ الآلي متصل ومستعد للمسح المباشر</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-[#22C55E] animate-ping" />
+            <span className="text-[#0A3A2C] font-bold">القارئ الآلي متصل ومستعد للمسح المباشر</span>
           </div>
 
           <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-border font-medium text-slate-600 shadow-2xs">
             <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            <span>الأسعار شاملة ضريبة القيمة المضافة 15%</span>
+            <span>
+              الأسعار {vatMode === "inclusive" ? "شاملة" : "غير شاملة"} ضريبة القيمة المضافة {vatRate}%
+            </span>
           </div>
         </div>
 
         {/* PERSISTENT SEARCH & SCAN BAR (ALWAYS VISIBLE & ACTIVE) */}
         <div className="pt-5 pb-3 max-w-2xl mx-auto w-full">
-          <div className="bg-white p-2 rounded-2xl border-2 border-emerald-500/80 shadow-md transition-all focus-within:ring-4 focus-within:ring-emerald-500/20 focus-within:border-emerald-600">
+          <div className="bg-white p-2 rounded-2xl border-2 border-[#22C55E]/80 shadow-md transition-all focus-within:ring-4 focus-within:ring-[#22C55E]/20 focus-within:border-primary">
             <div className="flex items-center gap-2">
-              <div className="p-2 text-emerald-600 bg-emerald-50 rounded-xl">
+              <div className="p-2 text-primary bg-[#ECFDF5] rounded-xl">
                 <Barcode className="w-6 h-6" />
               </div>
               <input
@@ -240,7 +244,7 @@ export default function PriceCheckerPage() {
                 type="button"
                 onClick={() => handleScanOrSearch(barcodeInput)}
                 disabled={isLoading || !barcodeInput.trim()}
-                className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors cursor-pointer shrink-0 shadow-xs"
+                className="bg-primary hover:bg-[#0A3A2C] disabled:opacity-40 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors cursor-pointer shrink-0 shadow-xs"
               >
                 {isLoading ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
@@ -260,7 +264,7 @@ export default function PriceCheckerPage() {
                 key={sample.barcode}
                 type="button"
                 onClick={() => handleScanOrSearch(sample.barcode)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-400 rounded-lg text-[11px] text-slate-700 hover:text-emerald-700 transition-all shadow-2xs cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-[#ECFDF5] border border-slate-200 hover:border-[#4ADE80] rounded-lg text-[11px] text-slate-700 hover:text-[#0A3A2C] transition-all shadow-2xs cursor-pointer"
               >
                 <span>{sample.name}</span>
                 <span className="text-[10px] text-slate-400 font-mono">({sample.barcode})</span>
@@ -273,9 +277,9 @@ export default function PriceCheckerPage() {
         <div className="my-auto py-4 flex flex-col items-center justify-center max-w-2xl mx-auto w-full">
           {/* State 1: Product Found */}
           {productData ? (
-            <div className="w-full bg-white rounded-3xl p-6 sm:p-8 border-2 border-emerald-500 shadow-xl space-y-5 animate-in zoom-in-95 duration-200 text-right">
+            <div className="w-full bg-white rounded-3xl p-6 sm:p-8 border-2 border-[#22C55E] shadow-xl space-y-5 animate-in zoom-in-95 duration-200 text-right">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] text-xs font-bold">
                   <CheckCircle2 className="w-4 h-4" />
                   تم التحقق من الصنف بنجاح
                 </div>
@@ -314,7 +318,7 @@ export default function PriceCheckerPage() {
                   {productData.stock !== undefined && (
                     <>
                       <span>•</span>
-                      <span className="bg-emerald-50 text-emerald-700 px-3 py-1 rounded-lg font-medium">
+                      <span className="bg-[#ECFDF5] text-[#0A3A2C] px-3 py-1 rounded-lg font-medium">
                         المتوفر: {productData.stock}
                       </span>
                     </>
@@ -346,33 +350,47 @@ export default function PriceCheckerPage() {
               )}
 
               {/* Price Banner */}
-              <div className="bg-gradient-to-r from-emerald-50 via-emerald-100/50 to-emerald-50 rounded-2xl p-6 border border-emerald-200 flex flex-col sm:flex-row items-center justify-between gap-6 text-right">
+              {(() => {
+                const price = Number(productData.sale_price ?? productData.price) || 0;
+                const breakdown = calcTax(price);
+                return (
+              <div className="bg-gradient-to-r from-[#ECFDF5] via-[#DCFCE7]/50 to-emerald-50 rounded-2xl p-6 border border-[#BBF7D0] flex flex-col sm:flex-row items-center justify-between gap-6 text-right">
                 <div>
-                  <span className="text-xs font-bold text-emerald-800 block mb-1">السعر النهائي شامل الضريبة</span>
+                  <span className="text-xs font-bold text-[#0F4C3A] block mb-1">
+                    {vatMode === "inclusive" ? "السعر النهائي شامل الضريبة" : "السعر قبل الضريبة (يُضاف عليها)"}
+                  </span>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-5xl font-black text-emerald-700 font-mono tracking-tight">
-                      {Number(productData.sale_price ?? productData.price).toFixed(2)}
+                    <span className="text-5xl font-black text-[#0A3A2C] font-mono tracking-tight">
+                      {(vatMode === "inclusive" ? breakdown.gross : breakdown.net).toFixed(2)}
                     </span>
-                    <span className="text-base font-bold text-emerald-900">ريال سعودي</span>
+                    <span className="text-base font-bold text-[#052E1C]">{currencySymbol}</span>
                   </div>
                 </div>
 
                 {/* VAT Breakdown */}
-                <div className="bg-white p-3.5 rounded-xl border border-emerald-200 text-xs space-y-1 min-w-44 shadow-2xs">
+                <div className="bg-white p-3.5 rounded-xl border border-[#BBF7D0] text-xs space-y-1 min-w-44 shadow-2xs">
                   <div className="flex justify-between text-slate-500">
                     <span>قبل الضريبة:</span>
                     <span className="font-bold text-slate-800">
-                      {(Number(productData.sale_price ?? productData.price) / 1.15).toFixed(2)} ر.س
+                      {breakdown.net.toFixed(2)} {currencySymbol}
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-500">
-                    <span>ضريبة القيمة المضافة (15%):</span>
+                    <span>ضريبة القيمة المضافة ({vatRate}%):</span>
                     <span className="font-bold text-slate-800">
-                      {(Number(productData.sale_price ?? productData.price) * 0.15 / 1.15).toFixed(2)} ر.س
+                      {breakdown.tax.toFixed(2)} {currencySymbol}
                     </span>
                   </div>
+                  {vatMode === "exclusive" && (
+                    <div className="flex justify-between text-slate-700 font-bold pt-1 border-t border-slate-100">
+                      <span>الإجمالي شامل الضريبة:</span>
+                      <span>{breakdown.gross.toFixed(2)} {currencySymbol}</span>
+                    </div>
+                  )}
                 </div>
               </div>
+                );
+              })()}
 
               {/* Wholesale Tier Notice if exists */}
               {productData.wholesale_price && Number(productData.wholesale_price) > 0 && (
@@ -416,8 +434,8 @@ export default function PriceCheckerPage() {
             <div className="space-y-4 text-center py-6">
               {/* Pulsing Visual Scanner Target */}
               <div className="relative w-32 h-32 mx-auto flex items-center justify-center">
-                <div className="absolute inset-0 rounded-full bg-emerald-100 animate-ping opacity-60" />
-                <div className="w-24 h-24 rounded-full bg-emerald-50 border-2 border-emerald-400 flex items-center justify-center text-emerald-600 shadow-md">
+                <div className="absolute inset-0 rounded-full bg-[#DCFCE7] animate-ping opacity-60" />
+                <div className="w-24 h-24 rounded-full bg-[#ECFDF5] border-2 border-[#4ADE80] flex items-center justify-center text-primary shadow-md">
                   <Barcode className="w-12 h-12 stroke-1 animate-pulse" />
                 </div>
               </div>
@@ -437,12 +455,12 @@ export default function PriceCheckerPage() {
         {/* Bottom Status Banner */}
         <div className="bg-white p-3 rounded-2xl border border-border flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 mt-4">
           <div className="flex items-center gap-2">
-            <ShoppingBag className="w-4 h-4 text-emerald-600" />
-            <span>نظام كاشير السحابي • شاشة استعلام أسعار السوبرماركت (Price Checker Kiosk)</span>
+            <ShoppingBag className="w-4 h-4 text-primary" />
+            <span>مقترن كاشير • شاشة استعلام أسعار السوبرماركت (Price Checker Kiosk)</span>
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="text-[11px] text-slate-400 font-mono">CASHER POS Price Checker v2.1</span>
+            <span className="text-[11px] text-slate-400 font-mono">MUQTARIN POS Price Checker v2.1</span>
           </div>
         </div>
       </div>

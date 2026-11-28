@@ -1,64 +1,236 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency, formatMoney } from "@/lib/store-currency";
 import {
   Clock,
   Search,
-  Filter,
-  Eye,
   Printer,
   RotateCcw,
-  CheckCircle2,
-  XCircle,
   ArrowRight,
   DollarSign,
   CreditCard,
-  AlertCircle,
-  Download,
-  Building2,
-  User,
-  ShieldAlert,
-  Wallet
+  Wallet,
+  Loader2,
 } from "lucide-react";
 
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  cash: "نقدي",
+  card: "فيزا",
+  credit: "آجل",
+  mixed: "مختلط",
+  vodafone_cash: "فودافون كاش",
+  instapay: "إنستا باي",
+  wallet: "فودافون كاش",
+};
+
+type ShiftSummary = {
+  invoices_count: number;
+  total_sales: number;
+  total_cash: number;
+  total_card: number;
+  total_credit: number;
+  total_refunds: number;
+  current_drawer_cash: number;
+};
+
+type ShiftRow = {
+  id: number;
+  shift_number: string;
+  cashier_name: string;
+  opened_at: string;
+  opening_balance: number;
+  status: string;
+};
+
+type ShiftInvoiceRow = {
+  id: string;
+  time: string;
+  date: string;
+  cashier: string;
+  customer: string;
+  items: number;
+  payment: string;
+  total: number;
+  status: string;
+};
+
+function mapInvoiceRow(row: Record<string, unknown>): ShiftInvoiceRow {
+  const created = String(row.created_at ?? "");
+  const date = created.slice(0, 10);
+  const time = created.includes("T") ? created.slice(11, 19) : created.slice(11, 19) || "—";
+  const rawPayment = String(row.payment_method ?? "cash");
+  const itemsRaw = Array.isArray(row.items) ? row.items : [];
+
+  return {
+    id: String(row.invoice_no ?? row.id ?? ""),
+    time,
+    date,
+    cashier: String(row.cashier_name ?? "—"),
+    customer: String(row.client_name ?? "عميل نقدي"),
+    items: itemsRaw.length,
+    payment: PAYMENT_METHOD_LABELS[rawPayment] ?? rawPayment,
+    total: Number(row.total_net ?? 0),
+    status: String(row.status ?? "completed"),
+  };
+}
+
+function formatOpenedAt(openedAt: string | undefined): string {
+  if (!openedAt) return "—";
+  try {
+    const d = new Date(openedAt);
+    if (Number.isNaN(d.getTime())) return openedAt;
+    return d.toLocaleString("ar-EG", {
+      weekday: "long",
+      hour: "2-digit",
+      minute: "2-digit",
+      day: "numeric",
+      month: "long",
+    });
+  } catch {
+    return openedAt;
+  }
+}
+
+const EMPTY_SUMMARY: ShiftSummary = {
+  invoices_count: 0,
+  total_sales: 0,
+  total_cash: 0,
+  total_card: 0,
+  total_credit: 0,
+  total_refunds: 0,
+  current_drawer_cash: 0,
+};
+
 export default function ShiftSalesInvoicesViewerPage() {
+  const { symbol: currencySymbol, currencyCode } = useStoreCurrency();
+  const money = (amount: number) => formatMoney(amount, currencyCode);
+
   const [cashierFilter, setCashierFilter] = useState("all");
   const [paymentFilter, setPaymentFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [shift, setShift] = useState<ShiftRow | null>(null);
+  const [summary, setSummary] = useState<ShiftSummary>(EMPTY_SUMMARY);
+  const [invoices, setInvoices] = useState<ShiftInvoiceRow[]>([]);
+  const [loadingShift, setLoadingShift] = useState(true);
+  const [loadingInvoices, setLoadingInvoices] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Shift Info
-  const shiftInfo = {
-    shiftNumber: "SHIFT-20260918-01",
-    cashierName: "محمد أحمد (كاشير رئيسي)",
-    openedAt: "اليوم 08:00 صباحاً",
-    openingBalance: 500.00,
-    totalSales: 3450.00,
-    totalCash: 2400.00,
-    totalCard: 850.00,
-    totalCredit: 200.00,
-    totalRefunds: 150.00,
-    currentDrawerCash: 2750.00, // 500 opening + 2400 cash - 150 refunds
-    invoicesCount: 28,
-  };
+  const loadData = useCallback(async () => {
+    setLoadingShift(true);
+    setLoadingInvoices(true);
+    setLoadError(null);
 
-  const shiftInvoices = [
-    { id: "INV-20260918-0842", time: "16:42:15", cashier: "محمد أحمد", customer: "عميل نقدي يومي", items: 4, payment: "نقدي", total: 345.50, status: "completed" },
-    { id: "INV-20260918-0841", time: "16:38:00", cashier: "محمد أحمد", customer: "محمود حسن", items: 2, payment: "فيزا", total: 120.00, status: "completed" },
-    { id: "INV-20260918-0840", time: "16:25:30", cashier: "سارة محمود", customer: "شركة الأمل", items: 12, payment: "آجل", total: 1230.00, status: "completed" },
-    { id: "INV-20260918-0839", time: "16:10:12", cashier: "سارة محمود", customer: "طارق سليم", items: 3, payment: "نقدي", total: 220.00, status: "completed" },
-    { id: "RET-20260918-0012", time: "15:55:00", cashier: "محمد أحمد", customer: "عميل عام", items: 1, payment: "مرتجع نقدي", total: -75.00, status: "return" },
-  ];
+    let shiftId: number | null = null;
+    let shiftRow: ShiftRow | null = null;
+    let shiftSummary = EMPTY_SUMMARY;
 
-  const filtered = shiftInvoices.filter((inv) => {
+    try {
+      const shiftRes = await fetch(`${API_BASE}/sales/shifts/current`, {
+        headers: getAuthHeaders(),
+      });
+      const shiftJson = await shiftRes.json();
+      if (shiftJson.status === "success" && shiftJson.data) {
+        const payload = shiftJson.data.shift ?? shiftJson.data;
+        if (payload?.id) {
+          shiftRow = payload as ShiftRow;
+          shiftId = shiftRow.id;
+        }
+        if (shiftJson.data.summary) {
+          const s = shiftJson.data.summary as Record<string, unknown>;
+          shiftSummary = {
+            invoices_count: Number(s.invoices_count ?? 0),
+            total_sales: Number(s.total_sales ?? 0),
+            total_cash: Number(s.total_cash ?? 0),
+            total_card: Number(s.total_card ?? 0),
+            total_credit: Number(s.total_credit ?? 0),
+            total_refunds: Number(s.total_refunds ?? 0),
+            current_drawer_cash: Number(s.current_drawer_cash ?? 0),
+          };
+        }
+      }
+      setShift(shiftRow);
+      setSummary(shiftSummary);
+    } catch {
+      setLoadError("تعذر تحميل بيانات الوردية. تحقق من الاتصال وحاول مرة أخرى.");
+      setShift(null);
+      setSummary(EMPTY_SUMMARY);
+    } finally {
+      setLoadingShift(false);
+    }
+
+    try {
+      let url = `${API_BASE}/sales/invoices?per_page=200`;
+      if (shiftId != null) {
+        url += `&shift_id=${shiftId}`;
+      }
+
+      const invRes = await fetch(url, { headers: getAuthHeaders() });
+      const invJson = await invRes.json();
+      let rows: ShiftInvoiceRow[] = [];
+
+      if (invJson.status === "success") {
+        const raw = (invJson.data?.data ?? invJson.data ?? []) as Record<string, unknown>[];
+        rows = raw.map(mapInvoiceRow);
+
+        if (shiftId == null) {
+          const today = new Date().toISOString().slice(0, 10);
+          rows = rows.filter((inv) => inv.date === today);
+        }
+      }
+
+      setInvoices(rows);
+    } catch {
+      setLoadError((prev) => prev ?? "تعذر تحميل فواتير الوردية.");
+      setInvoices([]);
+    } finally {
+      setLoadingInvoices(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const cashierOptions = useMemo(() => {
+    const names = new Set(invoices.map((inv) => inv.cashier).filter((n) => n && n !== "—"));
+    return Array.from(names);
+  }, [invoices]);
+
+  const filtered = invoices.filter((inv) => {
     const matchesCashier = cashierFilter === "all" || inv.cashier === cashierFilter;
-    const matchesPayment = paymentFilter === "all" || inv.payment.includes(paymentFilter);
-    const matchesSearch = search === "" || inv.id.includes(search) || inv.customer.includes(search);
+    const matchesPayment =
+      paymentFilter === "all" || inv.payment.includes(paymentFilter);
+    const matchesSearch =
+      search === "" ||
+      inv.id.toLowerCase().includes(search.toLowerCase()) ||
+      inv.customer.includes(search);
     return matchesCashier && matchesPayment && matchesSearch;
   });
 
+  const shiftLabel = shift?.shift_number ?? "بدون وردية نشطة";
+  const isActiveShift = shift?.status === "active";
+  const openingBalance = Number(shift?.opening_balance ?? 0);
+
+  if (loadingShift && loadingInvoices) {
+    return (
+      <div className="min-h-[50vh] flex flex-col items-center justify-center gap-3" dir="rtl">
+        <Loader2 className="w-8 h-8 text-primary animate-spin" />
+        <p className="text-sm font-bold text-text-muted">جاري تحميل فواتير الوردية...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
+      {loadError && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold px-4 py-3 rounded-xl">
+          {loadError}
+        </div>
+      )}
+
       {/* 1. TOP HEADER & SHIFT BADGE */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div className="flex items-center gap-3">
@@ -69,22 +241,31 @@ export default function ShiftSalesInvoicesViewerPage() {
             <ArrowRight className="w-4 h-4" />
           </Link>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-xl font-black text-foreground">
-                فواتير مبيعات الوردية النشطة ({shiftInfo.shiftNumber})
+                فواتير مبيعات الوردية ({shiftLabel})
               </h2>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 animate-pulse">
-                وردية نشطة 🟢
-              </span>
+              {isActiveShift ? (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0] animate-pulse">
+                  وردية نشطة 🟢
+                </span>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                  لا توجد وردية مفتوحة — عرض فواتير اليوم
+                </span>
+              )}
             </div>
             <p className="text-xs text-text-muted mt-0.5">
-              متابعة فواتير الوردية الحالية، نقدية الدرج، ومطابقة تقرير الإغلاق Z-Report
+              {shift
+                ? `الكاشير: ${shift.cashier_name} · فُتحت ${formatOpenedAt(shift.opened_at)}`
+                : "متابعة فواتير اليوم ومطابقة تقرير الإغلاق Z-Report"}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => alert("جاري طباعة تقرير الوردية المصغر X-Report...")}
             className="flex items-center gap-1.5 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-foreground rounded-xl text-xs font-bold transition-all"
           >
@@ -92,6 +273,7 @@ export default function ShiftSalesInvoicesViewerPage() {
             <span>طباعة تقرير X-Report</span>
           </button>
           <button
+            type="button"
             onClick={() => alert("تأكيد إغلاق الوردية وطباعة تقرير Z-Report النهائي...")}
             className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all"
           >
@@ -106,13 +288,12 @@ export default function ShiftSalesInvoicesViewerPage() {
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs">
           <div className="flex items-center justify-between text-text-muted text-xs mb-1 font-bold">
             <span>نقدية الدرج الفعلية</span>
-            <Wallet className="w-4 h-4 text-emerald-600" />
+            <Wallet className="w-4 h-4 text-primary" />
           </div>
-          <div className="text-xl font-black text-emerald-700">
-            {shiftInfo.currentDrawerCash.toFixed(2)} ج.م
-          </div>
+          <div className="text-xl font-black text-[#0A3A2C]">{money(summary.current_drawer_cash)}</div>
           <div className="text-[10px] text-text-muted mt-1">
-            افتتاحي ({shiftInfo.openingBalance}) + كاش ({shiftInfo.totalCash}) - مرتجع ({shiftInfo.totalRefunds})
+            افتتاحي ({openingBalance.toFixed(2)} {currencySymbol}) + كاش (
+            {summary.total_cash.toFixed(2)}) - مرتجع ({summary.total_refunds.toFixed(2)})
           </div>
         </div>
 
@@ -121,11 +302,9 @@ export default function ShiftSalesInvoicesViewerPage() {
             <span>إجمالي المبيعات بالوردية</span>
             <DollarSign className="w-4 h-4 text-primary" />
           </div>
-          <div className="text-xl font-black text-foreground">
-            {shiftInfo.totalSales.toFixed(2)} ج.م
-          </div>
+          <div className="text-xl font-black text-foreground">{money(summary.total_sales)}</div>
           <div className="text-[10px] text-text-muted mt-1">
-            {shiftInfo.invoicesCount} فاتورة منفذة
+            {summary.invoices_count} فاتورة منفذة
           </div>
         </div>
 
@@ -134,12 +313,8 @@ export default function ShiftSalesInvoicesViewerPage() {
             <span>مدفوعات الفيزا والشبكة</span>
             <CreditCard className="w-4 h-4 text-blue-600" />
           </div>
-          <div className="text-xl font-black text-blue-700">
-            {shiftInfo.totalCard.toFixed(2)} ج.م
-          </div>
-          <div className="text-[10px] text-text-muted mt-1">
-            محصل عبر نقاط البيع الإلكترونية
-          </div>
+          <div className="text-xl font-black text-blue-700">{money(summary.total_card)}</div>
+          <div className="text-[10px] text-text-muted mt-1">محصل عبر نقاط البيع الإلكترونية</div>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs">
@@ -147,12 +322,8 @@ export default function ShiftSalesInvoicesViewerPage() {
             <span>المرتجعات النقدية</span>
             <RotateCcw className="w-4 h-4 text-red-500" />
           </div>
-          <div className="text-xl font-black text-red-600">
-            -{shiftInfo.totalRefunds.toFixed(2)} ج.م
-          </div>
-          <div className="text-[10px] text-red-700 mt-1">
-            مخصومة من نقدية الدرج
-          </div>
+          <div className="text-xl font-black text-red-600">-{money(summary.total_refunds)}</div>
+          <div className="text-[10px] text-red-700 mt-1">مخصومة من نقدية الدرج</div>
         </div>
       </div>
 
@@ -176,8 +347,11 @@ export default function ShiftSalesInvoicesViewerPage() {
             className="bg-gray-50 border border-border rounded-xl px-3 py-2 text-xs font-semibold text-foreground outline-none"
           >
             <option value="all">كل الكاشيرية بالوردية</option>
-            <option value="محمد أحمد">محمد أحمد</option>
-            <option value="سارة محمود">سارة محمود</option>
+            {cashierOptions.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
           </select>
 
           <select
@@ -195,61 +369,76 @@ export default function ShiftSalesInvoicesViewerPage() {
 
       {/* 4. SHIFT INVOICES TABLE */}
       <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs">
-            <thead className="bg-gray-50 text-text-muted font-bold border-b border-border">
-              <tr>
-                <th className="py-3.5 px-4">رقم الفاتورة</th>
-                <th className="py-3.5 px-4">الوقت</th>
-                <th className="py-3.5 px-4">الكاشير</th>
-                <th className="py-3.5 px-4">العميل</th>
-                <th className="py-3.5 px-4">الأصناف</th>
-                <th className="py-3.5 px-4">طريقة الدفع</th>
-                <th className="py-3.5 px-4">الإجمالي</th>
-                <th className="py-3.5 px-4 text-center">إجراءات</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border font-medium">
-              {filtered.map((inv) => (
-                <tr key={inv.id} className="hover:bg-gray-50/80 transition-colors">
-                  <td className="py-3 px-4 font-mono font-bold text-primary">{inv.id}</td>
-                  <td className="py-3 px-4 font-mono text-text-muted">{inv.time}</td>
-                  <td className="py-3 px-4 font-bold text-foreground">{inv.cashier}</td>
-                  <td className="py-3 px-4">{inv.customer}</td>
-                  <td className="py-3 px-4">{inv.items} أصناف</td>
-                  <td className="py-3 px-4">
-                    <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-[11px] font-bold">
-                      {inv.payment}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 font-black text-sm">
-                    <span className={inv.total < 0 ? "text-red-600" : "text-foreground"}>
-                      {inv.total.toFixed(2)} ج.م
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-center">
-                    <div className="flex items-center justify-center gap-1">
-                      <button
-                        title="إعادة طباعة (نسخة مكررة)"
-                        onClick={() => alert(`جاري طباعة الفاتورة ${inv.id} كنسخة مكررة...`)}
-                        className="p-1.5 text-text-muted hover:text-emerald-600 hover:bg-emerald-50 rounded-lg"
-                      >
-                        <Printer className="w-4 h-4" />
-                      </button>
-                      <Link
-                        href={`/admin/sales/returns/new?invoice_id=${inv.id}`}
-                        title="إرجاع صنف من الفاتورة"
-                        className="p-1.5 text-text-muted hover:text-blue-600 hover:bg-blue-50 rounded-lg"
-                      >
-                        <RotateCcw className="w-4 h-4" />
-                      </Link>
-                    </div>
-                  </td>
+        {loadingInvoices ? (
+          <div className="py-16 flex flex-col items-center gap-2 text-text-muted">
+            <Loader2 className="w-6 h-6 animate-spin text-primary" />
+            <span className="text-xs font-bold">جاري تحميل الفواتير...</span>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="py-16 text-center space-y-2">
+            <p className="text-sm font-black text-foreground">لا توجد فواتير في هذه الوردية</p>
+            <p className="text-xs text-text-muted">
+              ستظهر هنا فواتير نقطة البيع فور تنفيذ عمليات البيع على الوردية الحالية.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-xs">
+              <thead className="bg-gray-50 text-text-muted font-bold border-b border-border">
+                <tr>
+                  <th className="py-3.5 px-4">رقم الفاتورة</th>
+                  <th className="py-3.5 px-4">الوقت</th>
+                  <th className="py-3.5 px-4">الكاشير</th>
+                  <th className="py-3.5 px-4">العميل</th>
+                  <th className="py-3.5 px-4">الأصناف</th>
+                  <th className="py-3.5 px-4">طريقة الدفع</th>
+                  <th className="py-3.5 px-4">الإجمالي</th>
+                  <th className="py-3.5 px-4 text-center">إجراءات</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-border font-medium">
+                {filtered.map((inv) => (
+                  <tr key={inv.id} className="hover:bg-gray-50/80 transition-colors">
+                    <td className="py-3 px-4 font-mono font-bold text-primary">{inv.id}</td>
+                    <td className="py-3 px-4 font-mono text-text-muted">{inv.time}</td>
+                    <td className="py-3 px-4 font-bold text-foreground">{inv.cashier}</td>
+                    <td className="py-3 px-4">{inv.customer}</td>
+                    <td className="py-3 px-4">{inv.items} أصناف</td>
+                    <td className="py-3 px-4">
+                      <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-[11px] font-bold">
+                        {inv.payment}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-black text-sm">
+                      <span className={inv.total < 0 ? "text-red-600" : "text-foreground"}>
+                        {money(inv.total)}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          title="إعادة طباعة (نسخة مكررة)"
+                          onClick={() => alert(`جاري طباعة الفاتورة ${inv.id} كنسخة مكررة...`)}
+                          className="p-1.5 text-text-muted hover:text-primary hover:bg-[#ECFDF5] rounded-lg"
+                        >
+                          <Printer className="w-4 h-4" />
+                        </button>
+                        <Link
+                          href={`/admin/sales/returns/new?invoice_id=${encodeURIComponent(inv.id)}`}
+                          title="إرجاع صنف من الفاتورة"
+                          className="p-1.5 text-text-muted hover:text-blue-600 hover:bg-blue-50 rounded-lg"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

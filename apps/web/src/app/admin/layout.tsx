@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize, Sparkles } from "lucide-react";
 import {
   SidebarProvider,
@@ -10,6 +10,8 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import { CashierAccessDenied } from "@/components/CashierAccessDenied";
+import { cacheStoreCurrency } from "@/lib/store-currency";
 import { NovaAiDrawer } from "@/components/nova-ai-drawer";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import {
@@ -26,12 +28,43 @@ import {
   type StoredImpersonationState,
 } from "@/lib/super-admin-api";
 
+const CASHIER_ALLOWED_PREFIXES = ["/admin/pos", "/admin/sales"];
+
+const CASHIER_BLOCKED_PREFIXES = [
+  "/admin/settings",
+  "/admin/reports",
+  "/admin/products",
+  "/admin/inventory",
+  "/admin/purchases",
+  "/admin/suppliers",
+  "/admin/accounting",
+  "/admin/employees",
+  "/admin/treasury",
+  "/admin/maintenance",
+  "/admin/digital-services",
+  "/admin/kds",
+  "/admin/quotations",
+  "/admin/customers",
+  "/admin/nova",
+  "/admin/delivery",
+  "/admin/loyalty",
+  "/admin/coupons",
+];
+
+function isCashierAllowedAdminPath(pathname: string): boolean {
+  return CASHIER_ALLOWED_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [authorized, setAuthorized] = useState(false);
+  const [sessionUser, setSessionUser] = useState<Record<string, unknown> | null>(null);
   const [isNovaOpen, setIsNovaOpen] = useState(false);
   const [impersonationState, setImpersonationState] = useState<ImpersonationClaim | null>(null);
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -84,6 +117,28 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         const resolvedTenantId = me.tenant?.id ?? me.user.tenant_id ?? null;
         setAuthSession(token, me.user as unknown as Record<string, unknown>, resolvedTenantId);
+        if (me.tenant?.currency) {
+          cacheStoreCurrency(String(me.tenant.currency));
+        }
+        if (!cancelled) {
+          setSessionUser(me.user as unknown as Record<string, unknown>);
+        }
+
+        const userType = (me.user as { user_type?: string }).user_type;
+        const onboardingDone = Boolean(
+          (me.tenant as { onboarding_completed_at?: string | null } | null | undefined)
+            ?.onboarding_completed_at,
+        );
+        if (
+          !cancelled &&
+          userType !== "super_admin" &&
+          userType !== "cashier" &&
+          me.tenant &&
+          !onboardingDone
+        ) {
+          router.replace("/onboarding");
+          return;
+        }
 
         if ("impersonation" in me) {
           if (me.impersonation) {
@@ -157,6 +212,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
   }, [router]);
 
+  const isCashier = sessionUser?.user_type === "cashier";
+
+  useEffect(() => {
+    if (!authorized || !isCashier) return;
+    if (pathname === "/admin") {
+      router.replace("/admin/pos");
+    }
+  }, [authorized, isCashier, pathname, router]);
+
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(() => {});
@@ -167,11 +231,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   };
 
+  const isCashierBlockedRoute =
+    isCashier &&
+    !isCashierAllowedAdminPath(pathname) &&
+    (pathname === "/admin" ||
+      CASHIER_BLOCKED_PREFIXES.some(
+        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+      ) ||
+      pathname.startsWith("/admin/"));
+
   if (!authorized) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]" dir="rtl">
         <div className="text-center space-y-4">
-          <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
+          <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-bold text-slate-500">جاري التحقق من صلاحيات الدخول...</p>
         </div>
       </div>
@@ -218,9 +291,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 )}
               </button>
 
-              <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-800 px-3 py-1 rounded-full border border-emerald-200/70 shadow-2xs">
-                <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-                <Wifi className="size-3.5 text-emerald-600" />
+              <span className="inline-flex items-center gap-1.5 bg-[#ECFDF5] text-[#0F4C3A] px-3 py-1 rounded-full border border-[#BBF7D0]/70 shadow-2xs">
+                <span className="size-2 rounded-full bg-[#22C55E] animate-pulse" />
+                <Wifi className="size-3.5 text-primary" />
                 <span>سحابي متصل (Online)</span>
               </span>
 
@@ -247,7 +320,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             {/* Quick POS Screen Button */}
             <Link
               href="/admin/pos"
-              className="group relative flex items-center gap-2 bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 hover:from-emerald-700 hover:to-teal-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/25 hover:shadow-lg hover:shadow-emerald-600/35 transition-all duration-200 active:scale-98"
+              className="group relative flex items-center gap-2 bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98"
             >
               <ShoppingCart className="size-4 transition-transform group-hover:scale-110" />
               <span>شاشة الكاشير السريع</span>
@@ -269,7 +342,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {/* Page Content */}
         <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
-          {children}
+          {isCashierBlockedRoute ? <CashierAccessDenied /> : children}
         </main>
 
         {/* Global Nova AI Assistant Drawer */}

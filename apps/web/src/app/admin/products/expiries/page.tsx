@@ -115,13 +115,13 @@ export default function ExpiriesPage() {
           <p className="text-[11px] text-amber-800 mt-1">متابعة سريعة مع الكاشير</p>
         </div>
 
-        <div className="bg-emerald-50 border border-emerald-200 p-5 rounded-2xl text-emerald-900">
+        <div className="bg-[#ECFDF5] border border-[#BBF7D0] p-5 rounded-2xl text-[#052E1C]">
           <div className="flex justify-between items-center mb-1">
             <span className="text-xs font-bold">صلاحية آمنة (أكثر من 90 يوم)</span>
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <CheckCircle2 className="w-5 h-5 text-primary" />
           </div>
-          <span className="text-2xl font-black text-emerald-700 block mt-1">94% من إجمالي المخزن</span>
-          <p className="text-[11px] text-emerald-800 mt-1">المخزون في حالة ممتازة</p>
+          <span className="text-2xl font-black text-[#0A3A2C] block mt-1">94% من إجمالي المخزن</span>
+          <p className="text-[11px] text-[#0F4C3A] mt-1">المخزون في حالة ممتازة</p>
         </div>
       </div>
 
@@ -156,7 +156,7 @@ export default function ExpiriesPage() {
                     ) : b.daysLeft <= 30 ? (
                       <span className="text-amber-600">{b.daysLeft} يوماً</span>
                     ) : (
-                      <span className="text-emerald-600">{b.daysLeft} يوماً</span>
+                      <span className="text-primary">{b.daysLeft} يوماً</span>
                     )}
                   </td>
                   <td className="py-3.5 px-4 font-bold">
@@ -179,7 +179,7 @@ export default function ExpiriesPage() {
                       </span>
                     )}
                     {b.status === "good" && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
                         صلاحية كافية
                       </span>
                     )}

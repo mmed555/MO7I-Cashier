@@ -61,7 +61,7 @@ export default function EmployeeStatementPage({
   if (isLoading) {
     return (
       <div className="p-12 text-center text-slate-500" dir="rtl">
-        <div className="w-8 h-8 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+        <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-2" />
         <p className="text-xs font-bold">جاري تحميل كشف حساب الموظف...</p>
       </div>
     );
@@ -74,7 +74,7 @@ export default function EmployeeStatementPage({
         <p className="text-sm font-bold text-slate-700">لم يتم العثور على بيانات الموظف</p>
         <Link
           href="/admin/employees"
-          className="inline-flex items-center gap-1.5 mt-3 text-xs font-bold text-emerald-600 hover:underline"
+          className="inline-flex items-center gap-1.5 mt-3 text-xs font-bold text-primary hover:underline"
         >
           <ArrowRight className="w-4 h-4" />
           <span>العودة لدليل الموظفين</span>
@@ -109,7 +109,7 @@ export default function EmployeeStatementPage({
       {/* Employee Profile Header Card */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 text-emerald-600 font-black text-xl flex items-center justify-center border border-emerald-500/20">
+          <div className="w-16 h-16 rounded-2xl bg-[#22C55E]/10 text-primary font-black text-xl flex items-center justify-center border border-[#22C55E]/20">
             {employee.name.slice(0, 2)}
           </div>
           <div className="space-y-1">
@@ -121,7 +121,7 @@ export default function EmployeeStatementPage({
               <span
                 className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                   employee.status === "active"
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                     : "bg-rose-50 text-rose-700 border border-rose-200"
                 }`}
               >
@@ -157,7 +157,7 @@ export default function EmployeeStatementPage({
 
         <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-left md:text-right w-full md:w-auto">
           <p className="text-xs font-bold text-slate-500">الراتب الأساسي الشهري</p>
-          <h2 className="text-2xl font-black font-mono text-emerald-700 mt-0.5">
+          <h2 className="text-2xl font-black font-mono text-[#0A3A2C] mt-0.5">
             {Number(employee.base_salary).toLocaleString("ar-EG")} <span className="text-xs text-slate-500">ج.م</span>
           </h2>
         </div>
@@ -171,9 +171,9 @@ export default function EmployeeStatementPage({
             <h3 className="text-xl font-black text-slate-800 mt-1">
               {summary.total_salaries_paid.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
             </h3>
-            <span className="text-[11px] text-emerald-600 font-bold mt-1 inline-block">صافي ما تم استلامه</span>
+            <span className="text-[11px] text-primary font-bold mt-1 inline-block">صافي ما تم استلامه</span>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
             <Receipt className="w-6 h-6" />
           </div>
         </div>
@@ -281,7 +281,7 @@ export default function EmployeeStatementPage({
                         {p.month} / {p.year}
                       </td>
                       <td className="py-3 px-4 font-mono">{Number(p.base_salary).toLocaleString("ar-EG")}</td>
-                      <td className="py-3 px-4 font-mono text-emerald-700">
+                      <td className="py-3 px-4 font-mono text-[#0A3A2C]">
                         +{(Number(p.allowances) + Number(p.overtime_amount)).toLocaleString("ar-EG")}
                       </td>
                       <td className="py-3 px-4 font-mono text-rose-600">
@@ -297,7 +297,7 @@ export default function EmployeeStatementPage({
                         <span
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                             p.payment_status === "paid"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                               : "bg-slate-100 text-slate-700 border border-slate-200"
                           }`}
                         >
@@ -355,7 +355,7 @@ export default function EmployeeStatementPage({
                         <span
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                             adv.status === "deducted"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                               : adv.status === "disbursed"
                               ? "bg-purple-50 text-purple-700 border border-purple-200"
                               : "bg-amber-50 text-amber-700 border border-amber-200"

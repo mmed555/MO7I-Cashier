@@ -35,7 +35,7 @@ export default function CartPage() {
       {/* Breadcrumb */}
       <div className="bg-white border-b border-gray-100 py-4 mb-8">
         <div className="container mx-auto px-4 flex items-center gap-2 text-sm text-gray-500">
-          <Link href="/" className="hover:text-[#008e5c]">الرئيسية</Link>
+          <Link href="/" className="hover:text-[#0F4C3A]">الرئيسية</Link>
           <span>/</span>
           <span className="text-gray-800 font-bold">سلة المشتريات</span>
         </div>
@@ -74,14 +74,14 @@ export default function CartPage() {
                 
                 <div className="col-span-3 flex items-center justify-center">
                   <div className="flex items-center bg-gray-50 rounded-full border border-gray-200">
-                    <button onClick={() => updateQty(item.id, -1)} className="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-[#008e5c]">-</button>
+                    <button onClick={() => updateQty(item.id, -1)} className="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-[#0F4C3A]">-</button>
                     <span className="w-8 text-center font-bold text-gray-800">{item.qty}</span>
-                    <button onClick={() => updateQty(item.id, 1)} className="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-[#008e5c]">+</button>
+                    <button onClick={() => updateQty(item.id, 1)} className="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-[#0F4C3A]">+</button>
                   </div>
                 </div>
                 
                 <div className="col-span-2 flex items-center justify-between">
-                  <span className="font-bold text-[#008e5c]">
+                  <span className="font-bold text-[#0F4C3A]">
                     ${(item.price * item.qty).toFixed(2)}
                   </span>
                   <button onClick={() => removeItem(item.id)} className="text-red-300 hover:text-red-500 p-2 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -115,21 +115,21 @@ export default function CartPage() {
               </div>
               <div className="border-t border-gray-100 pt-4 flex justify-between items-center">
                 <span className="text-lg font-bold text-gray-900">الإجمالي الكلي:</span>
-                <span className="text-2xl font-bold text-[#008e5c]">${total.toFixed(2)}</span>
+                <span className="text-2xl font-bold text-[#0F4C3A]">${total.toFixed(2)}</span>
               </div>
             </div>
 
             {/* Promo Code */}
             <div className="mb-6">
               <div className="flex">
-                <input type="text" placeholder="أدخل كود الخصم" className="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-r-xl outline-none focus:border-[#008e5c] text-sm" />
+                <input type="text" placeholder="أدخل كود الخصم" className="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-r-xl outline-none focus:border-[#0F4C3A] text-sm" />
                 <button className="bg-gray-800 text-white px-6 rounded-l-xl font-bold text-sm hover:bg-gray-700 transition-colors">
                   تطبيق
                 </button>
               </div>
             </div>
 
-            <Link href="/checkout" className="w-full bg-[#008e5c] text-white py-4 rounded-xl font-bold text-lg hover:bg-[#0e8c56] transition-colors flex items-center justify-center gap-2 shadow-md">
+            <Link href="/checkout" className="w-full bg-[#0F4C3A] text-white py-4 rounded-xl font-bold text-lg hover:bg-[#0D3F31] transition-colors flex items-center justify-center gap-2 shadow-md">
               <span>إتمام الطلب</span>
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
             </Link>

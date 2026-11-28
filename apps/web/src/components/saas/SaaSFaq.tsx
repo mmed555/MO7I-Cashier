@@ -46,11 +46,11 @@ export default function SaaSFaq() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           {/* Right Side (RTL): Sticky Support Card */}
           <MotionReveal className="lg:col-span-4 space-y-4">
-            <span className="inline-block text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+            <span className="inline-block text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1 rounded-full">
               الأسئلة الشائعة
             </span>
             <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950 leading-snug">
-              هل لا زلت <span className="text-emerald-600">متردداً؟</span>
+              هل لا زلت <span className="text-primary">متردداً؟</span>
             </h2>
             <p className="text-sm text-slate-600 leading-relaxed">
               تصفح إجابات الأسئلة المتكررة حول العمل أوفلاين والأجهزة المدعومة، أو تحدث مباشرة مع فريقنا لنساعدك في اختيار الباقة الأنسب.
@@ -63,7 +63,7 @@ export default function SaaSFaq() {
                 variant="dark"
                 className="px-5 py-3 text-xs sm:text-sm"
               >
-                <MessageCircle className="w-4 h-4 text-emerald-400" />
+                <MessageCircle className="w-4 h-4 text-[#22C55E]" />
                 <span>تواصل عبر الواتساب</span>
               </ShimmerButton>
               <Link
@@ -85,7 +85,7 @@ export default function SaaSFaq() {
                   key={idx}
                   className={`border rounded-2xl overflow-hidden transition-colors ${
                     isOpen
-                      ? "border-emerald-300 bg-white shadow-xs"
+                      ? "border-[#86EFAC] bg-white shadow-xs"
                       : "border-slate-200/80 bg-[#F8FAFB] hover:border-slate-300"
                   }`}
                 >
@@ -93,7 +93,7 @@ export default function SaaSFaq() {
                     type="button"
                     onClick={() => toggle(idx)}
                     aria-expanded={isOpen}
-                    className="w-full text-right px-6 py-5 flex justify-between items-center gap-4 text-slate-950 font-bold text-sm sm:text-base hover:text-emerald-700 transition-colors"
+                    className="w-full text-right px-6 py-5 flex justify-between items-center gap-4 text-slate-950 font-bold text-sm sm:text-base hover:text-[#0A3A2C] transition-colors"
                   >
                     <span>{faq.q}</span>
                     <motion.span
@@ -103,7 +103,7 @@ export default function SaaSFaq() {
                     >
                       <ChevronDown
                         className={`w-5 h-5 ${
-                          isOpen ? "text-emerald-600" : "text-slate-500"
+                          isOpen ? "text-primary" : "text-slate-500"
                         }`}
                       />
                     </motion.span>

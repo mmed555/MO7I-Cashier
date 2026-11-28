@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   Building2,
@@ -22,77 +24,13 @@ import {
   Receipt,
   UserCheck,
 } from "lucide-react";
-import type { Supplier, SupplierSummaryKPIs, SupplierBalanceType } from "@/lib/domain-types";
+import type { Supplier, SupplierBalanceType } from "@/lib/domain-types";
 
-const INITIAL_SUPPLIERS: Supplier[] = [
-  {
-    id: 1,
-    code: "SUP-001",
-    name: "شركة المراعي لمنتجات الألبان",
-    phone: "+20 100 234 5678",
-    address: "المنطقة الصناعية، العبور، القاهرة",
-    tax_number: "200-345-981",
-    opening_balance: 15000,
-    balance_type: "credit",
-    current_balance: 24730, // عليا كام (Credit: store owes supplier)
-    notes: "مورد رئيسي لجميع مشتقات الحليب والأجبان والعصائر",
-    status: "active",
-    invoices_count: 8,
-    payments_count: 5,
-    returns_count: 1,
-  },
-  {
-    id: 2,
-    code: "SUP-002",
-    name: "مجموعة الأهرام للمواد الغذائية واللحوم",
-    phone: "+20 111 889 4433",
-    address: "المنطقة الاستثمارية، العاشر من رمضان",
-    tax_number: "198-442-771",
-    opening_balance: 0,
-    balance_type: "credit",
-    current_balance: 0, // رصيد مسوى 0
-    notes: "مورد اللحوم المستوردة والمصنعات الغذائية المجمدة",
-    status: "active",
-    invoices_count: 12,
-    payments_count: 12,
-    returns_count: 0,
-  },
-  {
-    id: 3,
-    code: "SUP-003",
-    name: "شركة النور للزيوت والسلع الاستهلاكية",
-    phone: "+20 122 765 4321",
-    address: "سوق الجملة، السادس من أكتوبر",
-    tax_number: "301-889-112",
-    opening_balance: 8000,
-    balance_type: "credit",
-    current_balance: 22600, // عليا كام
-    notes: "توريد السمن والزيوت والمكرونات ومواد التعبئة",
-    status: "active",
-    invoices_count: 4,
-    payments_count: 2,
-    returns_count: 0,
-  },
-  {
-    id: 4,
-    code: "SUP-004",
-    name: "مؤسسة البركة لتوريدات السكر والأرز",
-    phone: "+20 106 332 1199",
-    address: "كوم حمادة، البحيرة",
-    tax_number: "411-998-334",
-    opening_balance: 5000,
-    balance_type: "debit",
-    current_balance: -5000, // ليا كام (Debit: supplier owes store / advance payment)
-    notes: "دفعة مقدمة تحت حساب شحنة أرز بلدي عريض الحبة",
-    status: "active",
-    invoices_count: 1,
-    payments_count: 2,
-    returns_count: 0,
-  },
-];
 
 export default function SuppliersDirectoryPage() {
-  const [suppliers, setSuppliers] = useState<Supplier[]>(INITIAL_SUPPLIERS);
+  const { symbol: currencySymbol } = useStoreCurrency();
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [balanceFilter, setBalanceFilter] = useState<string>("all");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -105,6 +43,32 @@ export default function SuppliersDirectoryPage() {
   const [formOpeningBalance, setFormOpeningBalance] = useState("0");
   const [formBalanceType, setFormBalanceType] = useState<SupplierBalanceType>("credit");
   const [formNotes, setFormNotes] = useState("");
+
+  const fetchSuppliers = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/suppliers?search=${encodeURIComponent(search)}`;
+      if (balanceFilter !== "all") {
+        url += `&balance_status=${balanceFilter === "credit" ? "payables" : balanceFilter}`;
+      }
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setSuppliers(data.data as Supplier[]);
+      } else {
+        setSuppliers([]);
+      }
+    } catch (err) {
+      console.error("Error fetching suppliers:", err);
+      setSuppliers([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, balanceFilter]);
+
+  useEffect(() => {
+    fetchSuppliers();
+  }, [fetchSuppliers]);
 
   // KPIs
   const totalPayables = suppliers
@@ -195,7 +159,7 @@ export default function SuppliersDirectoryPage() {
         <div className="flex items-center gap-2">
           <Link
             href="/admin/suppliers/payments"
-            className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
+            className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all"
           >
             <Wallet className="w-4 h-4" />
             <span>صرف دفعة نقدية</span>
@@ -233,15 +197,15 @@ export default function SuppliersDirectoryPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <span className="text-xs font-bold text-text-muted block mb-1">دفعات مقدمة ومستحقات (ليا كام)</span>
-            <div className="text-2xl font-black text-emerald-600">
+            <div className="text-2xl font-black text-primary">
               {totalReceivables.toLocaleString("ar-EG")} <span className="text-xs font-normal">ج.م</span>
             </div>
-            <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1 mt-1">
+            <span className="text-[11px] text-primary font-bold flex items-center gap-1 mt-1">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>أرصدة مدينة لصالح المنشأة</span>
             </span>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#22C55E]/10 text-primary flex items-center justify-center">
             <Wallet className="w-6 h-6" />
           </div>
         </div>
@@ -269,7 +233,7 @@ export default function SuppliersDirectoryPage() {
             <div className="text-2xl font-black text-foreground">
               {activeCount} <span className="text-xs font-normal">مورد</span>
             </div>
-            <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1 mt-1">
+            <span className="text-[11px] text-primary font-bold flex items-center gap-1 mt-1">
               <UserCheck className="w-3.5 h-3.5" />
               <span>مسجلون بالدليل التجاري</span>
             </span>
@@ -314,7 +278,7 @@ export default function SuppliersDirectoryPage() {
             <button
               onClick={() => setBalanceFilter("debit")}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                balanceFilter === "debit" ? "bg-white text-emerald-600 shadow-sm" : "text-text-muted hover:text-foreground"
+                balanceFilter === "debit" ? "bg-white text-primary shadow-sm" : "text-text-muted hover:text-foreground"
               }`}
             >
               ليا فلوس (مدين)
@@ -352,7 +316,13 @@ export default function SuppliersDirectoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredSuppliers.length > 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-text-muted font-bold">
+                    جاري تحميل الموردين...
+                  </td>
+                </tr>
+              ) : filteredSuppliers.length > 0 ? (
                 filteredSuppliers.map((supplier) => (
                   <tr key={supplier.id} className="hover:bg-accent/20 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-bold text-primary">{supplier.code}</td>
@@ -398,10 +368,10 @@ export default function SuppliersDirectoryPage() {
                         </div>
                       ) : supplier.current_balance < 0 ? (
                         <div>
-                          <span className="font-black text-sm text-emerald-600 block">
+                          <span className="font-black text-sm text-primary block">
                             {Math.abs(supplier.current_balance).toLocaleString("ar-EG")} ج.م
                           </span>
-                          <span className="text-[10px] text-emerald-600 font-bold">ليا عنده (دفعة مقدمة)</span>
+                          <span className="text-[10px] text-primary font-bold">ليا عنده (دفعة مقدمة)</span>
                         </div>
                       ) : (
                         <div>
@@ -411,7 +381,7 @@ export default function SuppliersDirectoryPage() {
                       )}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#22C55E]/10 text-primary border border-[#22C55E]/20">
                         نشط
                       </span>
                     </td>
@@ -427,7 +397,7 @@ export default function SuppliersDirectoryPage() {
                         </Link>
                         <Link
                           href={`/admin/suppliers/payments?supplier_id=${supplier.id}`}
-                          className="inline-flex items-center gap-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 px-2 py-1.5 rounded-lg text-xs font-bold transition-all"
+                          className="inline-flex items-center gap-1 bg-[#22C55E]/10 hover:bg-[#22C55E]/20 text-primary px-2 py-1.5 rounded-lg text-xs font-bold transition-all"
                           title="صرف دفعة نقدية فورية"
                         >
                           <Wallet className="w-3.5 h-3.5" />
@@ -441,7 +411,9 @@ export default function SuppliersDirectoryPage() {
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-text-muted">
                     <Building2 className="w-10 h-10 text-border mx-auto mb-2" />
-                    <p className="font-bold">لا يوجد موردون مطابقون للبحث</p>
+                    <p className="font-bold">
+                      {suppliers.length === 0 ? "لا يوجد موردون مسجلون بعد" : "لا يوجد موردون مطابقون للبحث"}
+                    </p>
                   </td>
                 </tr>
               )}

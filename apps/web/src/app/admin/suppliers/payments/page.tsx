@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   Wallet,
@@ -19,89 +21,21 @@ import {
 } from "lucide-react";
 import type { SupplierPayment, SupplierPaymentMethod } from "@/lib/domain-types";
 
-const INITIAL_PAYMENTS: SupplierPayment[] = [
-  {
-    id: 1,
-    payment_number: "SPAY-20261123-0001",
-    supplier_id: 1,
-    safe_id: 1,
-    amount: 10000.0,
-    payment_method: "cash",
-    payment_date: "2026-11-23",
-    reference_number: "REC-9941",
-    notes: "دفعة نقدية مسددة تحت حساب شحنة الألبان الأسبوعية",
-    supplier: {
-      id: 1,
-      code: "SUP-001",
-      name: "شركة المراعي لمنتجات الألبان",
-      opening_balance: 15000,
-      balance_type: "credit",
-      current_balance: 24730,
-      status: "active",
-    },
-    safe: {
-      id: 1,
-      name: "الخزينة الرئيسية",
-      current_balance: 45000,
-    },
-    creator: { id: 1, name: "مسؤول الخزينة" },
-  },
-  {
-    id: 2,
-    payment_number: "SPAY-20261122-0002",
-    supplier_id: 2,
-    safe_id: 2,
-    amount: 38820.0,
-    payment_method: "bank_transfer",
-    payment_date: "2026-11-22",
-    reference_number: "BNK-TRF-88219",
-    notes: "تحويل بنكي كامل لفاتورة اللحوم المجمدة",
-    supplier: {
-      id: 2,
-      code: "SUP-002",
-      name: "مجموعة الأهرام للمواد الغذائية واللحوم",
-      opening_balance: 0,
-      balance_type: "credit",
-      current_balance: 0,
-      status: "active",
-    },
-    safe: {
-      id: 2,
-      name: "حساب بنك مصر التجاري",
-      current_balance: 180000,
-    },
-    creator: { id: 1, name: "مسؤول الخزينة" },
-  },
-  {
-    id: 3,
-    payment_number: "SPAY-20261115-0003",
-    supplier_id: 3,
-    safe_id: 1,
-    amount: 5000.0,
-    payment_method: "cash",
-    payment_date: "2026-11-15",
-    reference_number: "CASH-REC-112",
-    notes: "سداد جزء من مديونية الزيوت السابقة",
-    supplier: {
-      id: 3,
-      code: "SUP-003",
-      name: "شركة النور للزيوت والسلع الاستهلاكية",
-      opening_balance: 8000,
-      balance_type: "credit",
-      current_balance: 22600,
-      status: "active",
-    },
-    safe: {
-      id: 1,
-      name: "الخزينة الرئيسية",
-      current_balance: 45000,
-    },
-    creator: { id: 1, name: "كاشير الوردية" },
-  },
-];
+function normalizePayment(raw: SupplierPayment): SupplierPayment {
+  const safe = raw.safe as
+    | (NonNullable<SupplierPayment["safe"]> & { name_ar?: string })
+    | null
+    | undefined;
+  if (safe?.name_ar && !safe.name) {
+    return { ...raw, safe: { ...safe, name: safe.name_ar } };
+  }
+  return raw;
+}
 
 export default function SupplierPaymentsPage() {
-  const [payments, setPayments] = useState<SupplierPayment[]>(INITIAL_PAYMENTS);
+  const { symbol: currencySymbol } = useStoreCurrency();
+  const [payments, setPayments] = useState<SupplierPayment[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<string>("all");
   const [isDisburseModalOpen, setIsDisburseModalOpen] = useState(false);
@@ -114,6 +48,30 @@ export default function SupplierPaymentsPage() {
   const [formMethod, setFormMethod] = useState<SupplierPaymentMethod>("cash");
   const [formRefNumber, setFormRefNumber] = useState("");
   const [formNotes, setFormNotes] = useState("");
+
+  const fetchPayments = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/purchases/payments?search=${encodeURIComponent(search)}`;
+      if (methodFilter !== "all") url += `&payment_method=${methodFilter}`;
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setPayments((data.data as SupplierPayment[]).map(normalizePayment));
+      } else {
+        setPayments([]);
+      }
+    } catch (err) {
+      console.error("Error fetching supplier payments:", err);
+      setPayments([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, methodFilter]);
+
+  useEffect(() => {
+    fetchPayments();
+  }, [fetchPayments]);
 
   const filtered = payments.filter((p) => {
     const matchesSearch =
@@ -177,7 +135,7 @@ export default function SupplierPaymentsPage() {
             <span className="text-xs font-bold text-foreground">سندات صرف دفعات الموردين</span>
           </div>
           <h1 className="text-xl font-black text-foreground flex items-center gap-2">
-            <Wallet className="w-5 h-5 text-emerald-600" />
+            <Wallet className="w-5 h-5 text-primary" />
             <span>سندات صرف نقدية ومدفوعات الموردين</span>
           </h1>
           <p className="text-xs text-text-muted mt-1">
@@ -187,7 +145,7 @@ export default function SupplierPaymentsPage() {
 
         <button
           onClick={() => setIsDisburseModalOpen(true)}
-          className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
+          className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all"
         >
           <Plus className="w-4 h-4" />
           <span>صرف دفعة نقدية جديدة لمورد</span>
@@ -199,12 +157,12 @@ export default function SupplierPaymentsPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <span className="text-xs font-bold text-text-muted block mb-1">إجمالي المدفوعات المنصرفة</span>
-            <div className="text-2xl font-black text-emerald-600">
+            <div className="text-2xl font-black text-primary">
               {totalDisbursed.toLocaleString("ar-EG")} <span className="text-xs font-normal">ج.م</span>
             </div>
             <span className="text-[11px] text-text-muted block mt-1">عبر كافة الخزائن والحسابات</span>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#22C55E]/10 text-primary flex items-center justify-center">
             <DollarSign className="w-6 h-6" />
           </div>
         </div>
@@ -215,7 +173,7 @@ export default function SupplierPaymentsPage() {
             <div className="text-2xl font-black text-foreground">
               {payments.length} <span className="text-xs font-normal">سند</span>
             </div>
-            <span className="text-[11px] text-emerald-600 font-bold block mt-1">موثقة ومرحلة بالدفاتر</span>
+            <span className="text-[11px] text-primary font-bold block mt-1">موثقة ومرحلة بالدفاتر</span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
             <FileCheck2 className="w-6 h-6" />
@@ -283,7 +241,13 @@ export default function SupplierPaymentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.length > 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-text-muted font-bold">
+                    جاري تحميل المدفوعات...
+                  </td>
+                </tr>
+              ) : filtered.length > 0 ? (
                 filtered.map((pay) => (
                   <tr key={pay.id} className="hover:bg-accent/20 transition-colors">
                     <td className="py-3.5 px-4 font-black text-foreground">{pay.payment_number}</td>
@@ -293,13 +257,13 @@ export default function SupplierPaymentsPage() {
                         {pay.supplier?.name}
                       </Link>
                     </td>
-                    <td className="py-3.5 px-4 text-emerald-600 font-bold">{pay.safe?.name}</td>
+                    <td className="py-3.5 px-4 text-primary font-bold">{pay.safe?.name}</td>
                     <td className="py-3.5 px-4 font-black text-sm text-foreground">
                       {pay.amount.toLocaleString("ar-EG")} ج.م
                     </td>
                     <td className="py-3.5 px-4">
                       {pay.payment_method === "cash" && (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/10 text-emerald-600">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#22C55E]/10 text-primary">
                           نقداً
                         </span>
                       )}
@@ -332,7 +296,9 @@ export default function SupplierPaymentsPage() {
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-text-muted">
                     <Wallet className="w-10 h-10 text-border mx-auto mb-2" />
-                    <p className="font-bold">لا توجد سندات صرف مطابقة للبحث</p>
+                    <p className="font-bold">
+                      {payments.length === 0 ? "لا توجد مدفوعات موردين مسجلة" : "لا توجد سندات صرف مطابقة للبحث"}
+                    </p>
                   </td>
                 </tr>
               )}
@@ -347,7 +313,7 @@ export default function SupplierPaymentsPage() {
           <div className="bg-white w-full max-w-lg rounded-2xl border border-border shadow-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="p-5 border-b border-border flex items-center justify-between bg-accent/30">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
+                <div className="w-10 h-10 rounded-xl bg-[#22C55E]/10 text-primary flex items-center justify-center font-bold">
                   <Wallet className="w-5 h-5" />
                 </div>
                 <div>
@@ -423,7 +389,7 @@ export default function SupplierPaymentsPage() {
                   required
                   value={formAmount}
                   onChange={(e) => setFormAmount(e.target.value)}
-                  className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-base font-black text-emerald-600 focus:outline-none focus:border-primary"
+                  className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-base font-black text-primary focus:outline-none focus:border-primary"
                 />
               </div>
 
@@ -459,7 +425,7 @@ export default function SupplierPaymentsPage() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-emerald-600 text-white px-5 py-2 rounded-xl font-bold hover:bg-emerald-700"
+                  className="bg-primary text-white px-5 py-2 rounded-xl font-bold hover:bg-[#0A3A2C]"
                 >
                   تأكيد وصرف السند
                 </button>
@@ -502,7 +468,7 @@ export default function SupplierPaymentsPage() {
                 </div>
                 <div className="flex justify-between border-b border-border/50 pb-2">
                   <span className="text-text-muted">مبلغ وقدره /</span>
-                  <span className="font-black text-base text-emerald-600">
+                  <span className="font-black text-base text-primary">
                     {receiptPayment.amount.toLocaleString("ar-EG")} ج.م
                   </span>
                 </div>
@@ -559,7 +525,7 @@ export default function SupplierPaymentsPage() {
             <div className="p-4 border-t border-border bg-accent/20 flex justify-end gap-2">
               <button
                 onClick={() => window.print()}
-                className="flex items-center gap-1.5 bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-emerald-700 transition-all"
+                className="flex items-center gap-1.5 bg-primary text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-[#0A3A2C] transition-all"
               >
                 <Printer className="w-4 h-4" />
                 <span>طباعة السند</span>

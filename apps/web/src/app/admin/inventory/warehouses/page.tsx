@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 import Link from "next/link";
 import {
   Warehouse,
@@ -22,60 +23,9 @@ import {
 } from "lucide-react";
 import type { Warehouse as WarehouseType } from "@/lib/domain-types";
 
-// Initial mock data mirroring backend schema for offline/client preview
-const INITIAL_WAREHOUSES: WarehouseType[] = [
-  {
-    id: 1,
-    code: "WH-001",
-    name: "مخزن الفرع الرئيسي (النرجس)",
-    address: "شارع التسعين الشمالي، التجمع الخامس، القاهرة",
-    phone: "+20 100 234 5678",
-    status: "active",
-    total_stock: 1420,
-    inventory_count: 85,
-    keeper: { id: 101, name: "م. إبراهيم كمال", email: "ibrahim@mo7i.com" },
-    notes: "المستودع الرئيسي المغذي لجميع نقاط البيع بالقاهرة الجديدة",
-  },
-  {
-    id: 2,
-    code: "WH-002",
-    name: "مستودع التبريد والتجميد المركزي",
-    address: "المنطقة الصناعية الثالثة، مدينة بدر",
-    phone: "+20 111 889 4433",
-    status: "active",
-    total_stock: 580,
-    inventory_count: 24,
-    keeper: { id: 102, name: "أحمد عبد الله", email: "abdullah@mo7i.com" },
-    notes: "مخصص للمنتجات الغذائية المبردة والمجمدة وسلسلة التبريد",
-  },
-  {
-    id: 3,
-    code: "WH-003",
-    name: "مستودع العبور اللوجستي",
-    address: "سوق العبور، قطاع ج",
-    phone: "+20 122 765 4321",
-    status: "active",
-    total_stock: 2150,
-    inventory_count: 140,
-    keeper: { id: 103, name: "سامح الدسوقي", email: "sameh@mo7i.com" },
-    notes: "استقبال البضائع وشحنات الموردين والفرز وإعادة التوزيع",
-  },
-  {
-    id: 4,
-    code: "WH-004",
-    name: "مخزن المعادي القديم",
-    address: "شارع النصر، المعادي، القاهرة",
-    phone: "+20 102 334 1122",
-    status: "suspended",
-    total_stock: 0,
-    inventory_count: 0,
-    keeper: { id: 104, name: "محمد فؤاد", email: "fouad@mo7i.com" },
-    notes: "موقوف مؤقتاً لأعمال الصيانة والتجديد السنوية",
-  },
-];
-
 export default function WarehousesPage() {
-  const [warehouses, setWarehouses] = useState<WarehouseType[]>(INITIAL_WAREHOUSES);
+  const [warehouses, setWarehouses] = useState<WarehouseType[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -91,6 +41,30 @@ export default function WarehousesPage() {
     keeper_name: "",
     notes: "",
   });
+
+  const fetchWarehouses = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      let url = `${API_BASE}/inventory/warehouses?search=${encodeURIComponent(search)}`;
+      if (statusFilter !== "all") url += `&status=${statusFilter}`;
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.status === "success" && Array.isArray(data.data)) {
+        setWarehouses(data.data as WarehouseType[]);
+      } else {
+        setWarehouses([]);
+      }
+    } catch (err) {
+      console.error("Error fetching warehouses:", err);
+      setWarehouses([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    fetchWarehouses();
+  }, [fetchWarehouses]);
 
   const filteredWarehouses = warehouses.filter((wh) => {
     const matchesSearch =
@@ -116,7 +90,7 @@ export default function WarehousesPage() {
       total_stock: 0,
       inventory_count: 0,
       keeper: formData.keeper_name
-        ? { id: Date.now() + 1, name: formData.keeper_name, email: "staff@mo7i.com" }
+        ? { id: Date.now() + 1, name: formData.keeper_name, email: "staff@muqtarin.example" }
         : null,
       notes: formData.notes,
     };
@@ -206,7 +180,7 @@ export default function WarehousesPage() {
           <div>
             <p className="text-xs text-text-muted font-medium">إجمالي المستودعات</p>
             <p className="text-2xl font-black text-foreground mt-1">{warehouses.length}</p>
-            <span className="text-[11px] text-emerald-600 font-semibold">مواقع تخزين معتمدة</span>
+            <span className="text-[11px] text-primary font-semibold">مواقع تخزين معتمدة</span>
           </div>
           <div className="p-3 bg-primary/10 text-primary rounded-xl">
             <Warehouse className="w-6 h-6" />
@@ -216,12 +190,12 @@ export default function WarehousesPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-text-muted font-medium">المستودعات النشطة</p>
-            <p className="text-2xl font-black text-emerald-600 mt-1">
+            <p className="text-2xl font-black text-primary mt-1">
               {warehouses.filter((w) => w.status === "active").length}
             </p>
             <span className="text-[11px] text-text-muted">متاحة للصرف والاستلام</span>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
             <CheckCircle2 className="w-6 h-6" />
           </div>
         </div>
@@ -293,7 +267,15 @@ export default function WarehousesPage() {
 
       {/* Warehouses Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-        {filteredWarehouses.map((wh) => (
+        {isLoading ? (
+          <div className="col-span-full py-12 text-center text-text-muted font-bold">جاري تحميل المستودعات...</div>
+        ) : filteredWarehouses.length === 0 ? (
+          <div className="col-span-full py-12 text-center text-text-muted">
+            <Warehouse className="w-10 h-10 text-border mx-auto mb-2" />
+            <p className="font-bold">لا توجد مستودعات مسجلة</p>
+          </div>
+        ) : (
+        filteredWarehouses.map((wh) => (
           <div
             key={wh.id}
             className="bg-white rounded-2xl border border-border p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
@@ -316,7 +298,7 @@ export default function WarehousesPage() {
                 <span
                   className={`text-[10px] font-black px-2.5 py-1 rounded-full ${
                     wh.status === "active"
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
                       : wh.status === "suspended"
                       ? "bg-amber-50 text-amber-700 border border-amber-200"
                       : "bg-gray-100 text-gray-700 border border-gray-200"
@@ -380,7 +362,7 @@ export default function WarehousesPage() {
                 ) : (
                   <button
                     onClick={() => handleStatusToggle(wh, "active")}
-                    className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg transition-all"
+                    className="text-[11px] font-semibold text-[#0A3A2C] bg-[#ECFDF5] hover:bg-[#DCFCE7] px-2.5 py-1.5 rounded-lg transition-all"
                   >
                     تفعيل
                   </button>
@@ -398,7 +380,7 @@ export default function WarehousesPage() {
               </div>
             </div>
           </div>
-        ))}
+        )))}
       </div>
 
       {/* Create Warehouse Modal */}
@@ -554,7 +536,7 @@ export default function WarehousesPage() {
                       <td className="py-2.5 px-3 font-mono text-text-muted">{item.barcode}</td>
                       <td className="py-2.5 px-3 font-black text-foreground">{item.qty} وحدة</td>
                       <td className="py-2.5 px-3 text-amber-600 font-bold">{item.reserved} وحدة</td>
-                      <td className="py-2.5 px-3 text-emerald-600 font-black">{item.qty - item.reserved} وحدة</td>
+                      <td className="py-2.5 px-3 text-primary font-black">{item.qty - item.reserved} وحدة</td>
                     </tr>
                   ))}
                 </tbody>

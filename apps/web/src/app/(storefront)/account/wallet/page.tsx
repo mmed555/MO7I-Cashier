@@ -27,21 +27,21 @@ export default function WalletPage() {
         <nav className="flex overflow-x-auto hide-scrollbar">
           <button 
             onClick={() => handleTabChange("overview")}
-            className={`px-6 py-4 font-bold text-sm whitespace-nowrap transition-colors border-b-2 flex items-center gap-2 ${activeTab === "overview" ? "border-[#008e5c] text-[#008e5c]" : "border-transparent text-gray-500 hover:text-gray-900"}`}
+            className={`px-6 py-4 font-bold text-sm whitespace-nowrap transition-colors border-b-2 flex items-center gap-2 ${activeTab === "overview" ? "border-[#0F4C3A] text-[#0F4C3A]" : "border-transparent text-gray-500 hover:text-gray-900"}`}
           >
             <WalletIcon size={18} />
             نظرة عامة
           </button>
           <button 
             onClick={() => handleTabChange("topup")}
-            className={`px-6 py-4 font-bold text-sm whitespace-nowrap transition-colors border-b-2 flex items-center gap-2 ${activeTab === "topup" ? "border-[#008e5c] text-[#008e5c]" : "border-transparent text-gray-500 hover:text-gray-900"}`}
+            className={`px-6 py-4 font-bold text-sm whitespace-nowrap transition-colors border-b-2 flex items-center gap-2 ${activeTab === "topup" ? "border-[#0F4C3A] text-[#0F4C3A]" : "border-transparent text-gray-500 hover:text-gray-900"}`}
           >
             <CreditCard size={18} />
             شحن المحفظة
           </button>
           <button 
             onClick={() => handleTabChange("points")}
-            className={`px-6 py-4 font-bold text-sm whitespace-nowrap transition-colors border-b-2 flex items-center gap-2 ${activeTab === "points" ? "border-[#008e5c] text-[#008e5c]" : "border-transparent text-gray-500 hover:text-gray-900"}`}
+            className={`px-6 py-4 font-bold text-sm whitespace-nowrap transition-colors border-b-2 flex items-center gap-2 ${activeTab === "points" ? "border-[#0F4C3A] text-[#0F4C3A]" : "border-transparent text-gray-500 hover:text-gray-900"}`}
           >
             <Coins size={18} />
             تحويل النقاط
@@ -55,7 +55,7 @@ export default function WalletPage() {
           <div className="animate-in fade-in slide-in-from-right-4 space-y-8">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Wallet Balance Card */}
-              <div className="bg-gradient-to-br from-[#008e5c] to-[#0e8c56] rounded-3xl p-8 text-white shadow-lg relative overflow-hidden">
+              <div className="bg-gradient-to-br from-[#0F4C3A] to-[#0D3F31] rounded-3xl p-8 text-white shadow-lg relative overflow-hidden">
                 <div className="absolute top-0 right-0 -mr-8 -mt-8 w-32 h-32 rounded-full bg-white opacity-10"></div>
                 <div className="absolute bottom-0 left-0 -ml-8 -mb-8 w-24 h-24 rounded-full bg-white opacity-10"></div>
                 
@@ -131,7 +131,7 @@ export default function WalletPage() {
                     <button 
                       key={amount}
                       onClick={() => setTopupAmount(amount)}
-                      className={`py-4 rounded-xl font-bold border-2 transition-colors text-lg ${topupAmount === amount ? "border-[#008e5c] bg-[#e8f5e9] text-[#008e5c]" : "border-gray-200 text-gray-700 hover:border-[#008e5c]"}`}
+                      className={`py-4 rounded-xl font-bold border-2 transition-colors text-lg ${topupAmount === amount ? "border-[#0F4C3A] bg-[#ECFDF5] text-[#0F4C3A]" : "border-gray-200 text-gray-700 hover:border-[#0F4C3A]"}`}
                     >
                       {amount} ج.م
                     </button>
@@ -148,14 +148,14 @@ export default function WalletPage() {
                       type="number" 
                       value={topupAmount}
                       onChange={(e) => setTopupAmount(Number(e.target.value))}
-                      className="w-full pl-4 pr-16 py-4 text-xl font-bold bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#008e5c] focus:border-[#008e5c] outline-none transition-colors" 
+                      className="w-full pl-4 pr-16 py-4 text-xl font-bold bg-gray-50 border border-gray-200 rounded-xl focus:ring-[#0F4C3A] focus:border-[#0F4C3A] outline-none transition-colors" 
                     />
                   </div>
                 </div>
 
                 <button 
                   onClick={() => setTopupStep(2)}
-                  className="w-full bg-[#008e5c] text-white py-4 rounded-xl font-bold text-lg hover:bg-[#0e8c56] transition-colors flex items-center justify-center gap-2 shadow-sm"
+                  className="w-full bg-[#0F4C3A] text-white py-4 rounded-xl font-bold text-lg hover:bg-[#0D3F31] transition-colors flex items-center justify-center gap-2 shadow-sm"
                 >
                   متابعة الدفع
                   <ChevronRight size={20} className="rotate-180" />
@@ -172,23 +172,23 @@ export default function WalletPage() {
                   </button>
                   <div>
                     <h2 className="text-xl font-bold text-gray-900">طريقة الدفع</h2>
-                    <p className="text-sm text-gray-500">المبلغ المراد شحنه: <span className="font-bold text-[#008e5c]">{topupAmount} ج.م</span></p>
+                    <p className="text-sm text-gray-500">المبلغ المراد شحنه: <span className="font-bold text-[#0F4C3A]">{topupAmount} ج.م</span></p>
                   </div>
                 </div>
 
                 <div className="space-y-4 mb-8">
-                  <label className={`border-2 rounded-xl p-4 flex items-center gap-4 cursor-pointer transition-colors ${paymentMethod === 'credit' ? 'border-[#008e5c] bg-green-50/30' : 'border-gray-200 hover:border-gray-300'}`}>
-                    <input type="radio" name="payment" checked={paymentMethod === 'credit'} onChange={() => setPaymentMethod('credit')} className="accent-[#008e5c]" />
-                    <CreditCard className={paymentMethod === 'credit' ? 'text-[#008e5c]' : 'text-gray-400'} />
+                  <label className={`border-2 rounded-xl p-4 flex items-center gap-4 cursor-pointer transition-colors ${paymentMethod === 'credit' ? 'border-[#0F4C3A] bg-green-50/30' : 'border-gray-200 hover:border-gray-300'}`}>
+                    <input type="radio" name="payment" checked={paymentMethod === 'credit'} onChange={() => setPaymentMethod('credit')} className="accent-[#0F4C3A]" />
+                    <CreditCard className={paymentMethod === 'credit' ? 'text-[#0F4C3A]' : 'text-gray-400'} />
                     <div className="flex-1">
                       <h4 className="font-bold text-gray-900">بطاقة ائتمانية / مدى</h4>
                       <p className="text-xs text-gray-500">دفع آمن وموثوق</p>
                     </div>
                   </label>
 
-                  <label className={`border-2 rounded-xl p-4 flex items-center gap-4 cursor-pointer transition-colors ${paymentMethod === 'applepay' ? 'border-[#008e5c] bg-green-50/30' : 'border-gray-200 hover:border-gray-300'}`}>
-                    <input type="radio" name="payment" checked={paymentMethod === 'applepay'} onChange={() => setPaymentMethod('applepay')} className="accent-[#008e5c]" />
-                    <div className={`font-bold text-xl ${paymentMethod === 'applepay' ? 'text-[#008e5c]' : 'text-gray-400'}`}></div>
+                  <label className={`border-2 rounded-xl p-4 flex items-center gap-4 cursor-pointer transition-colors ${paymentMethod === 'applepay' ? 'border-[#0F4C3A] bg-green-50/30' : 'border-gray-200 hover:border-gray-300'}`}>
+                    <input type="radio" name="payment" checked={paymentMethod === 'applepay'} onChange={() => setPaymentMethod('applepay')} className="accent-[#0F4C3A]" />
+                    <div className={`font-bold text-xl ${paymentMethod === 'applepay' ? 'text-[#0F4C3A]' : 'text-gray-400'}`}></div>
                     <div className="flex-1">
                       <h4 className="font-bold text-gray-900">Apple Pay</h4>
                       <p className="text-xs text-gray-500">دفع سريع بضغطة زر</p>
@@ -198,7 +198,7 @@ export default function WalletPage() {
 
                 <button 
                   onClick={() => setTopupStep(3)}
-                  className="w-full bg-[#008e5c] text-white py-4 rounded-xl font-bold text-lg hover:bg-[#0e8c56] transition-colors flex items-center justify-center gap-2 shadow-sm"
+                  className="w-full bg-[#0F4C3A] text-white py-4 rounded-xl font-bold text-lg hover:bg-[#0D3F31] transition-colors flex items-center justify-center gap-2 shadow-sm"
                 >
                   تأكيد ودفع {topupAmount} ج.م
                 </button>
@@ -208,7 +208,7 @@ export default function WalletPage() {
             {/* Step 3: Success */}
             {topupStep === 3 && (
               <div className="animate-in zoom-in duration-300 flex flex-col items-center justify-center py-8 text-center">
-                <div className="w-24 h-24 bg-green-50 text-[#008e5c] rounded-full flex items-center justify-center mb-6">
+                <div className="w-24 h-24 bg-green-50 text-[#0F4C3A] rounded-full flex items-center justify-center mb-6">
                   <CheckCircle2 size={48} />
                 </div>
                 <h2 className="text-3xl font-bold text-gray-900 mb-2">تم الشحن بنجاح!</h2>
@@ -246,13 +246,13 @@ export default function WalletPage() {
                 <input 
                   type="number" 
                   defaultValue={400}
-                  className="w-full text-center text-3xl font-bold bg-transparent border-b-2 border-dashed border-gray-300 focus:border-[#008e5c] outline-none py-2" 
+                  className="w-full text-center text-3xl font-bold bg-transparent border-b-2 border-dashed border-gray-300 focus:border-[#0F4C3A] outline-none py-2" 
                 />
               </div>
               
               <div className="flex-1 text-center pl-4 bg-gray-50 rounded-xl py-4 mx-4">
                 <label className="block text-sm font-medium text-gray-500 mb-2">المقابل بالريال</label>
-                <div className="text-3xl font-bold text-[#008e5c]">40.00</div>
+                <div className="text-3xl font-bold text-[#0F4C3A]">40.00</div>
               </div>
             </div>
 

@@ -74,7 +74,7 @@ export default function TermsPage() {
               className="bg-white p-8 md:p-10 rounded-3xl border border-gray-100 shadow-sm hover:shadow-lg transition-all duration-300 group"
             >
               <div className="flex items-center gap-6 mb-6">
-                <div className="w-16 h-16 bg-gray-50 rounded-2xl flex items-center justify-center text-gray-700 group-hover:bg-[#008e5c] group-hover:text-white transition-colors duration-300">
+                <div className="w-16 h-16 bg-gray-50 rounded-2xl flex items-center justify-center text-gray-700 group-hover:bg-[#0F4C3A] group-hover:text-white transition-colors duration-300">
                   {term.icon}
                 </div>
                 <h2 className="text-2xl font-bold text-gray-900">{term.title}</h2>
@@ -92,13 +92,13 @@ export default function TermsPage() {
           whileInView={{ opacity: 1, scale: 1 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6 }}
-          className="mt-16 bg-[#008e5c] text-white rounded-3xl p-10 flex flex-col md:flex-row items-center justify-between gap-8 shadow-lg"
+          className="mt-16 bg-[#0F4C3A] text-white rounded-3xl p-10 flex flex-col md:flex-row items-center justify-between gap-8 shadow-lg"
         >
           <div>
             <h3 className="text-2xl font-bold mb-2">موافقتك تعني الكثير</h3>
             <p className="text-white/80">استمرارك في تصفح المتجر وإجراء الطلبات يعُد موافقة صريحة على هذه الشروط.</p>
           </div>
-          <button className="bg-white text-[#008e5c] px-8 py-4 rounded-xl font-bold hover:bg-gray-50 transition-colors whitespace-nowrap">
+          <button className="bg-white text-[#0F4C3A] px-8 py-4 rounded-xl font-bold hover:bg-gray-50 transition-colors whitespace-nowrap">
             العودة للمتجر
           </button>
         </motion.div>

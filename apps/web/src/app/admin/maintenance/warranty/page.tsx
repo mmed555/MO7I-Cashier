@@ -362,7 +362,7 @@ export default function WarrantyManagementPage() {
             <div
               className={`rounded-2xl border p-5 shadow-sm transition-all ${
                 checkResult.is_valid
-                  ? "border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/40 dark:bg-emerald-950/20"
+                  ? "border-[#BBF7D0] bg-[#ECFDF5]/40 dark:border-[#052E1C]/40 dark:bg-[#052E1C]/20"
                   : "border-rose-200 bg-rose-50/40 dark:border-rose-900/40 dark:bg-rose-950/20"
               }`}
             >
@@ -370,7 +370,7 @@ export default function WarrantyManagementPage() {
                 <div
                   className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
                     checkResult.is_valid
-                      ? "bg-emerald-600 text-white"
+                      ? "bg-primary text-white"
                       : "bg-rose-600 text-white"
                   }`}
                 >
@@ -386,7 +386,7 @@ export default function WarrantyManagementPage() {
                     <span
                       className={`inline-block rounded-md px-2.5 py-0.5 text-xs font-bold ${
                         checkResult.is_valid
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300"
+                          ? "bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#0F4C3A]/50 dark:text-[#86EFAC]"
                           : "bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-300"
                       }`}
                     >
@@ -394,7 +394,7 @@ export default function WarrantyManagementPage() {
                     </span>
 
                     {checkResult.days_remaining !== undefined && checkResult.days_remaining > 0 && (
-                      <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                      <span className="font-bold text-[#0A3A2C] dark:text-[#86EFAC]">
                         متبقي {checkResult.days_remaining} يوم
                       </span>
                     )}
@@ -498,7 +498,7 @@ export default function WarrantyManagementPage() {
                       <span
                         className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold ${
                           w.status === "active"
-                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                            ? "bg-[#ECFDF5] text-[#0A3A2C] dark:bg-[#052E1C]/40 dark:text-[#86EFAC]"
                             : "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
                         }`}
                       >

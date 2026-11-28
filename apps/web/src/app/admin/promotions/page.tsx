@@ -24,6 +24,7 @@ import {
   Info
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 import type { Promotion, PromotionType } from "@mo7i/shared-types";
 
 export default function PromotionsPage() {
@@ -233,7 +234,7 @@ export default function PromotionsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-600 mb-1">
+          <div className="flex items-center gap-2 text-xs font-semibold text-primary mb-1">
             <Tag className="size-4" />
             <span>محرك العروض الترويجية والخصومات المتقدمة</span>
           </div>
@@ -247,7 +248,7 @@ export default function PromotionsPage() {
 
         <button
           onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 transition-all cursor-pointer"
         >
           <Plus className="size-4" />
           <span>إضافة عرض ترويجي جديد</span>
@@ -265,13 +266,13 @@ export default function PromotionsPage() {
           <div className="text-[11px] text-slate-400 mt-1">مسجلة بالنظام</div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-emerald-100 bg-emerald-50/20 shadow-2xs">
-          <div className="flex items-center justify-between text-emerald-700 mb-2">
+        <div className="bg-white p-4 rounded-xl border border-[#DCFCE7] bg-[#ECFDF5]/20 shadow-2xs">
+          <div className="flex items-center justify-between text-[#0A3A2C] mb-2">
             <span className="text-xs font-semibold">العروض النشطة</span>
-            <CheckCircle2 className="size-4 text-emerald-600" />
+            <CheckCircle2 className="size-4 text-primary" />
           </div>
-          <div className="text-2xl font-black text-emerald-800">{activeCount}</div>
-          <div className="text-[11px] text-emerald-600 mt-1">تطبق تلقائياً على الكاشير</div>
+          <div className="text-2xl font-black text-[#0F4C3A]">{activeCount}</div>
+          <div className="text-[11px] text-primary mt-1">تطبق تلقائياً على الكاشير</div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-blue-100 bg-blue-50/20 shadow-2xs">
@@ -303,7 +304,7 @@ export default function PromotionsPage() {
               placeholder="ابحث عن اسم العرض الترويجي..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-3 pr-9 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+              className="w-full pl-3 pr-9 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary"
             />
           </div>
 
@@ -340,11 +341,13 @@ export default function PromotionsPage() {
             <Skeleton className="h-10 w-full" />
           </div>
         ) : promotions.length === 0 ? (
-          <div className="text-center py-12 px-4">
-            <Sparkles className="size-10 text-slate-300 mx-auto mb-3" />
-            <p className="text-sm font-bold text-slate-700">لا توجد عروض ترويجية مطابقة</p>
-            <p className="text-xs text-slate-400 mt-1">ابدأ بإنشاء أول عرض ترويجي لتحفيز المبيعات</p>
-          </div>
+          <EmptyState
+            icon={Sparkles}
+            title="لا توجد عروض ترويجية"
+            description="أنشئ عرضاً بخصم نسبة أو مبلغ وحدد شروط الصلاحية ليُطبَّق تلقائياً في نقطة البيع والمتجر."
+            actionLabel="إنشاء عرض جديد"
+            onAction={() => setIsModalOpen(true)}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-right border-collapse">
@@ -378,7 +381,7 @@ export default function PromotionsPage() {
                           </span>
                         )}
                         {promo.type === "fixed_amount" && (
-                          <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full text-[10px] font-bold border border-emerald-200/60">
+                          <span className="inline-flex items-center gap-1 bg-[#ECFDF5] text-[#0A3A2C] px-2 py-0.5 rounded-full text-[10px] font-bold border border-[#BBF7D0]/60">
                             <DollarSign className="size-3" /> مبلغ ثابت
                           </span>
                         )}
@@ -423,7 +426,7 @@ export default function PromotionsPage() {
                           title="تغيير حالة التفعيل"
                         >
                           {promo.is_active ? (
-                            <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full text-[10px] font-black">
+                            <span className="inline-flex items-center gap-1 bg-[#DCFCE7] text-[#0F4C3A] px-2.5 py-1 rounded-full text-[10px] font-black">
                               <CheckCircle2 className="size-3" /> نشط
                             </span>
                           ) : (
@@ -437,7 +440,7 @@ export default function PromotionsPage() {
                         <div className="flex items-center justify-center gap-2">
                           <button
                             onClick={() => openEditModal(promo)}
-                            className="p-1.5 text-slate-600 hover:text-emerald-600 hover:bg-slate-100 rounded-md transition-colors"
+                            className="p-1.5 text-slate-600 hover:text-primary hover:bg-slate-100 rounded-md transition-colors"
                             title="تعديل"
                           >
                             <Edit2 className="size-3.5" />
@@ -485,7 +488,7 @@ export default function PromotionsPage() {
                   placeholder="مثال: خصم نهاية الأسبوع 20%"
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary"
                 />
               </div>
 
@@ -664,7 +667,7 @@ export default function PromotionsPage() {
                     id="is_active_toggle"
                     checked={formIsActive}
                     onChange={(e) => setFormIsActive(e.target.checked)}
-                    className="size-4 text-emerald-600 rounded"
+                    className="size-4 text-primary rounded"
                   />
                   <label htmlFor="is_active_toggle" className="font-bold text-slate-700">
                     تفعيل العرض الترويجي
@@ -694,7 +697,7 @@ export default function PromotionsPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-sm disabled:opacity-50"
+                  className="px-4 py-2 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl font-bold shadow-sm disabled:opacity-50"
                 >
                   {isSubmitting ? "جاري الحفظ..." : editingPromotion ? "تحديث العرض" : "حفظ العرض"}
                 </button>

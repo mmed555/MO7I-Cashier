@@ -162,6 +162,13 @@ class ErrorLogController extends Controller
             $redacted
         );
 
+        // 10. Absolute filesystem paths exposing vendor/storage/apps trees
+        $redacted = (string) preg_replace(
+            '#(?:[A-Za-z]:)?(?:/|\\\\)(?:[^\s\'"\[\],)]+(?:/|\\\\))*?(?:vendor|storage|apps)(?:/|\\\\)[^\s\'"\[\],)]*#',
+            '[REDACTED_PATH]',
+            $redacted
+        );
+
         return $redacted;
     }
 

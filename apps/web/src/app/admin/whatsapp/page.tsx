@@ -29,6 +29,8 @@ import {
   Zap,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   WhatsAppSession,
   WhatsAppTemplate,
@@ -279,7 +281,7 @@ export default function WhatsAppHubPage({
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-lg shadow-emerald-500/20">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#166534] to-[#16A34A] flex items-center justify-center text-white shadow-lg shadow-[#22C55E]/20">
             <MessageSquare className="w-6 h-6" />
           </div>
           <div>
@@ -287,7 +289,7 @@ export default function WhatsAppHubPage({
               <h1 className="text-xl font-black text-slate-900 dark:text-white">
                 أتمتة الواتساب والتواصل الذكي مع العملاء
               </h1>
-              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800">
+              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#0A3A2C] dark:bg-[#052E1C]/60 dark:text-[#22C55E] border border-[#86EFAC] dark:border-[#166534]">
                 Ticket 16
               </span>
             </div>
@@ -302,12 +304,12 @@ export default function WhatsAppHubPage({
             onClick={() => setIsQuickSendModalOpen(true)}
             className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-300 dark:border-slate-700 flex items-center justify-center gap-2 transition-all"
           >
-            <Send className="w-4 h-4 text-emerald-500" />
+            <Send className="w-4 h-4 text-[#16A34A]" />
             إرسال رسالة سريعة
           </button>
           <button
             onClick={() => setIsNewCampaignModalOpen(true)}
-            className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 transition-all"
+            className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0F4C3A] to-[#16A34A] hover:from-[#166534] hover:to-[#22C55E] text-white text-xs font-bold shadow-md shadow-[#22C55E]/20 flex items-center justify-center gap-2 transition-all"
           >
             <Plus className="w-4 h-4" />
             حملة بث جديدة
@@ -324,11 +326,11 @@ export default function WhatsAppHubPage({
               <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                 {stats.total_messages_sent.toLocaleString()}
               </h3>
-              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-1 inline-block">
+              <span className="text-[11px] text-primary dark:text-[#22C55E] font-bold mt-1 inline-block">
                 معدل التسليم: {stats.delivery_rate}%
               </span>
             </div>
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+            <div className="w-12 h-12 rounded-xl bg-[#ECFDF5] dark:bg-[#052E1C]/40 border border-[#BBF7D0] dark:border-[#166534]/60 flex items-center justify-center text-primary dark:text-[#22C55E]">
               <Send className="w-6 h-6" />
             </div>
           </div>
@@ -343,7 +345,7 @@ export default function WhatsAppHubPage({
                 جاهزة للإرسال اللحظي
               </span>
             </div>
-            <div className="w-12 h-12 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
+            <div className="w-12 h-12 rounded-xl bg-[#ECFDF5] dark:bg-[#052E1C]/40 border border-[#BBF7D0] dark:border-[#166534]/60 flex items-center justify-center text-primary dark:text-[#22C55E]">
               <Smartphone className="w-6 h-6" />
             </div>
           </div>
@@ -382,7 +384,7 @@ export default function WhatsAppHubPage({
           onClick={() => setActiveTab("settings")}
           className={`py-3 px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 ${
             activeTab === "settings"
-              ? "border-emerald-500 text-emerald-600 dark:text-emerald-400"
+              ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
@@ -393,7 +395,7 @@ export default function WhatsAppHubPage({
           onClick={() => setActiveTab("campaigns")}
           className={`py-3 px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 ${
             activeTab === "campaigns"
-              ? "border-emerald-500 text-emerald-600 dark:text-emerald-400"
+              ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
@@ -404,7 +406,7 @@ export default function WhatsAppHubPage({
           onClick={() => setActiveTab("templates")}
           className={`py-3 px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 ${
             activeTab === "templates"
-              ? "border-emerald-500 text-emerald-600 dark:text-emerald-400"
+              ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
@@ -415,7 +417,7 @@ export default function WhatsAppHubPage({
           onClick={() => setActiveTab("logs")}
           className={`py-3 px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 ${
             activeTab === "logs"
-              ? "border-emerald-500 text-emerald-600 dark:text-emerald-400"
+              ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
@@ -431,7 +433,7 @@ export default function WhatsAppHubPage({
             <h3 className="text-sm font-black text-slate-900 dark:text-white">جلسات أرقام الواتساب المرتبطة</h3>
             <button
               onClick={() => setIsNewSessionModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 shadow-sm"
+              className="px-3.5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center gap-2 shadow-sm"
             >
               <Plus className="w-4 h-4" />
               إضافة جلسة رقم جديد
@@ -439,13 +441,27 @@ export default function WhatsAppHubPage({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {sessions.map((session) => {
+            {isLoading &&
+              [1, 2, 3].map((i) => <Skeleton key={i} className="h-44 w-full rounded-2xl" />)}
+            {!isLoading && sessions.length === 0 && (
+              <div className="col-span-full border border-dashed border-slate-200 rounded-2xl bg-white">
+                <EmptyState
+                  icon={MessageSquare}
+                  title="لا توجد جلسات واتساب"
+                  description="أضف جلسة رقم وامسح رمز QR لربط الحساب، ثم أنشئ قوالب وحملات للإرسال."
+                  actionLabel="إضافة جلسة"
+                  onAction={() => setIsNewSessionModalOpen(true)}
+                />
+              </div>
+            )}
+            {!isLoading &&
+              sessions.map((session) => {
               const isConnected = session.status === "connected";
               return (
                 <div
                   key={session.id}
                   className={`bg-white dark:bg-slate-900 rounded-2xl border p-5 shadow-sm flex flex-col justify-between ${
-                    isConnected ? "border-emerald-500/40 ring-1 ring-emerald-500/20" : "border-slate-200 dark:border-slate-800"
+                    isConnected ? "border-[#22C55E]/40 ring-1 ring-[#22C55E]/20" : "border-slate-200 dark:border-slate-800"
                   }`}
                 >
                   <div>
@@ -454,7 +470,7 @@ export default function WhatsAppHubPage({
                         <div
                           className={`w-10 h-10 rounded-xl flex items-center justify-center ${
                             isConnected
-                              ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800"
+                              ? "bg-[#ECFDF5] dark:bg-[#052E1C]/60 text-primary dark:text-[#22C55E] border border-[#BBF7D0] dark:border-[#166534]"
                               : "bg-slate-100 dark:bg-slate-800 text-slate-400"
                           }`}
                         >
@@ -471,7 +487,7 @@ export default function WhatsAppHubPage({
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 ${
                           isConnected
-                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                            ? "bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#86EFAC]"
                             : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                         }`}
                       >
@@ -488,7 +504,7 @@ export default function WhatsAppHubPage({
                       {session.battery_level && (
                         <div className="flex justify-between items-center">
                           <span>شحن البطارية:</span>
-                          <span className="font-mono text-emerald-600 font-bold flex items-center gap-1">
+                          <span className="font-mono text-primary font-bold flex items-center gap-1">
                             <Battery className="w-3.5 h-3.5" /> {session.battery_level}%
                           </span>
                         </div>
@@ -511,7 +527,7 @@ export default function WhatsAppHubPage({
                     ) : (
                       <button
                         onClick={() => handleRequestQr(session)}
-                        className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
+                        className="w-full py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
                       >
                         <QrCode className="w-4 h-4" />
                         مسح كود QR للإقران
@@ -532,7 +548,7 @@ export default function WhatsAppHubPage({
             <h3 className="text-sm font-black text-slate-900 dark:text-white">حملات البث الترويجي الجماعي</h3>
             <button
               onClick={() => setIsNewCampaignModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 shadow-sm"
+              className="px-3.5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center gap-2 shadow-sm"
             >
               <Plus className="w-4 h-4" />
               إنشاء حملة بث جديدة
@@ -551,7 +567,7 @@ export default function WhatsAppHubPage({
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                         camp.status === "completed"
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-400"
+                          ? "bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#22C55E]"
                           : camp.status === "running"
                           ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-400 animate-pulse"
                           : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
@@ -572,7 +588,7 @@ export default function WhatsAppHubPage({
                     </div>
                     <div className="flex justify-between">
                       <span>الجمهور المستهدف:</span>
-                      <span className="font-mono font-bold text-emerald-600">{camp.total_recipients} عميل</span>
+                      <span className="font-mono font-bold text-primary">{camp.total_recipients} عميل</span>
                     </div>
                     <div className="flex justify-between">
                       <span>المرسل بنجاح:</span>
@@ -584,7 +600,7 @@ export default function WhatsAppHubPage({
                 {camp.status !== "completed" && (
                   <button
                     onClick={() => handleLaunchCampaign(camp.id)}
-                    className="mt-4 w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm"
+                    className="mt-4 w-full py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
                     إطلاق الحملة الآن
@@ -603,7 +619,7 @@ export default function WhatsAppHubPage({
             <h3 className="text-sm font-black text-slate-900 dark:text-white">قوالب الرسائل الجاهزة</h3>
             <button
               onClick={() => setIsNewTemplateModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 shadow-sm"
+              className="px-3.5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center gap-2 shadow-sm"
             >
               <Plus className="w-4 h-4" />
               إضافة قالب جديد
@@ -630,7 +646,7 @@ export default function WhatsAppHubPage({
 
                 <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400">
                   <span>المرفقات: {tpl.media_type}</span>
-                  <span className="text-emerald-500 font-bold">نشط</span>
+                  <span className="text-[#16A34A] font-bold">نشط</span>
                 </div>
               </div>
             ))}
@@ -669,7 +685,7 @@ export default function WhatsAppHubPage({
                       {log.message_body}
                     </td>
                     <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-400">
+                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#22C55E]">
                         {log.status === "sent" ? "تم الإرسال" : log.status === "delivered" ? "تم التسليم" : "مقروءة"}
                       </span>
                     </td>
@@ -696,10 +712,10 @@ export default function WhatsAppHubPage({
             </p>
 
             {/* Visual Baileys QR Code Pattern Box */}
-            <div className="w-56 h-56 mx-auto bg-white p-3 rounded-2xl border-4 border-emerald-500 flex flex-col items-center justify-center shadow-lg relative overflow-hidden group">
+            <div className="w-56 h-56 mx-auto bg-white p-3 rounded-2xl border-4 border-[#22C55E] flex flex-col items-center justify-center shadow-lg relative overflow-hidden group">
               <div className="w-full h-full bg-slate-950 rounded-xl p-3 flex flex-col items-center justify-center text-white">
-                <QrCode className="w-32 h-32 text-emerald-400" />
-                <span className="text-[10px] font-mono text-emerald-300 mt-1">Baileys QR Active</span>
+                <QrCode className="w-32 h-32 text-[#22C55E]" />
+                <span className="text-[10px] font-mono text-[#86EFAC] mt-1">Baileys QR Active</span>
               </div>
             </div>
 
@@ -713,7 +729,7 @@ export default function WhatsAppHubPage({
               <button
                 onClick={() => handleConfirmPairing(qrModalSession.id)}
                 disabled={isSimulatingConnect}
-                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-emerald-600/20"
+                className="px-5 py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-[#0F4C3A]/20"
               >
                 {isSimulatingConnect ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                 محاكاة اكتمال الاقتران
@@ -728,7 +744,7 @@ export default function WhatsAppHubPage({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6">
             <h3 className="font-black text-sm text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-              <Send className="w-4 h-4 text-emerald-500" />
+              <Send className="w-4 h-4 text-[#16A34A]" />
               إرسال رسالة واتساب مباشرة
             </h3>
 
@@ -778,7 +794,7 @@ export default function WhatsAppHubPage({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs"
+                  className="px-5 py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs"
                 >
                   إرسال الرسالة
                 </button>
@@ -815,7 +831,7 @@ export default function WhatsAppHubPage({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs"
+                  className="px-5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs"
                 >
                   إنشاء
                 </button>
@@ -890,7 +906,7 @@ export default function WhatsAppHubPage({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs"
+                  className="px-5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs"
                 >
                   حفظ القالب
                 </button>
@@ -952,7 +968,7 @@ export default function WhatsAppHubPage({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs"
+                  className="px-5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs"
                 >
                   إنشاء كمسودة
                 </button>

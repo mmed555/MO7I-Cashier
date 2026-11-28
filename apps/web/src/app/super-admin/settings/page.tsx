@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme, ThemeProperties } from "../../../providers/ThemeProvider";
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { 
   Type, 
   Square, 
@@ -20,7 +20,8 @@ import {
   Globe,
   Upload,
   UserCheck,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Paintbrush as PaintbrushIcon,
 } from "lucide-react";
 import Dropdown from "../../../components/Dropdown";
 import Alert from "../../../components/Alert";
@@ -52,9 +53,9 @@ export default function ThemeSettingsPage() {
 
   // Global system settings state with 11 logo sizes
   const [globalSettings, setGlobalSettings] = useState({
-    systemNameAr: "كاشير",
-    systemNameEn: "CASHER",
-    copyright: "جميع الحقوق محفوظة © CASHER 2026",
+    systemNameAr: "مقترن كاشير",
+    systemNameEn: "MUQTARIN-Cashier",
+    copyright: "جميع الحقوق محفوظة © MUQTARIN-Cashier 2026",
     
     // Logos
     logoLarge: "/logo-large.png",
@@ -72,16 +73,17 @@ export default function ThemeSettingsPage() {
     fav16: "/fav-16.png",
 
     // Color Theme variables
-    primaryColor: "#008e5c",
-    secondaryColor: "#e8f5e9",
-    backgroundColor: "#ffffff",
-    textColor: "#1f2937",
-    borderRadius: "12px",
+    primaryColor: "#0F4C3A",
+    secondaryColor: "#DCFCE7",
+    backgroundColor: "#F8FAFC",
+    textColor: "#1F2937",
+    fontFamily: "Tajawal",
+    borderRadius: "8px",
     buttonEffect: "Flat",
     alertStyle: "Soft Bordered",
-    successColor: "#10b981",
+    successColor: "#22C55E",
     dangerColor: "#ef4444",
-    warningColor: "#f59e0b",
+    warningColor: "#F6C667",
     infoColor: "#3b82f6"
   });
 
@@ -107,16 +109,16 @@ export default function ThemeSettingsPage() {
     fav16: "",
 
     // Colors & Styles
-    primaryColor: "#008e5c",
-    secondaryColor: "#e8f5e9",
-    backgroundColor: "#ffffff",
-    textColor: "#1f2937",
+    primaryColor: "#0F4C3A",
+    secondaryColor: "#DCFCE7",
+    backgroundColor: "#F8FAFC",
+    textColor: "#1F2937",
     borderRadius: "12px",
     buttonEffect: "Flat",
     alertStyle: "Soft Bordered",
-    successColor: "#10b981",
+    successColor: "#22C55E",
     dangerColor: "#ef4444",
-    warningColor: "#f59e0b",
+    warningColor: "#F6C667",
     infoColor: "#3b82f6"
   });
 
@@ -167,8 +169,9 @@ export default function ThemeSettingsPage() {
     setGlobalSettings((prev) => ({ ...prev, [key]: value }));
     // Instantly update the current UI for live preview if it affects global CSS
     const cssMappableKeys = [
-      "primaryColor", "secondaryColor", "backgroundColor", 
-      "textColor", "borderRadius", "successColor", "dangerColor", "warningColor"
+      "primaryColor", "secondaryColor", "backgroundColor",
+      "textColor", "borderRadius", "successColor", "dangerColor", "warningColor",
+      "fontFamily",
     ];
     if (cssMappableKeys.includes(key)) {
       updateTheme({ [key]: value });
@@ -237,8 +240,8 @@ export default function ThemeSettingsPage() {
       fav32: currentSettings.fav32 || "",
       fav16: currentSettings.fav16 || "",
 
-      primaryColor: currentSettings.primaryColor || "#008e5c",
-      secondaryColor: currentSettings.secondaryColor || "#e8f5e9",
+      primaryColor: currentSettings.primaryColor || "#0F4C3A",
+      secondaryColor: currentSettings.secondaryColor || "#DCFCE7",
       backgroundColor: currentSettings.backgroundColor || "#ffffff",
       textColor: currentSettings.textColor || "#1f2937",
       borderRadius: currentSettings.borderRadius || "12px",
@@ -506,7 +509,7 @@ export default function ThemeSettingsPage() {
                     type="text" 
                     value={globalSettings.systemNameEn} 
                     onChange={(e) => handleGlobalChange("systemNameEn", e.target.value)}
-                    className="w-full border border-border rounded-[var(--radius)] px-4 py-2.5 font-bold text-sm focus:border-primary outline-none bg-gray-50 text-left" 
+                    className="w-full border border-border rounded-[var(--radius)] px-4 py-2.5 font-bold text-sm focus:border-primary outline-none bg-gray-50 text-left font-latin" dir="ltr" 
                   />
                 </div>
                 <div className="md:col-span-2">
@@ -687,6 +690,28 @@ export default function ThemeSettingsPage() {
               </div>
             </div>
 
+            {/* Part 2b: Typography */}
+            <div className="space-y-4">
+              <h4 className="font-bold text-base text-gray-700 flex items-center gap-2">
+                <Type className="w-4.5 h-4.5 text-primary" />
+                <span>الخطوط (Typography)</span>
+              </h4>
+              <div>
+                <label className="block text-sm text-text-muted font-bold mb-2">عائلة الخط الافتراضية</label>
+                <select
+                  value={globalSettings.fontFamily || "Tajawal"}
+                  onChange={(e) => handleGlobalChange("fontFamily", e.target.value)}
+                  className="w-full md:max-w-md border border-border rounded-[var(--radius)] px-4 py-2.5 font-bold text-sm focus:border-primary outline-none bg-gray-50"
+                >
+                  <option value="Tajawal">Tajawal — العربي (افتراضي MUQTARIN)</option>
+                  <option value="Inter">Inter — الإنجليزي / LTR</option>
+                </select>
+                <p className="text-[11px] text-text-muted mt-1.5">
+                  العربي بدون letter-spacing مع liga/calt. الإنجليزي عبر Inter عند اختياره أو على عناصر LTR.
+                </p>
+              </div>
+            </div>
+
             {/* Part 3: Button Style Customizer */}
             <div className="space-y-4">
               <h4 className="font-bold text-base text-gray-700 flex items-center gap-2">
@@ -768,7 +793,7 @@ export default function ThemeSettingsPage() {
           </div>
         </div>
       ) : (
-        /* Tenants Themes Section */
+        <TenantsThemeTabErrorBoundary>
         <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-300">
           <div className="p-6 border-b border-border flex justify-between items-center bg-gray-50/50">
             <div>
@@ -804,7 +829,7 @@ export default function ThemeSettingsPage() {
                       <td className="p-5">
                         <div className="flex items-center gap-3">
                           <div 
-                            style={{ backgroundColor: ts.primaryColor || '#008e5c' }}
+                            style={{ backgroundColor: ts.primaryColor || '#0F4C3A' }}
                             className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-white shadow-inner uppercase"
                           >
                             {t.name?.charAt(0)}
@@ -829,13 +854,13 @@ export default function ThemeSettingsPage() {
                         {/* Render dots representing theme colors */}
                         <div className="flex gap-2">
                           <span 
-                            title={`الأساسي: ${ts.primaryColor || '#008e5c'}`} 
-                            style={{ backgroundColor: ts.primaryColor || '#008e5c' }} 
+                            title={`الأساسي: ${ts.primaryColor || '#0F4C3A'}`} 
+                            style={{ backgroundColor: ts.primaryColor || '#0F4C3A' }} 
                             className="w-5 h-5 rounded-full border border-gray-300 shadow-sm block"
                           />
                           <span 
-                            title={`الثانوي: ${ts.secondaryColor || '#e8f5e9'}`} 
-                            style={{ backgroundColor: ts.secondaryColor || '#e8f5e9' }} 
+                            title={`الثانوي: ${ts.secondaryColor || '#DCFCE7'}`} 
+                            style={{ backgroundColor: ts.secondaryColor || '#DCFCE7' }} 
                             className="w-5 h-5 rounded-full border border-gray-300 shadow-sm block"
                           />
                           <span 
@@ -894,6 +919,7 @@ export default function ThemeSettingsPage() {
             </table>
           </div>
         </div>
+        </TenantsThemeTabErrorBoundary>
       )}
 
       {/* Drawer Overlay for Editing Tenant Theme */}
@@ -1321,26 +1347,41 @@ export default function ThemeSettingsPage() {
   );
 }
 
-// Custom simple PaintbrushIcon SVG
-function PaintbrushIcon({ className, style }: { className?: string; style?: React.CSSProperties }) {
-  return (
-    <svg 
-      xmlns="http://www.w3.org/2000/svg" 
-      width="24" 
-      height="24" 
-      viewBox="0 0 24 24" 
-      fill="none" 
-      stroke="currentColor" 
-      strokeWidth="2" 
-      strokeLinecap="round" 
-      strokeLinejoin="round" 
-      className={className}
-      style={style}
-    >
-      <path d="m12 22 1-1c1.4-1.4 2.4-3.2 3-5.2L18 9l-5-5-6.8 2c-2 .7-3.8 1.6-5.2 3l-1 1" />
-      <path d="m18 9 4-4" />
-      <path d="M22 14c.2-.5.5-1 1-1.3.5-.3 1-.3 1.5-.2.5.1.9.4 1.2.9.3.5.3 1 .2 1.5-.1.5-.4.9-.9 1.2-.5.3-1 .3-1.5.2-.5-.1-.9-.4-1.2-.9-.3-.5-.3-1-.2-1.5Z" />
-      <path d="M6 18c-.2.5-.5 1-1 1.3-.5.3-1 .3-1.5.2-.5-.1-.9-.4-1.2-.9-.3-.5-.3-1-.2-1.5.1-.5.4-.9.9-1.2.5-.3 1-.3 1.5-.2.5.1.9.4 1.2.9.3.5.3 1 .2 1.5Z" />
-    </svg>
-  );
+class TenantsThemeTabErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error("Tenants theme tab render error", error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="bg-white rounded-2xl border border-rose-200 p-10 text-center" dir="rtl">
+          <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto mb-3" />
+          <p className="font-bold text-foreground">تعذر تحميل تبويب المستأجرين</p>
+          <p className="text-sm text-text-muted mt-2">حدّث الصفحة أو عد إلى إعدادات النظام العامة.</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="mt-4 text-sm font-bold text-primary hover:underline"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
 }

@@ -306,7 +306,7 @@ export default function CustomerMonthlyPaymentsPage() {
               ) : currentList.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="p-12 text-center text-slate-400">
-                    <CheckCircle2 className="w-10 h-10 stroke-1 mx-auto mb-2 text-emerald-400" />
+                    <CheckCircle2 className="w-10 h-10 stroke-1 mx-auto mb-2 text-[#22C55E]" />
                     لا توجد مستحقات في هذا التبويب حالياً
                   </td>
                 </tr>
@@ -360,7 +360,7 @@ export default function CustomerMonthlyPaymentsPage() {
                               setCollectTarget(cust);
                               setCollectAmount(String(bal));
                             }}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer shadow-2xs"
+                            className="bg-primary hover:bg-[#0A3A2C] text-white px-2.5 py-1.5 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer shadow-2xs"
                           >
                             <DollarSign className="w-3.5 h-3.5" />
                             تحصيل
@@ -373,7 +373,7 @@ export default function CustomerMonthlyPaymentsPage() {
                               setWhatsAppTarget(cust);
                               setReminderType(isLate ? "overdue" : "due");
                             }}
-                            className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 p-1.5 rounded-lg transition-colors cursor-pointer"
+                            className="bg-[#ECFDF5] hover:bg-[#DCFCE7] text-[#0F4C3A] border border-[#BBF7D0] p-1.5 rounded-lg transition-colors cursor-pointer"
                             title="إرسال تذكير واتساب"
                           >
                             <Send className="w-3.5 h-3.5" />
@@ -409,7 +409,7 @@ export default function CustomerMonthlyPaymentsPage() {
           <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-border shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
-                <Banknote className="w-5 h-5 text-emerald-600" />
+                <Banknote className="w-5 h-5 text-primary" />
                 <h3 className="font-bold text-slate-800 text-sm">تحصيل دفعة من: {collectTarget.name}</h3>
               </div>
               <button
@@ -430,7 +430,7 @@ export default function CustomerMonthlyPaymentsPage() {
                   required
                   value={collectAmount}
                   onChange={(e) => setCollectAmount(e.target.value)}
-                  className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-center text-lg font-black font-mono focus:outline-hidden focus:border-emerald-500"
+                  className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-center text-lg font-black font-mono focus:outline-hidden focus:border-primary"
                   autoFocus
                 />
               </div>
@@ -445,7 +445,7 @@ export default function CustomerMonthlyPaymentsPage() {
                       onClick={() => setCollectMethod(m as any)}
                       className={`py-2 rounded-xl border font-bold transition-all ${
                         collectMethod === m
-                          ? "bg-emerald-50 border-emerald-500 text-emerald-800"
+                          ? "bg-[#ECFDF5] border-[#22C55E] text-[#0F4C3A]"
                           : "bg-slate-50 border-border text-slate-600"
                       }`}
                     >
@@ -466,7 +466,7 @@ export default function CustomerMonthlyPaymentsPage() {
                 <button
                   type="submit"
                   disabled={isSubmittingCollect}
-                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1"
+                  className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1"
                 >
                   {isSubmittingCollect ? "جاري الحفظ..." : "تأكيد التحصيل"}
                 </button>
@@ -545,7 +545,7 @@ export default function CustomerMonthlyPaymentsPage() {
           <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-border shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
-                <Send className="w-5 h-5 text-emerald-600" />
+                <Send className="w-5 h-5 text-primary" />
                 <h3 className="font-bold text-slate-800 text-sm">تذكير الواتساب الذكي</h3>
               </div>
               <button
@@ -603,7 +603,7 @@ export default function CustomerMonthlyPaymentsPage() {
                   handleOpenWhatsApp(whatsAppTarget, reminderType);
                   setWhatsAppTarget(null);
                 }}
-                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1"
+                className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1"
               >
                 <ExternalLink className="w-4 h-4" />
                 إرسال عبر WhatsApp

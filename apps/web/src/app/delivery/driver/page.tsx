@@ -222,12 +222,12 @@ export default function DriverMobileCourierPage() {
 
       {/* Toast Notifications */}
       {feedbackToast && (
-        <div className="m-3 p-3 bg-emerald-950 border border-emerald-600 text-emerald-200 rounded-xl text-xs font-bold flex items-center justify-between shadow-lg">
+        <div className="m-3 p-3 bg-[#052E1C] border border-primary text-[#BBF7D0] rounded-xl text-xs font-bold flex items-center justify-between shadow-lg">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 text-emerald-400" />
+            <CheckCircle2 className="size-4 text-[#22C55E]" />
             <span>{feedbackToast}</span>
           </div>
-          <button onClick={() => setFeedbackToast("")} className="text-emerald-400">
+          <button onClick={() => setFeedbackToast("")} className="text-[#22C55E]">
             <X className="size-4" />
           </button>
         </div>
@@ -310,7 +310,7 @@ export default function DriverMobileCourierPage() {
                       : ord.status === "dispatched"
                       ? "bg-amber-500"
                       : ord.status === "delivered"
-                      ? "bg-emerald-500"
+                      ? "bg-[#22C55E]"
                       : "bg-rose-500"
                   }`}
                 />
@@ -332,7 +332,7 @@ export default function DriverMobileCourierPage() {
                       </span>
                     )}
                     {ord.status === "delivered" && (
-                      <span className="text-[11px] font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-800/80 px-2.5 py-0.5 rounded-full">
+                      <span className="text-[11px] font-bold text-[#22C55E] bg-[#052E1C]/60 border border-[#166534]/80 px-2.5 py-0.5 rounded-full">
                         تم التسليم والتحصيل
                       </span>
                     )}
@@ -364,7 +364,7 @@ export default function DriverMobileCourierPage() {
                     {ord.customer_phone ? (
                       <a
                         href={`tel:${ord.customer_phone}`}
-                        className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-900/60 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/80 text-xs font-bold active:scale-95 transition-all"
+                        className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#0F4C3A]/60 hover:bg-[#0F4C3A] text-[#86EFAC] border border-[#0A3A2C]/80 text-xs font-bold active:scale-95 transition-all"
                       >
                         <Phone className="size-3.5" />
                         <span>اتصال بالعميل</span>
@@ -392,7 +392,7 @@ export default function DriverMobileCourierPage() {
                 <div className="flex items-center justify-between p-3 bg-slate-800/50 rounded-xl border border-slate-700/60">
                   <span className="text-xs font-bold text-slate-300">المبلغ المطلوب تحصيله (COD):</span>
                   <div className="text-left">
-                    <span className="text-lg font-black text-emerald-400">
+                    <span className="text-lg font-black text-[#22C55E]">
                       {Number(ord.total_to_collect).toLocaleString()} <span className="text-xs font-bold">ج.م</span>
                     </span>
                     <span className="text-[10px] text-slate-400 block">شامل التوصيل ({ord.delivery_fee} ج.م)</span>
@@ -416,7 +416,7 @@ export default function DriverMobileCourierPage() {
                     <button
                       onClick={() => handleOpenActionModal(ord, "deliver")}
                       disabled={isSubmitting}
-                      className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-700 hover:to-teal-600 text-white rounded-xl text-sm font-black shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 active:scale-98 transition-all"
+                      className="w-full py-3.5 bg-gradient-to-r from-[#0F4C3A] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white rounded-xl text-sm font-black shadow-lg shadow-[#0F4C3A]/30 flex items-center justify-center gap-2 active:scale-98 transition-all"
                     >
                       <CheckCircle2 className="size-5" />
                       <span>تأكيد التسليم وتحصيل {Number(ord.total_to_collect).toLocaleString()} ج.م</span>
@@ -434,7 +434,7 @@ export default function DriverMobileCourierPage() {
                 )}
 
                 {ord.status === "delivered" && (
-                  <div className="text-[11px] text-emerald-400 font-bold bg-emerald-950/40 p-2.5 rounded-xl border border-emerald-900/60 flex items-center justify-between">
+                  <div className="text-[11px] text-[#22C55E] font-bold bg-[#052E1C]/40 p-2.5 rounded-xl border border-[#052E1C]/60 flex items-center justify-between">
                     <span>تم التحصيل بنجاح</span>
                     <span>المبلغ: {Number(ord.cod_collected).toLocaleString()} ج.م</span>
                   </div>
@@ -450,7 +450,7 @@ export default function DriverMobileCourierPage() {
         <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-slate-900/95 backdrop-blur-md border-t border-slate-800 p-3 z-30">
           <div className="flex items-center justify-between text-xs">
             <div className="flex items-center gap-2">
-              <div className="size-7 rounded-lg bg-emerald-950 border border-emerald-800 text-emerald-400 flex items-center justify-center font-black">
+              <div className="size-7 rounded-lg bg-[#052E1C] border border-[#166534] text-[#22C55E] flex items-center justify-center font-black">
                 {completedOrders.filter((o) => o.status === "delivered").length}
               </div>
               <span className="text-[11px] text-slate-300 font-bold">تسليمات ناجحة اليوم</span>
@@ -458,7 +458,7 @@ export default function DriverMobileCourierPage() {
 
             <div className="text-left font-bold">
               <span className="text-[10px] text-slate-400 block">إجمالي العهدة النقدية لتوريدها:</span>
-              <span className="text-sm font-black text-emerald-400">
+              <span className="text-sm font-black text-[#22C55E]">
                 {Number(currentAgent.current_cash_balance).toLocaleString()} ج.م
               </span>
             </div>
@@ -474,7 +474,7 @@ export default function DriverMobileCourierPage() {
               <h3 className="text-sm font-black text-white flex items-center gap-2">
                 {modalActionType === "deliver" ? (
                   <>
-                    <CheckCircle2 className="size-4 text-emerald-500" />
+                    <CheckCircle2 className="size-4 text-[#16A34A]" />
                     <span>تأكيد تسليم الأوردر {confirmModalOrder.delivery_order_number}</span>
                   </>
                 ) : (
@@ -494,7 +494,7 @@ export default function DriverMobileCourierPage() {
                 <>
                   <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-1">
                     <div className="text-slate-400">العميل: <span className="text-white font-bold">{confirmModalOrder.customer_name}</span></div>
-                    <div className="text-slate-400">المبلغ المقيد: <span className="text-emerald-400 font-black">{Number(confirmModalOrder.total_to_collect).toLocaleString()} ج.م</span></div>
+                    <div className="text-slate-400">المبلغ المقيد: <span className="text-[#22C55E] font-black">{Number(confirmModalOrder.total_to_collect).toLocaleString()} ج.م</span></div>
                   </div>
 
                   <div>
@@ -507,7 +507,7 @@ export default function DriverMobileCourierPage() {
                       required
                       value={codAmountToConfirm}
                       onChange={(e) => setCodAmountToConfirm(parseFloat(e.target.value) || 0)}
-                      className="w-full p-2.5 rounded-xl border border-emerald-500 bg-slate-950 text-emerald-400 font-black text-base"
+                      className="w-full p-2.5 rounded-xl border border-[#22C55E] bg-slate-950 text-[#22C55E] font-black text-base"
                     />
                     <p className="text-[10px] text-slate-400 mt-1">
                       سيتم قيد هذا المبلغ في عهدتك النقدية المفتوحة لحين توريده إلى خزينة المحل.
@@ -541,7 +541,7 @@ export default function DriverMobileCourierPage() {
                   disabled={isSubmitting}
                   className={`px-5 py-2 rounded-xl text-white font-black disabled:opacity-50 ${
                     modalActionType === "deliver"
-                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      ? "bg-primary hover:bg-[#0A3A2C]"
                       : "bg-rose-600 hover:bg-rose-700"
                   }`}
                 >

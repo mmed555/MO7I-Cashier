@@ -284,7 +284,7 @@ export default function ExpensesPage() {
         <div
           className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl shadow-xl border flex items-center gap-2 text-xs font-bold transition-all ${
             toast.type === "success"
-              ? "bg-emerald-600 text-white border-emerald-500 shadow-emerald-600/20"
+              ? "bg-primary text-white border-[#22C55E] shadow-[#0F4C3A]/20"
               : "bg-rose-600 text-white border-rose-500 shadow-rose-600/20"
           }`}
         >
@@ -629,7 +629,7 @@ export default function ExpensesPage() {
                   <label className="font-bold text-slate-700">
                     الخزينة المنفذة للصرف <span className="text-rose-500">*</span>
                   </label>
-                  <span className="text-[11px] font-bold text-emerald-700">
+                  <span className="text-[11px] font-bold text-[#0A3A2C]">
                     الرصيد المتاح: {safeAvailableBalance.toLocaleString()} ج.م
                   </span>
                 </div>
