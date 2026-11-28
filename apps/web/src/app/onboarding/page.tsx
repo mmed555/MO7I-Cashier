@@ -2,7 +2,18 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import {
+  CheckCircle2,
+  Coins,
+  Loader2,
+  Package,
+  Store,
+  Warehouse,
+} from "lucide-react";
+import { AuthSelect, AuthShell, FieldError, FieldLabel } from "@/components/auth/AuthShell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   API_BASE,
   clearAuthSession,
@@ -11,7 +22,7 @@ import {
   getStoredUser,
 } from "@/lib/api";
 import { defaultsForCurrency, type VatMode } from "@/lib/store-currency";
-import { CheckCircle2, Loader2, Package, Store, Coins, Warehouse } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 type OnboardingStatus = {
   completed: boolean;
@@ -23,14 +34,15 @@ type OnboardingStatus = {
 };
 
 const STEPS = [
-  { id: 1, title: "بيانات المتجر", icon: Store },
-  { id: 2, title: "العملة والضريبة", icon: Coins },
-  { id: 3, title: "المخزن الافتراضي", icon: Warehouse },
-  { id: 4, title: "أول منتج", icon: Package },
+  { id: 1, title: "المتجر", icon: Store },
+  { id: 2, title: "الضريبة", icon: Coins },
+  { id: 3, title: "المخزن", icon: Warehouse },
+  { id: 4, title: "منتج", icon: Package },
 ] as const;
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -41,7 +53,6 @@ export default function OnboardingPage() {
   const [currency, setCurrency] = useState("SAR");
   const [vatRate, setVatRate] = useState(15);
   const [vatMode, setVatMode] = useState<VatMode>("inclusive");
-
   const [productName, setProductName] = useState("");
   const [productPrice, setProductPrice] = useState("10");
   const [productBarcode, setProductBarcode] = useState("");
@@ -141,11 +152,6 @@ export default function OnboardingPage() {
     }
   };
 
-  const handleStep3Continue = () => {
-    setError(null);
-    setStep(4);
-  };
-
   const finishOnboarding = async (createProduct: boolean) => {
     setSaving(true);
     setError(null);
@@ -185,95 +191,97 @@ export default function OnboardingPage() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]" dir="rtl">
-        <Loader2 className="w-8 h-8 animate-spin text-[#0F4C3A]" />
+        <Loader2 className="size-8 animate-spin text-[#0F4C3A]" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#ECFDF5] via-[#F8FAFC] to-white py-10 px-4" dir="rtl">
-      <div className="max-w-2xl mx-auto">
-        <div className="text-center mb-8">
-          <div className="flex justify-center mb-4">
-            <MuqtarinLogo size={48} wordmarkVariant="dark" layout="stacked" />
-          </div>
-          <h1 className="text-2xl font-black text-slate-900">تجهيز حساب متجرك</h1>
-          <p className="text-sm text-slate-500 mt-1">خطوات سريعة قبل الدخول إلى لوحة التحكم</p>
-        </div>
-
-        <div className="flex gap-2 mb-6 overflow-x-auto pb-1">
-          {STEPS.map((s) => {
-            const Icon = s.icon;
-            const active = step === s.id;
-            const done = step > s.id;
-            return (
+    <AuthShell
+      eyebrow={`الخطوة ${step} من ${STEPS.length}`}
+      title="تجهيز حساب متجرك"
+      subtitle="أربع خطوات قصيرة. يمكنك تخطي إضافة المنتج والدخول للوحة مباشرة."
+    >
+      {/* Progress */}
+      <ol className="mb-6 grid grid-cols-4 gap-2" aria-label="خطوات الإعداد">
+        {STEPS.map((s) => {
+          const Icon = s.icon;
+          const active = step === s.id;
+          const done = step > s.id;
+          return (
+            <li key={s.id} className="min-w-0">
               <div
-                key={s.id}
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold border shrink-0 ${
-                  active
-                    ? "bg-[#0F4C3A] text-white border-[#0F4C3A]"
-                    : done
-                      ? "bg-[#ECFDF5] text-[#0A3A2C] border-[#BBF7D0]"
-                      : "bg-white text-slate-400 border-slate-200"
-                }`}
+                className={cn(
+                  "flex flex-col items-center gap-1.5 rounded-xl border px-1 py-2.5 text-center transition-colors",
+                  active && "border-[#0F4C3A] bg-[#0F4C3A] text-white",
+                  done && !active && "border-[#BBF7D0] bg-[#ECFDF5] text-[#0A3A2C]",
+                  !active && !done && "border-slate-200 bg-slate-50 text-slate-400"
+                )}
               >
-                {done ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Icon className="w-3.5 h-3.5" />}
-                <span>
-                  {s.id}. {s.title}
-                </span>
+                {done ? <CheckCircle2 className="size-4" /> : <Icon className="size-4" />}
+                <span className="text-[10px] font-bold truncate w-full px-0.5">{s.title}</span>
               </div>
-            );
-          })}
-        </div>
+            </li>
+          );
+        })}
+      </ol>
 
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8">
-          {error && (
-            <p className="mb-4 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-2">
-              {error}
-            </p>
-          )}
+      <FieldError message={error} />
 
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={step}
+          initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        >
           {step === 1 && (
             <form onSubmit={handleStep1} className="space-y-4">
-              <h2 className="text-lg font-black text-slate-900">اسم المتجر والنطاق الفرعي</h2>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">اسم المتجر</label>
-                <input
+                <FieldLabel htmlFor="storeName">اسم المتجر</FieldLabel>
+                <Input
+                  id="storeName"
                   required
                   value={storeName}
                   onChange={(e) => setStoreName(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-primary"
+                  className="h-11 rounded-lg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">النطاق الفرعي (subdomain)</label>
+                <FieldLabel htmlFor="subdomain">النطاق الفرعي</FieldLabel>
                 <div className="flex items-center gap-2">
-                  <input
+                  <Input
+                    id="subdomain"
                     required
                     value={subdomain}
-                    onChange={(e) => setSubdomain(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
-                    className="flex-1 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-primary font-mono text-sm"
+                    onChange={(e) =>
+                      setSubdomain(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
+                    }
+                    className="h-11 rounded-lg font-mono text-sm"
                     dir="ltr"
                   />
-                  <span className="text-xs text-slate-400 font-bold">.casher.app</span>
+                  <span className="text-xs font-bold text-slate-400 shrink-0">.casher.app</span>
                 </div>
+                <p className="mt-1.5 text-[11px] text-slate-500">حروف إنجليزية وأرقام وشرطة فقط.</p>
               </div>
-              <button
+              <Button
                 type="submit"
                 disabled={saving}
-                className="w-full bg-[#0F4C3A] text-white py-3 rounded-xl text-sm font-black disabled:opacity-60"
+                className="w-full h-12 rounded-lg font-black bg-[#0F4C3A] hover:bg-[#0A3A2C]"
               >
-                {saving ? "جاري الحفظ..." : "التالي"}
-              </button>
+                {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+                <span>{saving ? "جاري الحفظ..." : "حفظ والمتابعة"}</span>
+              </Button>
             </form>
           )}
 
           {step === 2 && (
             <form onSubmit={handleStep2} className="space-y-4">
-              <h2 className="text-lg font-black text-slate-900">العملة وضريبة القيمة المضافة</h2>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">العملة</label>
-                <select
+                <FieldLabel htmlFor="currency">العملة</FieldLabel>
+                <AuthSelect
+                  id="currency"
                   value={currency}
                   onChange={(e) => {
                     const code = e.target.value;
@@ -282,159 +290,172 @@ export default function OnboardingPage() {
                     setVatRate(d.vatRate);
                     setVatMode(d.vatMode);
                   }}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-primary"
                 >
                   {["SAR", "EGP", "USD", "AED", "KWD", "BHD", "OMR", "QAR"].map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
                   ))}
-                </select>
+                </AuthSelect>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">نسبة VAT %</label>
-                  <input
+                  <FieldLabel htmlFor="vatRate">نسبة VAT %</FieldLabel>
+                  <Input
+                    id="vatRate"
                     type="number"
                     min={0}
                     max={100}
                     step={0.01}
                     value={vatRate}
                     onChange={(e) => setVatRate(Number(e.target.value))}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-primary"
+                    className="h-11 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">طريقة الاحتساب</label>
-                  <select
+                  <FieldLabel htmlFor="vatMode">طريقة الاحتساب</FieldLabel>
+                  <AuthSelect
+                    id="vatMode"
                     value={vatMode}
                     onChange={(e) => setVatMode(e.target.value as VatMode)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-primary"
                   >
-                    <option value="inclusive">شامل</option>
+                    <option value="inclusive">شامل الضريبة</option>
                     <option value="exclusive">غير شامل</option>
-                  </select>
+                  </AuthSelect>
                 </div>
               </div>
               <div className="flex gap-2">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
                   onClick={() => setStep(1)}
-                  className="flex-1 bg-slate-100 text-slate-700 py-3 rounded-xl text-sm font-bold"
+                  className="flex-1 h-12 rounded-lg font-bold"
                 >
                   رجوع
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
                   disabled={saving}
-                  className="flex-1 bg-[#0F4C3A] text-white py-3 rounded-xl text-sm font-black disabled:opacity-60"
+                  className="flex-1 h-12 rounded-lg font-black bg-[#0F4C3A] hover:bg-[#0A3A2C]"
                 >
-                  {saving ? "جاري الحفظ..." : "التالي"}
-                </button>
+                  {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+                  <span>{saving ? "جاري الحفظ..." : "حفظ والمتابعة"}</span>
+                </Button>
               </div>
             </form>
           )}
 
           {step === 3 && (
             <div className="space-y-4">
-              <h2 className="text-lg font-black text-slate-900">الفرع والمخزن والخزينة</h2>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                تم إنشاء فرع رئيسي ومخزن وخزينة افتراضية تلقائياً عند فتح حسابك. يمكنك تعديل الأسماء والتفاصيل لاحقاً من لوحة
-                التحكم.
+              <p className="text-sm text-[#334155] leading-relaxed">
+                أنشأنا لك فرعاً ومخزناً وخزينة افتراضية مع الحساب. يمكنك تعديل الأسماء لاحقاً من لوحة التحكم.
               </p>
-              <ul className="text-sm space-y-2 bg-slate-50 rounded-2xl p-4 border border-slate-100">
-                <li className="flex items-center gap-2 font-bold text-slate-800">
-                  <CheckCircle2 className="w-4 h-4 text-[#22C55E]" /> فرع افتراضي جاهز
-                </li>
-                <li className="flex items-center gap-2 font-bold text-slate-800">
-                  <CheckCircle2 className="w-4 h-4 text-[#22C55E]" /> مخزن رئيسي جاهز
-                </li>
-                <li className="flex items-center gap-2 font-bold text-slate-800">
-                  <CheckCircle2 className="w-4 h-4 text-[#22C55E]" /> خزينة نقدية جاهزة
-                </li>
+              <ul className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+                {[
+                  "فرع رئيسي جاهز للعمل",
+                  "مخزن رئيسي مرتبط بالفرع",
+                  "خزينة نقدية لنقطة البيع",
+                ].map((line) => (
+                  <li key={line} className="flex items-center gap-2 text-sm font-bold text-[#1F2937]">
+                    <CheckCircle2 className="size-4 text-[#16A34A] shrink-0" />
+                    {line}
+                  </li>
+                ))}
               </ul>
               <div className="flex gap-2">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
                   onClick={() => setStep(2)}
-                  className="flex-1 bg-slate-100 text-slate-700 py-3 rounded-xl text-sm font-bold"
+                  className="flex-1 h-12 rounded-lg font-bold"
                 >
                   رجوع
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  onClick={handleStep3Continue}
-                  className="flex-1 bg-[#0F4C3A] text-white py-3 rounded-xl text-sm font-black"
+                  onClick={() => {
+                    setError(null);
+                    setStep(4);
+                  }}
+                  className="flex-1 h-12 rounded-lg font-black bg-[#0F4C3A] hover:bg-[#0A3A2C]"
                 >
-                  التالي
-                </button>
+                  متابعة
+                </Button>
               </div>
             </div>
           )}
 
           {step === 4 && (
             <div className="space-y-4">
-              <h2 className="text-lg font-black text-slate-900">أضف أول منتج (اختياري)</h2>
+              <p className="text-sm text-[#334155]">أضف منتجاً واحداً للتجربة، أو تخطَّ وادخل للوحة مباشرة.</p>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">اسم المنتج</label>
-                <input
+                <FieldLabel htmlFor="productName" hint="اختياري">
+                  اسم المنتج
+                </FieldLabel>
+                <Input
+                  id="productName"
                   value={productName}
                   onChange={(e) => setProductName(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-primary"
                   placeholder="حليب طازج 1 لتر"
+                  className="h-11 rounded-lg"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">السعر</label>
-                  <input
+                  <FieldLabel htmlFor="productPrice">السعر</FieldLabel>
+                  <Input
+                    id="productPrice"
                     type="number"
                     min={0}
                     step={0.01}
                     value={productPrice}
                     onChange={(e) => setProductPrice(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-primary"
+                    className="h-11 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">الباركود</label>
-                  <input
+                  <FieldLabel htmlFor="productBarcode">الباركود</FieldLabel>
+                  <Input
+                    id="productBarcode"
                     value={productBarcode}
                     onChange={(e) => setProductBarcode(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-primary font-mono"
+                    className="h-11 rounded-lg font-mono"
                     dir="ltr"
                   />
                 </div>
               </div>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStep(3)}
-                  className="sm:flex-1 bg-slate-100 text-slate-700 py-3 rounded-xl text-sm font-bold"
-                >
-                  رجوع
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => finishOnboarding(false)}
-                  className="sm:flex-1 bg-white border border-slate-200 text-slate-800 py-3 rounded-xl text-sm font-bold disabled:opacity-60"
-                >
-                  تخطي والدخول للوحة
-                </button>
-                <button
+              <div className="flex flex-col gap-2">
+                <Button
                   type="button"
                   disabled={saving || !productName.trim()}
                   onClick={() => finishOnboarding(true)}
-                  className="sm:flex-1 bg-[#0F4C3A] text-white py-3 rounded-xl text-sm font-black disabled:opacity-60"
+                  className="w-full h-12 rounded-lg font-black bg-[#0F4C3A] hover:bg-[#0A3A2C]"
                 >
-                  {saving ? "جاري الإنهاء..." : "حفظ المنتج وإنهاء"}
-                </button>
+                  {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+                  <span>{saving ? "جاري الإنهاء..." : "حفظ المنتج ودخول اللوحة"}</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving}
+                  onClick={() => finishOnboarding(false)}
+                  className="w-full h-12 rounded-lg font-bold"
+                >
+                  تخطي ودخول اللوحة
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setStep(3)}
+                  className="w-full h-10 rounded-lg font-bold text-slate-600"
+                >
+                  رجوع
+                </Button>
               </div>
             </div>
           )}
-        </div>
-      </div>
-    </div>
+        </motion.div>
+      </AnimatePresence>
+    </AuthShell>
   );
 }

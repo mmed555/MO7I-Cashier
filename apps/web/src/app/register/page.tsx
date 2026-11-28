@@ -3,18 +3,19 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
 import PageGuard from "@/components/PageGuard";
-import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
+import { AuthSelect, AuthShell, FieldError, FieldLabel } from "@/components/auth/AuthShell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { API_BASE, setAuthSession } from "@/lib/api";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 type PublicPlan = {
   id: number;
   slug: string;
   name: string;
   trial_days?: number;
-  monthly_price?: number;
-  currency?: string;
 };
 
 function RegisterForm() {
@@ -67,6 +68,10 @@ function RegisterForm() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (password !== passwordConfirmation) {
+      setError("تأكيد كلمة المرور غير متطابق.");
+      return;
+    }
     setLoading(true);
 
     try {
@@ -108,157 +113,160 @@ function RegisterForm() {
   };
 
   return (
-    <div className="bg-[#f9fafb] min-h-screen flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8" dir="rtl">
-      <div className="mb-6 text-center">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-[#0A3A2C] bg-white px-4 py-2 rounded-full border border-slate-200 shadow-sm transition-all hover:shadow"
-        >
-          <ArrowRight className="w-4 h-4" />
-          <span>العودة للصفحة الرئيسية</span>
-        </Link>
-      </div>
+    <AuthShell
+      eyebrow={`تجربة ${trialDays} يوماً · بدون بطاقة`}
+      title="إنشاء حساب متجرك"
+      subtitle={
+        selectedPlan
+          ? `باقة ${selectedPlan.name}. بعد التسجيل نرشدك لتجهيز الاسم والعملة والضريبة.`
+          : "اختر الباقة وأكمل بيانات المالك لفتح تجربتك فوراً."
+      }
+      footer={
+        <p>
+          لديك حساب؟{" "}
+          <Link href="/login" className="font-bold text-[#0A3A2C] hover:underline underline-offset-4">
+            تسجيل الدخول
+          </Link>
+        </p>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <FieldError message={error} />
 
-      <div className="max-w-lg w-full mx-auto bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
-        <div className="px-8 pt-8 pb-4 text-center">
-          <div className="flex justify-center mb-4">
-            <MuqtarinLogo size={56} wordmarkVariant="dark" layout="stacked" />
-          </div>
-          <h2 className="text-3xl font-bold text-gray-900 mb-2">ابدأ تجربتك المجانية</h2>
-          <p className="text-sm text-gray-500">
-            {selectedPlan
-              ? `باقة ${selectedPlan.name} — ${trialDays} يوماً بدون بطاقة`
-              : "اختر باقة وابدأ تجهيز متجرك"}
-          </p>
+        <div>
+          <FieldLabel htmlFor="plan">الباقة</FieldLabel>
+          <AuthSelect
+            id="plan"
+            value={planSlug}
+            onChange={(e) => setPlanSlug(e.target.value)}
+            aria-label="اختر الباقة"
+          >
+            {plans.length === 0 && <option value={planSlug}>{planSlug}</option>}
+            {plans.map((p) => (
+              <option key={p.slug} value={p.slug}>
+                {p.name} · {p.trial_days ?? 14} يوم تجربة
+              </option>
+            ))}
+          </AuthSelect>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-8 pb-8 space-y-4">
-          {error && (
-            <p className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-2">
-              {error}
-            </p>
-          )}
+        <div>
+          <FieldLabel htmlFor="storeName">اسم المتجر</FieldLabel>
+          <Input
+            id="storeName"
+            required
+            value={storeName}
+            onChange={(e) => setStoreName(e.target.value)}
+            placeholder="مثلاً: سوبر ماركت النور"
+            className="h-11 rounded-lg bg-white"
+            autoComplete="organization"
+          />
+        </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">الباقة</label>
-            <select
-              value={planSlug}
-              onChange={(e) => setPlanSlug(e.target.value)}
-              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm font-semibold"
-            >
-              {plans.length === 0 && <option value={planSlug}>{planSlug}</option>}
-              {plans.map((p) => (
-                <option key={p.slug} value={p.slug}>
-                  {p.name} ({p.trial_days ?? 14} يوم تجربة)
-                </option>
-              ))}
-            </select>
-          </div>
+        <div>
+          <FieldLabel htmlFor="ownerName">اسم المالك</FieldLabel>
+          <Input
+            id="ownerName"
+            required
+            value={ownerName}
+            onChange={(e) => setOwnerName(e.target.value)}
+            placeholder="الاسم الظاهر في الفواتير"
+            className="h-11 rounded-lg bg-white"
+            autoComplete="name"
+          />
+        </div>
 
+        <div>
+          <FieldLabel htmlFor="email">البريد الإلكتروني</FieldLabel>
+          <Input
+            id="email"
+            required
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="owner@store.com"
+            className="h-11 rounded-lg bg-white"
+            dir="ltr"
+            autoComplete="email"
+          />
+        </div>
+
+        <div>
+          <FieldLabel htmlFor="phone" hint="اختياري">
+            الجوال
+          </FieldLabel>
+          <Input
+            id="phone"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="05xxxxxxxx"
+            className="h-11 rounded-lg bg-white"
+            dir="ltr"
+            autoComplete="tel"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">اسم المتجر</label>
-            <input
+            <FieldLabel htmlFor="password">كلمة المرور</FieldLabel>
+            <Input
+              id="password"
               required
-              value={storeName}
-              onChange={(e) => setStoreName(e.target.value)}
-              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
-              placeholder="سوبر ماركت النور"
+              type="password"
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="h-11 rounded-lg bg-white"
+              autoComplete="new-password"
             />
           </div>
-
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">اسم المالك</label>
-            <input
+            <FieldLabel htmlFor="passwordConfirmation">تأكيد كلمة المرور</FieldLabel>
+            <Input
+              id="passwordConfirmation"
               required
-              value={ownerName}
-              onChange={(e) => setOwnerName(e.target.value)}
-              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
-              placeholder="أحمد محمد"
+              type="password"
+              minLength={8}
+              value={passwordConfirmation}
+              onChange={(e) => setPasswordConfirmation(e.target.value)}
+              className="h-11 rounded-lg bg-white"
+              autoComplete="new-password"
             />
           </div>
+        </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">البريد الإلكتروني</label>
-            <input
-              required
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
-              placeholder="owner@store.com"
-              dir="ltr"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">الجوال (اختياري)</label>
-            <input
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
-              placeholder="05xxxxxxxx"
-              dir="ltr"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">كلمة المرور</label>
-              <input
-                required
-                type="password"
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">تأكيد كلمة المرور</label>
-              <input
-                required
-                type="password"
-                minLength={8}
-                value={passwordConfirmation}
-                onChange={(e) => setPasswordConfirmation(e.target.value)}
-                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">عملة المتجر الافتراضية</label>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm font-semibold"
-            >
-              {["SAR", "EGP", "USD", "AED", "KWD", "BHD", "OMR", "QAR"].map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-60 text-white py-3.5 rounded-xl text-sm font-black shadow-md flex items-center justify-center gap-2"
+        <div>
+          <FieldLabel htmlFor="currency">عملة المتجر</FieldLabel>
+          <AuthSelect
+            id="currency"
+            value={currency}
+            onChange={(e) => setCurrency(e.target.value)}
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-            <span>{loading ? "جاري إنشاء الحساب..." : `بدء التجربة (${trialDays} يوماً)`}</span>
-          </button>
+            {["SAR", "EGP", "USD", "AED", "KWD", "BHD", "OMR", "QAR"].map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </AuthSelect>
+        </div>
 
-          <p className="text-center text-xs text-gray-500">
-            لديك حساب؟{" "}
-            <Link href="/login" className="font-bold text-[#0A3A2C] hover:underline">
-              تسجيل الدخول
-            </Link>
-          </p>
-        </form>
-      </div>
-    </div>
+        <Button
+          type="submit"
+          disabled={loading}
+          className={cn(
+            "w-full h-12 rounded-lg text-sm font-black shadow-md shadow-[#0F4C3A]/20",
+            "bg-[#0F4C3A] hover:bg-[#0A3A2C]"
+          )}
+        >
+          {loading ? <Loader2 className="size-4 animate-spin" /> : null}
+          <span>{loading ? "جاري إنشاء الحساب..." : `بدء التجربة · ${trialDays} يوماً`}</span>
+        </Button>
+
+        <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+          بالتسجيل توافق على متابعة إعداد المتجر في الخطوة التالية. يمكنك الإلغاء قبل انتهاء التجربة.
+        </p>
+      </form>
+    </AuthShell>
   );
 }
 
@@ -267,8 +275,8 @@ export default function RegisterPage() {
     <PageGuard pageKey="auth_register">
       <Suspense
         fallback={
-          <div className="min-h-screen flex items-center justify-center bg-[#f9fafb]" dir="rtl">
-            <Loader2 className="w-8 h-8 animate-spin text-[#0F4C3A]" />
+          <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]" dir="rtl">
+            <Loader2 className="size-8 animate-spin text-[#0F4C3A]" />
           </div>
         }
       >
