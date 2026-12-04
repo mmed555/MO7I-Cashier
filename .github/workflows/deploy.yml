@@ -1,0 +1,79 @@
+name: Deploy to aaPanel VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-aapanel
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy cashier.muqtaren.com
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Rsync release to VPS
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          rsync -az --delete \
+            --exclude '.git/' \
+            --exclude 'node_modules/' \
+            --exclude 'apps/web/node_modules/' \
+            --exclude 'apps/web/.next/' \
+            --exclude 'apps/web/.env' \
+            --exclude 'apps/web/.env.local' \
+            --exclude 'apps/web/.env.production' \
+            --exclude 'apps/backend/vendor/' \
+            --exclude 'apps/backend/.env' \
+            --exclude 'apps/backend/storage/logs/*' \
+            --exclude 'apps/backend/storage/framework/cache/*' \
+            --exclude 'apps/backend/storage/framework/sessions/*' \
+            --exclude 'apps/backend/storage/framework/views/*' \
+            --exclude 'apps/backend/database/database.sqlite' \
+            --exclude 'apps/mobile/node_modules/' \
+            --exclude 'apps/desktop/node_modules/' \
+            --exclude 'apps/desktop/src-tauri/target/' \
+            --exclude '.mo7i/' \
+            --exclude '.agents/' \
+            --exclude '.cursor/' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes" \
+            ./ "${USER}@${HOST}:/www/wwwroot/cashier.mo7i.cloud/"
+
+      - name: Remote build & reload
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 "${USER}@${HOST}" \
+            'bash /www/wwwroot/cashier.mo7i.cloud/deploy/deploy.sh'
+
+      - name: Smoke check
+        run: |
+          set -e
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://cashier.muqtaren.com/super-admin || true)
+            echo "attempt $i -> $code"
+            if [ "$code" = "200" ]; then
+              curl -s -H 'Accept: application/json' https://cashier.muqtaren.com/api/super-admin/system-health | head -c 200
+              echo
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Smoke check failed"
+          exit 1
