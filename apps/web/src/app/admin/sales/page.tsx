@@ -388,7 +388,7 @@ export default function SalesDirectoryPage() {
               <option value="نقدي">نقدي (Cash)</option>
               <option value="فيزا">فيزا / بطاقة بنكية</option>
               <option value="آجل">آجل (Credit)</option>
-              <option value="فودافون كاش">فودافون كاش / محفظة</option>
+              <option value="فودافون كاش">محفظة إلكترونية</option>
             </select>
           </div>
 

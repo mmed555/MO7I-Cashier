@@ -495,14 +495,22 @@ export default function PosPage() {
   // Barcode input enter
   const handleBarcodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim()) return;
+    if (!searchQuery.trim()) {
+      alert("أدخل اسم صنف أو باركود للإضافة إلى السلة، أو استخدم «صنف جديد» لإنشاء منتج.");
+      return;
+    }
 
     const parsed = parseBarcode(searchQuery);
     if (parsed) {
       addToCart(parsed.product, parsed.qty, parsed.isScale);
       setSearchQuery("");
     } else {
-      alert("لم يتم العثور على الصنف بالباركود المدخل");
+      const createNew = window.confirm(
+        "لم يتم العثور على الصنف. هل تريد فتح نموذج إضافة صنف جديد؟",
+      );
+      if (createNew) {
+        window.location.href = "/admin/products/new";
+      }
     }
   };
 
@@ -1096,10 +1104,18 @@ export default function PosPage() {
               <button
                 type="submit"
                 className="bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                title="إضافة الصنف المطابق إلى السلة"
               >
                 <Plus className="w-4 h-4" />
-                إضافة
+                إضافة للسلة
               </button>
+              <Link
+                href="/admin/products/new"
+                className="bg-white hover:bg-slate-50 text-primary border border-primary/30 px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                title="إنشاء صنف جديد في الكتالوج"
+              >
+                صنف جديد
+              </Link>
             </form>
 
             {/* Category Filter Pills */}

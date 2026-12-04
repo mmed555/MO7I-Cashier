@@ -7,7 +7,7 @@ import {
   Plus,
   Search,
   Phone,
-  DollarSign,
+  Coins,
   Calendar,
   Filter,
   RefreshCw,
@@ -310,7 +310,7 @@ export default function EmployeesDirectoryPage() {
             <span className="text-[11px] text-slate-500 font-medium mt-1 inline-block">شهرياً قبل البدلات والاستقطاعات</span>
           </div>
           <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
-            <DollarSign className="w-6 h-6" />
+            <Coins className="w-6 h-6" />
           </div>
         </div>
 

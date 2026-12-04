@@ -5,7 +5,7 @@ import Link from "next/link";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { useStoreCurrency, formatMoney } from "@/lib/store-currency";
 import {
-  DollarSign,
+  Coins,
   ShoppingCart,
   AlertTriangle,
   ArrowUpRight,
@@ -97,7 +97,7 @@ export default function SupermarketDashboardPage() {
       title: "إجمالي مبيعات اليوم",
       value: isLoading ? "..." : formatMoney(summary?.today_sales_total ?? 0, currencyCode),
       subtext: "إجمالي صافي المبيعات لليوم الحالي",
-      icon: DollarSign,
+      icon: Coins,
       lightColor: "bg-[#ECFDF5] text-[#0A3A2C] border-[#BBF7D0]",
     },
     {

@@ -6,7 +6,7 @@ import {
   BarChart3,
   TrendingUp,
   TrendingDown,
-  DollarSign,
+  Coins,
   Package,
   ShoppingCart,
   Calendar,
@@ -282,9 +282,8 @@ export default function ReportsDashboard({
             className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-bold text-slate-900 dark:text-white"
           >
             <option value="all">كافة الفروع والمستودعات</option>
-            <option value="الفرع الرئيسي">الفرع الرئيسي - النرجس</option>
-            <option value="فرع التجمع الخامس">فرع التجمع الخامس</option>
-            <option value="فرع المعادي">فرع المعادي</option>
+            <option value="الفرع الرئيسي">الفرع الرئيسي</option>
+            <option value="المخزن الرئيسي">المخزن الرئيسي</option>
           </select>
         </div>
       </div>
@@ -292,7 +291,7 @@ export default function ReportsDashboard({
       {/* Report Suite Tabs (10 Domain Suites) */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin print:hidden">
         {[
-          { key: "pnl", label: "الأرباح والخسائر (P&L)", icon: DollarSign },
+          { key: "pnl", label: "الأرباح والخسائر (P&L)", icon: Coins },
           { key: "sales", label: "تقرير المبيعات", icon: ShoppingCart },
           { key: "purchases", label: "تقرير المشتريات", icon: FileText },
           { key: "inventory", label: "المخزون والـ ABC", icon: Package },
@@ -914,7 +913,7 @@ export default function ReportsDashboard({
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <h3 className="text-sm font-black text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                <DollarSign className="w-4 h-4 text-rose-500" /> تفصيل المصروفات التشغيلية حسب البند
+                <Coins className="w-4 h-4 text-rose-500" /> تفصيل المصروفات التشغيلية حسب البند
               </h3>
               <div className="space-y-2">
                 {treasuryData?.expenses_by_category.map((e, idx) => (
