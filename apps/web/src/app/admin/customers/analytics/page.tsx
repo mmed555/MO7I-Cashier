@@ -17,6 +17,7 @@ import {
   ExternalLink,
   DollarSign
 } from "lucide-react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 
 export default function CustomerAnalyticsPage() {
   const [dormantDays, setDormantDays] = useState(30);
@@ -29,7 +30,7 @@ export default function CustomerAnalyticsPage() {
   const fetchDormant = async (days: number) => {
     setIsLoading(true);
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/customers/analytics/dormant?days=${days}`);
+      const res = await fetch(`${API_BASE}/customers/analytics/dormant?days=${days}`, { headers: getAuthHeaders() });
       const data = await res.json();
       if (data.status === "success") {
         setDormantData(data.data || []);
@@ -43,7 +44,7 @@ export default function CustomerAnalyticsPage() {
 
   const fetchCreditRisks = async () => {
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/customers?per_page=100");
+      const res = await fetch(`${API_BASE}/customers?per_page=100`, { headers: getAuthHeaders() });
       const data = await res.json();
       if (data.status === "success") {
         const list = (data.data.data || []).filter((c: any) => {

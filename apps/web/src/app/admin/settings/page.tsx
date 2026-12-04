@@ -25,15 +25,52 @@ export default function StoreSettingsPage() {
   const [selectedCurrency, setSelectedCurrency] = useState("SAR");
   const [selectedVatRate, setSelectedVatRate] = useState(15);
   const [selectedVatMode, setSelectedVatMode] = useState<VatMode>("inclusive");
+  const [storeName, setStoreName] = useState("");
+  const [taxNumber, setTaxNumber] = useState("");
+  const [commercialRegister, setCommercialRegister] = useState("");
+  const [address, setAddress] = useState("");
+  const [phone, setPhone] = useState("");
+  const [receiptFooter, setReceiptFooter] = useState(
+    "شكراً لزيارتكم - البضاعة المباعة ترد وتستبدل خلال 14 يوماً",
+  );
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [loadingProfile, setLoadingProfile] = useState(true);
 
   useEffect(() => {
     setSelectedCurrency(currencyCode);
     setSelectedVatRate(vatRate);
     setSelectedVatMode(vatMode);
   }, [currencyCode, vatRate, vatMode]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadProfile = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/store/settings`, { headers: getAuthHeaders() });
+        const json = await res.json();
+        if (!cancelled && json?.data) {
+          setStoreName(json.data.store_name || "");
+          setTaxNumber(json.data.tax_number || "");
+          setCommercialRegister(json.data.commercial_register || "");
+          setAddress(json.data.address || "");
+          setPhone(json.data.phone || "");
+          if (json.data.receipt_footer) {
+            setReceiptFooter(json.data.receipt_footer);
+          }
+        }
+      } catch {
+        // keep empty fields — never show another tenant's demo identity
+      } finally {
+        if (!cancelled) setLoadingProfile(false);
+      }
+    };
+    loadProfile();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleCurrencyChange = (code: string) => {
     setSelectedCurrency(code);
@@ -55,6 +92,12 @@ export default function StoreSettingsPage() {
           currency: selectedCurrency,
           vat_rate: selectedVatRate,
           vat_mode: selectedVatMode,
+          store_name: storeName.trim() || undefined,
+          phone: phone.trim() || null,
+          address: address.trim() || null,
+          tax_number: taxNumber.trim() || null,
+          commercial_register: commercialRegister.trim() || null,
+          receipt_footer: receiptFooter.trim() || null,
         }),
       });
       const data = await res.json();
@@ -66,6 +109,13 @@ export default function StoreSettingsPage() {
 
       cacheStoreCurrency(selectedCurrency);
       cacheStoreVat(selectedVatRate, selectedVatMode);
+      if (typeof window !== "undefined" && data?.data?.store_name) {
+        window.dispatchEvent(
+          new CustomEvent("casher:store-profile-changed", {
+            detail: { store_name: data.data.store_name },
+          }),
+        );
+      }
       await refresh();
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -124,7 +174,7 @@ export default function StoreSettingsPage() {
               </select>
             </div>
             <p className="text-[10px] text-text-muted mt-1">
-              تُستخدم في نقطة البيع، الكوبونات، الولاء، والتقارير. قواعد البيانات الحية قد تحتاج تحديث عملة يدوياً للسجلات القديمة.
+              تُستخدم في نقطة البيع، الكوبونات، الولاء، والتقارير.
             </p>
           </div>
 
@@ -132,7 +182,10 @@ export default function StoreSettingsPage() {
             <label className="block text-xs font-bold text-foreground mb-1">اسم المتجر التجاري</label>
             <input
               type="text"
-              defaultValue="سوبر ماركت الهدى"
+              value={storeName}
+              onChange={(e) => setStoreName(e.target.value)}
+              disabled={loadingProfile}
+              placeholder="اسم متجرك كما سيظهر في الواجهة والفواتير"
               className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
             />
           </div>
@@ -142,7 +195,10 @@ export default function StoreSettingsPage() {
               <label className="block text-xs font-bold text-foreground mb-1">الرقم الضريبي (VAT)</label>
               <input
                 type="text"
-                defaultValue="300456789"
+                value={taxNumber}
+                onChange={(e) => setTaxNumber(e.target.value)}
+                disabled={loadingProfile}
+                placeholder="اختياري"
                 className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-mono font-semibold outline-none focus:border-primary text-foreground"
               />
             </div>
@@ -150,7 +206,10 @@ export default function StoreSettingsPage() {
               <label className="block text-xs font-bold text-foreground mb-1">السجل التجاري (CR)</label>
               <input
                 type="text"
-                defaultValue="104859"
+                value={commercialRegister}
+                onChange={(e) => setCommercialRegister(e.target.value)}
+                disabled={loadingProfile}
+                placeholder="اختياري"
                 className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-mono font-semibold outline-none focus:border-primary text-foreground"
               />
             </div>
@@ -160,7 +219,10 @@ export default function StoreSettingsPage() {
             <label className="block text-xs font-bold text-foreground mb-1">العنوان والفرع</label>
             <input
               type="text"
-              defaultValue="الفرع الرئيسي - النرجس - القاهرة الجديدة"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              disabled={loadingProfile}
+              placeholder="العنوان الظاهر على الفاتورة"
               className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
             />
           </div>
@@ -169,7 +231,10 @@ export default function StoreSettingsPage() {
             <label className="block text-xs font-bold text-foreground mb-1">رقم هاتف خدمة العملاء / الفاتورة</label>
             <input
               type="text"
-              defaultValue="01012345678"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              disabled={loadingProfile}
+              placeholder="05xxxxxxxx"
               className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground font-mono"
             />
           </div>
@@ -228,7 +293,8 @@ export default function StoreSettingsPage() {
             <label className="block text-xs font-bold text-foreground mb-1">نص تذييل الفاتورة (Footer Greeting)</label>
             <input
               type="text"
-              defaultValue="شكراً لزيارتكم - البضاعة المباعة ترد وتستبدل خلال 14 يوماً"
+              value={receiptFooter}
+              onChange={(e) => setReceiptFooter(e.target.value)}
               className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
             />
           </div>

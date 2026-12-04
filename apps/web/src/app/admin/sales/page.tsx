@@ -317,7 +317,7 @@ export default function SalesDirectoryPage() {
             <Receipt className="w-4 h-4 text-primary" />
           </div>
           <div className="text-xl font-black text-foreground">
-            {totalSalesRevenue.toFixed(2)} ج.م
+            {totalSalesRevenue.toFixed(2)} {currencySymbol}
           </div>
           <div className="text-[10px] text-text-muted mt-1">
             {invoices.length} فواتير مسجلة
@@ -330,7 +330,7 @@ export default function SalesDirectoryPage() {
             <DollarSign className="w-4 h-4 text-primary" />
           </div>
           <div className="text-xl font-black text-[#0A3A2C]">
-            {totalCashInDrawer.toFixed(2)} ج.م
+            {totalCashInDrawer.toFixed(2)} {currencySymbol}
           </div>
           <div className="text-[10px] text-primary font-bold mt-1">
             جاهزة للتسوية عند إغلاق الوردية
@@ -343,7 +343,7 @@ export default function SalesDirectoryPage() {
             <CreditCard className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-xl font-black text-blue-700">
-            {totalCardSales.toFixed(2)} ج.م
+            {totalCardSales.toFixed(2)} {currencySymbol}
           </div>
           <div className="text-[10px] text-text-muted mt-1">
             حسابات بنكية وماكينات الدفع
@@ -356,7 +356,7 @@ export default function SalesDirectoryPage() {
             <AlertCircle className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-xl font-black text-amber-600">
-            {totalCreditSales.toFixed(2)} ج.م
+            {totalCreditSales.toFixed(2)} {currencySymbol}
           </div>
           <div className="text-[10px] text-amber-700 mt-1">
             مستحقة في حسابات العملاء
@@ -507,7 +507,7 @@ export default function SalesDirectoryPage() {
                   </td>
 
                   <td className="py-3 px-4">
-                    <span className="text-sm font-black text-foreground block">{inv.total.toFixed(2)} ج.م</span>
+                    <span className="text-sm font-black text-foreground block">{inv.total.toFixed(2)} {currencySymbol}</span>
                     {inv.remaining > 0 && (
                       <span className="text-[10px] text-amber-600 font-bold block">متبقي آجل: {inv.remaining.toFixed(2)}</span>
                     )}
@@ -626,7 +626,7 @@ export default function SalesDirectoryPage() {
                       <td className="py-2.5 px-3 text-text-muted">{it.unit}</td>
                       <td className="py-2.5 px-3 font-mono font-bold text-primary">{it.qty}</td>
                       <td className="py-2.5 px-3 font-mono">{it.price.toFixed(2)}</td>
-                      <td className="py-2.5 px-3 font-mono font-black text-foreground">{it.total.toFixed(2)} ج.م</td>
+                      <td className="py-2.5 px-3 font-mono font-black text-foreground">{it.total.toFixed(2)} {currencySymbol}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -637,19 +637,19 @@ export default function SalesDirectoryPage() {
             <div className="bg-gray-50 p-4 rounded-2xl border border-border space-y-2 text-xs">
               <div className="flex justify-between text-text-muted">
                 <span>المجموع الفرعي:</span>
-                <span className="font-mono">{selectedInvoice.subtotal.toFixed(2)} ج.م</span>
+                <span className="font-mono">{selectedInvoice.subtotal.toFixed(2)} {currencySymbol}</span>
               </div>
               <div className="flex justify-between text-text-muted">
                 <span>الخصم المباشر:</span>
-                <span className="font-mono text-primary">-{selectedInvoice.discount.toFixed(2)} ج.م</span>
+                <span className="font-mono text-primary">-{selectedInvoice.discount.toFixed(2)} {currencySymbol}</span>
               </div>
               <div className="flex justify-between text-sm font-black text-foreground pt-2 border-t border-border">
                 <span>صافي الفاتورة النهائي:</span>
-                <span className="text-primary font-mono">{selectedInvoice.total.toFixed(2)} ج.م</span>
+                <span className="text-primary font-mono">{selectedInvoice.total.toFixed(2)} {currencySymbol}</span>
               </div>
               <div className="flex justify-between text-xs text-text-muted pt-1">
                 <span>المدفوع ({selectedInvoice.paymentMethod}):</span>
-                <span className="font-mono font-bold text-foreground">{selectedInvoice.paid.toFixed(2)} ج.م</span>
+                <span className="font-mono font-bold text-foreground">{selectedInvoice.paid.toFixed(2)} {currencySymbol}</span>
               </div>
             </div>
 
@@ -703,7 +703,7 @@ export default function SalesDirectoryPage() {
 
             <form onSubmit={handleVoidInvoice} className="space-y-3 text-xs">
               <p className="text-text-muted">
-                إلغاء الفاتورة <b className="text-foreground">{selectedInvoice.id}</b> بقيمة <b className="text-primary">{selectedInvoice.total.toFixed(2)} ج.م</b> سيقوم تلقائياً بتصفير حركتها النقدية وإرجاع المنتجات لرصيد المخزن.
+                إلغاء الفاتورة <b className="text-foreground">{selectedInvoice.id}</b> بقيمة <b className="text-primary">{selectedInvoice.total.toFixed(2)} {currencySymbol}</b> سيقوم تلقائياً بتصفير حركتها النقدية وإرجاع المنتجات لرصيد المخزن.
               </p>
 
               <div>

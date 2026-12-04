@@ -11,9 +11,11 @@ use App\Models\SalesReturnsInvoice;
 use App\Models\SalesReturnItem;
 use App\Models\Product;
 use App\Models\Safe;
+use App\Models\Tenant;
 use App\Models\User;
 use App\Services\QuotaGuardService;
 use App\Services\TreasuryService;
+use App\Support\VatCalculator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -35,11 +37,12 @@ class SalesController extends Controller
     {
         $shift = CashierShift::where('status', 'active')->latest()->first();
         if (!$shift) {
+            $cashierName = auth()->user()?->name ?: 'كاشير';
             $shift = CashierShift::create([
                 'shift_number' => 'SHIFT-' . date('Ymd') . '-01',
-                'cashier_name' => 'محمد أحمد (كاشير رئيسي)',
-                'branch_name' => 'الفرع الرئيسي - النرجس',
-                'opening_balance' => 500.00,
+                'cashier_name' => $cashierName,
+                'branch_name' => 'الفرع الرئيسي',
+                'opening_balance' => 0.00,
                 'status' => 'active',
                 'opened_at' => now(),
             ]);
@@ -120,7 +123,7 @@ class SalesController extends Controller
             : $request->user()?->tenant_id;
         $this->quotaGuard->ensureWithinLimit($tenantId ? (int) $tenantId : null, 'monthly_invoices');
 
-        return DB::transaction(function () use ($request) {
+        return DB::transaction(function () use ($request, $tenantId) {
             $shift = CashierShift::where('status', 'active')->latest()->first();
             $invoiceNo = 'INV-' . date('Ymd') . '-' . strtoupper(substr(uniqid(), -4));
 
@@ -138,14 +141,31 @@ class SalesController extends Controller
                 $totalProfit += ($lineTotal - ($qty * $cost));
             }
 
-            $discount = $request->discount_amount ?? 0;
-            $tax = $request->tax_amount ?? 0;
-            $deliveryFee = $request->delivery_fee ?? 0;
-            $totalNet = $subtotal - $discount + $tax + $deliveryFee;
+            $discount = (float) ($request->discount_amount ?? 0);
+            $deliveryFee = (float) ($request->delivery_fee ?? 0);
+            $taxableBase = max(0.0, (float) $subtotal - $discount);
 
-            $paid = $request->paid_amount ?? $totalNet;
-            $remaining = max(0, $totalNet - $paid);
-            $change = max(0, $paid - $totalNet);
+            $tenant = $tenantId ? Tenant::find($tenantId) : null;
+            $currency = strtoupper((string) ($tenant?->currency ?: 'SAR'));
+            $vatDefaults = VatCalculator::defaultsForCurrency($currency);
+            $vatRate = $tenant?->vat_rate !== null ? (float) $tenant->vat_rate : $vatDefaults['vat_rate'];
+            $vatMode = in_array($tenant?->vat_mode, ['inclusive', 'exclusive'], true)
+                ? (string) $tenant->vat_mode
+                : $vatDefaults['vat_mode'];
+
+            $breakdown = VatCalculator::breakdown($taxableBase, $vatRate, $vatMode);
+            $tax = $breakdown['tax'];
+            // Inclusive: shelf price already contains VAT → gross stays taxableBase.
+            // Exclusive: VAT is added on top of taxableBase.
+            $totalNet = round($breakdown['gross'] + $deliveryFee, 2);
+
+            $paid = (float) ($request->paid_amount ?? $totalNet);
+            $remaining = max(0.0, round($totalNet - $paid, 2));
+            $change = max(0.0, round($paid - $totalNet, 2));
+
+            $clientName = $request->customer_name
+                ?? $request->client_name
+                ?? 'عميل نقدي يومي';
 
             $invoice = SalesInvoice::create([
                 'invoice_no' => $invoiceNo,
@@ -154,8 +174,8 @@ class SalesController extends Controller
                 'source' => $request->source ?? 'POS',
                 'payment_method' => $request->payment_method,
                 'shift_id' => $shift ? $shift->id : null,
-                'client_name' => $request->client_name ?? 'عميل نقدي يومي',
-                'client_phone' => $request->client_phone,
+                'client_name' => $clientName,
+                'client_phone' => $request->client_phone ?? $request->customer_phone,
                 'branch_name' => $request->branch_name ?? 'الفرع الرئيسي',
                 'warehouse_name' => $request->warehouse_name ?? 'المخزن الرئيسي',
                 'subtotal' => $subtotal,

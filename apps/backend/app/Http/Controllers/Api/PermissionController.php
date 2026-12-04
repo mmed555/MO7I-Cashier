@@ -139,21 +139,39 @@ class PermissionController extends Controller
      */
     public function roles(): JsonResponse
     {
-        $roles = Role::with('actionPermissions')->get();
+        $tenantId = app()->bound('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : (auth()->user()?->tenant_id ? (int) auth()->user()->tenant_id : null);
 
-        $mapped = $roles->map(function ($role) {
-            $allowedCount = $role->actionPermissions->where('is_allowed', true)->count();
-            return [
-                'id' => $role->id,
-                'name_ar' => $role->name_ar,
-                'name_en' => $role->name_en,
-                'description' => $role->description,
-                'is_active' => (bool)$role->is_active,
-                'is_system' => is_null($role->tenant_id),
-                'permissions_count' => $allowedCount,
-                'total_actions' => count(self::$actionDefinitions),
-            ];
-        });
+        $rolesQuery = Role::with('actionPermissions')->where('is_active', true);
+        if ($tenantId) {
+            // Prefer tenant-scoped roles; fall back to global templates only when
+            // this tenant has not been provisioned with its own copies yet.
+            $tenantRoles = (clone $rolesQuery)->where('tenant_id', $tenantId)->get();
+            $roles = $tenantRoles->isNotEmpty()
+                ? $tenantRoles
+                : $rolesQuery->whereNull('tenant_id')->where('name_en', '!=', 'Super Admin')->get();
+        } else {
+            $roles = $rolesQuery->whereNull('tenant_id')->get();
+        }
+
+        // Deduplicate by English name (keeps first = tenant-scoped preferred).
+        $mapped = $roles
+            ->unique(fn ($role) => strtolower((string) $role->name_en))
+            ->values()
+            ->map(function ($role) {
+                $allowedCount = $role->actionPermissions->where('is_allowed', true)->count();
+                return [
+                    'id' => $role->id,
+                    'name_ar' => $role->name_ar,
+                    'name_en' => $role->name_en,
+                    'description' => $role->description,
+                    'is_active' => (bool) $role->is_active,
+                    'is_system' => is_null($role->tenant_id),
+                    'permissions_count' => $allowedCount,
+                    'total_actions' => count(self::$actionDefinitions),
+                ];
+            });
 
         return response()->json([
             'success' => true,

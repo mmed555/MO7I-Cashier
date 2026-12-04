@@ -20,6 +20,7 @@ import {
   Users,
   Image as ImageIcon
 } from "lucide-react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 
 export default function NewCustomerPage() {
   const router = useRouter();
@@ -51,7 +52,7 @@ export default function NewCustomerPage() {
 
   // Fetch Potential Parent Customers
   useEffect(() => {
-    fetch("http://127.0.0.1:8001/api/customers?per_page=100")
+    fetch(`${API_BASE}/customers?per_page=100`, { headers: getAuthHeaders() })
       .then((res) => res.json())
       .then((data) => {
         if (data.status === "success") {
@@ -93,9 +94,9 @@ export default function NewCustomerPage() {
         notes: notes || null,
       };
 
-      const res = await fetch("http://127.0.0.1:8001/api/customers", {
+      const res = await fetch(`${API_BASE}/customers`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(),  "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 

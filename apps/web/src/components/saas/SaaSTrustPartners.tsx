@@ -77,7 +77,7 @@ export default function SaaSTrustPartners() {
                     className="bg-white rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 font-mono text-left flex items-center justify-between"
                     dir="ltr"
                   >
-                    <span>yourstore.casher.app</span>
+                    <span>yourstore.muqtaren.com</span>
                     <span className="w-1.5 h-4 bg-[#22C55E] animate-pulse rounded-xs" />
                   </div>
                   <div className="relative overflow-hidden w-full rounded-xl bg-primary text-white text-center py-2 text-xs font-bold">

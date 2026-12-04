@@ -28,12 +28,14 @@ import {
   IdCard,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 import { Employee, CreateEmployeeDto } from "@mo7i/shared-types";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Info } from "lucide-react";
 
 export default function EmployeesDirectoryPage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -169,7 +171,19 @@ export default function EmployeesDirectoryPage() {
 
       setFeedbackMsg(editingEmployee ? "تم تحديث بيانات الموظف بنجاح" : "تمت إضافة الموظف الجديد بنجاح");
       setIsModalOpen(false);
-      fetchEmployees();
+
+      // Optimistic UI update so KPIs/list refresh immediately without a full reload.
+      if (editingEmployee && resData.data) {
+        setEmployees((prev) =>
+          prev.map((emp) => (emp.id === editingEmployee.id ? { ...emp, ...resData.data } : emp)),
+        );
+      } else if (resData.data) {
+        setEmployees((prev) => {
+          const withoutDup = prev.filter((emp) => emp.id !== resData.data.id);
+          return [resData.data, ...withoutDup];
+        });
+      }
+      await fetchEmployees();
       setTimeout(() => setFeedbackMsg(""), 4000);
     } catch (err: any) {
       setFormError(err.message || "فشلت عملية الحفظ");
@@ -269,8 +283,6 @@ export default function EmployeesDirectoryPage() {
         <p className="leading-relaxed">
           <span className="font-black">تسجيل دخول الكاشير عبر رمز PIN على شاشة نقطة البيع غير مفعّل حالياً.</span>{" "}
           يمكن حفظ رمز PIN اختيارياً في ملف الموظف للاستخدام المستقبلي ولموافقات المشرف؛ الدخول الفعلي للكاشير يتم عبر حساب المستخدم وكلمة المرور.
-          راجع{" "}
-          <code className="text-[10px] font-mono bg-white/80 px-1 rounded">docs/verification/employees-pin-pos-status.md</code>.
         </p>
       </div>
 
@@ -293,7 +305,7 @@ export default function EmployeesDirectoryPage() {
           <div>
             <p className="text-xs font-bold text-slate-500">إجمالي الرواتب الأساسية</p>
             <h3 className="text-2xl font-black text-slate-800 mt-1">
-              {totalBaseSalaries.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {totalBaseSalaries.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">{currencySymbol}</span>
             </h3>
             <span className="text-[11px] text-slate-500 font-medium mt-1 inline-block">شهرياً قبل البدلات والاستقطاعات</span>
           </div>
@@ -422,7 +434,7 @@ export default function EmployeesDirectoryPage() {
                     <td className="py-3.5 px-4 font-mono text-slate-600">{emp.phone || "—"}</td>
                     <td className="py-3.5 px-4 font-mono text-slate-600">{emp.national_id || "—"}</td>
                     <td className="py-3.5 px-4 font-mono font-bold text-[#0A3A2C]">
-                      {Number(emp.base_salary).toLocaleString("ar-EG")} ج.م
+                      {Number(emp.base_salary).toLocaleString("ar-EG")} {currencySymbol}
                     </td>
                     <td className="py-3.5 px-4">
                       <span
@@ -550,7 +562,7 @@ export default function EmployeesDirectoryPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    الراتب الأساسي الشهري (ج.م) <span className="text-rose-500">*</span>
+                    الراتب الأساسي الشهري ({currencySymbol}) <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="number"

@@ -20,6 +20,7 @@ import {
   Users
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 
 export default function EditCustomerPage() {
   const params = useParams();
@@ -50,7 +51,7 @@ export default function EditCustomerPage() {
     setIsLoading(true);
 
     // Fetch customer details
-    fetch(`http://127.0.0.1:8001/api/customers/${id}`)
+    fetch(`${API_BASE}/customers/${id}`, { headers: getAuthHeaders() })
       .then((res) => res.json())
       .then((data) => {
         if (data.status === "success" && data.data) {
@@ -73,7 +74,7 @@ export default function EditCustomerPage() {
       .finally(() => setIsLoading(false));
 
     // Fetch Parent options
-    fetch("http://127.0.0.1:8001/api/customers?per_page=100")
+    fetch(`${API_BASE}/customers?per_page=100`, { headers: getAuthHeaders() })
       .then((res) => res.json())
       .then((data) => {
         if (data.status === "success") {
@@ -109,9 +110,9 @@ export default function EditCustomerPage() {
         notes: notes || null,
       };
 
-      const res = await fetch(`http://127.0.0.1:8001/api/customers/${id}`, {
+      const res = await fetch(`${API_BASE}/customers/${id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(),  "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 

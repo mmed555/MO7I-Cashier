@@ -429,7 +429,7 @@ export default function ProductsDirectoryPage() {
             <DollarSign className="w-4 h-4 text-primary" />
           </div>
           <div className="text-xl font-black text-[#0A3A2C]">
-            {totalInventoryCostValue.toLocaleString("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ج.م
+            {totalInventoryCostValue.toLocaleString("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} {currencySymbol}
           </div>
           <div className="text-[10px] text-text-muted mt-1">
             رأس المال المجمد في المخازن
@@ -442,10 +442,10 @@ export default function ProductsDirectoryPage() {
             <TrendingUp className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-xl font-black text-blue-700">
-            {totalInventoryRetailValue.toLocaleString("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ج.م
+            {totalInventoryRetailValue.toLocaleString("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} {currencySymbol}
           </div>
           <div className="text-[10px] text-primary font-bold mt-1">
-            ربح متوقع: +{(totalInventoryRetailValue - totalInventoryCostValue).toLocaleString("ar-EG", { maximumFractionDigits: 0 })} ج.م
+            ربح متوقع: +{(totalInventoryRetailValue - totalInventoryCostValue).toLocaleString("ar-EG", { maximumFractionDigits: 0 })} {currencySymbol}
           </div>
         </div>
 
@@ -797,7 +797,7 @@ export default function ProductsDirectoryPage() {
                       <td className="py-3 px-4">
                         <div>
                           <div className="flex items-baseline gap-1">
-                            <span className="text-sm font-black text-foreground">{item.retailPrice.toFixed(2)} ج.م</span>
+                            <span className="text-sm font-black text-foreground">{item.retailPrice.toFixed(2)} {currencySymbol}</span>
                             <span className="text-[10px] text-text-muted">قطاعي</span>
                           </div>
                           <div className="flex items-center gap-2 text-[10px] text-text-muted mt-0.5">
@@ -806,7 +806,7 @@ export default function ProductsDirectoryPage() {
                             <span>تكلفة: <b className="text-foreground">{item.costPrice.toFixed(2)}</b></span>
                           </div>
                           <span className="text-[10px] text-primary font-bold block mt-0.5">
-                            هامش الربح: +{profitMargin.toFixed(2)} ج.م ({profitPercent}%)
+                            هامش الربح: +{profitMargin.toFixed(2)} {currencySymbol} ({profitPercent}%)
                           </span>
                         </div>
                       </td>
@@ -825,7 +825,7 @@ export default function ProductsDirectoryPage() {
                               {preferredSupplier.name}
                             </button>
                             <span className="text-[10px] text-text-muted block mt-0.5">
-                              آخر تكلفة: {preferredSupplier.lastCost.toFixed(2)} ج.م ({preferredSupplier.deliveryDays} يوم)
+                              آخر تكلفة: {preferredSupplier.lastCost.toFixed(2)} {currencySymbol} ({preferredSupplier.deliveryDays} يوم)
                             </span>
                           </div>
                         ) : (
@@ -1073,8 +1073,8 @@ export default function ProductsDirectoryPage() {
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 font-bold text-foreground">{sup.lastCost.toFixed(2)} ج.م</td>
-                        <td className="py-2.5 px-3 text-text-muted">{sup.avgCost.toFixed(2)} ج.م</td>
+                        <td className="py-2.5 px-3 font-bold text-foreground">{sup.lastCost.toFixed(2)} {currencySymbol}</td>
+                        <td className="py-2.5 px-3 text-text-muted">{sup.avgCost.toFixed(2)} {currencySymbol}</td>
                         <td className="py-2.5 px-3 text-text-muted">{sup.deliveryDays} أيام</td>
                         <td className="py-2.5 px-3 text-[11px] text-text-muted">{sup.lastPurchaseDate}</td>
                       </tr>
@@ -1210,7 +1210,7 @@ export default function ProductsDirectoryPage() {
                             <td className="py-2.5 px-3 text-text-muted">{p.minStockLimit}</td>
                             <td className="py-2.5 px-3 font-black text-primary font-mono">{p.reorderQuantity} {p.baseUnit}</td>
                             <td className="py-2.5 px-3 text-text-muted">{sup?.name || "غير محدد"}</td>
-                            <td className="py-2.5 px-3 font-bold text-foreground">{estCost.toFixed(2)} ج.م</td>
+                            <td className="py-2.5 px-3 font-bold text-foreground">{estCost.toFixed(2)} {currencySymbol}</td>
                           </tr>
                         );
                       })}

@@ -346,15 +346,47 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname();
   const { state } = useSidebar();
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [selectedBranch, setSelectedBranch] = React.useState("الفرع الرئيسي - النرجس");
+  const [selectedBranch, setSelectedBranch] = React.useState("الفرع الرئيسي");
   const isCollapsed = state === "collapsed";
   const [currentUser, setCurrentUser] = React.useState<any>(null);
+  const [storeName, setStoreName] = React.useState("متجري");
 
   React.useEffect(() => {
     try {
       const u = localStorage.getItem("casher_user");
       if (u) setCurrentUser(JSON.parse(u));
     } catch {}
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const loadStoreName = async () => {
+      try {
+        const { API_BASE, getAuthHeaders, getStoredUser } = await import("@/lib/api");
+        const cached = getStoredUser() as { tenant?: { name?: string } } | null;
+        if (cached?.tenant?.name && !cancelled) {
+          setStoreName(cached.tenant.name);
+        }
+        const res = await fetch(`${API_BASE}/store/settings`, { headers: getAuthHeaders() });
+        const json = await res.json();
+        if (!cancelled && json?.data?.store_name) {
+          setStoreName(json.data.store_name);
+        }
+      } catch {
+        // keep fallback
+      }
+    };
+    loadStoreName();
+
+    const onProfileChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ store_name?: string }>).detail;
+      if (detail?.store_name) setStoreName(detail.store_name);
+    };
+    window.addEventListener("casher:store-profile-changed", onProfileChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("casher:store-profile-changed", onProfileChanged);
+    };
   }, []);
 
   const handleLogout = () => {
@@ -431,7 +463,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 {!isCollapsed && (
                   <div className="grid flex-1 text-right text-xs leading-tight">
                     <span className="truncate font-black text-slate-900 text-sm">
-                      سوبر ماركت الهدى
+                      {storeName}
                     </span>
                     <span className="truncate text-[10px] font-extrabold text-[#0A3A2C] flex items-center gap-1 mt-0.5">
                       <Sparkles className="size-2.5 text-[#16A34A]" /> مقترن كاشير
@@ -454,9 +486,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <SelectValue placeholder="اختر الفرع" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="الفرع الرئيسي - النرجس">الفرع الرئيسي - النرجس</SelectItem>
-                <SelectItem value="فرع التجمع الخامس">فرع التجمع الخامس</SelectItem>
-                <SelectItem value="المستودع المركزي">المستودع المركزي</SelectItem>
+                <SelectItem value="الفرع الرئيسي">الفرع الرئيسي</SelectItem>
               </SelectContent>
             </Select>
           </div>

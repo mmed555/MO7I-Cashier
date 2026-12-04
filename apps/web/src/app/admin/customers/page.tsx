@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 
 export default function CustomersDirectoryPage() {
   const [customers, setCustomers] = useState<any[]>([]);
@@ -60,12 +61,12 @@ export default function CustomersDirectoryPage() {
   const fetchCustomers = async () => {
     setIsLoading(true);
     try {
-      let url = `http://127.0.0.1:8001/api/customers?search=${encodeURIComponent(searchQuery)}`;
+      let url = `${API_BASE}/customers?search=${encodeURIComponent(searchQuery)}`;
       if (balanceFilter !== "all") url += `&balance_type=${balanceFilter}`;
       if (statusFilter !== "all") url += `&credit_status=${statusFilter}`;
       if (paymentDayFilter !== "all") url += `&payment_day=${paymentDayFilter}`;
 
-      const res = await fetch(url);
+      const res = await fetch(url, { headers: getAuthHeaders() });
       const data = await res.json();
       if (data.status === "success") {
         setCustomers(data.data.data || []);
@@ -91,9 +92,9 @@ export default function CustomersDirectoryPage() {
     setCollectSuccessMsg("");
 
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/customers/${collectTarget.id}/collect`, {
+      const res = await fetch(`${API_BASE}/customers/${collectTarget.id}/collect`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(),  "Content-Type": "application/json" },
         body: JSON.stringify({
           amount: parseFloat(collectAmount),
           payment_method: collectMethod,

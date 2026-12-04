@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 
 export default function CustomerStatementPage() {
   const params = useParams();
@@ -50,11 +51,11 @@ export default function CustomerStatementPage() {
     if (!id) return;
     setIsLoading(true);
     try {
-      let url = `http://127.0.0.1:8001/api/customers/${id}/statement?type=${typeFilter}`;
+      let url = `${API_BASE}/customers/${id}/statement?type=${typeFilter}`;
       if (startDate) url += `&start_date=${startDate}`;
       if (endDate) url += `&end_date=${endDate}`;
 
-      const res = await fetch(url);
+      const res = await fetch(url, { headers: getAuthHeaders() });
       const data = await res.json();
       if (data.status === "success") {
         setStatementData(data);
