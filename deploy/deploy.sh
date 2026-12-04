@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Remote deploy entrypoint for /www/wwwroot/cashier.mo7i.cloud
+# Remote deploy entrypoint for /www/wwwroot/cashier.mo7i.cloud (public: cashier.muqtaren.com)
 set -euo pipefail
 
 APP="${APP_ROOT:-/www/wwwroot/cashier.mo7i.cloud}"
 export PATH="/www/server/php/84/bin:/usr/local/bin:${PATH}"
 
 cd "$APP"
+
+if [ ! -f apps/backend/.env ]; then
+  echo "[deploy] ERROR: missing apps/backend/.env — aborting to avoid wiping production config"
+  exit 1
+fi
 
 echo "[deploy] composer install"
 (
@@ -22,6 +27,18 @@ export NODE_ENV=development
 npm install --include=dev
 export NODE_ENV=production
 export BACKEND_ORIGIN="${BACKEND_ORIGIN:-http://127.0.0.1:8101}"
+
+# Ensure production web env exists without clobbering custom overrides
+if [ ! -f apps/web/.env.local ]; then
+  cat > apps/web/.env.local <<'EOF'
+LANDING_DOMAINS=casher.app,mo7i-cashier.com,cashier.muqtaren.com,muqtaren.com,localhost,127.0.0.1
+STORE_DOMAINS=store.casher.app,demo.casher.app,store.cashier.muqtaren.com
+DEMO_TENANT_SLUG=store
+NEXT_PUBLIC_API_URL=/api
+BACKEND_ORIGIN=http://127.0.0.1:8101
+EOF
+fi
+
 npm --workspace=@mo7i/web run build
 
 mkdir -p apps/backend/storage/logs apps/backend/bootstrap/cache
@@ -33,5 +50,9 @@ if [ -f "$APP/deploy/ecosystem.config.cjs" ]; then
 fi
 pm2 startOrReload "$APP/ecosystem.config.cjs" --update-env
 pm2 save
+
+echo "[deploy] health"
+curl -s -o /dev/null -w "web:%{http_code}\n" http://127.0.0.1:3100/super-admin || true
+curl -s -o /dev/null -w "api:%{http_code}\n" http://127.0.0.1:8101/up || true
 
 echo "[deploy] done $(date -u +%Y-%m-%dT%H:%M:%SZ)"

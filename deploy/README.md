@@ -18,18 +18,20 @@
 
 ## Continuous Deployment
 
-GitHub Actions workflow: `.github/workflows/deploy.yml`
+GitHub Actions workflow: `.github/workflows/deploy.yml`  
+(PR: https://github.com/mmed555/MO7I-Cashier/pull/68 — activates after merge to `main`)
 
-On every push to `main` (or manual `workflow_dispatch`):
+On every push to `main` (or manual **Actions → Deploy to aaPanel VPS → Run workflow**):
 
-1. Rsync the repo to the VPS app path
+1. Rsync the repo to the VPS app path (preserves `apps/backend/.env` and web env files)
 2. Run `deploy/deploy.sh` (composer, migrate, Next build, PM2 reload)
+3. Smoke-check `https://cashier.muqtaren.com/super-admin`
 
-Required repository secrets:
+Required repository secrets (already configured):
 
-- `DEPLOY_HOST`
-- `DEPLOY_USER`
-- `DEPLOY_SSH_KEY`
+- `DEPLOY_HOST` = `187.126.11.41`
+- `DEPLOY_USER` = `root`
+- `DEPLOY_SSH_KEY` = deploy private key (authorized on the VPS)
 
 ## Manual deploy
 
