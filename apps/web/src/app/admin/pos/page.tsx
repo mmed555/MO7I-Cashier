@@ -814,6 +814,18 @@ export default function PosPage() {
       const data = await res.json();
       if (data.status === "success") {
         const createdInvoice = data.data;
+        const normalizedInvoice = {
+          ...createdInvoice,
+          invoice_number:
+            createdInvoice?.invoice_number ??
+            createdInvoice?.invoice_no ??
+            `INV-${Date.now().toString().slice(-6)}`,
+          total_amount: Number(
+            createdInvoice?.total_amount ?? createdInvoice?.total_net ?? totalAmount,
+          ),
+          paid_amount: Number(createdInvoice?.paid_amount ?? numericPaid),
+          change_amount: Number(createdInvoice?.change_amount ?? changeAmount),
+        };
 
         // 1. Redeem coupon usage if applied
         if (appliedCoupon?.code) {
@@ -850,7 +862,7 @@ export default function PosPage() {
           }).catch(() => {});
         }
 
-        setCompletedInvoice(createdInvoice);
+        setCompletedInvoice(normalizedInvoice);
         setPaymentModalOpen(false);
         setReceiptModalOpen(true);
         setCart([]);
@@ -1380,8 +1392,15 @@ export default function PosPage() {
             {/* Quick Pricing Summary */}
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-slate-500">
-                <span>المجموع قبل الضريبة والخصم:</span>
-                <span className="font-bold text-slate-800 font-mono">{subtotal.toFixed(2)} {currencySymbol}</span>
+                <span>
+                  {vatMode === "inclusive"
+                    ? "صافي المبلغ قبل الضريبة:"
+                    : "المجموع قبل الضريبة والخصم:"}
+                </span>
+                <span className="font-bold text-slate-800 font-mono">
+                  {(vatMode === "inclusive" ? taxBreakdown.net : subtotal).toFixed(2)}{" "}
+                  {currencySymbol}
+                </span>
               </div>
               {totalDiscount > 0 && (
                 <div className="flex justify-between text-[#0A3A2C] font-bold">
@@ -1565,11 +1584,24 @@ export default function PosPage() {
             <div className="bg-slate-50 p-4 rounded-2xl border border-border text-xs text-right space-y-2 font-mono">
               <div className="flex justify-between">
                 <span className="text-slate-500">إجمالي الفاتورة:</span>
-                <span className="font-bold text-slate-800">{Number(completedInvoice.total_amount).toFixed(2)} {currencySymbol}</span>
+                <span className="font-bold text-slate-800">
+                  {Number(
+                    completedInvoice.total_amount ?? completedInvoice.total_net ?? 0,
+                  ).toFixed(2)}{" "}
+                  {currencySymbol}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">المدفوع:</span>
-                <span className="font-bold text-slate-800">{Number(completedInvoice.paid_amount || completedInvoice.total_amount).toFixed(2)} {currencySymbol}</span>
+                <span className="font-bold text-slate-800">
+                  {Number(
+                    completedInvoice.paid_amount ??
+                      completedInvoice.total_amount ??
+                      completedInvoice.total_net ??
+                      0,
+                  ).toFixed(2)}{" "}
+                  {currencySymbol}
+                </span>
               </div>
               <div className="flex justify-between text-[#0A3A2C] font-bold border-t border-border pt-1.5">
                 <span>الباقي للعميل:</span>

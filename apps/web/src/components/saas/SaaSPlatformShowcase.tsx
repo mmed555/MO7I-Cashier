@@ -73,8 +73,10 @@ export default function SaaSPlatformShowcase() {
   };
 
   const subtotal = cart.reduce((acc, item) => acc + item.price * item.qty, 0);
-  const vat = subtotal * 0.15;
-  const total = subtotal + vat;
+  // Inclusive 15% VAT (Saudi default): tax is extracted from shelf price, not added.
+  const vat = Math.round((subtotal - subtotal / 1.15) * 100) / 100;
+  const net = Math.round((subtotal - vat) * 100) / 100;
+  const total = subtotal;
 
   const tabs = [
     { id: "desktop" as const, label: "كاشير سطح المكتب", icon: Laptop },
@@ -127,7 +129,7 @@ export default function SaaSPlatformShowcase() {
               <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-4 pb-5 mb-5 border-b border-slate-200/80">
                 <div className="flex items-center gap-2 text-xs text-slate-500 font-mono">
                   <UiverseLiveDot colorClass="bg-[#22C55E]" />
-                  <span dir="ltr">yourstore.casher.app</span>
+                  <span dir="ltr">yourstore.muqtaren.com</span>
                   <span className="text-[11px] font-sans font-bold text-[#0A3A2C] bg-[#ECFDF5] px-2 py-0.5 rounded-full">
                     مزامنة نشطة
                   </span>
@@ -307,13 +309,13 @@ export default function SaaSPlatformShowcase() {
                       <div className="pt-3 border-t border-slate-200/80 space-y-3">
                         <div className="space-y-1 text-xs text-slate-600">
                           <div className="flex justify-between">
-                            <span>المجموع الفرعي</span>
+                            <span>قبل الضريبة (شامل 15%)</span>
                             <span className="font-bold text-slate-900 tabular-nums">
-                              {subtotal.toFixed(2)} ر.س
+                              {net.toFixed(2)} ر.س
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span>ضريبة القيمة المضافة (15%)</span>
+                            <span>ضريبة القيمة المضافة (15% شاملة)</span>
                             <span className="font-bold text-slate-900 tabular-nums">
                               {vat.toFixed(2)} ر.س
                             </span>

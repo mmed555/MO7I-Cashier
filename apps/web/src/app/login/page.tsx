@@ -4,11 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import PageGuard from "@/components/PageGuard";
 import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
-import { AlertCircle, ArrowLeft, ArrowRight, ShieldCheck, ShoppingBag } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight } from "lucide-react";
+
+const DEMO_LOGIN_ENABLED = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
 
 export default function LoginPage() {
-  const [email, setEmail] = useState("manager@casher.app");
-  const [password, setPassword] = useState("manager123456");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,8 +53,8 @@ export default function LoginPage() {
       if (typeof window !== "undefined") {
         localStorage.setItem("casher_token", data.token);
         localStorage.setItem("casher_user", JSON.stringify(data.user));
-        document.cookie = `casher_token=${data.token}; path=/; max-age=86400`;
-        document.cookie = `casher_role=${data.user.user_type}; path=/; max-age=86400`;
+        document.cookie = `casher_token=${data.token}; path=/; max-age=86400; SameSite=Lax`;
+        document.cookie = `casher_role=${data.user.user_type}; path=/; max-age=86400; SameSite=Lax`;
       }
 
       // Redirect by role; incomplete merchant onboarding goes to wizard first
@@ -120,10 +122,11 @@ export default function LoginPage() {
                   name="email"
                   type="email"
                   required
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
-                  placeholder="manager@casher.app"
+                  placeholder="you@example.com"
                 />
               </div>
 
@@ -141,6 +144,7 @@ export default function LoginPage() {
                   name="password"
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-colors"
@@ -148,41 +152,43 @@ export default function LoginPage() {
                 />
               </div>
 
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
-                <p className="font-bold text-slate-700">💡 حسابات تجريبية سريعة بنقرة واحدة:</p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail("manager@casher.app");
-                      setPassword("manager123456");
-                    }}
-                    className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer shadow-xs"
-                  >
-                    مدير المتجر (ERP)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail("cashier@casher.app");
-                      setPassword("cashier123456");
-                    }}
-                    className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer shadow-xs"
-                  >
-                    كاشير (POS)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail("admin@casher.app");
-                      setPassword("admin123456");
-                    }}
-                    className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer shadow-xs"
-                  >
-                    سوبر أدمن
-                  </button>
+              {DEMO_LOGIN_ENABLED && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs space-y-1">
+                  <p className="font-bold text-amber-800">بيئة تطوير فقط — حسابات تجريبية:</p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail("manager@casher.app");
+                        setPassword("manager123456");
+                      }}
+                      className="px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-amber-100 cursor-pointer shadow-xs"
+                    >
+                      مدير المتجر (ERP)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail("cashier@casher.app");
+                        setPassword("cashier123456");
+                      }}
+                      className="px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-amber-100 cursor-pointer shadow-xs"
+                    >
+                      كاشير (POS)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail("admin@casher.app");
+                        setPassword("admin123456");
+                      }}
+                      className="px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-amber-100 cursor-pointer shadow-xs"
+                    >
+                      سوبر أدمن
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <button
                 type="submit"

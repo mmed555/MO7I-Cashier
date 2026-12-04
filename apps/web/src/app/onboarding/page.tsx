@@ -261,7 +261,7 @@ export default function OnboardingPage() {
                     className="h-11 rounded-lg font-mono text-sm"
                     dir="ltr"
                   />
-                  <span className="text-xs font-bold text-slate-400 shrink-0">.casher.app</span>
+                  <span className="text-xs font-bold text-slate-400 shrink-0">.muqtaren.com</span>
                 </div>
                 <p className="mt-1.5 text-[11px] text-slate-500">حروف إنجليزية وأرقام وشرطة فقط.</p>
               </div>

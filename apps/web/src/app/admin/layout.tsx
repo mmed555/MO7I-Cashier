@@ -187,7 +187,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             err.code === "DEVICE_REVOKED" ||
             err.status === 403);
 
-        if (isRevokedOrUnauthorized || !(err instanceof ApiError)) {
+        // Only clear the session on definitive auth failures.
+        // Transient network/parse errors used to bounce the first login attempt.
+        if (isRevokedOrUnauthorized) {
           clearAuthSession();
           if (!cancelled) {
             setAuthorized(false);
@@ -196,10 +198,38 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           return;
         }
 
-        clearAuthSession();
-        if (!cancelled) {
-          setAuthorized(false);
-          router.replace("/login");
+        // Soft retry once for transient failures while keeping the token.
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          const retryMe = await superAdminApi.getMe();
+          if (!retryMe?.user) {
+            throw new Error("retry_failed");
+          }
+          const resolvedTenantId = retryMe.tenant?.id ?? retryMe.user.tenant_id ?? null;
+          setAuthSession(token, retryMe.user as unknown as Record<string, unknown>, resolvedTenantId);
+          if (!cancelled) {
+            setSessionUser(retryMe.user as unknown as Record<string, unknown>);
+            setAuthorized(true);
+          }
+        } catch {
+          if (!cancelled) {
+            // Keep token; show shell only if local user payload exists.
+            const localUser = (() => {
+              try {
+                const raw = localStorage.getItem("casher_user");
+                return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+              } catch {
+                return null;
+              }
+            })();
+            if (localUser) {
+              setSessionUser(localUser);
+              setAuthorized(true);
+            } else {
+              setAuthorized(false);
+              router.replace("/login");
+            }
+          }
         }
       }
     };

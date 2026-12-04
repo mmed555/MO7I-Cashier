@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 
 export default function CustomerMonthlyPaymentsPage() {
   const [activeTab, setActiveTab] = useState<"due_today" | "overdue" | "all_monthly">("due_today");
@@ -51,7 +52,7 @@ export default function CustomerMonthlyPaymentsPage() {
   const fetchPayments = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/customers/payments/monthly");
+      const res = await fetch(`${API_BASE}/customers/payments/monthly`, { headers: getAuthHeaders() });
       const data = await res.json();
       if (data.status === "success") {
         setPaymentsData(data.data);
@@ -86,9 +87,9 @@ export default function CustomerMonthlyPaymentsPage() {
 
     setIsSubmittingCollect(true);
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/customers/${collectTarget.id}/collect`, {
+      const res = await fetch(`${API_BASE}/customers/${collectTarget.id}/collect`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(),  "Content-Type": "application/json" },
         body: JSON.stringify({
           amount: parseFloat(collectAmount),
           payment_method: collectMethod,
@@ -115,9 +116,9 @@ export default function CustomerMonthlyPaymentsPage() {
 
     setIsSubmittingPostpone(true);
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/customers/${postponeTarget.id}/postpone`, {
+      const res = await fetch(`${API_BASE}/customers/${postponeTarget.id}/postpone`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(),  "Content-Type": "application/json" },
         body: JSON.stringify({
           postponed_to: postponeDate,
           reason: postponeReason,
