@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy cashier.mo7i.cloud
+    name: Deploy cashier.muqtaren.com
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
