@@ -1,0 +1,55 @@
+name: Deploy to aaPanel VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-aapanel
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy cashier.mo7i.cloud
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Rsync release to VPS
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          rsync -az --delete \
+            --exclude '.git/' \
+            --exclude 'node_modules/' \
+            --exclude 'apps/web/node_modules/' \
+            --exclude 'apps/web/.next/' \
+            --exclude 'apps/backend/vendor/' \
+            --exclude 'apps/backend/storage/logs/*' \
+            --exclude 'apps/backend/database/database.sqlite' \
+            --exclude 'apps/mobile/node_modules/' \
+            --exclude 'apps/desktop/node_modules/' \
+            --exclude 'apps/desktop/src-tauri/target/' \
+            --exclude '.mo7i/' \
+            --exclude '.agents/' \
+            --exclude '.cursor/' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes" \
+            ./ "${USER}@${HOST}:/www/wwwroot/cashier.mo7i.cloud/"
+
+      - name: Remote build & reload
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 "${USER}@${HOST}" \
+            'bash /www/wwwroot/cashier.mo7i.cloud/deploy/deploy.sh'
