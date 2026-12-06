@@ -5,7 +5,8 @@
 | Item | Value |
 |---|---|
 | Host | `187.126.11.41` (aaPanel) |
-| Public domain | https://cashier.muqtaren.com |
+| Platform Host | https://cashier.muqtaren.com (also apex/`www` muqtaren.com) |
+| Tenant Storefront Host | https://{slug}.muqtaren.com (wildcard DNS already on Hostinger) |
 | App path | `/www/wwwroot/cashier.mo7i.cloud` |
 | Web (Next.js) | `127.0.0.1:3100` via PM2 `mo7i-cashier-web` |
 | API (Laravel) | `127.0.0.1:8101` via PM2 `mo7i-cashier-api` |

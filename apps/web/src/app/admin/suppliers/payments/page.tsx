@@ -16,7 +16,7 @@ import {
   CreditCard,
   Eye,
   FileCheck2,
-  DollarSign,
+  Coins,
   AlertCircle,
 } from "lucide-react";
 import type { SupplierPayment, SupplierPaymentMethod } from "@/lib/domain-types";
@@ -163,7 +163,7 @@ export default function SupplierPaymentsPage() {
             <span className="text-[11px] text-text-muted block mt-1">عبر كافة الخزائن والحسابات</span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-[#22C55E]/10 text-primary flex items-center justify-center">
-            <DollarSign className="w-6 h-6" />
+            <Coins className="w-6 h-6" />
           </div>
         </div>
 

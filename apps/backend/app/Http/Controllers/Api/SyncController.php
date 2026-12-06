@@ -7,7 +7,10 @@ use App\Models\Product;
 use App\Models\RegisteredDevice;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
+use App\Models\StockTransaction;
 use App\Models\SyncEventLog;
+use App\Models\Warehouse;
+use App\Models\WarehouseInventory;
 use Carbon\Carbon;
 use Closure;
 use Illuminate\Http\Request;
@@ -206,13 +209,18 @@ class SyncController extends Controller implements HasMiddleware
         ]);
 
         if (!empty($payload['items']) && is_array($payload['items'])) {
+            $warehouseId = $payload['warehouse_id'] ?? $payload['warehouseId'] ?? null;
+            $warehouse = $warehouseId
+                ? Warehouse::where('tenant_id', $tenantId)->where('status', 'active')->find($warehouseId)
+                : Warehouse::where('tenant_id', $tenantId)->where('status', 'active')->orderBy('id')->first();
+
             foreach ($payload['items'] as $item) {
                 $requestedProductId = $item['product_id'] ?? $item['productId'] ?? null;
                 $product = !empty($requestedProductId)
-                    ? Product::where('tenant_id', $tenantId)->find($requestedProductId)
+                    ? Product::where('tenant_id', $tenantId)->lockForUpdate()->find($requestedProductId)
                     : null;
 
-                $quantity = $item['quantity'] ?? 1;
+                $quantity = (float) ($item['quantity'] ?? 1);
 
                 SalesInvoiceItem::create([
                     'invoice_id' => $invoice->id,
@@ -225,10 +233,42 @@ class SyncController extends Controller implements HasMiddleware
                     'total_price' => $item['total'] ?? $item['total_price'] ?? 0,
                 ]);
 
-                // Optimistic Stock Update: Allow inventory decrement even if below zero
-                if ($product) {
-                    $product->decrement('stock_quantity', $quantity);
+                // Optimistic stock update: allow inventory below zero on concurrent depletion.
+                if (!$product || $quantity <= 0) {
+                    continue;
                 }
+
+                $product->decrement('stock_quantity', $quantity);
+
+                if (!$warehouse) {
+                    continue;
+                }
+
+                $inventory = WarehouseInventory::firstOrNew([
+                    'warehouse_id' => $warehouse->id,
+                    'product_id' => $product->id,
+                ]);
+
+                if (!$inventory->exists) {
+                    $inventory->tenant_id = $tenantId;
+                    $inventory->quantity = 0;
+                    $inventory->reserved_quantity = 0;
+                }
+
+                $inventory->quantity = round((float) $inventory->quantity - $quantity, 3);
+                $inventory->save();
+
+                StockTransaction::create([
+                    'tenant_id' => $tenantId,
+                    'warehouse_id' => $warehouse->id,
+                    'product_id' => $product->id,
+                    'type' => 'out',
+                    'quantity' => $quantity,
+                    'balance_after' => $inventory->quantity,
+                    'reference_type' => 'sales_invoice',
+                    'reference_id' => $invoice->id,
+                    'notes' => "صرف مبيعات متزامنة فاتورة [{$invoice->invoice_no}]",
+                ]);
             }
         }
     }

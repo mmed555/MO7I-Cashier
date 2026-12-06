@@ -9,7 +9,6 @@ import {
   Plus,
   Clock,
   CheckCircle2,
-  DollarSign,
   Printer,
   ShieldCheck,
   AlertCircle,
@@ -585,7 +584,7 @@ export default function TreasuryPage() {
           <div className="flex justify-between items-center mb-1.5">
             <span className="text-[11px] font-black text-primary">إجمالي السيولة الكلية</span>
             <span className="p-1.5 bg-primary text-white rounded-lg shadow-xs">
-              <DollarSign className="w-4 h-4" />
+              <Coins className="w-4 h-4" />
             </span>
           </div>
           {isLoading ? (

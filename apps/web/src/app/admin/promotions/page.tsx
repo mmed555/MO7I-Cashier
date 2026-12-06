@@ -12,7 +12,7 @@ import {
   Percent,
   Gift,
   Boxes,
-  DollarSign,
+  Coins,
   Calendar,
   Sparkles,
   Edit2,
@@ -382,7 +382,7 @@ export default function PromotionsPage() {
                         )}
                         {promo.type === "fixed_amount" && (
                           <span className="inline-flex items-center gap-1 bg-[#ECFDF5] text-[#0A3A2C] px-2 py-0.5 rounded-full text-[10px] font-bold border border-[#BBF7D0]/60">
-                            <DollarSign className="size-3" /> مبلغ ثابت
+                            <Coins className="size-3" /> مبلغ ثابت
                           </span>
                         )}
                         {promo.type === "bogo" && (

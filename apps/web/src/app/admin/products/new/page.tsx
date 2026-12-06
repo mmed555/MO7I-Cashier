@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   Package,
   Layers,
-  DollarSign,
+  Coins,
   Truck,
   Globe,
   Barcode,
@@ -253,7 +253,7 @@ export default function NewProductPage() {
         {[
           { id: "basic", name: "1. البيانات الأساسية والنوع", icon: Package },
           { id: "units", name: "2. نظام الوحدات الذكي والباركود", icon: Layers, badge: `${units.length} وحدات` },
-          { id: "pricing", name: "3. هيكل الأسعار والضرائب", icon: DollarSign },
+          { id: "pricing", name: "3. هيكل الأسعار والضرائب", icon: Coins },
           { id: "suppliers", name: "4. الموردين والمخزون", icon: Truck },
           { id: "store", name: "5. المتجر الإلكتروني والـ SEO", icon: Globe },
         ].map((tab) => {
@@ -623,7 +623,7 @@ export default function NewProductPage() {
         <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-5">
           <div className="pb-3 border-b border-border">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-primary" /> مصفوفة التسعير وهوامش الربح لكل وحدة
+              <Coins className="w-4 h-4 text-primary" /> مصفوفة التسعير وهوامش الربح لكل وحدة
             </h3>
             <p className="text-xs text-text-muted">حدد سعر التكلفة والقطاعي ونصف الجملة وأقل سعر بيع لكل وحدة على حدة</p>
           </div>

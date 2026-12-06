@@ -14,7 +14,7 @@ import {
   Building2,
   Truck,
   CreditCard,
-  DollarSign,
+  Coins,
   Barcode,
   Sparkles,
   Percent,
@@ -404,7 +404,7 @@ export default function NewStandardSalesInvoicePage() {
         {/* Totals Breakdown */}
         <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-3 text-xs">
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-            <DollarSign className="w-4 h-4 text-primary" /> الحسابات والمجاميع النهائية
+            <Coins className="w-4 h-4 text-primary" /> الحسابات والمجاميع النهائية
           </h3>
 
           <div className="flex justify-between text-text-muted">

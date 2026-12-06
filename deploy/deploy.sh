@@ -31,8 +31,8 @@ export BACKEND_ORIGIN="${BACKEND_ORIGIN:-http://127.0.0.1:8101}"
 # Ensure production web env exists without clobbering custom overrides
 if [ ! -f apps/web/.env.local ]; then
   cat > apps/web/.env.local <<'EOF'
-LANDING_DOMAINS=casher.app,mo7i-cashier.com,cashier.muqtaren.com,muqtaren.com,localhost,127.0.0.1
-STORE_DOMAINS=store.casher.app,demo.casher.app,store.cashier.muqtaren.com
+LANDING_DOMAINS=cashier.muqtaren.com,muqtaren.com,www.muqtaren.com,casher.app,www.casher.app,mo7i-cashier.com,www.mo7i-cashier.com,localhost,127.0.0.1
+STORE_DOMAINS=demo.muqtaren.com,store.muqtaren.com,demo.casher.app,store.casher.app
 DEMO_TENANT_SLUG=store
 NEXT_PUBLIC_API_URL=/api
 BACKEND_ORIGIN=http://127.0.0.1:8101

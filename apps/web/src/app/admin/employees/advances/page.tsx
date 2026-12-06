@@ -13,7 +13,7 @@ import {
   AlertCircle,
   X,
   RefreshCw,
-  DollarSign,
+  Coins,
   Calendar,
   Building2,
   FileText,
@@ -337,7 +337,7 @@ export default function EmployeeAdvancesPage() {
             <span className="text-[11px] text-rose-600 font-bold mt-1 inline-block">بانتظار الخصم من الراتب</span>
           </div>
           <div className="p-3 bg-rose-50 text-rose-600 rounded-xl">
-            <DollarSign className="w-6 h-6" />
+            <Coins className="w-6 h-6" />
           </div>
         </div>
 
