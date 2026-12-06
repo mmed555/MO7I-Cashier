@@ -20,17 +20,10 @@ return new class extends Migration
                     ->nullOnDelete();
                 $table->index(['tenant_id', 'status']);
             });
+        }
 
-            if (Schema::hasColumn('cashier_shifts', 'user_id')) {
-                DB::statement(<<<'SQL'
-                    UPDATE cashier_shifts AS shifts
-                    SET tenant_id = users.tenant_id
-                    FROM users
-                    WHERE shifts.user_id = users.id
-                      AND shifts.tenant_id IS NULL
-                      AND users.tenant_id IS NOT NULL
-                SQL);
-            }
+        if (Schema::hasTable('cashier_shifts') && Schema::hasColumn('cashier_shifts', 'tenant_id')) {
+            $this->backfillCashierShifts();
         }
 
         if (Schema::hasTable('safes') && !Schema::hasColumn('safes', 'tenant_id')) {
@@ -42,17 +35,10 @@ return new class extends Migration
                     ->nullOnDelete();
                 $table->index(['tenant_id', 'status']);
             });
+        }
 
-            if (Schema::hasColumn('safes', 'custodian_id')) {
-                DB::statement(<<<'SQL'
-                    UPDATE safes
-                    SET tenant_id = users.tenant_id
-                    FROM users
-                    WHERE safes.custodian_id = users.id
-                      AND safes.tenant_id IS NULL
-                      AND users.tenant_id IS NOT NULL
-                SQL);
-            }
+        if (Schema::hasTable('safes') && Schema::hasColumn('safes', 'tenant_id')) {
+            $this->backfillSafes();
         }
     }
 
@@ -68,6 +54,54 @@ return new class extends Migration
             Schema::table('safes', function (Blueprint $table) {
                 $table->dropConstrainedForeignId('tenant_id');
             });
+        }
+    }
+
+    private function backfillCashierShifts(): void
+    {
+        if (!Schema::hasColumn('cashier_shifts', 'user_id')) {
+            return;
+        }
+
+        $rows = DB::table('cashier_shifts')
+            ->whereNull('tenant_id')
+            ->whereNotNull('user_id')
+            ->select(['id', 'user_id'])
+            ->get();
+
+        foreach ($rows as $row) {
+            $tenantId = DB::table('users')->where('id', $row->user_id)->value('tenant_id');
+            if ($tenantId === null) {
+                continue;
+            }
+
+            DB::table('cashier_shifts')->where('id', $row->id)->update([
+                'tenant_id' => $tenantId,
+            ]);
+        }
+    }
+
+    private function backfillSafes(): void
+    {
+        if (!Schema::hasColumn('safes', 'custodian_id')) {
+            return;
+        }
+
+        $rows = DB::table('safes')
+            ->whereNull('tenant_id')
+            ->whereNotNull('custodian_id')
+            ->select(['id', 'custodian_id'])
+            ->get();
+
+        foreach ($rows as $row) {
+            $tenantId = DB::table('users')->where('id', $row->custodian_id)->value('tenant_id');
+            if ($tenantId === null) {
+                continue;
+            }
+
+            DB::table('safes')->where('id', $row->id)->update([
+                'tenant_id' => $tenantId,
+            ]);
         }
     }
 };
