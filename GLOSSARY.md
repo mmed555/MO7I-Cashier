@@ -20,6 +20,14 @@ _Avoid_: Cash register, billing counter
 The public online e-commerce catalog and checkout portal provided for each tenant's customers.
 _Avoid_: Website, shop page
 
+**Platform Host**:
+The SaaS marketing, auth, SuperAdmin, and Tenant admin/POS hostname(s) for the deployment (e.g. `cashier.muqtaren.com`, apex/`www`, and legacy `casher.app` / `mo7i-cashier.com` roots). Never treated as a Tenant slug.
+_Avoid_: Root domain only, marketing domain only
+
+**Tenant Storefront Host**:
+The public shop hostname for one Tenant, shaped as `{slug}.muqtaren.com` (or legacy `{slug}.casher.app` / `{slug}.mo7i-cashier.com`), resolved from the Host header into that Tenant's Storefront.
+_Avoid_: Merchant subdomain, shop URL, store domain
+
 **SuperAdmin**:
 The platform operator managing tenant subscriptions, billing plans, feature flags, and global metrics.
 _Avoid_: Master admin, owner

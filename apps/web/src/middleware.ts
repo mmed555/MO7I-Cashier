@@ -1,7 +1,73 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+/** Platform hosts that must never be treated as Tenant Storefront Hosts. */
+const BUILTIN_PLATFORM_HOSTS = [
+  'casher.app',
+  'www.casher.app',
+  'mo7i-cashier.com',
+  'www.mo7i-cashier.com',
+  'cashier.muqtaren.com',
+  'muqtaren.com',
+  'www.muqtaren.com',
+] as const;
+
 /**
- * Next.js Edge Middleware for SaaS Subdomain & Custom Domain Routing.
+ * Reserved left-most labels on platform apex domains.
+ * They are never Tenant slugs (admin/super-admin still route to SuperAdmin).
+ */
+const RESERVED_SUBDOMAIN_LABELS = [
+  'cashier',
+  'www',
+  'api',
+  'admin',
+  'super-admin',
+  'app',
+  'landing',
+] as const;
+
+function parseCsvEnv(value: string | undefined): string[] {
+  return (value || '')
+    .split(',')
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function isReservedSubdomainLabel(label: string): boolean {
+  return (RESERVED_SUBDOMAIN_LABELS as readonly string[]).includes(label);
+}
+
+/**
+ * Extract Tenant slug (or admin/super-admin label) from a known platform apex host.
+ * Returns null for reserved non-admin labels and unrecognized shapes.
+ */
+function slugFromPlatformApexHost(hostWithoutPort: string): string | null {
+  const parts = hostWithoutPort.split('.');
+  if (parts.length !== 3) {
+    return null;
+  }
+
+  const [label, second, tld] = parts;
+  const isCasher = second === 'casher' && tld === 'app';
+  const isMo7i = second === 'mo7i-cashier' && tld === 'com';
+  const isMuqtaren = second === 'muqtaren' && tld === 'com';
+
+  if (!isCasher && !isMo7i && !isMuqtaren) {
+    return null;
+  }
+
+  if (label === 'admin' || label === 'super-admin') {
+    return label;
+  }
+
+  if (isReservedSubdomainLabel(label)) {
+    return null;
+  }
+
+  return label;
+}
+
+/**
+ * Next.js Edge Middleware for SaaS Platform Host vs Tenant Storefront Host routing.
  */
 export function middleware(request: NextRequest) {
   const url = request.nextUrl;
@@ -11,21 +77,16 @@ export function middleware(request: NextRequest) {
   const hostWithoutPort = hostname.split(':')[0].toLowerCase();
 
   // Configured domain lists from environment variables
-  const configuredLandingDomains = (process.env.LANDING_DOMAINS || process.env.NEXT_PUBLIC_LANDING_DOMAIN || '')
-    .split(',')
-    .map((d) => d.trim().toLowerCase())
-    .filter(Boolean);
+  const configuredLandingDomains = parseCsvEnv(
+    process.env.LANDING_DOMAINS || process.env.NEXT_PUBLIC_LANDING_DOMAIN
+  );
 
-  const configuredStoreDomains = (
+  const configuredStoreDomains = parseCsvEnv(
     process.env.STORE_DOMAINS ||
-    process.env.DEMO_STORE_DOMAIN ||
-    process.env.NEXT_PUBLIC_STORE_DOMAIN ||
-    process.env.NEXT_PUBLIC_DEMO_STORE_DOMAIN ||
-    ''
-  )
-    .split(',')
-    .map((d) => d.trim().toLowerCase())
-    .filter(Boolean);
+      process.env.DEMO_STORE_DOMAIN ||
+      process.env.NEXT_PUBLIC_STORE_DOMAIN ||
+      process.env.NEXT_PUBLIC_DEMO_STORE_DOMAIN
+  );
 
   const defaultDemoTenant = process.env.DEMO_TENANT_SLUG || 'store';
 
@@ -36,13 +97,7 @@ export function middleware(request: NextRequest) {
     hostWithoutPort.endsWith('.localtunnel.me') ||
     hostWithoutPort.endsWith('.ngrok-free.app') ||
     hostWithoutPort.endsWith('.ngrok.io');
-  const rootDomains = [
-    'casher.app',
-    'www.casher.app',
-    'mo7i-cashier.com',
-    'www.mo7i-cashier.com',
-    ...configuredLandingDomains,
-  ];
+  const rootDomains = [...BUILTIN_PLATFORM_HOSTS, ...configuredLandingDomains];
 
   // Sanitize incoming headers to prevent untrusted external clients from spoofing tenant identity
   try {
@@ -63,6 +118,7 @@ export function middleware(request: NextRequest) {
     subdomain = defaultDemoTenant;
   }
   // 2. Check if host has store/demo prefix (e.g. store-xxx.trycloudflare.com, demo.localhost, shop.casher.app)
+  //    demo.muqtaren.com / store.muqtaren.com map to DEMO_TENANT_SLUG (not arbitrary slug space).
   else if (
     hostWithoutPort.startsWith('store.') ||
     hostWithoutPort.startsWith('store-') ||
@@ -82,20 +138,16 @@ export function middleware(request: NextRequest) {
       subdomain = parts[0];
     }
   }
-  // 4. Non-root platform domain parsing
+  // 4. Non-root platform domain parsing ({slug}.muqtaren.com / casher.app / mo7i-cashier.com)
   else if (!rootDomains.includes(hostWithoutPort)) {
-    const parts = hostWithoutPort.split('.');
-    if (
-      parts.length === 3 &&
-      ((parts[1] === 'casher' && parts[2] === 'app') ||
-        (parts[1] === 'mo7i-cashier' && parts[2] === 'com'))
-    ) {
-      subdomain = parts[0];
+    const platformSlug = slugFromPlatformApexHost(hostWithoutPort);
+    if (platformSlug !== null) {
+      subdomain = platformSlug;
     } else if (isTunnelOrPreview) {
       // Cloudflare tunnel and dev preview proxies default to landing platform
       subdomain = null;
-    } else {
-      // Custom Domain (e.g., storename.com)
+    } else if (!hostWithoutPort.endsWith('.muqtaren.com')) {
+      // Custom Domain (e.g., storename.com) — preserve existing header path
       requestHeaders.set('x-tenant-custom-domain', hostWithoutPort);
       return NextResponse.next({
         request: {
@@ -103,6 +155,7 @@ export function middleware(request: NextRequest) {
         },
       });
     }
+    // else: reserved *.muqtaren.com label that is not a Tenant slug → platform behavior
   }
 
   // 5. Query parameter override (e.g. ?mode=storefront or ?tenant=store)
@@ -112,24 +165,42 @@ export function middleware(request: NextRequest) {
     subdomain = tenantParam || subdomain || defaultDemoTenant;
   }
 
-  // Handle dedicated /store or /demo path rewrite to storefront mode
+  // Dedicated /store|/demo|/demo-store paths: set Tenant context and stay on the public host.
+  // Do NOT rewrite to the Next bind address (localhost:3100) — serve /store page via next().
   if (url.pathname === '/store' || url.pathname === '/demo' || url.pathname === '/demo-store') {
-    url.pathname = '/';
-    url.searchParams.set('mode', 'storefront');
-    url.searchParams.set('tenant', defaultDemoTenant);
-    requestHeaders.set('x-tenant-slug', defaultDemoTenant);
-    return NextResponse.rewrite(url, {
+    const demoSlug = defaultDemoTenant;
+    requestHeaders.set('x-tenant-slug', demoSlug);
+
+    if (url.pathname === '/store') {
+      const response = NextResponse.next({
+        request: {
+          headers: requestHeaders,
+        },
+      });
+      response.headers.set('x-tenant-slug', demoSlug);
+      return response;
+    }
+
+    // Internal path-only rewrite to /store (same origin as nextUrl — never absolute public/localhost swap)
+    const rewriteUrl = request.nextUrl.clone();
+    rewriteUrl.pathname = '/store';
+    rewriteUrl.searchParams.set('mode', 'storefront');
+    rewriteUrl.searchParams.set('tenant', demoSlug);
+    const response = NextResponse.rewrite(rewriteUrl, {
       request: {
         headers: requestHeaders,
       },
     });
+    response.headers.set('x-tenant-slug', demoSlug);
+    return response;
   }
 
   // Handle platform super-admin routing
   if (subdomain === 'admin' || subdomain === 'super-admin') {
     if (!url.pathname.startsWith('/super-admin') && !url.pathname.startsWith('/api')) {
-      url.pathname = `/super-admin${url.pathname === '/' ? '' : url.pathname}`;
-      return NextResponse.rewrite(url, {
+      const rewriteUrl = request.nextUrl.clone();
+      rewriteUrl.pathname = `/super-admin${url.pathname === '/' ? '' : url.pathname}`;
+      return NextResponse.rewrite(rewriteUrl, {
         request: {
           headers: requestHeaders,
         },
@@ -142,8 +213,8 @@ export function middleware(request: NextRequest) {
     });
   }
 
-  // Handle Tenant Subdomain (e.g. elbasha.casher.app or store demo)
-  if (subdomain && !['app', 'www', 'api', 'landing'].includes(subdomain)) {
+  // Handle Tenant Storefront Host (e.g. elbasha.muqtaren.com / elbasha.casher.app)
+  if (subdomain && !isReservedSubdomainLabel(subdomain)) {
     requestHeaders.set('x-tenant-slug', subdomain);
 
     const response = NextResponse.next({

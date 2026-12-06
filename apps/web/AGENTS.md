@@ -15,8 +15,9 @@ This package contains the Next.js 16 web storefronts, tenant dashboard, and supe
    - Route Handlers (`app/api/`) are reserved for BFF (Backend For Frontend) utilities; primary business logic and data persistence reside in `apps/backend`.
 2. **Multi-Tenant Subdomain Routing:**
    - Multi-tenant routing is orchestrated in `src/middleware.ts`.
-   - Wildcard subdomains (`{subdomain}.casher.app`) route requests into tenant-scoped views.
-   - Root domain (`casher.app`) routes to marketing storefront and super-admin portals.
+   - **Platform Host** (`cashier.muqtaren.com`, apex/`www`, legacy `casher.app` / `mo7i-cashier.com` roots) serves landing, auth, SuperAdmin, and Tenant admin/POS.
+   - **Tenant Storefront Host** (`{slug}.muqtaren.com`, plus legacy `{slug}.casher.app` / `{slug}.mo7i-cashier.com`) sets `x-tenant-slug` for that Tenant's Storefront.
+   - Reserved labels (`cashier`, `www`, `api`, `admin`, `super-admin`, `app`, `landing`) are never Tenant slugs.
 3. **Shared Types Integration:**
    - Never define duplicate local interfaces for Tenant, Product, User, or Invoice entities.
    - Always import canonical DTOs from `@mo7i/shared-types`.
