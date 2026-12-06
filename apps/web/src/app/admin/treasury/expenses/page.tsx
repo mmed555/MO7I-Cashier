@@ -9,7 +9,7 @@ import {
   RefreshCw,
   Printer,
   Calendar,
-  DollarSign,
+  Coins,
   Tag,
   Building2,
   X,
@@ -373,7 +373,7 @@ export default function ExpensesPage() {
           <div className="flex items-center justify-between mb-1.5 text-slate-500">
             <span className="text-xs font-bold">إجمالي المصروفات الحالية</span>
             <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
-              <DollarSign className="w-4 h-4" />
+              <Coins className="w-4 h-4" />
             </div>
           </div>
           {isLoading ? (

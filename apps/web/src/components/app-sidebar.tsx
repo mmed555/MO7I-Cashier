@@ -51,7 +51,7 @@ import {
   MessageSquare,
   QrCode,
   Send,
-  DollarSign,
+  Coins,
 } from "lucide-react";
 
 import {
@@ -319,7 +319,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
         url: "/admin/reports",
         icon: BarChart3,
         items: [
-          { title: "قائمة الأرباح والخسائر (P&L)", url: "/admin/reports/pnl", icon: DollarSign },
+          { title: "قائمة الأرباح والخسائر (P&L)", url: "/admin/reports/pnl", icon: Coins },
           { title: "تقرير المبيعات والكاشيرية", url: "/admin/reports/sales", icon: ShoppingCart },
           { title: "تقرير المشتريات والموردين", url: "/admin/reports/purchases", icon: FileText },
           { title: "المخزون وسرعة دوران ABC", url: "/admin/reports/inventory", icon: Package },
