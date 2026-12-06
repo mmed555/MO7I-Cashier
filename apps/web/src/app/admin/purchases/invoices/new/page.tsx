@@ -4,7 +4,7 @@ import { useState, useId, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Receipt,
+  ReceiptText,
   Plus,
   Trash2,
   Barcode,
@@ -297,7 +297,7 @@ export default function NewPurchaseInvoicePage() {
             <span className="text-xs font-bold text-foreground">تسجيل فاتورة شراء واردة</span>
           </div>
           <h1 className="text-xl font-black text-foreground flex items-center gap-2">
-            <Receipt className="w-5 h-5 text-primary" />
+            <ReceiptText className="w-5 h-5 text-primary" />
             <span>تسجيل فاتورة شراء واردة جديدة</span>
           </h1>
           <p className="text-xs text-text-muted mt-1">
@@ -717,7 +717,7 @@ export default function NewPurchaseInvoicePage() {
         {/* Financial Breakdown */}
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm space-y-3 text-xs">
           <h3 className="font-bold text-xs text-foreground flex items-center gap-2 border-b border-border pb-3">
-            <Receipt className="w-4 h-4 text-primary" />
+            <ReceiptText className="w-4 h-4 text-primary" />
             <span>حساب الإجماليات والضرائب والشحن</span>
           </h3>
 

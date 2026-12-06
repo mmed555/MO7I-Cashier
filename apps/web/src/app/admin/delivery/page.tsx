@@ -25,7 +25,6 @@ import {
   UserCheck,
   LayoutGrid,
   ListFilter,
-  DollarSign,
   AlertTriangle,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";

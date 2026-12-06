@@ -36,6 +36,7 @@ const CASHIER_BLOCKED_PREFIXES = [
   "/admin/settings",
   "/admin/reports",
   "/admin/products",
+  "/admin/categories",
   "/admin/inventory",
   "/admin/purchases",
   "/admin/suppliers",

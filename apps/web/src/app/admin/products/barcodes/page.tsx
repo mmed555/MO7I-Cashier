@@ -22,7 +22,6 @@ import {
   Copy,
   Layers,
   Sliders,
-  DollarSign,
   Calendar,
   AlertCircle,
   Building2,

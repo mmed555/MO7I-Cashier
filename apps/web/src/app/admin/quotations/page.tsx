@@ -15,7 +15,6 @@ import {
   Eye,
   RefreshCw,
   Sparkles,
-  Receipt,
   User,
   Calendar,
   AlertCircle,

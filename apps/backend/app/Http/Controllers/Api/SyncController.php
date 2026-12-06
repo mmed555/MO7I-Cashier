@@ -238,6 +238,7 @@ class SyncController extends Controller implements HasMiddleware
                     continue;
                 }
 
+                $preSaleCatalogStock = (float) ($product->stock_quantity ?? 0);
                 $product->decrement('stock_quantity', $quantity);
 
                 if (!$warehouse) {
@@ -251,7 +252,12 @@ class SyncController extends Controller implements HasMiddleware
 
                 if (!$inventory->exists) {
                     $inventory->tenant_id = $tenantId;
-                    $inventory->quantity = 0;
+                    $hasOtherWarehouseRows = WarehouseInventory::withoutGlobalScopes()
+                        ->where('product_id', $product->id)
+                        ->exists();
+                    $inventory->quantity = (!$hasOtherWarehouseRows && $preSaleCatalogStock > 0)
+                        ? $preSaleCatalogStock
+                        : 0;
                     $inventory->reserved_quantity = 0;
                 }
 

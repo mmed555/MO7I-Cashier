@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Search,
   Filter,
-  DollarSign,
   ArrowRight,
   AlertTriangle,
   X,

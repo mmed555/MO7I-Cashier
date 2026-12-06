@@ -15,7 +15,6 @@ import {
   CheckCircle2,
   Sparkles,
   TrendingUp,
-  Receipt,
   UserCheck,
   AlertCircle
 } from "lucide-react";

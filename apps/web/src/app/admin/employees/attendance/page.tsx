@@ -16,7 +16,7 @@ import {
   LogOut,
   Edit,
   Wallet,
-  Receipt,
+  ReceiptText,
   FileText,
   Building2,
   AlertCircle,
@@ -286,7 +286,7 @@ export default function AttendancePage() {
             href="/admin/employees/payroll"
             className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
           >
-            <Receipt className="w-4 h-4 text-blue-600" />
+            <ReceiptText className="w-4 h-4 text-blue-600" />
             <span>مسيرات الرواتب</span>
           </Link>
         </div>

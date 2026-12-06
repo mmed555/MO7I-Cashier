@@ -11,7 +11,7 @@ import {
   Filter,
   ArrowRight,
   Trash2,
-  DollarSign,
+  Coins,
   Calendar,
   XCircle,
   Eye,
@@ -183,7 +183,7 @@ export default function WastePage() {
             <span className="text-[11px] text-text-muted">تكلفة البضاعة المهدورة</span>
           </div>
           <div className="p-3 bg-red-50 text-red-600 rounded-xl">
-            <DollarSign className="w-6 h-6" />
+            <Coins className="w-6 h-6" />
           </div>
         </div>
 

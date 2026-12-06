@@ -26,7 +26,6 @@ import {
   Layers,
   ChevronRight,
   ExternalLink,
-  DollarSign,
   Copy,
   Info,
   Calendar,

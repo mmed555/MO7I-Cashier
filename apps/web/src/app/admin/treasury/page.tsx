@@ -22,7 +22,7 @@ import {
   ArrowRightLeft,
   FileText,
   Lock,
-  Receipt,
+  ReceiptText,
   X,
   Send,
   Eye,
@@ -639,7 +639,7 @@ export default function TreasuryPage() {
             activeTab === "vouchers" ? "bg-white text-primary shadow-xs border border-border font-black" : "text-text-muted hover:text-foreground"
           }`}
         >
-          <Receipt className="w-4 h-4" />
+          <ReceiptText className="w-4 h-4" />
           <span>سندات القبض والصرف</span>
         </button>
       </div>

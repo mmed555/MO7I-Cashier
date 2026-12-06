@@ -510,6 +510,7 @@ class SalesController extends Controller
             return;
         }
 
+        $preSaleCatalogStock = (float) ($product->stock_quantity ?? 0);
         $product->decrement('stock_quantity', $quantity);
 
         if (!$warehouse) {
@@ -523,7 +524,12 @@ class SalesController extends Controller
 
         if (!$inventory->exists) {
             $inventory->tenant_id = $invoice->tenant_id ?? $product->tenant_id;
-            $inventory->quantity = 0;
+            $hasOtherWarehouseRows = WarehouseInventory::withoutGlobalScopes()
+                ->where('product_id', $product->id)
+                ->exists();
+            $inventory->quantity = (!$hasOtherWarehouseRows && $preSaleCatalogStock > 0)
+                ? $preSaleCatalogStock
+                : 0;
             $inventory->reserved_quantity = 0;
         }
 

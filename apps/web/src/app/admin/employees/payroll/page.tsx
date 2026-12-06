@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
-  Receipt,
+  ReceiptText,
   Users,
   Clock,
   Wallet,
@@ -14,7 +14,6 @@ import {
   AlertCircle,
   X,
   RefreshCw,
-  DollarSign,
   Printer,
   FileText,
   ChevronDown,
@@ -221,7 +220,7 @@ export default function PayrollPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
         <div className="flex items-center gap-2">
           <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600">
-            <Receipt className="w-6 h-6" />
+            <ReceiptText className="w-6 h-6" />
           </div>
           <div>
             <h1 className="text-lg font-black text-slate-800">مسيرات الرواتب الشهرية والبدلات</h1>
@@ -255,7 +254,7 @@ export default function PayrollPage() {
             href="/admin/employees/payroll"
             className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 text-white shadow-xs"
           >
-            <Receipt className="w-4 h-4" />
+            <ReceiptText className="w-4 h-4" />
             <span>مسيرات الرواتب</span>
           </Link>
         </div>
@@ -326,7 +325,7 @@ export default function PayrollPage() {
             </span>
           </div>
           <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
-            <Receipt className="w-6 h-6" />
+            <ReceiptText className="w-6 h-6" />
           </div>
         </div>
 
@@ -408,7 +407,7 @@ export default function PayrollPage() {
           </div>
         ) : payrolls.length === 0 ? (
           <div className="p-12 text-center text-slate-400">
-            <Receipt className="w-12 h-12 mx-auto stroke-[1.5] mb-2 text-slate-300" />
+            <ReceiptText className="w-12 h-12 mx-auto stroke-[1.5] mb-2 text-slate-300" />
             <p className="text-sm font-bold text-slate-700">لم يتم إصدار مسير رواتب لشهر {selectedMonth}/{selectedYear}</p>
             <p className="text-xs text-slate-400 mt-1">اضغط على زر &quot;توليد واحتساب مسير الرواتب&quot; لاحتساب رواتب الموظفين آلياً</p>
           </div>

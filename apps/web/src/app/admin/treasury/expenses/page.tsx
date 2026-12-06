@@ -15,7 +15,7 @@ import {
   X,
   CheckCircle2,
   AlertCircle,
-  Receipt,
+  ReceiptText,
   ArrowRight,
   PieChart,
   UploadCloud,
@@ -403,7 +403,7 @@ export default function ExpensesPage() {
           <div className="flex items-center justify-between mb-1.5 text-slate-500">
             <span className="text-xs font-bold">عدد السندات المسجلة</span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Receipt className="w-4 h-4" />
+              <ReceiptText className="w-4 h-4" />
             </div>
           </div>
           {isLoading ? (

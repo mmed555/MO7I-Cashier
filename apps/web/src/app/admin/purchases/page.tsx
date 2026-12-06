@@ -6,7 +6,7 @@ import {
   Truck,
   Plus,
   Search,
-  Receipt,
+  ReceiptText,
   Building2,
   Calendar,
   CheckCircle2,
@@ -280,7 +280,7 @@ export default function PurchasesOverviewPage() {
             </span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
-            <Receipt className="w-6 h-6" />
+            <ReceiptText className="w-6 h-6" />
           </div>
         </div>
 
@@ -339,7 +339,7 @@ export default function PurchasesOverviewPage() {
         {/* Table Header Controls */}
         <div className="p-5 border-b border-border flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <Receipt className="w-5 h-5 text-primary" />
+            <ReceiptText className="w-5 h-5 text-primary" />
             <h3 className="font-bold text-sm text-foreground">سجل أحدث فواتير المشتريات الواردة</h3>
             <span className="text-xs text-text-muted font-bold px-2 py-0.5 rounded-full bg-accent">
               {filteredInvoices.length} فاتورة
@@ -469,7 +469,7 @@ export default function PurchasesOverviewPage() {
               ) : (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-text-muted">
-                    <Receipt className="w-10 h-10 text-border mx-auto mb-2" />
+                    <ReceiptText className="w-10 h-10 text-border mx-auto mb-2" />
                     <p className="font-bold">لا توجد فواتير مطابقة للبحث المحدد</p>
                   </td>
                 </tr>
@@ -487,7 +487,7 @@ export default function PurchasesOverviewPage() {
             <div className="p-5 border-b border-border flex items-center justify-between bg-accent/30">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
-                  <Receipt className="w-5 h-5" />
+                  <ReceiptText className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="font-black text-base text-foreground">

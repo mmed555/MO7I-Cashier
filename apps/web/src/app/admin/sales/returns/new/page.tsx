@@ -9,7 +9,7 @@ import {
   Search,
   CheckCircle2,
   AlertTriangle,
-  Receipt,
+  ReceiptText,
   User,
   CreditCard,
   Banknote,
@@ -369,7 +369,7 @@ export default function NewSalesReturnPage() {
             <div className="bg-white p-5 rounded-2xl border border-border shadow-xs space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                  <Receipt className="w-4 h-4 text-primary" />
+                  <ReceiptText className="w-4 h-4 text-primary" />
                   البحث عن الفاتورة الأصلية
                 </h3>
                 <span className="text-xs text-slate-400">ادخل رقم الفاتورة أو امسح الباركود</span>

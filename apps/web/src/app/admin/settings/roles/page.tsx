@@ -19,7 +19,7 @@ import {
   AlertOctagon,
   Eye,
   Trash2,
-  Receipt,
+  ReceiptText,
   ShoppingCart,
   Coins,
   Boxes,
@@ -308,7 +308,7 @@ export default function RolesAndPermissionsPage() {
   const categories = [
     { id: "all", label: "جميع الأقسام", icon: Sliders },
     { id: "pos", label: "نقطة البيع والكاشير", icon: ShoppingCart },
-    { id: "sales", label: "المبيعات والفواتير", icon: Receipt },
+    { id: "sales", label: "المبيعات والفواتير", icon: ReceiptText },
     { id: "treasury", label: "الخزينة والمالية", icon: Coins },
     { id: "inventory", label: "المخزون والتسعير", icon: Boxes },
     { id: "customers", label: "العملاء وحسابات الآجل", icon: Users },

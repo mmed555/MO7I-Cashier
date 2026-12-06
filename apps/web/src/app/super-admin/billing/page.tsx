@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { 
-  Receipt, 
+  ReceiptText, 
   Search, 
   Filter, 
   PlusCircle, 
@@ -160,7 +160,7 @@ export default function BillingPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-black text-gray-900 flex items-center gap-3">
-            <Receipt className="w-8 h-8 text-primary" />
+            <ReceiptText className="w-8 h-8 text-primary" />
             فواتير واشتراكات المنصة (Billing Ledger)
           </h1>
           <p className="text-gray-500 text-sm mt-1">
