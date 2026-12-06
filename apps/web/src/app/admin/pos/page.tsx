@@ -879,7 +879,19 @@ export default function PosPage() {
         setCouponDiscount(0);
         setRedeemedPoints(0);
         setLoyaltyDiscount(0);
+        // Keep POS catalog stock aligned with inventory after completed sale.
+        setProducts((prev) =>
+          prev.map((product) => {
+            const sold = cart.find((item) => item.product_id === product.id);
+            if (!sold) {
+              return product;
+            }
+            const nextStock = Number(product.stock ?? 0) - Number(sold.quantity ?? 0);
+            return { ...product, stock: nextStock };
+          }),
+        );
         fetchShift(); // refresh shift stats
+        fetchProducts();
       } else {
         alert(data.message || "تعذر إتمام عملية البيع");
       }

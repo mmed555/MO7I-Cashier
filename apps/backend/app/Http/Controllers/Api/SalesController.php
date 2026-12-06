@@ -215,15 +215,24 @@ class SalesController extends Controller
                 $price = $item['unit_price'] ?? 0;
                 $cost = $item['cost_price'] ?? ($price * 0.8);
                 $lineTotal = $qty * $price;
+                $conversionFactor = (float) ($item['conversion_factor'] ?? 1);
+                if ($conversionFactor <= 0) {
+                    $conversionFactor = 1;
+                }
+                $stockQty = (float) $qty * $conversionFactor;
+
+                $productId = $item['product_id'] ?? null;
+                // TenantScope keeps lookups inside the active merchant boundary.
+                $product = $productId ? Product::find($productId) : null;
 
                 SalesInvoiceItem::create([
                     'invoice_id' => $invoice->id,
-                    'product_id' => $item['product_id'] ?? null,
-                    'product_name' => $item['product_name'] ?? 'منتج عام',
+                    'product_id' => $product?->id,
+                    'product_name' => $item['product_name'] ?? ($product?->name ?? 'منتج عام'),
                     'sku' => $item['sku'] ?? null,
                     'barcode' => $item['barcode'] ?? null,
                     'unit_name' => $item['unit_name'] ?? 'قطعة',
-                    'conversion_factor' => $item['conversion_factor'] ?? 1,
+                    'conversion_factor' => $conversionFactor,
                     'quantity' => $qty,
                     'unit_price' => $price,
                     'cost_price' => $cost,
@@ -231,6 +240,11 @@ class SalesController extends Controller
                     'total_price' => $lineTotal,
                     'profit_amount' => $lineTotal - ($qty * $cost),
                 ]);
+
+                // Optimistic stock update (ADR 0010): allow going below zero on completed POS sales.
+                if ($product && $stockQty > 0) {
+                    $product->decrement('stock_quantity', $stockQty);
+                }
             }
             
             // Record in Treasury Safe if paid > 0
