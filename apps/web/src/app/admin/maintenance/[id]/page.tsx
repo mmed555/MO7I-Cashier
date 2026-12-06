@@ -16,7 +16,7 @@ import {
   Smartphone,
   Layers,
   Boxes,
-  DollarSign,
+  Coins,
   User,
   Phone,
   Calendar,
@@ -645,7 +645,7 @@ export default function MaintenanceTicketDetailPage({
         <div className="space-y-6">
           <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs dark:border-neutral-800 dark:bg-neutral-900">
             <h3 className="text-sm font-black text-neutral-900 dark:text-white flex items-center gap-2 mb-4">
-              <DollarSign className="h-4 w-4 text-primary" />
+              <Coins className="h-4 w-4 text-primary" />
               الحسابات والفاتورة النهائية
             </h3>
 

@@ -27,7 +27,6 @@ import {
   HelpCircle,
   ReceiptText,
   Scale,
-  DollarSign,
   Layers,
   FileText,
   RefreshCw,
@@ -966,7 +965,7 @@ export default function PosPage() {
                 ? "bg-rose-50 border-rose-200 text-rose-700"
                 : "bg-slate-50 border-border text-slate-700"
             }`}>
-              <DollarSign className="w-3.5 h-3.5" />
+              <Coins className="w-3.5 h-3.5" />
               <span>نقدية الدرج: {Number(drawerStatus.current_balance).toFixed(2)} {currencySymbol}</span>
               {drawerStatus.is_limit_exceeded && (
                 <span className="bg-rose-600 text-white text-[9px] px-1.5 py-0.5 rounded-md animate-pulse">
@@ -1055,7 +1054,7 @@ export default function PosPage() {
             className="p-2 bg-slate-50 hover:bg-slate-100 border border-border text-slate-700 rounded-xl font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
             title="فتح الخزينة (F10)"
           >
-            <DollarSign className="w-4 h-4 text-slate-600" />
+            <Coins className="w-4 h-4 text-slate-600" />
             <span className="hidden md:inline">الدرج (F10)</span>
           </button>
 
@@ -1498,7 +1497,7 @@ export default function PosPage() {
           <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-border shadow-2xl space-y-5">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
-                <DollarSign className="w-5 h-5 text-primary" />
+                <Coins className="w-5 h-5 text-primary" />
                 <h3 className="font-bold text-slate-800 text-sm">تحصيل قيمة الفاتورة</h3>
               </div>
               <button

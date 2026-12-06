@@ -11,7 +11,7 @@ import {
   Phone,
   MapPin,
   FileText,
-  DollarSign,
+  Coins,
   TrendingUp,
   AlertCircle,
   CheckCircle2,
@@ -189,7 +189,7 @@ export default function SuppliersDirectoryPage() {
             </span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-600 flex items-center justify-center">
-            <DollarSign className="w-6 h-6" />
+            <Coins className="w-6 h-6" />
           </div>
         </div>
 

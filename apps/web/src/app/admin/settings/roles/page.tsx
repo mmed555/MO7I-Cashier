@@ -21,7 +21,7 @@ import {
   Trash2,
   Receipt,
   ShoppingCart,
-  DollarSign,
+  Coins,
   Boxes,
   Users,
   Filter,
@@ -309,7 +309,7 @@ export default function RolesAndPermissionsPage() {
     { id: "all", label: "جميع الأقسام", icon: Sliders },
     { id: "pos", label: "نقطة البيع والكاشير", icon: ShoppingCart },
     { id: "sales", label: "المبيعات والفواتير", icon: Receipt },
-    { id: "treasury", label: "الخزينة والمالية", icon: DollarSign },
+    { id: "treasury", label: "الخزينة والمالية", icon: Coins },
     { id: "inventory", label: "المخزون والتسعير", icon: Boxes },
     { id: "customers", label: "العملاء وحسابات الآجل", icon: Users },
   ];

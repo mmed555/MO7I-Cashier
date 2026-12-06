@@ -13,7 +13,7 @@ import {
   User,
   CreditCard,
   Banknote,
-  DollarSign,
+  Coins,
   Package,
   Calendar,
   ShieldAlert,
@@ -651,7 +651,7 @@ export default function NewSalesReturnPage() {
                 {[
                   { id: "cash", label: "نقداً من الخزينة", icon: Banknote },
                   { id: "card", label: "إرجاع للبطاقة", icon: CreditCard },
-                  { id: "credit", label: "رصيد في حساب العميل", icon: DollarSign },
+                  { id: "credit", label: "رصيد في حساب العميل", icon: Coins },
                   { id: "voucher", label: "كوبون / قسيمة شراء", icon: FileText },
                 ].map((m) => {
                   const Icon = m.icon;

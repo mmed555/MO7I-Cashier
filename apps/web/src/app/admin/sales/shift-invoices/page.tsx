@@ -10,7 +10,7 @@ import {
   Printer,
   RotateCcw,
   ArrowRight,
-  DollarSign,
+  Coins,
   CreditCard,
   Wallet,
   Loader2,
@@ -300,7 +300,7 @@ export default function ShiftSalesInvoicesViewerPage() {
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs">
           <div className="flex items-center justify-between text-text-muted text-xs mb-1 font-bold">
             <span>إجمالي المبيعات بالوردية</span>
-            <DollarSign className="w-4 h-4 text-primary" />
+            <Coins className="w-4 h-4 text-primary" />
           </div>
           <div className="text-xl font-black text-foreground">{money(summary.total_sales)}</div>
           <div className="text-[10px] text-text-muted mt-1">

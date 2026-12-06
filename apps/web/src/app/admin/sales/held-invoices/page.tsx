@@ -15,7 +15,7 @@ import {
   Package,
   ArrowRight,
   Barcode,
-  DollarSign,
+  Coins,
   AlertCircle,
   Eye,
   X
@@ -125,7 +125,7 @@ export default function HeldInvoicesPage() {
 
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-[#ECFDF5] text-primary flex items-center justify-center shrink-0">
-            <DollarSign className="w-6 h-6" />
+            <Coins className="w-6 h-6" />
           </div>
           <div>
             <span className="text-xs font-bold text-slate-400 block">إجمالي قيمة الفواتير المعلقة</span>

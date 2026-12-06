@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import {
   Package,
   Layers,
-  DollarSign,
+  Coins,
   Truck,
   Globe,
   Barcode,
@@ -208,7 +208,7 @@ export default function EditProductPage() {
         {[
           { id: "basic", name: "1. البيانات الأساسية والنوع", icon: Package },
           { id: "units", name: "2. نظام الوحدات الذكي والباركود", icon: Layers, badge: `${units.length} وحدات` },
-          { id: "pricing", name: "3. هيكل الأسعار والضرائب", icon: DollarSign },
+          { id: "pricing", name: "3. هيكل الأسعار والضرائب", icon: Coins },
           { id: "suppliers", name: "4. الموردين والمخزون", icon: Truck },
           { id: "store", name: "5. المتجر الإلكتروني والـ SEO", icon: Globe },
         ].map((tab) => {
@@ -541,7 +541,7 @@ export default function EditProductPage() {
       {activeTab === "pricing" && (
         <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-5">
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-            <DollarSign className="w-4 h-4 text-primary" /> مصفوفة التسعير لكل وحدة (Section 04)
+            <Coins className="w-4 h-4 text-primary" /> مصفوفة التسعير لكل وحدة (Section 04)
           </h3>
 
           <div className="overflow-x-auto border border-border rounded-2xl">
