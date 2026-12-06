@@ -1,10 +1,15 @@
 import Link from "next/link";
 import { ArrowRight, Printer, Download, MapPin, Phone, CheckCircle2, Truck, Package, Clock } from "lucide-react";
 
-export default function OrderDetailsPage({ params }: { params: { id: string } }) {
+export default async function OrderDetailsPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
   // Dummy order data
   const order = {
-    id: params.id || "ORD-2023-991",
+    id: id || "ORD-2023-991",
     date: "24 أكتوبر 2023 - 10:30 صباحاً",
     status: "في الطريق", // تم الاستلام، جاري التجهيز، في الطريق، تم التوصيل
     paymentMethod: "بطاقة ائتمانية (تنتهي بـ 4242)",

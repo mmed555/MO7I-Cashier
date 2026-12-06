@@ -25,7 +25,7 @@ GitHub Actions workflow: `.github/workflows/deploy.yml`
 On every push to `main` (or manual **Actions → Deploy to aaPanel VPS → Run workflow**):
 
 1. Rsync the repo to the VPS app path (preserves `apps/backend/.env` and web env files)
-2. Run `deploy/deploy.sh` (composer, migrate, Next build, PM2 reload)
+2. Run `deploy/deploy.sh` (composer, migrate, Next build via `next build --webpack`, PM2 reload). Webpack is required on the VPS: Next 16 Turbopack fails resolving `next/font/google` (`@vercel/turbopack-next/internal/font/google/font`).
 3. Smoke-check `https://cashier.muqtaren.com/super-admin`
 
 Required repository secrets (already configured):
