@@ -18,7 +18,7 @@ import {
   Eye,
   Calendar,
   User,
-  DollarSign,
+  Coins,
   Activity,
   Layers,
   ChevronRight,
@@ -313,7 +313,7 @@ export default function MaintenanceTicketsPage() {
         <div className="col-span-2 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs sm:col-span-1 dark:border-neutral-800 dark:bg-neutral-900">
           <div className="flex items-center justify-between text-neutral-500">
             <span className="text-xs font-semibold">إيرادات الأجهزة المسلّمة</span>
-            <DollarSign className="h-4 w-4 text-primary" />
+            <Coins className="h-4 w-4 text-primary" />
           </div>
           <div className="mt-2 text-2xl font-black text-primary dark:text-[#22C55E]">
             {Number(stats.total_revenue || 0).toFixed(0)} <span className="text-xs font-normal text-neutral-400">ر.س</span>

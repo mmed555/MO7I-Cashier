@@ -6,7 +6,6 @@ import {
   Clock,
   Lock,
   Coins,
-  DollarSign,
   Printer,
   CheckCircle2,
   AlertTriangle,
@@ -20,7 +19,7 @@ import {
   Sparkles,
   HelpCircle,
   FileSpreadsheet,
-  Check
+  Check,
 } from "lucide-react";
 import {
   Select,
@@ -452,7 +451,7 @@ export default function ShiftClosingPage() {
               <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white p-5 rounded-2xl flex flex-wrap items-center justify-between gap-4 shadow-md">
                 <div className="flex items-center gap-3">
                   <div className="size-11 rounded-xl bg-[#22C55E]/20 text-[#22C55E] border border-[#4ADE80]/30 flex items-center justify-center font-bold">
-                    <DollarSign className="size-6" />
+                    <Coins className="size-6" />
                   </div>
                   <div>
                     <span className="text-xs text-slate-300 font-bold block">

@@ -9,7 +9,7 @@ import {
   Plus,
   Clock,
   CheckCircle2,
-  DollarSign,
+  Coins,
   Printer,
   ShieldCheck,
   AlertCircle,
@@ -19,7 +19,6 @@ import {
   CreditCard,
   Building2,
   Smartphone,
-  Coins,
   ArrowRightLeft,
   FileText,
   Lock,
@@ -30,7 +29,7 @@ import {
   ChevronLeft,
   Check,
   XCircle,
-  AlertTriangle
+  AlertTriangle,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
@@ -585,7 +584,7 @@ export default function TreasuryPage() {
           <div className="flex justify-between items-center mb-1.5">
             <span className="text-[11px] font-black text-primary">إجمالي السيولة الكلية</span>
             <span className="p-1.5 bg-primary text-white rounded-lg shadow-xs">
-              <DollarSign className="w-4 h-4" />
+              <Coins className="w-4 h-4" />
             </span>
           </div>
           {isLoading ? (
