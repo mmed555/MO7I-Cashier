@@ -35,11 +35,28 @@ class SalesController extends Controller
      */
     public function currentShift()
     {
-        $shift = CashierShift::where('status', 'active')->latest()->first();
+        $user = auth()->user();
+        $tenantId = app()->bound('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($user?->tenant_id ? (int) $user->tenant_id : null);
+
+        $shift = CashierShift::query()
+            ->where('status', 'active')
+            ->when($user?->id, fn ($query) => $query->where('user_id', $user->id))
+            ->latest('id')
+            ->first();
+
         if (!$shift) {
-            $cashierName = auth()->user()?->name ?: 'كاشير';
+            $cashierName = $user?->name ?: 'كاشير';
             $shift = CashierShift::create([
-                'shift_number' => 'SHIFT-' . date('Ymd') . '-01',
+                'tenant_id' => $tenantId,
+                'shift_number' => sprintf(
+                    'SHIFT-%s-%s-%s',
+                    $tenantId ?: 'x',
+                    date('YmdHis'),
+                    $user?->id ?: '0'
+                ),
+                'user_id' => $user?->id,
                 'cashier_name' => $cashierName,
                 'branch_name' => 'الفرع الرئيسي',
                 'opening_balance' => 0.00,
@@ -47,6 +64,8 @@ class SalesController extends Controller
                 'opened_at' => now(),
             ]);
         }
+
+        $shift->loadMissing('cashier');
 
         // Calculate shift summary
         $invoices = SalesInvoice::where('shift_id', $shift->id)->where('status', '!=', 'voided')->get();

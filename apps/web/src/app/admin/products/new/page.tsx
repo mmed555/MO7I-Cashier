@@ -22,8 +22,11 @@ import {
   HelpCircle,
   Tag,
   ShieldAlert,
-  Percent
+  Percent,
+  Loader2,
 } from "lucide-react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 
 interface ProductUnit {
   id: string;
@@ -41,89 +44,64 @@ interface ProductUnit {
   minSalePrice: number;
 }
 
+function emptyBaseUnit(): ProductUnit {
+  return {
+    id: "u1",
+    name: "قطعة",
+    type: "base",
+    parentUnit: "مرجعية أساسية",
+    factor: 1,
+    barcode: "",
+    isDefaultSale: true,
+    isDefaultPurchase: true,
+    costPrice: 0,
+    salePriceRetail: 0,
+    salePriceSemiWholesale: 0,
+    salePriceWholesale: 0,
+    minSalePrice: 0,
+  };
+}
+
 export default function NewProductPage() {
   const router = useRouter();
+  const { symbol } = useStoreCurrency();
   const [activeTab, setActiveTab] = useState<"basic" | "units" | "pricing" | "suppliers" | "store">("basic");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
 
-  // Basic Info State
+  // Basic Info State — empty for new tenants (no demo prefills)
   const [nameAr, setNameAr] = useState("");
   const [nameEn, setNameEn] = useState("");
   const [sku, setSku] = useState(`PRD-${Math.floor(1000 + Math.random() * 9000)}`);
-  const [category, setCategory] = useState("البقالة والأغذية الأساسية");
-  const [subCategory, setSubCategory] = useState("الأرز والحبوب");
-  const [brand, setBrand] = useState("الضحى");
+  const [category, setCategory] = useState("");
+  const [subCategory, setSubCategory] = useState("");
+  const [brand, setBrand] = useState("");
   const [productType, setProductType] = useState<"standard" | "weighted" | "expiry" | "weighted_expiry" | "service">("standard");
-  const [initialStock, setInitialStock] = useState(50);
-  const [minStockLimit, setMinStockLimit] = useState(15);
-  const [reorderQuantity, setReorderQuantity] = useState(100);
+  const [initialStock, setInitialStock] = useState(0);
+  const [minStockLimit, setMinStockLimit] = useState(0);
+  const [reorderQuantity, setReorderQuantity] = useState(0);
   const [status, setStatus] = useState<"active" | "inactive" | "archived">("active");
 
   // Expiry / Batch (if productType is expiry or weighted_expiry)
-  const [batchNumber, setBatchNumber] = useState("BATCH-2026-A");
-  const [productionDate, setProductionDate] = useState("2026-06-01");
-  const [expiryDate, setExpiryDate] = useState("2027-06-01");
+  const [batchNumber, setBatchNumber] = useState("");
+  const [productionDate, setProductionDate] = useState("");
+  const [expiryDate, setExpiryDate] = useState("");
 
   // Multi-Units State
-  const [units, setUnits] = useState<ProductUnit[]>([
-    {
-      id: "u1",
-      name: "قطعة",
-      type: "base",
-      parentUnit: "مرجعية أساسية",
-      factor: 1,
-      barcode: "622114400123",
-      isDefaultSale: true,
-      isDefaultPurchase: false,
-      costPrice: 28.00,
-      salePriceRetail: 34.50,
-      salePriceSemiWholesale: 32.00,
-      salePriceWholesale: 30.00,
-      minSalePrice: 29.00,
-    },
-    {
-      id: "u2",
-      name: "علبة",
-      type: "large",
-      parentUnit: "قطعة",
-      factor: 10,
-      barcode: "622114400124",
-      isDefaultSale: false,
-      isDefaultPurchase: false,
-      costPrice: 275.00,
-      salePriceRetail: 340.00,
-      salePriceSemiWholesale: 315.00,
-      salePriceWholesale: 295.00,
-      minSalePrice: 285.00,
-    },
-    {
-      id: "u3",
-      name: "كرتونة",
-      type: "large",
-      parentUnit: "علبة",
-      factor: 12,
-      barcode: "622114400125",
-      isDefaultSale: false,
-      isDefaultPurchase: true,
-      costPrice: 3200.00,
-      salePriceRetail: 3950.00,
-      salePriceSemiWholesale: 3700.00,
-      salePriceWholesale: 3500.00,
-      minSalePrice: 3350.00,
-    },
-  ]);
+  const [units, setUnits] = useState<ProductUnit[]>([emptyBaseUnit()]);
 
-  // Suppliers State
-  const [suppliers, setSuppliers] = useState([
-    { name: "شركة الضحى للصناعات الغذائية", isPreferred: true, lastPrice: 28.00, deliveryDays: 2 },
-    { name: "مؤسسة الأهرام للتجارة والتوزيع", isPreferred: false, lastPrice: 28.50, deliveryDays: 4 },
-  ]);
+  // Suppliers State — empty until linked from purchasing module
+  const [suppliers, setSuppliers] = useState<
+    Array<{ name: string; isPreferred: boolean; lastPrice: number; deliveryDays: number }>
+  >([]);
 
   // E-Commerce & SEO State
   const [showInStore, setShowInStore] = useState(true);
   const [allowOnlineOrder, setAllowOnlineOrder] = useState(true);
-  const [shortDesc, setShortDesc] = useState("أرز مصري فاخر عالي الجودة ناصع البياض مغسول ومعبأ آلياً");
-  const [slug, setSlug] = useState("eldoha-egyptian-rice-1kg");
-  const [seoTitle, setSeoTitle] = useState("أرز الضحى 1 كجم - سوبر ماركت الهدى");
+  const [shortDesc, setShortDesc] = useState("");
+  const [slug, setSlug] = useState("");
+  const [seoTitle, setSeoTitle] = useState("");
 
   // Add new Unit row
   const handleAddUnit = () => {
@@ -133,18 +111,18 @@ export default function NewProductPage() {
       ...units,
       {
         id: newId,
-        name: "باكت",
+        name: "علبة",
         type: "large",
         parentUnit: baseUnitName,
-        factor: 6,
-        barcode: Math.floor(100000000000 + Math.random() * 900000000000).toString(),
+        factor: 1,
+        barcode: "",
         isDefaultSale: false,
         isDefaultPurchase: false,
-        costPrice: 160.00,
-        salePriceRetail: 200.00,
-        salePriceSemiWholesale: 185.00,
-        salePriceWholesale: 175.00,
-        minSalePrice: 170.00,
+        costPrice: 0,
+        salePriceRetail: 0,
+        salePriceSemiWholesale: 0,
+        salePriceWholesale: 0,
+        minSalePrice: 0,
       },
     ]);
   };
@@ -154,11 +132,69 @@ export default function NewProductPage() {
     setUnits(units.filter((u) => u.id !== id));
   };
 
-  // Submit Handler
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Simulate save and redirect
-    router.push("/admin/products");
+    setErrorMsg("");
+    setSuccessMsg("");
+
+    const trimmedName = nameAr.trim();
+    if (!trimmedName) {
+      setErrorMsg("يرجى إدخال اسم الصنف بالعربية قبل الحفظ.");
+      setActiveTab("basic");
+      return;
+    }
+
+    const saleUnit =
+      units.find((unit) => unit.isDefaultSale) ??
+      units.find((unit) => unit.type === "base") ??
+      units[0];
+    const salePrice = Number(saleUnit?.salePriceRetail) || 0;
+    const costPrice = Number(saleUnit?.costPrice) || 0;
+
+    if (salePrice < 0 || costPrice < 0) {
+      setErrorMsg("أسعار البيع والتكلفة يجب أن تكون أرقامًا موجبة.");
+      setActiveTab("pricing");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        name: trimmedName,
+        barcode: saleUnit?.barcode?.trim() || undefined,
+        category: category.trim() || undefined,
+        description: shortDesc.trim() || undefined,
+        price: salePrice,
+        selling_price: salePrice,
+        purchase_price: costPrice,
+        stock_quantity: Number(initialStock) || 0,
+        min_stock_level: Number(minStockLimit) || 0,
+        unit: saleUnit?.name?.trim() || "قطعة",
+        is_taxable: true,
+      };
+
+      const res = await fetch(`${API_BASE}/products`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok || data?.status === "error") {
+        const validation =
+          data?.errors && typeof data.errors === "object"
+            ? Object.values(data.errors as Record<string, string[]>).flat().join(" — ")
+            : "";
+        throw new Error(validation || data?.message || "تعذر حفظ الصنف. تحقق من الاتصال وحاول مرة أخرى.");
+      }
+
+      setSuccessMsg("تم حفظ الصنف بنجاح.");
+      router.push("/admin/products");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "تعذر حفظ الصنف.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -190,14 +226,27 @@ export default function NewProductPage() {
             إلغاء
           </Link>
           <button
+            type="button"
             onClick={handleSubmit}
-            className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105"
+            disabled={isSubmitting}
+            className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105 disabled:opacity-60 disabled:hover:scale-100"
           >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>حفظ واعتماد الصنف</span>
+            {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+            <span>{isSubmitting ? "جاري الحفظ..." : "حفظ واعتماد الصنف"}</span>
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800">
+          {errorMsg}
+        </div>
+      )}
+      {successMsg && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+          {successMsg}
+        </div>
+      )}
 
       {/* Tabs Navigation */}
       <div className="flex items-center gap-2 border-b border-border bg-white p-2 rounded-2xl shadow-sm overflow-x-auto">
@@ -720,32 +769,39 @@ export default function NewProductPage() {
             </h3>
 
             <div className="space-y-3">
-              {suppliers.map((s, i) => (
-                <div key={i} className="flex items-center justify-between p-3 bg-gray-50 border border-border rounded-xl">
-                  <div>
-                    <span className="text-xs font-bold text-foreground block">{s.name}</span>
-                    <span className="text-[11px] text-text-muted">
-                      آخر سعر شراء: {s.lastPrice.toFixed(2)} ج.م | مدة التوريد: {s.deliveryDays} أيام
-                    </span>
-                  </div>
-                  <div>
-                    {s.isPreferred ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
-                        المورد المفضل
+              {suppliers.length === 0 ? (
+                <p className="text-xs text-text-muted bg-gray-50 border border-dashed border-border rounded-xl p-4">
+                  لا يوجد موردون مرتبطون بهذا الصنف بعد. يمكن ربط الموردين لاحقًا من وحدة المشتريات.
+                </p>
+              ) : (
+                suppliers.map((s, i) => (
+                  <div key={i} className="flex items-center justify-between p-3 bg-gray-50 border border-border rounded-xl">
+                    <div>
+                      <span className="text-xs font-bold text-foreground block">{s.name}</span>
+                      <span className="text-[11px] text-text-muted">
+                        آخر سعر شراء: {s.lastPrice.toFixed(2)} {symbol} | مدة التوريد: {s.deliveryDays} أيام
                       </span>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          setSuppliers(suppliers.map((sup, idx) => ({ ...sup, isPreferred: idx === i })));
-                        }}
-                        className="text-[10px] text-primary hover:underline font-bold"
-                      >
-                        تعيين كمفضل
-                      </button>
-                    )}
+                    </div>
+                    <div>
+                      {s.isPreferred ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
+                          المورد المفضل
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSuppliers(suppliers.map((sup, idx) => ({ ...sup, isPreferred: idx === i })));
+                          }}
+                          className="text-[10px] text-primary hover:underline font-bold"
+                        >
+                          تعيين كمفضل
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -786,11 +842,12 @@ export default function NewProductPage() {
           <div>
             <label className="block text-xs font-bold mb-1">رابط الصنف المخصص (Slug)</label>
             <div className="flex items-center gap-2 bg-gray-50 border border-border rounded-xl px-3 py-2 text-xs font-mono">
-              <span className="text-text-muted">https://casher.app/shop/</span>
+              <span className="text-text-muted">https://yourstore.muqtaren.com/shop/</span>
               <input
                 type="text"
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
+                placeholder="product-slug"
                 className="flex-1 bg-transparent outline-none font-bold text-foreground"
               />
             </div>
@@ -817,11 +874,13 @@ export default function NewProductPage() {
           إلغاء والعودة
         </Link>
         <button
+          type="button"
           onClick={handleSubmit}
-          className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-white px-8 py-3 rounded-xl text-xs font-black shadow-lg shadow-primary/25 transition-all hover:scale-105"
+          disabled={isSubmitting}
+          className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-white px-8 py-3 rounded-xl text-xs font-black shadow-lg shadow-primary/25 transition-all hover:scale-105 disabled:opacity-60 disabled:hover:scale-100"
         >
-          <CheckCircle2 className="w-4 h-4" />
-          <span>حفظ واعتماد الصنف الجديد</span>
+          {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+          <span>{isSubmitting ? "جاري الحفظ..." : "حفظ واعتماد الصنف الجديد"}</span>
         </button>
       </div>
     </div>

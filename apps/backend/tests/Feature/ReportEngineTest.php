@@ -48,6 +48,8 @@ class ReportEngineTest extends TestCase
             'tenant_id' => $this->tenant->id,
         ]);
 
+        $this->app->instance('current_tenant_id', $this->tenant->id);
+
         // Seed basic operational data
         $warehouse = Warehouse::create([
             'tenant_id' => $this->tenant->id,
@@ -57,6 +59,7 @@ class ReportEngineTest extends TestCase
         ]);
 
         $safe = Safe::create([
+            'tenant_id' => $this->tenant->id,
             'code' => 'SAFE-01',
             'name_ar' => 'الخزينة الرئيسية',
             'type' => 'main_safe',

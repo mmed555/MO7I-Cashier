@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Legacy path — categories are managed inside products. */
+/** Legacy path — canonical categories UI lives under products. */
 export default function AdminCategoriesRedirectPage() {
-  redirect("/admin/products");
+  redirect("/admin/products/categories");
 }

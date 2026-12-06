@@ -15,8 +15,10 @@ import { cacheStoreCurrency } from "@/lib/store-currency";
 import { NovaAiDrawer } from "@/components/nova-ai-drawer";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import {
+  API_BASE,
   ApiError,
   clearAuthSession,
+  getAuthHeaders,
   getStoredToken,
   IMPERSONATION_STORAGE_KEY,
   setAuthInvalidHandler,
@@ -63,6 +65,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [sessionUser, setSessionUser] = useState<Record<string, unknown> | null>(null);
   const [isNovaOpen, setIsNovaOpen] = useState(false);
   const [impersonationState, setImpersonationState] = useState<ImpersonationClaim | null>(null);
+  const [shiftLabel, setShiftLabel] = useState<string>("لا توجد وردية نشطة");
   const router = useRouter();
   const pathname = usePathname();
 
@@ -245,6 +248,36 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const isCashier = sessionUser?.user_type === "cashier";
 
   useEffect(() => {
+    if (!authorized) return;
+    let cancelled = false;
+
+    const loadShift = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/sales/shifts/current`, {
+          headers: getAuthHeaders(),
+        });
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+        const shift = data?.data?.shift ?? data?.data;
+        if (data?.status === "success" && shift?.id) {
+          const cashierName =
+            shift.cashier?.name || shift.cashier_name || sessionUser?.name || "الكاشير";
+          setShiftLabel(`الوردية #${shift.id} — ${cashierName}`);
+        } else {
+          setShiftLabel("لا توجد وردية نشطة");
+        }
+      } catch {
+        if (!cancelled) setShiftLabel("لا توجد وردية نشطة");
+      }
+    };
+
+    loadShift();
+    return () => {
+      cancelled = true;
+    };
+  }, [authorized, sessionUser?.name]);
+
+  useEffect(() => {
     if (!authorized || !isCashier) return;
     if (pathname === "/admin") {
       router.replace("/admin/pos");
@@ -329,7 +362,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
               <span className="hidden sm:inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 px-3 py-1 rounded-full border border-amber-200/70 shadow-2xs">
                 <Clock className="size-3.5 text-amber-600" />
-                <span>الوردية #142 (صباحية)</span>
+                <span>{shiftLabel}</span>
               </span>
             </div>
           </div>

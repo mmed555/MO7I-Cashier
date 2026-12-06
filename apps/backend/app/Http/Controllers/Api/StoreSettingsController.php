@@ -124,6 +124,9 @@ class StoreSettingsController extends Controller
             'tax_number' => $theme['tax_number'] ?? null,
             'commercial_register' => $theme['commercial_register'] ?? null,
             'receipt_footer' => $theme['receipt_footer'] ?? null,
+            'is_demo' => (bool) ($tenant?->is_demo ?? false),
+            'subscription_expires_at' => $tenant?->subscription_expires_at?->toIso8601String(),
+            'demo_expires_at' => $tenant?->demo_expires_at?->toIso8601String(),
         ];
     }
 }

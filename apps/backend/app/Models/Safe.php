@@ -1,14 +1,19 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
+use App\Traits\BelongsToTenant;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Safe extends Model
 {
-    use HasFactory, SoftDeletes;
+    use BelongsToTenant;
+    use HasFactory;
+    use SoftDeletes;
 
     protected $guarded = [];
 
