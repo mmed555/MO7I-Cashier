@@ -7,7 +7,7 @@ import {
   Plus,
   Search,
   Phone,
-  DollarSign,
+  Coins,
   History,
   CheckCircle2,
   AlertTriangle,
@@ -20,7 +20,6 @@ import {
   Send,
   CreditCard,
   Banknote,
-  Receipt,
   UserCheck,
   TrendingDown,
   TrendingUp,
@@ -486,7 +485,7 @@ export default function CustomersDirectoryPage() {
                             className="bg-[#ECFDF5] hover:bg-[#DCFCE7] text-[#0F4C3A] border border-[#BBF7D0] px-2.5 py-1 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
                             title="تحصيل وتنزيل من الحساب"
                           >
-                            <DollarSign className="w-3.5 h-3.5" />
+                            <Coins className="w-3.5 h-3.5" />
                             تحصيل
                           </button>
 

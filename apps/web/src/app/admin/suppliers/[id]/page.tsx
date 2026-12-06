@@ -8,12 +8,11 @@ import {
   Phone,
   MapPin,
   FileText,
-  DollarSign,
   TrendingUp,
   AlertCircle,
   CheckCircle2,
   Wallet,
-  Receipt,
+  ReceiptText,
   RotateCcw,
   Printer,
   ChevronRight,
@@ -308,7 +307,7 @@ export default function SupplierProfilePage() {
         <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
           <div className="p-4 bg-accent/30 border-b border-border flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-primary" />
+              <ReceiptText className="w-4 h-4 text-primary" />
               <h3 className="font-black text-xs text-foreground">
                 كشف حركة الحساب اليومي والتراكمي (Chronological Statement)
               </h3>
@@ -384,7 +383,7 @@ export default function SupplierProfilePage() {
       {/* Tab Content: Invoices */}
       {activeTab === "invoices" && (
         <div className="bg-white p-6 rounded-2xl border border-border shadow-sm text-xs text-text-muted text-center space-y-2">
-          <Receipt className="w-8 h-8 text-primary mx-auto mb-1" />
+          <ReceiptText className="w-8 h-8 text-primary mx-auto mb-1" />
           <p className="font-bold text-foreground">فواتير الشراء المسجلة للمورد</p>
           <p>تم إدراج جميع الفواتير الواردة بالتفصيل داخل كشف الحساب التراكمي الشامل أعلاه.</p>
           <Link

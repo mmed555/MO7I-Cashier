@@ -12,10 +12,10 @@ import {
   Search,
   Filter,
   Calendar,
-  DollarSign,
+  Coins,
   TrendingDown,
   TrendingUp,
-  Receipt,
+  ReceiptText,
   User,
   Phone,
   RefreshCw,
@@ -197,7 +197,7 @@ export default function CustomerStatementPage() {
         {/* Opening Balance */}
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-slate-50 text-slate-700 flex items-center justify-center shrink-0">
-            <DollarSign className="w-6 h-6" />
+            <Coins className="w-6 h-6" />
           </div>
           <div>
             <span className="text-xs font-bold text-slate-400 block">الرصيد الافتتاحي</span>
@@ -236,7 +236,7 @@ export default function CustomerStatementPage() {
         {/* Net Current Balance */}
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-            <Receipt className="w-6 h-6" />
+            <ReceiptText className="w-6 h-6" />
           </div>
           <div>
             <span className="text-xs font-bold text-slate-400 block">صافي الرصيد الحالي المستحق</span>

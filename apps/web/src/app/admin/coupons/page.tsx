@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   XCircle,
   Percent,
-  DollarSign,
   Calendar,
   Sparkles,
   Edit2,

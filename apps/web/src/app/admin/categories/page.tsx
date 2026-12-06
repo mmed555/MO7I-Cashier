@@ -1,6 +1,5 @@
-import { redirect } from "next/navigation";
+import { CategoriesManager } from "@/components/admin/categories-manager";
 
-/** Legacy path — canonical categories UI lives under products. */
-export default function AdminCategoriesRedirectPage() {
-  redirect("/admin/products/categories");
+export default function AdminCategoriesPage() {
+  return <CategoriesManager />;
 }

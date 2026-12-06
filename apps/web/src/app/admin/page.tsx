@@ -10,7 +10,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Plus,
-  Receipt,
+  ReceiptText,
   Boxes,
   Wallet,
   Clock,
@@ -212,7 +212,7 @@ export default function SupermarketDashboardPage() {
           className="flex items-center gap-3 p-3.5 bg-white border border-border rounded-2xl shadow-sm hover:border-primary hover:shadow-md transition-all hover:-translate-y-0.5"
         >
           <div className="p-2 bg-amber-50 text-amber-600 rounded-xl">
-            <Receipt className="w-5 h-5" />
+            <ReceiptText className="w-5 h-5" />
           </div>
           <div className="text-right">
             <p className="text-xs font-bold">فاتورة شراء</p>

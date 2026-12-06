@@ -5,7 +5,7 @@ import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
-  Receipt,
+  ReceiptText,
   Search,
   Filter,
   Eye,
@@ -221,7 +221,7 @@ export default function SalesDirectoryPage() {
         <div>
           <div className="flex items-center gap-2">
             <span className="p-2 bg-primary/10 text-primary rounded-xl">
-              <Receipt className="w-5 h-5" />
+              <ReceiptText className="w-5 h-5" />
             </span>
             <h2 className="text-xl font-black text-foreground">
               سجل فواتير المبيعات ونقاط البيع (Sales Invoices)
@@ -314,7 +314,7 @@ export default function SalesDirectoryPage() {
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs">
           <div className="flex items-center justify-between text-text-muted text-xs mb-1 font-bold">
             <span>إجمالي مبيعات اليوم</span>
-            <Receipt className="w-4 h-4 text-primary" />
+            <ReceiptText className="w-4 h-4 text-primary" />
           </div>
           <div className="text-xl font-black text-foreground">
             {totalSalesRevenue.toFixed(2)} {currencySymbol}
@@ -456,7 +456,7 @@ export default function SalesDirectoryPage() {
               ) : filteredInvoices.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-text-muted">
-                    <Receipt className="w-10 h-10 text-border mx-auto mb-2" />
+                    <ReceiptText className="w-10 h-10 text-border mx-auto mb-2" />
                     <p className="font-bold">لا توجد فواتير مبيعات مسجلة</p>
                   </td>
                 </tr>
@@ -588,7 +588,7 @@ export default function SalesDirectoryPage() {
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-primary/10 text-primary rounded-xl">
-                  <Receipt className="w-5 h-5" />
+                  <ReceiptText className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-black text-foreground">

@@ -5,7 +5,7 @@ import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
-  Receipt,
+  ReceiptText,
   Plus,
   Search,
   Filter,
@@ -110,7 +110,7 @@ export default function PurchaseInvoicesListPage() {
             <span className="text-xs font-bold text-foreground">فواتير المشتريات الواردة</span>
           </div>
           <h1 className="text-xl font-black text-foreground flex items-center gap-2">
-            <Receipt className="w-5 h-5 text-primary" />
+            <ReceiptText className="w-5 h-5 text-primary" />
             <span>سجل فواتير المشتريات الواردة</span>
           </h1>
           <p className="text-xs text-text-muted mt-1">
@@ -231,7 +231,7 @@ export default function PurchaseInvoicesListPage() {
               ) : (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-text-muted">
-                    <Receipt className="w-10 h-10 text-border mx-auto mb-2" />
+                    <ReceiptText className="w-10 h-10 text-border mx-auto mb-2" />
                     <p className="font-bold">
                       {invoices.length === 0 ? "لا توجد فواتير شراء مسجلة" : "لا توجد فواتير مطابقة للبحث المحدد"}
                     </p>
@@ -250,7 +250,7 @@ export default function PurchaseInvoicesListPage() {
             <div className="p-5 border-b border-border flex items-center justify-between bg-accent/30">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
-                  <Receipt className="w-5 h-5" />
+                  <ReceiptText className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="font-black text-base text-foreground">

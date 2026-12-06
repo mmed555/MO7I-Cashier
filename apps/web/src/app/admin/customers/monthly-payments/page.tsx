@@ -10,10 +10,9 @@ import {
   Filter,
   RefreshCw,
   Send,
-  DollarSign,
+  Coins,
   AlertTriangle,
   CheckCircle2,
-  Receipt,
   User,
   Phone,
   Banknote,
@@ -363,7 +362,7 @@ export default function CustomerMonthlyPaymentsPage() {
                             }}
                             className="bg-primary hover:bg-[#0A3A2C] text-white px-2.5 py-1.5 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer shadow-2xs"
                           >
-                            <DollarSign className="w-3.5 h-3.5" />
+                            <Coins className="w-3.5 h-3.5" />
                             تحصيل
                           </button>
 

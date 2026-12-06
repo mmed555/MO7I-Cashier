@@ -11,9 +11,8 @@ import {
   Printer,
   Ban,
   Calendar,
-  DollarSign,
   TrendingDown,
-  Receipt,
+  ReceiptText,
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
@@ -148,7 +147,7 @@ export default function SalesReturnsListPage() {
 
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-slate-50 text-slate-700 flex items-center justify-center shrink-0">
-            <Receipt className="w-6 h-6" />
+            <ReceiptText className="w-6 h-6" />
           </div>
           <div>
             <span className="text-xs font-bold text-slate-400 block">عدد فواتير المرتجعات</span>

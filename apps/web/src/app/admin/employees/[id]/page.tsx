@@ -7,11 +7,10 @@ import {
   Users,
   Clock,
   Wallet,
-  Receipt,
+  ReceiptText,
   Phone,
   Calendar,
   Building2,
-  DollarSign,
   ArrowRight,
   Printer,
   CheckCircle2,
@@ -174,7 +173,7 @@ export default function EmployeeStatementPage({
             <span className="text-[11px] text-primary font-bold mt-1 inline-block">صافي ما تم استلامه</span>
           </div>
           <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
-            <Receipt className="w-6 h-6" />
+            <ReceiptText className="w-6 h-6" />
           </div>
         </div>
 
@@ -232,7 +231,7 @@ export default function EmployeeStatementPage({
               : "text-slate-600 hover:bg-slate-100"
           }`}
         >
-          <Receipt className="w-4 h-4" />
+          <ReceiptText className="w-4 h-4" />
           <span>سجل مسيرات الرواتب ({payrolls.length})</span>
         </button>
 
@@ -254,7 +253,7 @@ export default function EmployeeStatementPage({
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
           {payrolls.length === 0 ? (
             <div className="p-12 text-center text-slate-400">
-              <Receipt className="w-12 h-12 mx-auto stroke-[1.5] mb-2 text-slate-300" />
+              <ReceiptText className="w-12 h-12 mx-auto stroke-[1.5] mb-2 text-slate-300" />
               <p className="text-sm font-bold text-slate-700">لا يوجد مسيرات رواتب سابقة لهذا الموظف</p>
             </div>
           ) : (

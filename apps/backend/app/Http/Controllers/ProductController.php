@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\StockTransaction;
+use App\Models\Warehouse;
+use App\Models\WarehouseInventory;
 use App\Services\QuotaGuardService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ProductController extends Controller
 {
@@ -94,9 +98,58 @@ class ProductController extends Controller
 
         $this->quotaGuard->ensureWithinLimit($tenantId, 'products');
 
-        $product = \App\Models\Product::create(array_merge($validated, [
-            'tenant_id' => $tenantId,
-        ]));
+        $product = DB::transaction(function () use ($validated, $tenantId, $request) {
+            $product = \App\Models\Product::create(array_merge($validated, [
+                'tenant_id' => $tenantId,
+            ]));
+
+            $openingStock = round((float) ($product->stock_quantity ?? 0), 3);
+            if ($openingStock > 0) {
+                $warehouse = Warehouse::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)
+                    ->where('status', 'active')
+                    ->orderBy('id')
+                    ->first()
+                    ?? Warehouse::withoutGlobalScopes()
+                        ->where('tenant_id', $tenantId)
+                        ->orderBy('id')
+                        ->first();
+
+                if (!$warehouse) {
+                    $warehouse = Warehouse::create([
+                        'tenant_id' => $tenantId,
+                        'code' => 'WH-MAIN-' . $tenantId,
+                        'name' => 'المستودع الرئيسي',
+                        'keeper_id' => $request->user()?->id,
+                        'status' => 'active',
+                    ]);
+                }
+
+                $inventory = WarehouseInventory::firstOrNew([
+                    'warehouse_id' => $warehouse->id,
+                    'product_id' => $product->id,
+                ]);
+                $inventory->tenant_id = $tenantId;
+                $inventory->quantity = $openingStock;
+                $inventory->reserved_quantity = (float) ($inventory->reserved_quantity ?? 0);
+                $inventory->save();
+
+                StockTransaction::create([
+                    'tenant_id' => $tenantId,
+                    'warehouse_id' => $warehouse->id,
+                    'product_id' => $product->id,
+                    'type' => 'in',
+                    'quantity' => $openingStock,
+                    'balance_after' => $inventory->quantity,
+                    'reference_type' => 'opening_stock',
+                    'reference_id' => $product->id,
+                    'notes' => 'رصيد افتتاحي عند إنشاء الصنف',
+                    'created_by' => $request->user()?->id,
+                ]);
+            }
+
+            return $product;
+        });
 
         return response()->json([
             'status' => 'success',

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Receipt,
+  ReceiptText,
   Plus,
   Trash2,
   CheckCircle2,
@@ -235,7 +235,7 @@ export default function NewStandardSalesInvoicePage() {
       <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-border">
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-            <Receipt className="w-4 h-4 text-primary" />
+            <ReceiptText className="w-4 h-4 text-primary" />
             <span>جدول أصناف الفاتورة ({items.length})</span>
           </h3>
           <button

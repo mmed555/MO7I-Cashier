@@ -21,7 +21,6 @@ import {
   X,
   CreditCard,
   ChevronLeft,
-  Receipt,
   UserCheck,
 } from "lucide-react";
 import type { Supplier, SupplierBalanceType } from "@/lib/domain-types";

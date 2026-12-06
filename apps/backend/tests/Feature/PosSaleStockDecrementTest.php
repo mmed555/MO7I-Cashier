@@ -185,4 +185,155 @@ class PosSaleStockDecrementTest extends TestCase
         $productB->refresh();
         $this->assertEquals(50.0, (float) $productB->stock_quantity);
     }
+
+    public function test_product_opening_stock_populates_warehouse_total_and_stays_aligned_after_sale(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'متجر الرصيد الافتتاحي',
+            'subdomain' => 'opening-stock-' . uniqid(),
+            'currency' => 'SAR',
+            'vat_rate' => 15,
+            'vat_mode' => 'inclusive',
+            'is_active' => true,
+            'onboarding_completed_at' => now(),
+        ]);
+
+        $user = User::create([
+            'name' => 'مالك المتجر',
+            'email' => 'owner-opening-' . uniqid() . '@example.com',
+            'password' => Hash::make('secret1234'),
+            'tenant_id' => $tenant->id,
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $warehouse = Warehouse::create([
+            'tenant_id' => $tenant->id,
+            'code' => 'WH-MAIN-' . $tenant->id,
+            'name' => 'المخزن الرئيسي',
+            'keeper_id' => $user->id,
+            'status' => 'active',
+        ]);
+
+        Sanctum::actingAs($user);
+        $this->app->instance('current_tenant_id', $tenant->id);
+
+        $createRes = $this->withHeader('X-Tenant-ID', (string) $tenant->id)
+            ->postJson('/api/products', [
+                'name' => 'منتج اختبار 6',
+                'price' => 10,
+                'selling_price' => 10,
+                'purchase_price' => 8,
+                'stock_quantity' => 50,
+                'min_stock_level' => 5,
+                'unit' => 'قطعة',
+                'is_taxable' => true,
+            ]);
+
+        $createRes->assertCreated();
+        $productId = (int) $createRes->json('data.id');
+
+        $whBefore = $this->withHeader('X-Tenant-ID', (string) $tenant->id)
+            ->getJson('/api/inventory/warehouses');
+        $whBefore->assertOk();
+        $this->assertEquals(50.0, (float) $whBefore->json('data.0.total_stock'));
+
+        $this->assertDatabaseHas('stock_transactions', [
+            'warehouse_id' => $warehouse->id,
+            'product_id' => $productId,
+            'type' => 'in',
+            'reference_type' => 'opening_stock',
+        ]);
+
+        $saleRes = $this->withHeader('X-Tenant-ID', (string) $tenant->id)
+            ->postJson('/api/sales/invoices', [
+                'payment_method' => 'cash',
+                'paid_amount' => 10,
+                'customer_name' => 'عميل نقدي يومي',
+                'items' => [
+                    [
+                        'product_id' => $productId,
+                        'product_name' => 'منتج اختبار 6',
+                        'quantity' => 1,
+                        'unit_price' => 10,
+                        'cost_price' => 8,
+                    ],
+                ],
+            ]);
+
+        $saleRes->assertCreated();
+
+        $product = Product::findOrFail($productId);
+        $this->assertEquals(49.0, (float) $product->stock_quantity);
+
+        $whAfter = $this->withHeader('X-Tenant-ID', (string) $tenant->id)
+            ->getJson('/api/inventory/warehouses');
+        $whAfter->assertOk();
+        $this->assertEquals(49.0, (float) $whAfter->json('data.0.total_stock'));
+    }
+
+    public function test_sale_on_product_without_warehouse_inventory_row_uses_catalog_stock_instead_of_going_negative(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'متجر منتج قديم',
+            'subdomain' => 'legacy-stock-' . uniqid(),
+            'currency' => 'SAR',
+            'is_active' => true,
+            'onboarding_completed_at' => now(),
+        ]);
+
+        $user = User::create([
+            'name' => 'مدير المتجر',
+            'email' => 'legacy-owner-' . uniqid() . '@example.com',
+            'password' => Hash::make('secret1234'),
+            'tenant_id' => $tenant->id,
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $warehouse = Warehouse::create([
+            'tenant_id' => $tenant->id,
+            'code' => 'WH-MAIN-' . $tenant->id,
+            'name' => 'المخزن الرئيسي',
+            'keeper_id' => $user->id,
+            'status' => 'active',
+        ]);
+
+        $this->app->instance('current_tenant_id', $tenant->id);
+        $product = Product::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'منتج قبل المزامنة',
+            'price' => 10,
+            'purchase_price' => 8,
+            'stock_quantity' => 50,
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $saleRes = $this->withHeader('X-Tenant-ID', (string) $tenant->id)
+            ->postJson('/api/sales/invoices', [
+                'payment_method' => 'cash',
+                'paid_amount' => 10,
+                'items' => [
+                    [
+                        'product_id' => $product->id,
+                        'product_name' => $product->name,
+                        'quantity' => 1,
+                        'unit_price' => 10,
+                        'cost_price' => 8,
+                    ],
+                ],
+            ]);
+
+        $saleRes->assertCreated();
+
+        $product->refresh();
+        $this->assertEquals(49.0, (float) $product->stock_quantity);
+
+        $inventory = WarehouseInventory::where('warehouse_id', $warehouse->id)
+            ->where('product_id', $product->id)
+            ->first();
+        $this->assertNotNull($inventory);
+        $this->assertEquals(49.0, (float) $inventory->quantity);
+    }
 }

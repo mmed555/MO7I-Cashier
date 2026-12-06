@@ -9,7 +9,7 @@ import {
   ShoppingCart,
   Package,
   Boxes,
-  Receipt,
+  ReceiptText,
   Truck,
   Wallet,
   Users,
@@ -177,13 +177,13 @@ const NAVIGATION_ITEMS: NavSection[] = [
     items: [
       {
         title: "المبيعات ونقاط البيع (POS)",
-        icon: Receipt,
+        icon: ReceiptText,
         url: "/admin/sales",
         items: [
           { title: "شاشة الكاشير السريع (POS)", url: "/admin/pos", icon: ShoppingCart },
           { title: "شاشة المطبخ الذكية (KDS)", url: "/admin/kds", icon: ChefHat },
           { title: "الخدمات الرقمية وشحن الرصيد", url: "/admin/digital-services", icon: Zap },
-          { title: "سجل فواتير المبيعات", url: "/admin/sales", icon: Receipt },
+          { title: "سجل فواتير المبيعات", url: "/admin/sales", icon: ReceiptText },
           { title: "فاتورة مبيعات جديدة (إدارة)", url: "/admin/sales/invoices/new", icon: Plus },
           { title: "فواتير الوردية الحالية", url: "/admin/sales/shift-invoices", icon: Clock },
           { title: "إدارة الفواتير المعلقة (Hold)", url: "/admin/sales/held-invoices", icon: Layers },
@@ -209,7 +209,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
         items: [
           { title: "نظرة عامة ومؤشرات المشتريات", url: "/admin/purchases", icon: Truck },
           { title: "تسجيل فاتورة شراء جديدة", url: "/admin/purchases/invoices/new", icon: Plus },
-          { title: "سجل فواتير المشتريات", url: "/admin/purchases/invoices", icon: Receipt },
+          { title: "سجل فواتير المشتريات", url: "/admin/purchases/invoices", icon: ReceiptText },
           { title: "مرتجعات الشراء للموردين", url: "/admin/purchases/returns", icon: RotateCcw },
           { title: "دليل وسجل الموردين", url: "/admin/suppliers", icon: Building2 },
           { title: "سندات صرف دفعات الموردين", url: "/admin/suppliers/payments", icon: Wallet },
@@ -221,7 +221,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
         url: "/admin/treasury",
         items: [
           { title: "حسابات الخزائن والسيولة", url: "/admin/treasury", icon: Building2 },
-          { title: "سجل المصروفات النثرية", url: "/admin/treasury/expenses", icon: Receipt },
+          { title: "سجل المصروفات النثرية", url: "/admin/treasury/expenses", icon: ReceiptText },
           { title: "أمان الأدراج وطلبات الفكة", url: "/admin/treasury/drawer-security", icon: Lock },
           { title: "تسوية وإغلاق الوردية (Z-Report)", url: "/admin/treasury/shift-closing", icon: Clock },
         ],
@@ -310,7 +310,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
         items: [
           { title: "دليل وقائمة الموظفين", url: "/admin/employees", icon: Users },
           { title: "سجل الحضور والانصراف", url: "/admin/employees/attendance", icon: Clock },
-          { title: "مسيرات الرواتب الشهرية", url: "/admin/employees/payroll", icon: Receipt },
+          { title: "مسيرات الرواتب الشهرية", url: "/admin/employees/payroll", icon: ReceiptText },
           { title: "سلف ومستحقات الموظفين", url: "/admin/employees/advances", icon: Wallet },
         ],
       },

@@ -15,7 +15,6 @@ import {
   Gift,
   CheckCircle2,
   ExternalLink,
-  DollarSign
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 

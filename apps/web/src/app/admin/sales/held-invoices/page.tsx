@@ -10,7 +10,6 @@ import {
   Printer,
   Search,
   RefreshCw,
-  Receipt,
   User,
   Package,
   ArrowRight,
