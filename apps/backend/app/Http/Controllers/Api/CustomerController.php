@@ -3,8 +3,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use App\Models\Customer;
 use App\Models\CustomerCollection;
 use App\Models\CustomerMonthlyPayment;
@@ -12,6 +10,9 @@ use App\Models\LinkedCustomerLog;
 use App\Models\SalesInvoice;
 use App\Models\SalesReturnsInvoice;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class CustomerController extends Controller
 {
@@ -86,6 +87,22 @@ class CustomerController extends Controller
      */
     public function store(Request $request)
     {
+        $tenantId = app()->bound('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($request->user()?->tenant_id ? (int) $request->user()->tenant_id : null);
+
+        if (!$tenantId) {
+            return response()->json([
+                'message' => 'Tenant context is required to create customers.',
+                'code' => 'TENANT_REQUIRED',
+            ], 403);
+        }
+
+        // Ensure BelongsToTenant / TenantScope see the resolved tenant even when
+        // IdentifyTenant only fell back via Sanctum user without binding earlier.
+        app()->instance('current_tenant_id', $tenantId);
+        config(['tenant.current_id' => $tenantId]);
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'phone_1' => 'required|string|max:50',
@@ -98,15 +115,24 @@ class CustomerController extends Controller
             'monthly_payment_day' => 'nullable|integer|between:1,31',
             'discount_percentage' => 'nullable|numeric|min:0|max:100',
             'promo_code' => 'nullable|string|max:50',
-            'parent_id' => 'nullable|exists:customers,id',
+            'parent_id' => [
+                'nullable',
+                Rule::exists('customers', 'id')->where(fn ($query) => $query->where('tenant_id', $tenantId)),
+            ],
             'notes' => 'nullable|string',
+            'code' => [
+                'nullable',
+                'string',
+                'max:50',
+                Rule::unique('customers', 'code')->where(fn ($query) => $query->where('tenant_id', $tenantId)),
+            ],
         ]);
 
-        // Auto-generate unique customer code if not provided
-        $code = $request->code;
+        // Auto-generate a tenant-scoped customer code if not provided.
+        // Global unique(code) historically caused cross-tenant 500s (C-0001 collision).
+        $code = $validated['code'] ?? null;
         if (empty($code)) {
-            $lastId = Customer::max('id') ?? 0;
-            $code = 'C-' . str_pad($lastId + 1, 4, '0', STR_PAD_LEFT);
+            $code = $this->nextCustomerCodeForTenant($tenantId);
         }
 
         $openingBal = (float) ($validated['opening_balance'] ?? 0);
@@ -114,6 +140,7 @@ class CustomerController extends Controller
         $currentBal = $balType === 'credit' ? -$openingBal : $openingBal;
 
         $customer = Customer::create([
+            'tenant_id' => $tenantId,
             'code' => $code,
             'name' => $validated['name'],
             'phone_1' => $validated['phone_1'],
@@ -138,6 +165,27 @@ class CustomerController extends Controller
             'message' => 'تم إضافة العميل بنجاح',
             'data' => $customer
         ], 201);
+    }
+
+    /**
+     * Next auto-generated customer code unique within the tenant.
+     */
+    private function nextCustomerCodeForTenant(int $tenantId): string
+    {
+        $seq = Customer::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->count() + 1;
+
+        do {
+            $code = 'C-' . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+            $exists = Customer::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('code', $code)
+                ->exists();
+            $seq++;
+        } while ($exists);
+
+        return $code;
     }
 
     /**
