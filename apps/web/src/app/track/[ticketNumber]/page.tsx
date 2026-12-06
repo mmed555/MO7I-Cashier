@@ -27,9 +27,9 @@ const PROGRESS_STEPS = [
 export default function CustomerTrackingPortalPage({
   params,
 }: {
-  params: Promise<{ ticketNumber: string }> | { ticketNumber: string };
+  params: Promise<{ ticketNumber: string }>;
 }) {
-  const unwrappedParams = typeof (params as any)?.then === "function" ? use(params as Promise<{ ticketNumber: string }>) : (params as { ticketNumber: string });
+  const unwrappedParams = use(params);
   const ticketNumber = unwrappedParams.ticketNumber;
 
   const [ticketData, setTicketData] = useState<any>(null);

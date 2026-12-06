@@ -47,10 +47,10 @@ const STATUS_STEPS: { id: MaintenanceTicketStatus; label: string; desc: string }
 export default function MaintenanceTicketDetailPage({
   params,
 }: {
-  params: Promise<{ id: string }> | { id: string };
+  params: Promise<{ id: string }>;
 }) {
   const router = useRouter();
-  const unwrappedParams = typeof (params as any)?.then === "function" ? use(params as Promise<{ id: string }>) : (params as { id: string });
+  const unwrappedParams = use(params);
   const ticketId = unwrappedParams.id;
 
   const [ticket, setTicket] = useState<MaintenanceTicket | null>(null);

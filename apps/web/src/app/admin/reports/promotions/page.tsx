@@ -1,6 +1,6 @@
 "use client";
 
-import ReportsDashboard from "../page";
+import ReportsDashboard from "../reports-dashboard";
 
 export default function PromotionsReportPage() {
   return <ReportsDashboard initialTab="promotions" />;
