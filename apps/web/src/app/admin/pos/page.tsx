@@ -870,6 +870,28 @@ export default function PosPage() {
           }).catch(() => {});
         }
 
+        // Keep POS catalog stock aligned with backend inventory after sale.
+        const soldQuantities = new Map<number, number>();
+        for (const item of cart) {
+          if (!item.product_id) continue;
+          soldQuantities.set(
+            item.product_id,
+            (soldQuantities.get(item.product_id) ?? 0) + item.quantity,
+          );
+        }
+        if (soldQuantities.size > 0) {
+          setProducts((prev) =>
+            prev.map((product) => {
+              const soldQty = soldQuantities.get(product.id);
+              if (!soldQty) return product;
+              return {
+                ...product,
+                stock: (product.stock ?? 0) - soldQty,
+              };
+            }),
+          );
+        }
+
         setCompletedInvoice(normalizedInvoice);
         setPaymentModalOpen(false);
         setReceiptModalOpen(true);

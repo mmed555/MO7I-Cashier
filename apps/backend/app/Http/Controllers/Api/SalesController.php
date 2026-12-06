@@ -11,8 +11,11 @@ use App\Models\SalesReturnsInvoice;
 use App\Models\SalesReturnItem;
 use App\Models\Product;
 use App\Models\Safe;
+use App\Models\StockTransaction;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\Warehouse;
+use App\Models\WarehouseInventory;
 use App\Services\QuotaGuardService;
 use App\Services\TreasuryService;
 use App\Support\VatCalculator;
@@ -210,11 +213,18 @@ class SalesController extends Controller
                 'notes' => $request->notes,
             ]);
 
+            $warehouse = $this->resolveSaleWarehouse($request);
+
             foreach ($request->items as $item) {
                 $qty = $item['quantity'] ?? 1;
                 $price = $item['unit_price'] ?? 0;
                 $cost = $item['cost_price'] ?? ($price * 0.8);
                 $lineTotal = $qty * $price;
+                $conversionFactor = (float) ($item['conversion_factor'] ?? 1);
+                if ($conversionFactor <= 0) {
+                    $conversionFactor = 1.0;
+                }
+                $baseQty = round((float) $qty * $conversionFactor, 3);
 
                 SalesInvoiceItem::create([
                     'invoice_id' => $invoice->id,
@@ -231,8 +241,15 @@ class SalesController extends Controller
                     'total_price' => $lineTotal,
                     'profit_amount' => $lineTotal - ($qty * $cost),
                 ]);
+
+                $this->decrementStockForSaleItem(
+                    productId: isset($item['product_id']) ? (int) $item['product_id'] : null,
+                    quantity: $baseQty,
+                    warehouse: $warehouse,
+                    invoice: $invoice,
+                );
             }
-            
+
             // Record in Treasury Safe if paid > 0
             if ($paid > 0) {
                 try {
@@ -456,6 +473,75 @@ class SalesController extends Controller
                 'data' => $returnInvoice->load('items')
             ], 201);
         });
+    }
+
+    /**
+     * Resolve the warehouse that should absorb POS stock movement.
+     */
+    protected function resolveSaleWarehouse(Request $request): ?Warehouse
+    {
+        if ($request->filled('warehouse_id')) {
+            $warehouse = Warehouse::where('status', 'active')
+                ->find($request->warehouse_id);
+            if ($warehouse) {
+                return $warehouse;
+            }
+        }
+
+        return Warehouse::where('status', 'active')->orderBy('id')->first();
+    }
+
+    /**
+     * Atomically decrement catalog + warehouse stock for one completed sale line.
+     * Allows negative balances (optimistic POS / concurrent depletion).
+     */
+    protected function decrementStockForSaleItem(
+        ?int $productId,
+        float $quantity,
+        ?Warehouse $warehouse,
+        SalesInvoice $invoice,
+    ): void {
+        if (!$productId || $quantity <= 0) {
+            return;
+        }
+
+        $product = Product::whereKey($productId)->lockForUpdate()->first();
+        if (!$product) {
+            return;
+        }
+
+        $product->decrement('stock_quantity', $quantity);
+
+        if (!$warehouse) {
+            return;
+        }
+
+        $inventory = WarehouseInventory::firstOrNew([
+            'warehouse_id' => $warehouse->id,
+            'product_id' => $product->id,
+        ]);
+
+        if (!$inventory->exists) {
+            $inventory->tenant_id = $invoice->tenant_id ?? $product->tenant_id;
+            $inventory->quantity = 0;
+            $inventory->reserved_quantity = 0;
+        }
+
+        $inventory->quantity = round((float) $inventory->quantity - $quantity, 3);
+        $inventory->save();
+
+        StockTransaction::create([
+            'tenant_id' => $invoice->tenant_id ?? $product->tenant_id,
+            'warehouse_id' => $warehouse->id,
+            'product_id' => $product->id,
+            'type' => 'out',
+            'quantity' => $quantity,
+            'balance_after' => $inventory->quantity,
+            'reference_type' => 'sales_invoice',
+            'reference_id' => $invoice->id,
+            'notes' => "صرف مبيعات فاتورة [{$invoice->invoice_no}]",
+            'created_by' => auth()->id(),
+        ]);
     }
 
     /**
