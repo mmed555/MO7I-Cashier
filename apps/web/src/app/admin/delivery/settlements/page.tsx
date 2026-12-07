@@ -20,9 +20,11 @@ import {
   FileText,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency, formatArNumber, formatArDate } from "@/lib/store-currency";
 import { CourierSettlement, DeliveryAgent } from "@mo7i/shared-types";
 
 export default function CourierSettlementsPage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
   const [settlements, setSettlements] = useState<CourierSettlement[]>([]);
   const [agents, setAgents] = useState<DeliveryAgent[]>([]);
   const [safes, setSafes] = useState<any[]>([]);
@@ -223,7 +225,7 @@ export default function CourierSettlementsPage() {
         <div className="p-4 bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
           <span className="text-xs font-bold text-slate-500 block">إجمالي مبالغ التوريدات المعروضة</span>
           <span className="text-2xl font-black text-primary mt-1 block">
-            {totalSettledSum.toLocaleString()} <span className="text-xs font-bold">ج.م</span>
+            {totalSettledSum.toLocaleString()} <span className="text-xs font-bold">{currencySymbol}</span>
           </span>
           <span className="text-[11px] text-slate-400 mt-1 block font-medium">تم إيداعها وتأكيدها بالخزائن</span>
         </div>
@@ -237,7 +239,7 @@ export default function CourierSettlementsPage() {
         <div className="p-4 bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
           <span className="text-xs font-bold text-slate-500 block">نقدية بعهدة المناديب بانتظار التوريد</span>
           <span className="text-2xl font-black text-rose-600 mt-1 block">
-            {agents.reduce((acc, a) => acc + Number(a.current_cash_balance), 0).toLocaleString()} <span className="text-xs font-bold">ج.م</span>
+            {agents.reduce((acc, a) => acc + Number(a.current_cash_balance), 0).toLocaleString()} <span className="text-xs font-bold">{currencySymbol}</span>
           </span>
           <span className="text-[11px] text-rose-600 mt-1 block font-bold">مطلوب تسويتها من الكباتن</span>
         </div>
@@ -255,7 +257,7 @@ export default function CourierSettlementsPage() {
             <option value="all">كل المناديب ({agents.length})</option>
             {agents.map((ag) => (
               <option key={ag.id} value={ag.id}>
-                {ag.name} (عهدة: {Number(ag.current_cash_balance).toLocaleString()} ج.م)
+                {ag.name} (عهدة: {Number(ag.current_cash_balance).toLocaleString()} {currencySymbol})
               </option>
             ))}
           </select>
@@ -279,6 +281,8 @@ export default function CourierSettlementsPage() {
             <Calendar className="size-4 text-slate-400" />
             <input
               type="date"
+              dir="ltr"
+              lang="en"
               value={selectedDateFilter}
               onChange={(e) => setSelectedDateFilter(e.target.value)}
               className="py-1 px-2.5 rounded-xl border border-slate-200 bg-slate-50/50 font-medium"
@@ -333,17 +337,17 @@ export default function CourierSettlementsPage() {
                     </td>
                     <td className="p-3">
                       <span className="font-black text-primary text-sm">
-                        {Number(st.amount).toLocaleString()} ج.م
+                        {formatArNumber(st.amount)} {currencySymbol}
                       </span>
                     </td>
                     <td className="p-3 text-[11px] text-slate-600 font-mono">
-                      {Number(st.agent_balance_before).toLocaleString()} &rarr; <span className="font-bold text-slate-800">{Number(st.agent_balance_after).toLocaleString()} ج.م</span>
+                      {formatArNumber(st.agent_balance_before)} &rarr; <span className="font-bold text-slate-800">{formatArNumber(st.agent_balance_after)} {currencySymbol}</span>
                     </td>
                     <td className="p-3 text-[11px] text-slate-600 font-mono">
-                      {Number(st.safe_balance_before).toLocaleString()} &rarr; <span className="font-bold text-[#0A3A2C]">{Number(st.safe_balance_after).toLocaleString()} ج.م</span>
+                      {formatArNumber(st.safe_balance_before)} &rarr; <span className="font-bold text-[#0A3A2C]">{formatArNumber(st.safe_balance_after)} {currencySymbol}</span>
                     </td>
                     <td className="p-3 font-mono text-slate-600">
-                      {st.settlement_date}
+                      {formatArDate(st.settlement_date)}
                     </td>
                     <td className="p-3 text-slate-700">
                       {st.receivedBy ? st.receivedBy.name : "المدير المسؤول"}
@@ -392,7 +396,7 @@ export default function CourierSettlementsPage() {
                   <option value="">-- اختر المندوب --</option>
                   {agents.map((ag) => (
                     <option key={ag.id} value={ag.id}>
-                      {ag.name} | رصيد العهدة النقدية: {Number(ag.current_cash_balance).toLocaleString()} ج.م
+                      {ag.name} | رصيد العهدة النقدية: {Number(ag.current_cash_balance).toLocaleString()} {currencySymbol}
                     </option>
                   ))}
                 </select>
@@ -410,7 +414,7 @@ export default function CourierSettlementsPage() {
                   <option value="">-- اختر الخزينة --</option>
                   {safes.map((sf) => (
                     <option key={sf.id} value={sf.id}>
-                      {sf.name_ar || sf.name || sf.code} (الرصيد الحالي: {Number(sf.current_balance).toLocaleString()} ج.م)
+                      {sf.name_ar || sf.name || sf.code} (الرصيد الحالي: {Number(sf.current_balance).toLocaleString()} {currencySymbol})
                     </option>
                   ))}
                 </select>
@@ -418,7 +422,7 @@ export default function CourierSettlementsPage() {
 
               {/* Settle Amount */}
               <div>
-                <label className="block text-slate-700 font-bold mb-1">المبلغ المورد نقداً (ج.م) *</label>
+                <label className="block text-slate-700 font-bold mb-1">المبلغ المورد نقداً ({currencySymbol}) *</label>
                 <input
                   type="number"
                   step="0.01"
@@ -435,6 +439,8 @@ export default function CourierSettlementsPage() {
                 <label className="block text-slate-700 font-bold mb-1">تاريخ التوريد *</label>
                 <input
                   type="date"
+                  dir="ltr"
+                  lang="en"
                   value={settleDate}
                   onChange={(e) => setSettleDate(e.target.value)}
                   required

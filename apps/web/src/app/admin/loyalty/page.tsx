@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { LoyaltyPointRecord, LoyaltyBalanceResponse } from "@mo7i/shared-types";
 import { useStoreCurrency } from "@/lib/store-currency";
+import { authFetch } from "@/lib/api";
 
 export default function LoyaltyPage() {
   const { symbol } = useStoreCurrency();
@@ -41,7 +42,7 @@ export default function LoyaltyPage() {
   // Fetch Customers list
   const fetchCustomers = async () => {
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/customers?per_page=50&search=${encodeURIComponent(searchQuery)}`);
+      const res = await authFetch(`/api/customers?per_page=50&search=${encodeURIComponent(searchQuery)}`);
       const data = await res.json();
       if (data.status === "success") {
         const list = data.data.data || [];
@@ -64,8 +65,8 @@ export default function LoyaltyPage() {
     setIsLoading(true);
     try {
       const [balRes, histRes] = await Promise.all([
-        fetch(`http://127.0.0.1:8001/api/loyalty/balance/${id}`),
-        fetch(`http://127.0.0.1:8001/api/loyalty/history/${id}?per_page=20`),
+        authFetch(`/api/loyalty/balance/${id}`),
+        authFetch(`/api/loyalty/history/${id}?per_page=20`),
       ]);
 
       const balData = await balRes.json();
@@ -90,9 +91,8 @@ export default function LoyaltyPage() {
     setIsSubmittingAdjust(true);
 
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/loyalty/adjust", {
+      const res = await authFetch("/api/loyalty/adjust", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customer_id: selectedCustomerId,
           points_change: parseInt(adjustPoints),

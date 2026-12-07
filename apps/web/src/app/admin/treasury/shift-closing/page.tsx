@@ -29,8 +29,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { authFetch } from "@/lib/api";
+import {
+  useStoreCurrency,
+  formatCurrency,
+  formatArNumber,
+  formatArDate,
+  getCurrencyDenominations,
+} from "@/lib/store-currency";
 
 export default function ShiftClosingPage() {
+  const { currencyCode, symbol } = useStoreCurrency();
+  const DENOM_LIST = getCurrencyDenominations(currencyCode);
+
   const [activeShift, setActiveShift] = useState<any | null>(null);
   const [shiftSummary, setShiftSummary] = useState<any | null>(null);
   const [safes, setSafes] = useState<any[]>([]);
@@ -42,12 +53,13 @@ export default function ShiftClosingPage() {
   // Form State
   const [selectedSafeId, setSelectedSafeId] = useState<string>("");
   const [destSafeId, setDestSafeId] = useState<string>("");
-  const [retainedFloat, setRetainedFloat] = useState("200");
+  const [retainedFloat, setRetainedFloat] = useState("0");
   const [shortageAction, setShortageAction] = useState("pending_investigation");
   const [notes, setNotes] = useState("");
 
   // Blind Denominations
   const [denominations, setDenominations] = useState<{ [key: string]: number }>({
+    "500": 0,
     "200": 0,
     "100": 0,
     "50": 0,
@@ -67,10 +79,10 @@ export default function ShiftClosingPage() {
     setIsLoading(true);
     try {
       const [shiftRes, safesRes] = await Promise.all([
-        fetch("http://127.0.0.1:8001/api/sales/shifts/current")
+        authFetch("/api/sales/shifts/current")
           .then((r) => r.json())
           .catch(() => ({ status: "error" })),
-        fetch("http://127.0.0.1:8001/api/treasury/safes")
+        authFetch("/api/treasury/safes")
           .then((r) => r.json())
           .catch(() => ({ success: false })),
       ]);
@@ -101,8 +113,8 @@ export default function ShiftClosingPage() {
   }, []);
 
   // Actual cash counted
-  const totalActualCash = Object.entries(denominations).reduce(
-    (sum, [val, count]) => sum + parseFloat(val) * (count || 0),
+  const totalActualCash = DENOM_LIST.reduce(
+    (sum, d) => sum + parseFloat(d.val) * (denominations[d.val] || 0),
     0
   );
 
@@ -117,16 +129,15 @@ export default function ShiftClosingPage() {
       return;
     }
 
-    const denomsPayload = Object.entries(denominations).map(([value, count]) => ({
-      value: parseFloat(value),
-      count: count || 0,
+    const denomsPayload = DENOM_LIST.map((d) => ({
+      value: parseFloat(d.val),
+      count: denominations[d.val] || 0,
     }));
 
     setSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/shifts/close-reconciliation", {
+      const res = await authFetch("/api/treasury/shifts/close-reconciliation", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           shift_id: activeShift.id,
           safe_id: selectedSafeId,
@@ -154,17 +165,6 @@ export default function ShiftClosingPage() {
 
   const posDrawers = safes.filter((s) => s.type === "pos_drawer");
   const mainSafes = safes.filter((s) => s.type === "main_safe" || s.type === "bank_account");
-
-  const DENOM_LIST = [
-    { label: "200 جنيه", val: "200", color: "from-[#166534]/10 to-[#22C55E]/10 border-[#BBF7D0]" },
-    { label: "100 جنيه", val: "100", color: "from-blue-500/10 to-[#22C55E]/10 border-blue-200" },
-    { label: "50 جنيه", val: "50", color: "from-purple-500/10 to-indigo-500/10 border-purple-200" },
-    { label: "20 جنيه", val: "20", color: "from-amber-500/10 to-orange-500/10 border-amber-200" },
-    { label: "10 جنيه", val: "10", color: "from-rose-500/10 to-pink-500/10 border-rose-200" },
-    { label: "5 جنيه", val: "5", color: "from-slate-500/10 to-gray-500/10 border-slate-200" },
-    { label: "1 جنيه", val: "1", color: "from-[#166534]/10 to-green-500/10 border-[#BBF7D0]" },
-    { label: "0.50 قرش", val: "0.50", color: "from-[#22C55E]/10 to-[#22C55E]/10 border-[#BBF7D0]" },
-  ];
 
   return (
     <div className="w-full space-y-5 pb-10">
@@ -248,7 +248,7 @@ export default function ShiftClosingPage() {
                 <Skeleton className="h-6 w-24 rounded-lg" />
               ) : (
                 <span className="font-mono font-black text-[#0A3A2C] bg-[#ECFDF5] px-2.5 py-0.5 rounded-lg border border-[#BBF7D0] text-xs">
-                  {activeShift ? `#${activeShift.shift_number || activeShift.id}` : "لا توجد وردية نشطة"}
+                  {activeShift ? `#${activeShift.tenant_shift_number || activeShift.shift_number || activeShift.id}` : "لا توجد وردية نشطة"}
                 </span>
               )}
             </div>
@@ -267,7 +267,7 @@ export default function ShiftClosingPage() {
             ) : (
               <div className="flex items-center gap-2 font-bold text-slate-800 text-sm">
                 <User className="size-4 text-slate-400" />
-                <span>{activeShift?.cashier_name || "كاشير صالة 1"}</span>
+                <span>{activeShift?.cashier_name || "الكاشير"}</span>
               </div>
             )}
           </div>
@@ -292,7 +292,7 @@ export default function ShiftClosingPage() {
               <div className="flex items-center gap-2 font-mono font-bold text-slate-800 text-sm">
                 <Clock className="size-4 text-slate-400" />
                 <span>
-                  {activeShift?.opened_at ? new Date(activeShift.opened_at).toLocaleTimeString("ar-EG") : "—"}
+                  {activeShift?.opened_at ? formatArDate(activeShift.opened_at, true) : "—"}
                 </span>
               </div>
             )}
@@ -305,7 +305,7 @@ export default function ShiftClosingPage() {
             ) : (
               <div className="flex items-center gap-1.5 font-mono font-black text-[#0A3A2C] text-sm">
                 <Wallet className="size-4 text-primary" />
-                <span>{Number(activeShift?.opening_balance || 0).toLocaleString()} ج.م</span>
+                <span>{formatCurrency(activeShift?.opening_balance || 0, currencyCode)}</span>
               </div>
             )}
           </div>
@@ -321,7 +321,7 @@ export default function ShiftClosingPage() {
                 <CheckCircle2 className="size-7" />
               </div>
               <div>
-                <h3 className="font-black text-base text-slate-900">تقرير مطابقة وإغلاق الوردية النهائي (Z-Report)</h3>
+                <h3 className="font-black text-base text-slate-900">تقرير مطابقة وإغلاق الوردية النهائي</h3>
                 <p className="text-xs text-slate-500">تم إنهاء الوردية وتوثيق الفروقات وترحيل الفائض للخزينة المركزية بنجاح</p>
               </div>
             </div>
@@ -338,16 +338,16 @@ export default function ShiftClosingPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
             <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 shadow-2xs">
-              <span className="text-xs text-slate-500 font-bold block mb-1.5">الرصيد الفعلي المعدود (Actual)</span>
+              <span className="text-xs text-slate-500 font-bold block mb-1.5">الرصيد الفعلي المعدود</span>
               <span className="text-2xl font-black text-slate-900 font-mono">
-                {Number(reconcileResult.actual_cash).toLocaleString()} ج.م
+                {formatCurrency(reconcileResult.actual_cash, currencyCode)}
               </span>
             </div>
 
             <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 shadow-2xs">
-              <span className="text-xs text-slate-500 font-bold block mb-1.5">الرصيد الدفتري المتوقع (Expected)</span>
+              <span className="text-xs text-slate-500 font-bold block mb-1.5">الرصيد الدفتري المتوقع</span>
               <span className="text-2xl font-black text-slate-900 font-mono">
-                {Number(reconcileResult.expected_cash).toLocaleString()} ج.م
+                {formatCurrency(reconcileResult.expected_cash, currencyCode)}
               </span>
             </div>
 
@@ -360,7 +360,7 @@ export default function ShiftClosingPage() {
             }`}>
               <span className="text-xs font-bold block mb-1.5">الفارق المالي (عجز / زيادة)</span>
               <span className="text-2xl font-black font-mono">
-                {reconcileResult.variance > 0 ? `+${reconcileResult.variance}` : reconcileResult.variance} ج.م
+                {reconcileResult.variance > 0 ? `+${formatCurrency(reconcileResult.variance, currencyCode)}` : formatCurrency(reconcileResult.variance, currencyCode)}
               </span>
             </div>
           </div>
@@ -380,7 +380,7 @@ export default function ShiftClosingPage() {
                   </div>
                   <div>
                     <h2 className="font-black text-sm text-slate-900">
-                      مصفوفة عدّ النقدية الفعلية بالدرج (Blind Cash Counting)
+                      مصفوفة عدّ النقدية الفعلية بالدرج (العد الأعمى)
                     </h2>
                     <p className="text-[11px] text-slate-500">
                       الرصيد الدفتري محجوب بالكامل لمنع التلاعب. أدخل عدد الأوراق النقدية لكل فئة بداخل الدرج.
@@ -392,7 +392,7 @@ export default function ShiftClosingPage() {
                   type="button"
                   onClick={() => {
                     setDenominations({
-                      "200": 0, "100": 0, "50": 0, "20": 0,
+                      "500": 0, "200": 0, "100": 0, "50": 0, "20": 0,
                       "10": 0, "5": 0, "1": 0, "0.50": 0,
                     });
                   }}
@@ -417,7 +417,7 @@ export default function ShiftClosingPage() {
                           {denom.label}
                         </span>
                         <span className="text-[10px] font-mono font-bold text-slate-400">
-                          {denom.val} ج.م
+                          {denom.val} {symbol}
                         </span>
                       </div>
 
@@ -439,7 +439,7 @@ export default function ShiftClosingPage() {
                       {/* Subtotal Calculation */}
                       <div className="pt-1 border-t border-slate-200/60">
                         <span className="text-[11px] text-[#0A3A2C] font-mono font-black block">
-                          = {subtotal.toLocaleString()} ج.م
+                          = {formatCurrency(subtotal, currencyCode)}
                         </span>
                       </div>
                     </div>
@@ -455,10 +455,10 @@ export default function ShiftClosingPage() {
                   </div>
                   <div>
                     <span className="text-xs text-slate-300 font-bold block">
-                      إجمالي النقدية الفعلية المعدودة (Total Actual Cash):
+                      إجمالي النقدية الفعلية المعدودة:
                     </span>
                     <span className="text-2xl sm:text-3xl font-black text-[#22C55E] font-mono">
-                      {totalActualCash.toLocaleString()} <span className="text-sm font-bold text-slate-300">جنيه مصري</span>
+                      {formatArNumber(totalActualCash, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-sm font-bold text-slate-300">{symbol}</span>
                     </span>
                   </div>
                 </div>
@@ -554,11 +554,11 @@ export default function ShiftClosingPage() {
                     min="0"
                     value={retainedFloat}
                     onChange={(e) => setRetainedFloat(e.target.value)}
-                    placeholder="200.00"
+                    placeholder="0.00"
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs focus:outline-none focus:border-primary focus:bg-white shadow-2xs"
                   />
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-mono">
-                    ج.م
+                    {symbol}
                   </span>
                 </div>
                 <span className="text-[10px] text-slate-400 leading-tight block">

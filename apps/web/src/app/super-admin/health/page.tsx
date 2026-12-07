@@ -27,6 +27,7 @@ import {
 } from "@/lib/super-admin-api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { formatArDate } from "@/lib/store-currency";
 
 function formatRamUsage(health: SystemHealthResponse | null): string {
   if (!health) return "—";
@@ -65,11 +66,7 @@ function formatLastBackup(
   if (!health?.last_backup) {
     return "لا توجد نسخ";
   }
-  try {
-    return new Date(health.last_backup).toLocaleString("ar-EG");
-  } catch {
-    return health.last_backup;
-  }
+  return formatArDate(health.last_backup, true);
 }
 
 export default function HealthPage() {

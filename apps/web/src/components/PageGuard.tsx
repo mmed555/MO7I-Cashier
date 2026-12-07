@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Wrench, Ban, Clock, AlertTriangle, Home, RefreshCw } from "lucide-react";
 import Link from "next/link";
+import { authFetch } from "@/lib/api";
 
 export interface PageStatus {
   is_active: boolean;
@@ -211,12 +212,12 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
 
     // Fetch both page status manifest and current tenant active features
     Promise.allSettled([
-      fetch(`/api/system-pages/manifest?page_key=${encodeURIComponent(pageKey)}`, {
+      authFetch(`/api/system-pages/manifest?page_key=${encodeURIComponent(pageKey)}`, {
         signal: controller.signal,
       }).then(async (res) => {
         if (!res.ok) {
           // Fallback to list query
-          const fallback = await fetch(`/api/system-pages?page_key=${encodeURIComponent(pageKey)}`, {
+          const fallback = await authFetch(`/api/system-pages?page_key=${encodeURIComponent(pageKey)}`, {
             signal: controller.signal,
           });
           if (!fallback.ok) throw new Error("Page not found");
@@ -224,7 +225,7 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
         }
         return res.json();
       }),
-      fetch(`/api/auth/me`, { signal: controller.signal }).then((res) => (res.ok ? res.json() : null)),
+      authFetch(`/api/auth/me`, { signal: controller.signal }).then((res) => (res.ok ? res.json() : null)),
     ])
       .then(([pageResult, meResult]) => {
         let foundPage: PageStatus | null = null;

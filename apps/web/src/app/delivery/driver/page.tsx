@@ -20,9 +20,11 @@ import {
   Bike,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import { DeliveryOrder, DeliveryAgent } from "@mo7i/shared-types";
 
 export default function DriverMobileCourierPage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
   const [agents, setAgents] = useState<DeliveryAgent[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string>("");
   const [currentAgent, setCurrentAgent] = useState<DeliveryAgent | null>(null);
@@ -151,7 +153,7 @@ export default function DriverMobileCourierPage() {
 
       setFeedbackToast(
         modalActionType === "deliver"
-          ? `تم تأكيد التسليم بنجاح وإضافة ${codAmountToConfirm} ج.م إلى عهدتك!`
+          ? `تم تأكيد التسليم بنجاح وإضافة ${codAmountToConfirm} ${currencySymbol} إلى عهدتك!`
           : "تم تسجيل تعذر التسليم وإشعار لوحة التوجيه"
       );
       setConfirmModalOrder(null);
@@ -179,7 +181,7 @@ export default function DriverMobileCourierPage() {
             </div>
             <div>
               <h1 className="text-sm font-black text-white">كابتن التوصيل الميداني</h1>
-              <p className="text-[10px] text-slate-400">منظومة موحي كاشير اللوجستية</p>
+              <p className="text-[10px] text-slate-400">منظومة التوصيل الميداني</p>
             </div>
           </div>
 
@@ -213,7 +215,7 @@ export default function DriverMobileCourierPage() {
             <div className="text-left shrink-0">
               <span className="text-[10px] text-slate-400 block mb-1">نقدية بعهدتك (COD):</span>
               <span className="text-xs font-black text-rose-400 bg-rose-950/60 border border-rose-800/60 px-2 py-1 rounded-lg inline-block">
-                {Number(currentAgent.current_cash_balance).toLocaleString()} ج.م
+                {Number(currentAgent.current_cash_balance).toLocaleString()} {currencySymbol}
               </span>
             </div>
           )}
@@ -295,7 +297,7 @@ export default function DriverMobileCourierPage() {
           displayedOrders.map((ord) => {
             const mapsUrl = ord.latitude && ord.longitude
               ? `https://www.google.com/maps/dir/?api=1&destination=${ord.latitude},${ord.longitude}`
-              : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(ord.customer_address || "Cairo")}`;
+              : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ord.customer_address || "")}`;
 
             return (
               <div
@@ -393,9 +395,9 @@ export default function DriverMobileCourierPage() {
                   <span className="text-xs font-bold text-slate-300">المبلغ المطلوب تحصيله (COD):</span>
                   <div className="text-left">
                     <span className="text-lg font-black text-[#22C55E]">
-                      {Number(ord.total_to_collect).toLocaleString()} <span className="text-xs font-bold">ج.م</span>
+                      {Number(ord.total_to_collect).toLocaleString()} <span className="text-xs font-bold">{currencySymbol}</span>
                     </span>
-                    <span className="text-[10px] text-slate-400 block">شامل التوصيل ({ord.delivery_fee} ج.م)</span>
+                    <span className="text-[10px] text-slate-400 block">شامل التوصيل ({ord.delivery_fee} {currencySymbol})</span>
                   </div>
                 </div>
 
@@ -419,7 +421,7 @@ export default function DriverMobileCourierPage() {
                       className="w-full py-3.5 bg-gradient-to-r from-[#0F4C3A] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white rounded-xl text-sm font-black shadow-lg shadow-[#0F4C3A]/30 flex items-center justify-center gap-2 active:scale-98 transition-all"
                     >
                       <CheckCircle2 className="size-5" />
-                      <span>تأكيد التسليم وتحصيل {Number(ord.total_to_collect).toLocaleString()} ج.م</span>
+                      <span>تأكيد التسليم وتحصيل {Number(ord.total_to_collect).toLocaleString()} {currencySymbol}</span>
                     </button>
 
                     <button
@@ -436,7 +438,7 @@ export default function DriverMobileCourierPage() {
                 {ord.status === "delivered" && (
                   <div className="text-[11px] text-[#22C55E] font-bold bg-[#052E1C]/40 p-2.5 rounded-xl border border-[#052E1C]/60 flex items-center justify-between">
                     <span>تم التحصيل بنجاح</span>
-                    <span>المبلغ: {Number(ord.cod_collected).toLocaleString()} ج.م</span>
+                    <span>المبلغ: {Number(ord.cod_collected).toLocaleString()} {currencySymbol}</span>
                   </div>
                 )}
               </div>
@@ -459,7 +461,7 @@ export default function DriverMobileCourierPage() {
             <div className="text-left font-bold">
               <span className="text-[10px] text-slate-400 block">إجمالي العهدة النقدية لتوريدها:</span>
               <span className="text-sm font-black text-[#22C55E]">
-                {Number(currentAgent.current_cash_balance).toLocaleString()} ج.م
+                {Number(currentAgent.current_cash_balance).toLocaleString()} {currencySymbol}
               </span>
             </div>
           </div>
@@ -494,12 +496,12 @@ export default function DriverMobileCourierPage() {
                 <>
                   <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-1">
                     <div className="text-slate-400">العميل: <span className="text-white font-bold">{confirmModalOrder.customer_name}</span></div>
-                    <div className="text-slate-400">المبلغ المقيد: <span className="text-[#22C55E] font-black">{Number(confirmModalOrder.total_to_collect).toLocaleString()} ج.م</span></div>
+                    <div className="text-slate-400">المبلغ المقيد: <span className="text-[#22C55E] font-black">{Number(confirmModalOrder.total_to_collect).toLocaleString()} {currencySymbol}</span></div>
                   </div>
 
                   <div>
                     <label className="block text-slate-300 font-bold mb-1">
-                      المبلغ النقدي المحصل فعلياً (ج.م) *
+                      المبلغ النقدي المحصل فعلياً ({currencySymbol}) *
                     </label>
                     <input
                       type="number"

@@ -90,6 +90,75 @@ function readCachedVatMode(): VatMode {
   }
 }
 
+export function getStoredCurrencyCode(): string {
+  return readCachedCurrency();
+}
+
+export function getStoredCurrencySymbol(): string {
+  return currencySymbol(readCachedCurrency());
+}
+
+export function formatCurrency(amount: number | string | null | undefined, code?: string | null): string {
+  const numeric = Number(amount ?? 0);
+  const safe = Number.isFinite(numeric) ? (Object.is(numeric, -0) || Math.abs(numeric) < 0.005 ? 0 : numeric) : 0;
+  const symbol = currencySymbol(code ?? readCachedCurrency());
+  return `${safe.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${symbol}`;
+}
+
+export function formatArNumber(value: number | string | null | undefined, options?: Intl.NumberFormatOptions): string {
+  const numeric = Number(value ?? 0);
+  const safe = Number.isFinite(numeric) ? numeric : 0;
+  return safe.toLocaleString("en-US", options);
+}
+
+export function formatArDate(input?: string | Date | null, withTime = false): string {
+  if (!input) return "—";
+  const date = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(date.getTime())) return String(input);
+  const formatted = new Intl.DateTimeFormat("en-GB", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    ...(withTime ? { hour: "2-digit", minute: "2-digit", hour12: false } : {}),
+  }).format(date);
+  return formatted.replace(/[\u200e\u200f]/g, "");
+}
+
+export interface CurrencyDenomination {
+  label: string;
+  val: string;
+  color: string;
+}
+
+export function getCurrencyDenominations(code?: string | null): CurrencyDenomination[] {
+  const upper = (code || readCachedCurrency() || "SAR").toUpperCase();
+  if (upper === "EGP") {
+    return [
+      { label: "200 جنيه", val: "200", color: "from-[#166534]/10 to-[#22C55E]/10 border-[#BBF7D0]" },
+      { label: "100 جنيه", val: "100", color: "from-blue-500/10 to-[#22C55E]/10 border-blue-200" },
+      { label: "50 جنيه", val: "50", color: "from-purple-500/10 to-indigo-500/10 border-purple-200" },
+      { label: "20 جنيه", val: "20", color: "from-amber-500/10 to-orange-500/10 border-amber-200" },
+      { label: "10 جنيه", val: "10", color: "from-rose-500/10 to-pink-500/10 border-rose-200" },
+      { label: "5 جنيه", val: "5", color: "from-slate-500/10 to-gray-500/10 border-slate-200" },
+      { label: "1 جنيه", val: "1", color: "from-[#166534]/10 to-green-500/10 border-[#BBF7D0]" },
+      { label: "0.50 قرش", val: "0.50", color: "from-[#22C55E]/10 to-[#22C55E]/10 border-[#BBF7D0]" },
+    ];
+  }
+  const unitName = upper === "AED" ? "درهم" : upper === "KWD" ? "دينار" : upper === "USD" ? "دولار" : "ريال";
+  const subUnit = upper === "USD" ? "سنت" : upper === "AED" ? "فلس" : "هللة";
+  return [
+    { label: `500 ${unitName}`, val: "500", color: "from-emerald-500/10 to-green-500/10 border-emerald-200" },
+    { label: `200 ${unitName}`, val: "200", color: "from-[#166534]/10 to-[#22C55E]/10 border-[#BBF7D0]" },
+    { label: `100 ${unitName}`, val: "100", color: "from-blue-500/10 to-[#22C55E]/10 border-blue-200" },
+    { label: `50 ${unitName}`, val: "50", color: "from-purple-500/10 to-indigo-500/10 border-purple-200" },
+    { label: `20 ${unitName}`, val: "20", color: "from-amber-500/10 to-orange-500/10 border-amber-200" },
+    { label: `10 ${unitName}`, val: "10", color: "from-rose-500/10 to-pink-500/10 border-rose-200" },
+    { label: `5 ${unitName}`, val: "5", color: "from-slate-500/10 to-gray-500/10 border-slate-200" },
+    { label: `1 ${unitName}`, val: "1", color: "from-[#166534]/10 to-green-500/10 border-[#BBF7D0]" },
+    { label: `0.50 ${subUnit}`, val: "0.50", color: "from-[#22C55E]/10 to-[#22C55E]/10 border-[#BBF7D0]" },
+  ];
+}
+
 export function cacheStoreCurrency(code: string): void {
   if (typeof window === "undefined") return;
   localStorage.setItem(STORAGE_KEY, code.toUpperCase());

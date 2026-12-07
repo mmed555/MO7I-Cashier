@@ -29,6 +29,7 @@ import {
   Zap,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -44,6 +45,7 @@ export default function WhatsAppHubPage({
 }: {
   initialTab?: "settings" | "campaigns" | "templates" | "logs";
 }) {
+  const { symbol } = useStoreCurrency();
   const [activeTab, setActiveTab] = useState<"settings" | "campaigns" | "templates" | "logs">(initialTab);
   const [stats, setStats] = useState<WhatsAppStats | null>(null);
   const [sessions, setSessions] = useState<WhatsAppSession[]>([]);
@@ -67,7 +69,7 @@ export default function WhatsAppHubPage({
     name: "",
     code: "",
     category: "transactional",
-    message_body: "مرحباً {client_name}، شكراً لتعاملك مع موحي كاشير. فاتورتك برقم #{invoice_no} بمبلغ {amount} ج.م جاهزة.",
+    message_body: "مرحباً {client_name}، شكراً لتعاملك معنا. فاتورتك برقم #{invoice_no} بمبلغ {amount} جاهزة.",
     media_type: "pdf" as "none" | "pdf" | "image" | "document",
   });
 
@@ -690,7 +692,7 @@ export default function WhatsAppHubPage({
                       </span>
                     </td>
                     <td className="py-3 px-4 text-slate-400 font-mono text-[11px]">
-                      {log.created_at ? new Date(log.created_at).toLocaleString("ar-EG") : "-"}
+                      {log.created_at ? formatArDate(log.created_at, true) : "-"}
                     </td>
                   </tr>
                 ))}
@@ -754,7 +756,7 @@ export default function WhatsAppHubPage({
                 <input
                   type="text"
                   required
-                  placeholder="مثال: +201012345678"
+                  placeholder="مثال: +966500000000"
                   value={quickSendForm.phone}
                   onChange={(e) => setQuickSendForm({ ...quickSendForm, phone: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"

@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { Coupon, CouponDiscountType } from "@mo7i/shared-types";
 import { useStoreCurrency } from "@/lib/store-currency";
+import { authFetch } from "@/lib/api";
 
 export default function CouponsPage() {
   const { currencyCode, symbol } = useStoreCurrency();
@@ -52,12 +53,12 @@ export default function CouponsPage() {
   const fetchCoupons = async () => {
     setIsLoading(true);
     try {
-      let url = `http://127.0.0.1:8001/api/coupons?per_page=100`;
+      let url = `/api/coupons?per_page=100`;
       if (searchQuery) url += `&search=${encodeURIComponent(searchQuery)}`;
       if (typeFilter !== "all") url += `&discount_type=${typeFilter}`;
       if (statusFilter !== "all") url += `&is_active=${statusFilter === "active" ? 1 : 0}`;
 
-      const res = await fetch(url);
+      const res = await authFetch(url);
       const data = await res.json();
       if (data.success && data.data) {
         setCoupons(data.data.data || []);
@@ -137,14 +138,13 @@ export default function CouponsPage() {
       };
 
       const url = editingCoupon
-        ? `http://127.0.0.1:8001/api/coupons/${editingCoupon.id}`
-        : "http://127.0.0.1:8001/api/coupons";
+        ? `/api/coupons/${editingCoupon.id}`
+        : "/api/coupons";
 
       const method = editingCoupon ? "PUT" : "POST";
 
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
@@ -165,7 +165,7 @@ export default function CouponsPage() {
   const handleDelete = async (id: number) => {
     if (!confirm("هل أنت متأكد من حذف هذا الكوبون؟")) return;
     try {
-      await fetch(`http://127.0.0.1:8001/api/coupons/${id}`, { method: "DELETE" });
+      await authFetch(`/api/coupons/${id}`, { method: "DELETE" });
       fetchCoupons();
     } catch (err) {
       console.error(err);
@@ -537,9 +537,11 @@ export default function CouponsPage() {
                   <label className="block font-bold text-slate-700 mb-1">تاريخ الانتهاء</label>
                   <input
                     type="date"
+                    dir="ltr"
+                    lang="en"
                     value={formExpiresAt}
                     onChange={(e) => setFormExpiresAt(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-left font-mono"
                   />
                 </div>
               </div>

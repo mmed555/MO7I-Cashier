@@ -32,6 +32,8 @@ import {
   Building2,
   Search,
 } from "lucide-react";
+import { authFetch } from "@/lib/api";
+import { useStoreCurrency, formatCurrency, formatArDate } from "@/lib/store-currency";
 import type {
   NovaChatMessage,
   NovaReplenishmentItem,
@@ -41,6 +43,7 @@ import type {
 } from "@mo7i/shared-types";
 
 export default function NovaAiPage() {
+  const { currencyCode, vatRate } = useStoreCurrency();
   const router = useRouter();
   const searchParams = useSearchParams();
   const activeTabParam = searchParams.get("tab") || "chat";
@@ -66,7 +69,7 @@ export default function NovaAiPage() {
         { label: "💰 أرصدة الخزائن الحالية", prompt: "كم إجمالي رصيد الخزينة والنقدية الحالية؟" },
         { label: "📦 البضائع الراكدة", prompt: "ما هي البضائع الراكدة التي لم تباع منذ 30 يوماً؟" },
       ],
-      timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+      timestamp: formatArDate(new Date(), true),
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -121,7 +124,7 @@ export default function NovaAiPage() {
         (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (SpeechRecognition) {
         const recognition = new SpeechRecognition();
-        recognition.lang = "ar-EG";
+        recognition.lang = "ar-SA";
         recognition.continuous = false;
         recognition.interimResults = false;
 
@@ -153,7 +156,7 @@ export default function NovaAiPage() {
           setTimeout(() => recognitionRef.current?.start(), 150);
         }
       } else {
-        const demo = prompt("محاكي الصوت: اكتب الأمر الذي تريد قوله للكاشير:", "أضف 3 كرتونة لبن جهينة كامل الدسم");
+        const demo = prompt("محاكي الصوت: اكتب الأمر الذي تريد قوله للكاشير:", "أضف 3 حليب طازج كامل الدسم");
         if (demo) {
           setVoiceCommandText(demo);
           executeVoiceCommand(demo);
@@ -168,9 +171,8 @@ export default function NovaAiPage() {
     setVoiceExecutionResult(null);
 
     try {
-      const res = await fetch("/api/nova/voice-command", {
+      const res = await authFetch("/api/nova/voice-command", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command: cmd, session_id: sessionId }),
       });
       const data = await res.json();
@@ -197,16 +199,15 @@ export default function NovaAiPage() {
       {
         sender: "user",
         text: p,
-        timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+        timestamp: formatArDate(new Date(), true),
       },
     ]);
 
     setChatLoading(true);
 
     try {
-      const res = await fetch("/api/nova/chat", {
+      const res = await authFetch("/api/nova/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: p, session_id: sessionId }),
       });
       const data = await res.json();
@@ -220,7 +221,7 @@ export default function NovaAiPage() {
             queryType: data.data.query_type,
             actions: data.data.suggested_actions,
             widgetData: data.data.widget_data,
-            timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+            timestamp: formatArDate(new Date(), true),
           },
         ]);
       }
@@ -230,7 +231,7 @@ export default function NovaAiPage() {
         {
           sender: "nova",
           text: "تعذر الاتصال بخادم نوفا الذكي. يرجى التحقق من الشبكة.",
-          timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+          timestamp: formatArDate(new Date(), true),
         },
       ]);
     } finally {
@@ -243,7 +244,7 @@ export default function NovaAiPage() {
   const fetchReplenishment = async () => {
     setReplenishLoading(true);
     try {
-      const res = await fetch("/api/nova/replenishment-suggestions");
+      const res = await authFetch("/api/nova/replenishment-suggestions");
       const data = await res.json();
       if (data.success) {
         setReplenishmentItems(data.data.suggestions || []);
@@ -266,9 +267,8 @@ export default function NovaAiPage() {
     setPoCreatedResult(null);
 
     try {
-      const res = await fetch("/api/nova/generate-po", {
+      const res = await authFetch("/api/nova/generate-po", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ suggestion_ids: selectedReplenishIds }),
       });
       const data = await res.json();
@@ -287,7 +287,7 @@ export default function NovaAiPage() {
   const fetchAnomalies = async () => {
     setAnomaliesLoading(true);
     try {
-      const res = await fetch("/api/nova/anomalies");
+      const res = await authFetch("/api/nova/anomalies");
       const data = await res.json();
       if (data.success) {
         setAnomalies(data.data.anomalies || []);
@@ -306,12 +306,11 @@ export default function NovaAiPage() {
     setOcrPoResult(null);
 
     try {
-      const res = await fetch("/api/nova/ocr-document", {
+      const res = await authFetch("/api/nova/ocr-document", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           document_type: "supplier_invoice",
-          raw_text_override: demoText || "شركة الأهرام للتجارة والتوزيع - فاتورة ضريبية أرز وبقوليات",
+          raw_text_override: demoText || "مؤسسة الأغذية الحديثة للتجارة والتوزيع - فاتورة ضريبية أرز وبقوليات",
         }),
       });
       const data = await res.json();
@@ -330,7 +329,7 @@ export default function NovaAiPage() {
     setConvertingOcr(true);
 
     try {
-      const res = await fetch(`/api/nova/ocr-document/${ocrScanResult.scan_id}/convert`, {
+      const res = await authFetch(`/api/nova/ocr-document/${ocrScanResult.scan_id}/convert`, {
         method: "POST",
       });
       const data = await res.json();
@@ -348,7 +347,7 @@ export default function NovaAiPage() {
   const fetchLogs = async () => {
     setLogsLoading(true);
     try {
-      const res = await fetch("/api/nova/logs");
+      const res = await authFetch("/api/nova/logs");
       const data = await res.json();
       if (data.success) {
         setLogs(data.data.data || []);
@@ -625,7 +624,7 @@ export default function NovaAiPage() {
             <p className="mt-4 text-xs font-bold text-slate-700">
               {isListening ? "🎤 جارٍ الاستماع... تحدث الآن" : "اضغط على الميكروفون للتحدث بأمر صوتي"}
             </p>
-            <p className="text-[11px] text-slate-400 mt-1">يدعم اللهجة المصرية والفصحى ومصطلحات البيع</p>
+            <p className="text-[11px] text-slate-400 mt-1">يدعم اللغة العربية ومصطلحات البيع والمخزون</p>
           </div>
 
           {/* Manual / Voice Input Form */}
@@ -638,7 +637,7 @@ export default function NovaAiPage() {
                 type="text"
                 value={voiceCommandText}
                 onChange={(e) => setVoiceCommandText(e.target.value)}
-                placeholder="مثال: أضف 2 كرتونة لبن جهينة أو افتح المخازن..."
+                placeholder="مثال: أضف 2 حليب طازج أو افتح المخازن..."
                 className="flex-1 bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs outline-none focus:ring-2 focus:ring-purple-600 font-medium"
               />
               <button
@@ -678,7 +677,7 @@ export default function NovaAiPage() {
             <h4 className="text-xs font-bold text-slate-800 mb-3 text-center">أمثلة لأوامر صوتية يمكنك تجربتها فوراً:</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               {[
-                { title: "إضافة صنف للكاشير", cmd: "أضف 3 كرتونة لبن جهينة", desc: "يبحث عن المنتج ويضيفه فوراً للفاتورة" },
+                { title: "إضافة صنف للكاشير", cmd: "أضف 3 حليب طازج", desc: "يبحث عن المنتج ويضيفه فوراً للفاتورة" },
                 { title: "فتح شاشة المخازن", cmd: "افتح شاشة المخازن والمستودعات", desc: "ينتقل إلى إدارة المخازن فوراً" },
                 { title: "فتح شاشة الكاشير", cmd: "اذهب إلى شاشة الكاشير السريع", desc: "ينتقل إلى شاشة الـ POS" },
                 { title: "شاشة طلبات المطبخ", cmd: "افتح شاشة المطبخ KDS", desc: "ينتقل لشاشة شيفات المطبخ" },
@@ -743,7 +742,7 @@ export default function NovaAiPage() {
                     تم إنشاء أمر الشراء بنجاح برقم: <span className="font-mono text-[#0A3A2C]">{poCreatedResult.invoice_number}</span>
                   </div>
                   <div className="text-[11px] text-[#0F4C3A]">
-                    المورد: {poCreatedResult.supplier_name} • عدد الأصناف: {poCreatedResult.items_count} • الإجمالي: {poCreatedResult.total_amount} ج.م
+                    المورد: {poCreatedResult.supplier_name} • عدد الأصناف: {poCreatedResult.items_count} • الإجمالي: {formatCurrency(poCreatedResult.total_amount, currencyCode)}
                   </div>
                 </div>
               </div>
@@ -837,7 +836,7 @@ export default function NovaAiPage() {
                             </span>
                           </td>
                           <td className="p-3.5 font-black text-purple-900">{item.suggested_reorder_qty}</td>
-                          <td className="p-3.5 font-bold text-slate-800">{Number(item.estimated_cost).toFixed(2)} ج.م</td>
+                          <td className="p-3.5 font-bold text-slate-800">{formatCurrency(item.estimated_cost, currencyCode)}</td>
                           <td className="p-3.5">
                             <span
                               className={`px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -1047,23 +1046,23 @@ export default function NovaAiPage() {
                           {it.matched_product_name || "صنف جديد (سيتم إنشاؤه)"}
                         </td>
                         <td className="p-3 font-bold">{it.quantity}</td>
-                        <td className="p-3">{it.unit_price} ج.م</td>
-                        <td className="p-3 font-black text-slate-900">{it.total_price} ج.م</td>
+                        <td className="p-3">{formatCurrency(it.unit_price, currencyCode)}</td>
+                        <td className="p-3 font-black text-slate-900">{formatCurrency(it.total_price, currencyCode)}</td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot className="bg-slate-50 border-t border-slate-200 font-bold text-slate-900">
                     <tr>
                       <td colSpan={5} className="p-3 text-left">المجموع الفرعي:</td>
-                      <td className="p-3 font-mono">{ocrScanResult.extracted_data.subtotal} ج.م</td>
+                      <td className="p-3 font-mono">{formatCurrency(ocrScanResult.extracted_data.subtotal, currencyCode)}</td>
                     </tr>
                     <tr>
-                      <td colSpan={5} className="p-3 text-left">ضريبة القيمة المضافة (14%):</td>
-                      <td className="p-3 font-mono">{ocrScanResult.extracted_data.tax_amount} ج.م</td>
+                      <td colSpan={5} className="p-3 text-left">ضريبة القيمة المضافة ({vatRate}%):</td>
+                      <td className="p-3 font-mono">{formatCurrency(ocrScanResult.extracted_data.tax_amount, currencyCode)}</td>
                     </tr>
                     <tr className="text-purple-900 text-sm">
                       <td colSpan={5} className="p-3 text-left">الإجمالي النهائي للفاتورة:</td>
-                      <td className="p-3 font-black">{ocrScanResult.extracted_data.total_amount} ج.م</td>
+                      <td className="p-3 font-black">{formatCurrency(ocrScanResult.extracted_data.total_amount, currencyCode)}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -1117,7 +1116,7 @@ export default function NovaAiPage() {
                   logs.map((log) => (
                     <tr key={log.id} className="hover:bg-slate-50">
                       <td className="p-3.5 text-slate-400 font-mono text-[11px]">
-                        {new Date(log.created_at).toLocaleString("ar-EG")}
+                        {formatArDate(log.created_at, true)}
                       </td>
                       <td className="p-3.5">
                         <span className="bg-purple-100 text-purple-800 text-[10px] font-bold px-2 py-0.5 rounded-full font-mono">

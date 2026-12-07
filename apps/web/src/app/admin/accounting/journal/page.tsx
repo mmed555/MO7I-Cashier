@@ -21,8 +21,13 @@ import {
   Check,
   Building2
 } from "lucide-react";
+import { authFetch, getStoredUser } from "@/lib/api";
+import { formatCurrency, formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 
 export default function JournalEntriesPage() {
+  const { currencyCode } = useStoreCurrency();
+  const storedUser = getStoredUser() as { tenant?: { name?: string } } | null;
+  const storeName = storedUser?.tenant?.name || "المنشأة التجارية";
   const [entries, setEntries] = useState<any[]>([]);
   const [leafAccounts, setLeafAccounts] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -59,7 +64,7 @@ export default function JournalEntriesPage() {
   const fetchEntries = async () => {
     setIsLoading(true);
     try {
-      let url = "http://127.0.0.1:8001/api/accounting/journal-entries";
+      let url = "/api/accounting/journal-entries";
       const params = new URLSearchParams();
       if (typeFilter !== "all") params.append("type", typeFilter);
       if (searchQuery) params.append("search", searchQuery);
@@ -67,7 +72,7 @@ export default function JournalEntriesPage() {
       if (toDate) params.append("to_date", toDate);
       if (params.toString()) url += `?${params.toString()}`;
 
-      const res = await fetch(url).then((r) => r.json());
+      const res = await authFetch(url).then((r) => r.json());
       if (res.success) {
         setEntries(res.data.data || res.data || []);
       }
@@ -80,7 +85,7 @@ export default function JournalEntriesPage() {
 
   const fetchLeafAccounts = async () => {
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/accounting/chart-of-accounts?is_leaf=true").then((r) => r.json());
+      const res = await authFetch("/api/accounting/chart-of-accounts?is_leaf=true").then((r) => r.json());
       if (res.success) {
         setLeafAccounts(res.data.accounts || []);
       }
@@ -149,9 +154,8 @@ export default function JournalEntriesPage() {
         })),
       };
 
-      const res = await fetch("http://127.0.0.1:8001/api/accounting/journal-entries", {
+      const res = await authFetch("/api/accounting/journal-entries", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
@@ -257,6 +261,8 @@ export default function JournalEntriesPage() {
             <span className="text-[11px] text-text-muted">من:</span>
             <input
               type="date"
+              dir="ltr"
+              lang="en"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
               className="bg-gray-50 border border-border text-foreground rounded-xl text-xs px-2.5 py-1.5 font-mono cursor-pointer focus:outline-none focus:border-indigo-600"
@@ -267,6 +273,8 @@ export default function JournalEntriesPage() {
             <span className="text-[11px] text-text-muted">إلى:</span>
             <input
               type="date"
+              dir="ltr"
+              lang="en"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
               className="bg-gray-50 border border-border text-foreground rounded-xl text-xs px-2.5 py-1.5 font-mono cursor-pointer focus:outline-none focus:border-indigo-600"
@@ -327,7 +335,7 @@ export default function JournalEntriesPage() {
                   <tr key={entry.id} className="hover:bg-indigo-50/20 transition-colors">
                     <td className="p-3.5 font-mono font-bold text-indigo-700">{entry.entry_number}</td>
                     <td className="p-3.5 font-mono text-text-muted">
-                      {new Date(entry.entry_date).toLocaleDateString("ar-EG")}
+                      {formatArDate(entry.entry_date)}
                     </td>
                     <td className="p-3.5">
                       <span
@@ -355,7 +363,7 @@ export default function JournalEntriesPage() {
                       )}
                     </td>
                     <td className="p-3.5 text-left font-mono font-black text-sm text-slate-900">
-                      {Number(entry.total_debit).toLocaleString()} ج.م
+                      {formatCurrency(entry.total_debit, currencyCode)}
                     </td>
                     <td className="p-3.5 text-text-muted max-w-xs truncate" title={entry.notes}>
                       {entry.notes || "قيد محاسبي"}
@@ -410,6 +418,8 @@ export default function JournalEntriesPage() {
                   <label className="block text-xs font-bold text-foreground mb-1">تاريخ استحقاق القيد</label>
                   <input
                     type="date"
+                    dir="ltr"
+                    lang="en"
                     required
                     value={entryForm.entry_date}
                     onChange={(e) => setEntryForm({ ...entryForm, entry_date: e.target.value })}
@@ -520,16 +530,16 @@ export default function JournalEntriesPage() {
                 <div className="flex items-center gap-4 text-xs font-bold font-mono">
                   <div>
                     <span className="text-text-muted">إجمالي المدين: </span>
-                    <span className="text-blue-700 font-black">{totalDebit.toFixed(2)} ج.م</span>
+                    <span className="text-blue-700 font-black">{formatCurrency(totalDebit, currencyCode)}</span>
                   </div>
                   <div>
                     <span className="text-text-muted">إجمالي الدائن: </span>
-                    <span className="text-rose-700 font-black">{totalCredit.toFixed(2)} ج.م</span>
+                    <span className="text-rose-700 font-black">{formatCurrency(totalCredit, currencyCode)}</span>
                   </div>
                   <div>
                     <span className="text-text-muted">الفارق: </span>
                     <span className={diff > 0.001 ? "text-red-600 font-black" : "text-[#0A3A2C] font-black"}>
-                      {diff.toFixed(2)} ج.م
+                      {formatCurrency(diff, currencyCode)}
                     </span>
                   </div>
                 </div>
@@ -545,7 +555,7 @@ export default function JournalEntriesPage() {
                 <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs font-bold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
                   <span>
-                    🚫 القيد غير متزن! الفارق بين المدين والدائن ({diff.toFixed(2)} ج.م). لن يتم تفعيل زر الحفظ حتى يتساوى الطرفان.
+                    🚫 القيد غير متزن! الفارق بين المدين والدائن ({formatCurrency(diff, currencyCode)}). لن يتم تفعيل زر الحفظ حتى يتساوى الطرفان.
                   </span>
                 </div>
               )}
@@ -599,13 +609,13 @@ export default function JournalEntriesPage() {
             <div className="p-6 space-y-4 text-right font-sans">
               <div className="border-b-2 border-slate-900 pb-3 flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-black text-slate-900">سوبر ماركت الهدى</h2>
+                  <h2 className="text-base font-black text-slate-900">{storeName}</h2>
                   <p className="text-[11px] text-slate-500 font-bold">الإدارة المالية - دفتر اليومية العامة</p>
                 </div>
                 <div className="text-left font-mono">
                   <div className="text-xs font-black text-slate-900">{selectedEntry.entry_number}</div>
                   <div className="text-[10px] text-slate-500">
-                    {new Date(selectedEntry.entry_date).toLocaleDateString("ar-EG")}
+                    {formatArDate(selectedEntry.entry_date)}
                   </div>
                 </div>
               </div>
@@ -618,7 +628,7 @@ export default function JournalEntriesPage() {
                 <div className="text-left font-mono">
                   <span className="text-slate-500 block text-[10px]">إجمالي القيد:</span>
                   <span className="font-black text-slate-900 text-sm">
-                    {Number(selectedEntry.total_debit).toLocaleString()} ج.م
+                    {formatCurrency(selectedEntry.total_debit, currencyCode)}
                   </span>
                 </div>
               </div>
@@ -642,10 +652,10 @@ export default function JournalEntriesPage() {
                         <td className="p-2.5 font-bold text-slate-900">{line.account?.name_ar}</td>
                         <td className="p-2.5 text-slate-600">{line.description}</td>
                         <td className="p-2.5 text-left font-mono font-bold text-blue-800">
-                          {Number(line.debit) > 0 ? Number(line.debit).toLocaleString() : "-"}
+                          {Number(line.debit) > 0 ? formatArNumber(line.debit) : "-"}
                         </td>
                         <td className="p-2.5 text-left font-mono font-bold text-rose-800">
-                          {Number(line.credit) > 0 ? Number(line.credit).toLocaleString() : "-"}
+                          {Number(line.credit) > 0 ? formatArNumber(line.credit) : "-"}
                         </td>
                       </tr>
                     ))}
@@ -656,10 +666,10 @@ export default function JournalEntriesPage() {
                         الإجمالي المتزن:
                       </td>
                       <td className="p-2.5 text-left text-blue-800">
-                        {Number(selectedEntry.total_debit).toLocaleString()} ج.م
+                        {formatCurrency(selectedEntry.total_debit, currencyCode)}
                       </td>
                       <td className="p-2.5 text-left text-rose-800">
-                        {Number(selectedEntry.total_credit).toLocaleString()} ج.م
+                        {formatCurrency(selectedEntry.total_credit, currencyCode)}
                       </td>
                     </tr>
                   </tfoot>

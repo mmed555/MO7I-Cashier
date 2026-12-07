@@ -19,12 +19,14 @@ import {
   RefreshCw,
   X
 } from "lucide-react";
+import { authFetch } from "@/lib/api";
 import { useStoreCurrency } from "@/lib/store-currency";
 
 export default function PriceCheckerPage() {
   const { symbol: currencySymbol, vatRate, vatMode, calcTax } = useStoreCurrency();
   const [barcodeInput, setBarcodeInput] = useState("");
   const [productData, setProductData] = useState<any | null>(null);
+  const [quickSamples, setQuickSamples] = useState<Array<{ name: string; barcode: string }>>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [searchedBarcode, setSearchedBarcode] = useState("");
@@ -33,6 +35,29 @@ export default function PriceCheckerPage() {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Load real tenant products with barcodes as quick test chips
+  useEffect(() => {
+    let active = true;
+    authFetch("/api/products?per_page=8")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const rows = Array.isArray(data.data) ? data.data : Array.isArray(data) ? data : [];
+        const samples = rows
+          .filter((p: any) => p?.barcode || p?.sku)
+          .slice(0, 5)
+          .map((p: any) => ({
+            name: String(p.name || p.name_ar || "صنف"),
+            barcode: String(p.barcode || p.sku),
+          }));
+        setQuickSamples(samples);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Keep input focused at all times for hardware barcode scanner or instant typing
   useEffect(() => {
@@ -76,30 +101,28 @@ export default function PriceCheckerPage() {
     setNotFound(false);
 
     try {
-      // Direct call to price-check endpoint (supports path param and query param)
-      let res = await fetch(`http://127.0.0.1:8001/api/sales/price-check/${encodeURIComponent(trimmed)}`);
+      let res = await authFetch(`/api/sales/price-check/${encodeURIComponent(trimmed)}`);
       if (!res.ok) {
-        res = await fetch(`http://127.0.0.1:8001/api/sales/price-check?barcode=${encodeURIComponent(trimmed)}`);
+        res = await authFetch(`/api/sales/price-check?barcode=${encodeURIComponent(trimmed)}`);
       }
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
 
-      if (data.status === "success" && data.data) {
+      if (res.ok && data?.status === "success" && data.data) {
         setProductData(data.data);
         setNotFound(false);
-        setCountdown(15); // 15 seconds countdown to auto-reset
+        setCountdown(15);
       } else {
         setProductData(null);
         setNotFound(true);
         setCountdown(8);
       }
-    } catch (err) {
+    } catch {
       setProductData(null);
       setNotFound(true);
       setCountdown(8);
     } finally {
       setIsLoading(false);
       setBarcodeInput("");
-      // Keep input focused ready for the NEXT scan immediately
       setTimeout(() => {
         if (inputRef.current) inputRef.current.focus();
       }, 50);
@@ -134,14 +157,6 @@ export default function PriceCheckerPage() {
       }
     }
   };
-
-  const quickSamples = [
-    { name: "كوكاكولا كانز", barcode: "622100010001" },
-    { name: "حليب جهينة 1 لتر", barcode: "622100020001" },
-    { name: "أرز مصري الضحى", barcode: "622100030001" },
-    { name: "شيبسي بطاطس", barcode: "622100040001" },
-    { name: "تفاح أحمر (ميزان)", barcode: "210001000000" },
-  ];
 
   return (
     <div className="space-y-4">
@@ -256,21 +271,23 @@ export default function PriceCheckerPage() {
             </div>
           </div>
 
-          {/* Quick sample chips for one-click testing */}
-          <div className="flex flex-wrap items-center justify-center gap-2 mt-3 text-xs">
-            <span className="text-[11px] text-slate-400 font-medium">أصناف سريعة للتجربة:</span>
-            {quickSamples.map((sample) => (
-              <button
-                key={sample.barcode}
-                type="button"
-                onClick={() => handleScanOrSearch(sample.barcode)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-[#ECFDF5] border border-slate-200 hover:border-[#4ADE80] rounded-lg text-[11px] text-slate-700 hover:text-[#0A3A2C] transition-all shadow-2xs cursor-pointer"
-              >
-                <span>{sample.name}</span>
-                <span className="text-[10px] text-slate-400 font-mono">({sample.barcode})</span>
-              </button>
-            ))}
-          </div>
+          {/* Quick sample chips for one-click testing from tenant catalog */}
+          {quickSamples.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2 mt-3 text-xs">
+              <span className="text-[11px] text-slate-400 font-medium">أصناف سريعة للتجربة:</span>
+              {quickSamples.map((sample) => (
+                <button
+                  key={sample.barcode}
+                  type="button"
+                  onClick={() => handleScanOrSearch(sample.barcode)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-[#ECFDF5] border border-slate-200 hover:border-[#4ADE80] rounded-lg text-[11px] text-slate-700 hover:text-[#0A3A2C] transition-all shadow-2xs cursor-pointer"
+                >
+                  <span>{sample.name}</span>
+                  <span className="text-[10px] text-slate-400 font-mono">({sample.barcode})</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* DYNAMIC RESULT AREA */}
@@ -341,7 +358,7 @@ export default function PriceCheckerPage() {
                   {productData.old_price && (
                     <div className="text-left font-mono">
                       <span className="text-xs text-slate-400 line-through block">
-                        {Number(productData.old_price).toFixed(2)} ر.س
+                        {Number(productData.old_price).toFixed(2)} {currencySymbol}
                       </span>
                       <span className="text-xs font-bold text-rose-600">سعر ترويجي</span>
                     </div>
@@ -401,7 +418,7 @@ export default function PriceCheckerPage() {
                       <span className="font-bold text-amber-900 block">عرض سعر الجملة متوفر!</span>
                       <span className="text-amber-700">
                         عند الشراء بالكرتون أو الجملة يبدأ السعر من{" "}
-                        <strong className="font-mono text-amber-900">{Number(productData.wholesale_price).toFixed(2)} ر.س</strong>
+                        <strong className="font-mono text-amber-900">{Number(productData.wholesale_price).toFixed(2)} {currencySymbol}</strong>
                       </span>
                     </div>
                   </div>
@@ -456,7 +473,7 @@ export default function PriceCheckerPage() {
         <div className="bg-white p-3 rounded-2xl border border-border flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 mt-4">
           <div className="flex items-center gap-2">
             <ShoppingBag className="w-4 h-4 text-primary" />
-            <span>مقترن كاشير • شاشة استعلام أسعار السوبرماركت (Price Checker Kiosk)</span>
+            <span>مقترن كاشير • شاشة استعلام الأسعار الفوري</span>
           </div>
 
           <div className="flex items-center gap-3">

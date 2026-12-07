@@ -20,8 +20,15 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { authFetch } from "@/lib/api";
+import {
+  useStoreCurrency,
+  formatCurrency,
+  formatArDate,
+} from "@/lib/store-currency";
 
 export default function DrawerSecurityPage() {
+  const { currencyCode, symbol } = useStoreCurrency();
   const [drawerLogs, setDrawerLogs] = useState<any[]>([]);
   const [changeRequests, setChangeRequests] = useState<any[]>([]);
   const [safes, setSafes] = useState<any[]>([]);
@@ -49,9 +56,9 @@ export default function DrawerSecurityPage() {
     setIsLoading(true);
     try {
       const [logsRes, changeRes, safesRes] = await Promise.all([
-        fetch("http://127.0.0.1:8001/api/treasury/drawer/logs").then((r) => r.json()).catch(() => ({ success: false })),
-        fetch("http://127.0.0.1:8001/api/treasury/change-requests").then((r) => r.json()).catch(() => ({ success: false })),
-        fetch("http://127.0.0.1:8001/api/treasury/safes").then((r) => r.json()).catch(() => ({ success: false })),
+        authFetch("/api/treasury/drawer/logs").then((r) => r.json()).catch(() => ({ success: false })),
+        authFetch("/api/treasury/change-requests").then((r) => r.json()).catch(() => ({ success: false })),
+        authFetch("/api/treasury/safes").then((r) => r.json()).catch(() => ({ success: false })),
       ]);
 
       if (logsRes.success) setDrawerLogs(logsRes.data.data || []);
@@ -73,7 +80,7 @@ export default function DrawerSecurityPage() {
   // Fulfill Change Request
   const handleFulfillChange = async (id: number) => {
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/treasury/change-requests/${id}/fulfill`, {
+      const res = await authFetch(`/api/treasury/change-requests/${id}/fulfill`, {
         method: "POST",
       });
       const data = await res.json();
@@ -91,7 +98,7 @@ export default function DrawerSecurityPage() {
   // Reject Change Request
   const handleRejectChange = async (id: number) => {
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/treasury/change-requests/${id}/reject`, {
+      const res = await authFetch(`/api/treasury/change-requests/${id}/reject`, {
         method: "POST",
       });
       const data = await res.json();
@@ -118,9 +125,8 @@ export default function DrawerSecurityPage() {
 
     setSafeDropSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/drawer/safe-drop", {
+      const res = await authFetch("/api/treasury/drawer/safe-drop", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           from_safe_id: selectedDrawerForDrop.id,
           amount: amountNum,
@@ -249,7 +255,7 @@ export default function DrawerSecurityPage() {
                 className="bg-white hover:bg-rose-50 text-rose-700 px-3.5 py-1.5 rounded-xl font-black text-xs shadow-md transition-all cursor-pointer flex items-center gap-1"
               >
                 <ArrowDownToLine className="w-4 h-4" />
-                إخلاء {dr.name_ar} ({Number(dr.current_balance).toLocaleString()} ج.م)
+                إخلاء {dr.name_ar} ({formatCurrency(dr.current_balance, currencyCode)})
               </button>
             ))}
           </div>
@@ -271,7 +277,7 @@ export default function DrawerSecurityPage() {
             <p className="text-xl font-black text-slate-900">{posDrawers.length} أدراج</p>
           )}
           <span className="text-[10px] text-slate-400 font-medium">
-            {isLoading ? <Skeleton className="h-3 w-32 mt-1" /> : `إجمالي النقدية: ${posDrawers.reduce((s, d) => s + parseFloat(d.current_balance || 0), 0).toLocaleString()} ج.م`}
+            {isLoading ? <Skeleton className="h-3 w-32 mt-1" /> : `إجمالي النقدية: ${formatCurrency(posDrawers.reduce((s, d) => s + parseFloat(d.current_balance || 0), 0), currencyCode)}`}
           </span>
         </div>
 
@@ -289,7 +295,7 @@ export default function DrawerSecurityPage() {
               {exceededDrawers.length} أدراج
             </p>
           )}
-          <span className="text-[10px] text-slate-400 font-medium">سقف الأمان الافتراضي: 5,000 ج.م</span>
+          <span className="text-[10px] text-slate-400 font-medium">سقف الأمان الافتراضي: {formatCurrency(5000, currencyCode)}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs">
@@ -305,7 +311,7 @@ export default function DrawerSecurityPage() {
             <p className="text-xl font-black text-purple-900">{pendingChanges.length} طلبات</p>
           )}
           <span className="text-[10px] text-purple-600 font-medium">
-            {isLoading ? <Skeleton className="h-3 w-28 mt-1" /> : `بقيمة: ${pendingChanges.reduce((s, r) => s + parseFloat(r.total_amount || 0), 0).toLocaleString()} ج.م`}
+            {isLoading ? <Skeleton className="h-3 w-28 mt-1" /> : `بقيمة: ${formatCurrency(pendingChanges.reduce((s, r) => s + parseFloat(r.total_amount || 0), 0), currencyCode)}`}
           </span>
         </div>
 
@@ -411,16 +417,16 @@ export default function DrawerSecurityPage() {
                   <div className="space-y-1.5 text-xs mb-3">
                     <div className="flex justify-between text-slate-600">
                       <span>الرصيد الفعلي الحالي:</span>
-                      <span className="font-black font-mono text-slate-900">{current.toLocaleString()} ج.م</span>
+                      <span className="font-black font-mono text-slate-900">{formatCurrency(current, currencyCode)}</span>
                     </div>
                     <div className="flex justify-between text-slate-500">
                       <span>سقف الأمان المحدد:</span>
-                      <span className="font-bold font-mono">{limit.toLocaleString()} ج.م</span>
+                      <span className="font-bold font-mono">{formatCurrency(limit, currencyCode)}</span>
                     </div>
                     {isExceeded && (
                       <div className="flex justify-between text-rose-700 font-bold bg-rose-100/60 p-1.5 rounded-lg">
                         <span>المبلغ الفائض للإخلاء:</span>
-                        <span className="font-black font-mono">{excess.toLocaleString()} ج.م</span>
+                        <span className="font-black font-mono">{formatCurrency(excess, currencyCode)}</span>
                       </div>
                     )}
                   </div>
@@ -496,13 +502,13 @@ export default function DrawerSecurityPage() {
                         <td className="p-3.5">
                           <span className="font-mono font-bold text-slate-800 block">{req.request_number}</span>
                           <span className="text-[10px] text-slate-400 font-mono">
-                            {new Date(req.created_at).toLocaleString("ar-EG")}
+                            {formatArDate(req.created_at, true)}
                           </span>
                         </td>
                         <td className="p-3.5 font-bold text-slate-900">{req.to_safe?.name_ar || `درج #${req.to_safe_id}`}</td>
                         <td className="p-3.5 font-bold">{req.cashier?.name || "كاشير"}</td>
                         <td className="p-3.5 font-black text-purple-700 text-sm">
-                          {Number(req.total_amount).toLocaleString()} ج.م
+                          {formatCurrency(req.total_amount, currencyCode)}
                         </td>
                         <td className="p-3.5">
                           <div className="flex flex-wrap gap-1 max-w-xs">
@@ -510,7 +516,7 @@ export default function DrawerSecurityPage() {
                               if (!count || count <= 0) return null;
                               return (
                                 <span key={denom} className="px-2 py-0.5 bg-purple-50 text-purple-800 border border-purple-200 rounded-md text-[10px] font-bold">
-                                  {count} × {denom} ج
+                                  {count} × {denom} {symbol}
                                 </span>
                               );
                             })}
@@ -554,7 +560,7 @@ export default function DrawerSecurityPage() {
                             </div>
                           ) : (
                             <span className="text-[11px] text-slate-400">
-                              {req.fulfilled_at ? new Date(req.fulfilled_at).toLocaleTimeString("ar-EG") : "—"}
+                              {req.fulfilled_at ? formatArDate(req.fulfilled_at, true) : "—"}
                             </span>
                           )}
                         </td>
@@ -637,7 +643,7 @@ export default function DrawerSecurityPage() {
                     const badge = reasonMap[log.reason] || { label: log.reason, color: "bg-slate-100 text-slate-700 border-slate-200" };
                     return (
                       <tr key={log.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="p-3.5 font-mono text-slate-500">{new Date(log.opened_at).toLocaleString("ar-EG")}</td>
+                        <td className="p-3.5 font-mono text-slate-500">{formatArDate(log.opened_at, true)}</td>
                         <td className="p-3.5 font-bold text-slate-900">{log.safe?.name_ar || `درج #${log.safe_id}`}</td>
                         <td className="p-3.5 font-bold">{log.cashier?.name || "كاشير"}</td>
                         <td className="p-3.5 font-mono text-slate-500">
@@ -681,19 +687,19 @@ export default function DrawerSecurityPage() {
                 <div className="p-2.5 bg-slate-50 rounded-xl border border-border">
                   <span className="text-[10px] text-slate-400 block font-bold">الرصيد الحالي</span>
                   <span className="font-black text-slate-900 text-sm">
-                    {Number(selectedDrawerForDrop.current_balance).toLocaleString()} ج.م
+                    {formatCurrency(selectedDrawerForDrop.current_balance, currencyCode)}
                   </span>
                 </div>
                 <div className="p-2.5 bg-rose-50 rounded-xl border border-rose-200">
                   <span className="text-[10px] text-rose-600 block font-bold">سقف الأمان</span>
                   <span className="font-black text-rose-800 text-sm">
-                    {Number(selectedDrawerForDrop.max_balance_limit || 5000).toLocaleString()} ج.م
+                    {formatCurrency(selectedDrawerForDrop.max_balance_limit || 5000, currencyCode)}
                   </span>
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">المبلغ المراد إخلاؤه (ج.م) <span className="text-rose-500">*</span></label>
+                <label className="block font-bold text-slate-700 mb-1">المبلغ المراد إخلاؤه ({symbol}) <span className="text-rose-500">*</span></label>
                 <input
                   type="number"
                   step="0.01"

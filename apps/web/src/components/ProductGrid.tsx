@@ -2,24 +2,28 @@
 
 import { motion } from "framer-motion";
 import { useState, useEffect } from "react";
+import { authFetch, getStoredUser } from "@/lib/api";
+import { useStoreCurrency, formatCurrency } from "@/lib/store-currency";
 
 export default function ProductGrid() {
+  const { currencyCode } = useStoreCurrency();
+  const storedUser = getStoredUser<{ tenant?: { name?: string } }>();
+  const storeName = storedUser?.tenant?.name || "المتجر";
   const [products, setProducts] = useState<any[]>([]);
 
   useEffect(() => {
-    fetch("/api/products")
+    authFetch("/api/products")
       .then((res) => res.json())
-      .then((data) => {
-        // Map backend data to match the frontend structure for now
-        const formatted = data.map((item: any) => ({
+      .then((payload) => {
+        const list = Array.isArray(payload) ? payload : payload?.data || [];
+        const formatted = list.map((item: any) => ({
           id: item.id,
-          name: item.name,
-          weight: "1 كيلو", // Mock
-          price: item.price,
-          oldPrice: "28.00", // Mock
-          rating: 4.8,
-          reviews: "17k",
-          img: item.category === "Fruits" ? "🍎" : "🥛",
+          name: item.name_ar || item.name,
+          unit: item.unit?.name_ar || "قطعة",
+          price: item.sell_price ?? item.price ?? 0,
+          oldPrice: item.compare_at_price || null,
+          rating: item.rating || null,
+          img: item.category?.name_ar?.includes("فاكه") || item.category === "Fruits" ? "🍎" : "📦",
           badge: null,
         }));
         setProducts(formatted);
@@ -30,7 +34,7 @@ export default function ProductGrid() {
   return (
     <section className="my-16">
       <div className="flex justify-between items-end mb-8">
-        <h3 className="text-2xl font-bold text-gray-900">مبيعات سريعة اليوم</h3>
+        <h3 className="text-2xl font-bold text-gray-900">عروض اليوم</h3>
         <div className="flex items-center gap-2">
           <button className="text-sm font-medium text-gray-500 hover:text-[#0F4C3A]">عرض كل الصفقات</button>
           <div className="flex gap-1">
@@ -66,23 +70,15 @@ export default function ProductGrid() {
             {/* Details */}
             <div className="flex-1 flex flex-col">
               <div className="flex items-center gap-2 mb-2">
-                <span className="text-xl font-bold text-[#0F4C3A]">${product.price}</span>
+                <span className="text-xl font-bold text-[#0F4C3A]">{formatCurrency(product.price, currencyCode)}</span>
                 {product.oldPrice && (
-                  <span className="text-sm text-gray-400 line-through">${product.oldPrice}</span>
+                  <span className="text-sm text-gray-400 line-through">{formatCurrency(product.oldPrice, currencyCode)}</span>
                 )}
-                <span className="text-xs text-gray-500 mr-auto">/ {product.weight}</span>
-              </div>
-              
-              <div className="flex items-center gap-1 mb-2 text-xs text-gray-500">
-                <div className="flex text-yellow-400">
-                  {"★".repeat(Math.floor(product.rating))}
-                  <span className="text-gray-300">★</span>
-                </div>
-                <span>{product.rating} ({product.reviews})</span>
+                <span className="text-xs text-gray-500 mr-auto">/ {product.unit}</span>
               </div>
 
               <h4 className="font-bold text-gray-800 text-sm mb-1 line-clamp-2">{product.name}</h4>
-              <p className="text-xs text-gray-400 mb-4">بواسطة محيي سوبر ماركت</p>
+              <p className="text-xs text-gray-400 mb-4">{storeName}</p>
               
               {/* Add Button */}
               <button className="mt-auto w-full bg-[#ECFDF5] text-[#0F4C3A] font-bold py-2 rounded-xl hover:bg-[#0F4C3A] hover:text-white transition-colors flex items-center justify-center gap-2">

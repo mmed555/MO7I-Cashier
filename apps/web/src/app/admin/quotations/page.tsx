@@ -25,8 +25,11 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { PriceQuotation, PriceQuotationStatus, PriceQuotationItem } from "@mo7i/shared-types";
+import { authFetch } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 
 export default function QuotationsPage() {
+  const { currencyCode, symbol } = useStoreCurrency();
   const [quotations, setQuotations] = useState<PriceQuotation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -80,11 +83,11 @@ export default function QuotationsPage() {
   const fetchQuotations = async () => {
     setIsLoading(true);
     try {
-      let url = `http://127.0.0.1:8001/api/quotations?per_page=100`;
+      let url = `/api/quotations?per_page=100`;
       if (searchQuery) url += `&search=${encodeURIComponent(searchQuery)}`;
       if (statusFilter !== "all") url += `&status=${statusFilter}`;
 
-      const res = await fetch(url);
+      const res = await authFetch(url);
       const data = await res.json();
       if (data.success && data.data) {
         setQuotations(data.data.data || []);
@@ -99,8 +102,8 @@ export default function QuotationsPage() {
   const fetchDependencies = async () => {
     try {
       const [pRes, cRes] = await Promise.all([
-        fetch("http://127.0.0.1:8001/api/products?per_page=100"),
-        fetch("http://127.0.0.1:8001/api/customers?per_page=100"),
+        authFetch("/api/products?per_page=100"),
+        authFetch("/api/customers?per_page=100"),
       ]);
       const pData = await pRes.json();
       const cData = await cRes.json();
@@ -242,9 +245,8 @@ export default function QuotationsPage() {
         })),
       };
 
-      const res = await fetch("http://127.0.0.1:8001/api/quotations", {
+      const res = await authFetch("/api/quotations", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
@@ -269,7 +271,7 @@ export default function QuotationsPage() {
 
     setConvertingId(quotation.id);
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/quotations/${quotation.id}/convert`, {
+      const res = await authFetch(`/api/quotations/${quotation.id}/convert`, {
         method: "POST",
       });
       const data = await res.json();
@@ -288,9 +290,8 @@ export default function QuotationsPage() {
 
   const handleStatusChange = async (id: number, newStatus: string) => {
     try {
-      await fetch(`http://127.0.0.1:8001/api/quotations/${id}/status`, {
+      await authFetch(`/api/quotations/${id}/status`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: newStatus }),
       });
       fetchQuotations();
@@ -302,7 +303,7 @@ export default function QuotationsPage() {
   const handleDelete = async (id: number) => {
     if (!confirm("هل أنت متأكد من حذف عرض السعر؟")) return;
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/quotations/${id}`, { method: "DELETE" });
+      const res = await authFetch(`/api/quotations/${id}`, { method: "DELETE" });
       const data = await res.json();
       if (data.success) {
         fetchQuotations();
@@ -477,10 +478,10 @@ export default function QuotationsPage() {
                       </td>
                       <td className="py-3 px-4">
                         <span className="font-mono font-black text-sm text-slate-900">
-                          {quo.total_amount} <span className="text-xs text-slate-400 font-normal">SAR</span>
+                          {quo.total_amount} <span className="text-xs text-slate-400 font-normal">{symbol}</span>
                         </span>
                         {Number(quo.discount_amount) > 0 && (
-                          <div className="text-[10px] text-primary">وفر {quo.discount_amount} SAR</div>
+                          <div className="text-[10px] text-primary">وفر {quo.discount_amount} {symbol}</div>
                         )}
                       </td>
                       <td className="py-3 px-4 text-[11px] text-slate-500 font-mono">
@@ -617,9 +618,11 @@ export default function QuotationsPage() {
                   <label className="block font-bold text-slate-700 mb-1">صلاحية العرض حتى</label>
                   <input
                     type="date"
+                    dir="ltr"
+                    lang="en"
                     value={formValidUntil}
                     onChange={(e) => setFormValidUntil(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-left font-mono"
                   />
                 </div>
               </div>
@@ -667,7 +670,7 @@ export default function QuotationsPage() {
                       <tr className="bg-slate-100/60 text-[10px] text-slate-600 font-bold border-b border-slate-200">
                         <th className="py-2 px-3">الصنف / الوصف</th>
                         <th className="py-2 px-3 w-20">الكمية</th>
-                        <th className="py-2 px-3 w-28">السعر (SAR)</th>
+                        <th className="py-2 px-3 w-28">السعر ({currencyCode})</th>
                         <th className="py-2 px-3 w-20">خصم %</th>
                         <th className="py-2 px-3 w-20">ضريبة %</th>
                         <th className="py-2 px-3 w-28">الإجمالي</th>
@@ -688,7 +691,7 @@ export default function QuotationsPage() {
                                   <option value="">-- اختر صنف جاهز من المخزون --</option>
                                   {availableProducts.map((p) => (
                                     <option key={p.id} value={p.id}>
-                                      {p.name} ({p.sale_price || p.price} SAR)
+                                      {p.name} ({p.sale_price || p.price} {symbol})
                                     </option>
                                   ))}
                                 </select>
@@ -772,19 +775,19 @@ export default function QuotationsPage() {
                 <div className="w-full sm:w-64 space-y-1.5 font-mono text-xs">
                   <div className="flex justify-between text-slate-600">
                     <span>المجموع قبل الضريبة:</span>
-                    <span>{summarySubtotal.toFixed(2)} SAR</span>
+                    <span>{summarySubtotal.toFixed(2)} {symbol}</span>
                   </div>
                   <div className="flex justify-between text-primary">
                     <span>مجموع الخصومات:</span>
-                    <span>-{summaryDiscount.toFixed(2)} SAR</span>
+                    <span>-{summaryDiscount.toFixed(2)} {symbol}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
                     <span>ضريبة القيمة المضافة:</span>
-                    <span>+{summaryTax.toFixed(2)} SAR</span>
+                    <span>+{summaryTax.toFixed(2)} {symbol}</span>
                   </div>
                   <div className="flex justify-between font-black text-sm text-slate-900 pt-1.5 border-t border-slate-200">
                     <span>الصافي الإجمالي:</span>
-                    <span className="text-[#0A3A2C]">{summaryTotal.toFixed(2)} SAR</span>
+                    <span className="text-[#0A3A2C]">{summaryTotal.toFixed(2)} {symbol}</span>
                   </div>
                 </div>
               </div>
@@ -906,7 +909,7 @@ export default function QuotationsPage() {
                         <td className="py-2 px-3 font-mono text-center">{item.unit_price}</td>
                         <td className="py-2 px-3 font-mono text-center">{item.discount_amount || 0}</td>
                         <td className="py-2 px-3 font-mono text-center">{item.tax_amount || 0}</td>
-                        <td className="py-2 px-3 font-mono font-bold text-left">{item.total_amount} SAR</td>
+                        <td className="py-2 px-3 font-mono font-bold text-left">{item.total_amount} {symbol}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -918,19 +921,19 @@ export default function QuotationsPage() {
                 <div className="w-64 bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 font-mono text-xs">
                   <div className="flex justify-between text-slate-600">
                     <span>المجموع الفرعي:</span>
-                    <span>{selectedQuotation.subtotal} SAR</span>
+                    <span>{selectedQuotation.subtotal} {symbol}</span>
                   </div>
                   <div className="flex justify-between text-primary">
                     <span>الخصم:</span>
-                    <span>-{selectedQuotation.discount_amount} SAR</span>
+                    <span>-{selectedQuotation.discount_amount} {symbol}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
                     <span>الضريبة:</span>
-                    <span>+{selectedQuotation.tax_amount} SAR</span>
+                    <span>+{selectedQuotation.tax_amount} {symbol}</span>
                   </div>
                   <div className="flex justify-between font-black text-sm text-slate-900 pt-2 border-t border-slate-200">
                     <span>الإجمالي النهائي:</span>
-                    <span className="text-[#0A3A2C]">{selectedQuotation.total_amount} SAR</span>
+                    <span className="text-[#0A3A2C]">{selectedQuotation.total_amount} {symbol}</span>
                   </div>
                 </div>
               </div>

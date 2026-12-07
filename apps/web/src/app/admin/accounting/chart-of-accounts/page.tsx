@@ -28,8 +28,11 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
+import { authFetch } from "@/lib/api";
+import { formatCurrency, formatArDate, useStoreCurrency } from "@/lib/store-currency";
 
 export default function ChartOfAccountsPage() {
+  const { currencyCode } = useStoreCurrency();
   const [accounts, setAccounts] = useState<any[]>([]);
   const [stats, setStats] = useState<any>({
     total_assets: 0,
@@ -79,7 +82,7 @@ export default function ChartOfAccountsPage() {
   const fetchAccounts = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/accounting/chart-of-accounts").then((r) => r.json());
+      const res = await authFetch("/api/accounting/chart-of-accounts").then((r) => r.json());
       if (res.success) {
         setAccounts(res.data.accounts || []);
         setStats(res.data.stats || {});
@@ -99,9 +102,8 @@ export default function ChartOfAccountsPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/accounting/chart-of-accounts", {
+      const res = await authFetch("/api/accounting/chart-of-accounts", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(addForm),
       });
       const data = await res.json();
@@ -124,9 +126,8 @@ export default function ChartOfAccountsPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/accounting/chart-of-accounts/${editForm.id}`, {
+      const res = await authFetch(`/api/accounting/chart-of-accounts/${editForm.id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(editForm),
       });
       const data = await res.json();
@@ -147,7 +148,7 @@ export default function ChartOfAccountsPage() {
   const handleDeleteAccount = async (id: number, name: string) => {
     if (!confirm(`هل أنت متأكد من رغبتك في حذف الحساب [${name}] نهائياً؟`)) return;
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/accounting/chart-of-accounts/${id}`, {
+      const res = await authFetch(`/api/accounting/chart-of-accounts/${id}`, {
         method: "DELETE",
       });
       const data = await res.json();
@@ -167,7 +168,7 @@ export default function ChartOfAccountsPage() {
     setLedgerModalOpen(true);
     setLedgerLoading(true);
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/accounting/general-ledger/${account.id}`).then((r) => r.json());
+      const res = await authFetch(`/api/accounting/general-ledger/${account.id}`).then((r) => r.json());
       if (res.success) {
         setLedgerData(res.data);
       }
@@ -249,7 +250,7 @@ export default function ChartOfAccountsPage() {
             <Building2 className="size-4 text-blue-600" />
           </div>
           <div className="text-lg font-black text-blue-800 font-mono">
-            {Number(stats.total_assets || 0).toLocaleString()} ج.م
+            {formatCurrency(stats.total_assets || 0, currencyCode)}
           </div>
           <span className="text-[10px] text-slate-500 font-medium">الخزن والبنك والعملاء والمخزون</span>
         </div>
@@ -261,7 +262,7 @@ export default function ChartOfAccountsPage() {
             <TrendingDown className="size-4 text-rose-600" />
           </div>
           <div className="text-lg font-black text-rose-800 font-mono">
-            {Number(stats.total_liabilities || 0).toLocaleString()} ج.م
+            {formatCurrency(stats.total_liabilities || 0, currencyCode)}
           </div>
           <span className="text-[10px] text-slate-500 font-medium">مستحقات الموردين والضريبة</span>
         </div>
@@ -273,7 +274,7 @@ export default function ChartOfAccountsPage() {
             <ShieldCheck className="size-4 text-purple-600" />
           </div>
           <div className="text-lg font-black text-purple-800 font-mono">
-            {Number(stats.total_equity || 0).toLocaleString()} ج.م
+            {formatCurrency(stats.total_equity || 0, currencyCode)}
           </div>
           <span className="text-[10px] text-slate-500 font-medium">رأس المال والاحتياطيات</span>
         </div>
@@ -285,7 +286,7 @@ export default function ChartOfAccountsPage() {
             <TrendingUp className="size-4 text-primary" />
           </div>
           <div className="text-lg font-black text-[#0F4C3A] font-mono">
-            {Number(stats.total_revenues || 0).toLocaleString()} ج.م
+            {formatCurrency(stats.total_revenues || 0, currencyCode)}
           </div>
           <span className="text-[10px] text-slate-500 font-medium">مبيعات البضائع وغيرها</span>
         </div>
@@ -297,7 +298,7 @@ export default function ChartOfAccountsPage() {
             <ArrowUpRight className="size-4 text-amber-600" />
           </div>
           <div className="text-lg font-black text-amber-800 font-mono">
-            {Number(stats.total_expenses || 0).toLocaleString()} ج.م
+            {formatCurrency(stats.total_expenses || 0, currencyCode)}
           </div>
           <span className="text-[10px] text-slate-500 font-medium">تكلفة المبيعات والتشغيل</span>
         </div>
@@ -488,7 +489,7 @@ export default function ChartOfAccountsPage() {
                       </td>
                       <td className="p-3.5 text-left font-mono font-black text-sm">
                         <span className={Number(acc.current_balance) < 0 ? "text-red-600" : "text-slate-900"}>
-                          {Number(acc.current_balance).toLocaleString()} ج.م
+                          {formatCurrency(acc.current_balance, currencyCode)}
                         </span>
                       </td>
                       <td className="p-3.5 text-center">
@@ -756,19 +757,19 @@ export default function ChartOfAccountsPage() {
                 <div>
                   <span className="text-text-muted block text-[10px]">إجمالي المدين (Debit):</span>
                   <span className="font-mono text-sm text-blue-700">
-                    {Number(ledgerData?.total_debit || 0).toLocaleString()} ج.م
+                    {formatCurrency(ledgerData?.total_debit || 0, currencyCode)}
                   </span>
                 </div>
                 <div>
                   <span className="text-text-muted block text-[10px]">إجمالي الدائن (Credit):</span>
                   <span className="font-mono text-sm text-rose-700">
-                    {Number(ledgerData?.total_credit || 0).toLocaleString()} ج.م
+                    {formatCurrency(ledgerData?.total_credit || 0, currencyCode)}
                   </span>
                 </div>
                 <div>
                   <span className="text-text-muted block text-[10px]">الرصيد الختامي (Ending Balance):</span>
                   <span className="font-mono text-sm text-slate-900 font-black">
-                    {Number(ledgerData?.ending_balance || selectedAccount.current_balance || 0).toLocaleString()} ج.م
+                    {formatCurrency(ledgerData?.ending_balance || selectedAccount.current_balance || 0, currencyCode)}
                   </span>
                 </div>
               </div>
@@ -795,16 +796,16 @@ export default function ChartOfAccountsPage() {
                     {ledgerData.lines.map((l: any) => (
                       <tr key={l.id} className="hover:bg-gray-50/50">
                         <td className="p-2.5 font-mono font-bold text-indigo-700">{l.entry_number}</td>
-                        <td className="p-2.5 font-mono text-text-muted">{l.entry_date}</td>
+                        <td className="p-2.5 font-mono text-text-muted">{formatArDate(l.entry_date)}</td>
                         <td className="p-2.5">{l.description}</td>
                         <td className="p-2.5 text-left font-mono font-bold text-blue-700">
-                          {Number(l.debit) > 0 ? `${Number(l.debit).toLocaleString()} ج.م` : "-"}
+                          {Number(l.debit) > 0 ? formatCurrency(l.debit, currencyCode) : "-"}
                         </td>
                         <td className="p-2.5 text-left font-mono font-bold text-rose-700">
-                          {Number(l.credit) > 0 ? `${Number(l.credit).toLocaleString()} ج.م` : "-"}
+                          {Number(l.credit) > 0 ? formatCurrency(l.credit, currencyCode) : "-"}
                         </td>
                         <td className="p-2.5 text-left font-mono font-black text-slate-900">
-                          {Number(l.running_balance).toLocaleString()} ج.م
+                          {formatCurrency(l.running_balance, currencyCode)}
                         </td>
                       </tr>
                     ))}

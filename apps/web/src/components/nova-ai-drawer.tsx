@@ -22,6 +22,8 @@ import {
   ExternalLink,
   Volume2,
 } from "lucide-react";
+import { authFetch } from "@/lib/api";
+import { formatArDate } from "@/lib/store-currency";
 import type { NovaChatMessage, NovaSuggestedAction } from "@mo7i/shared-types";
 
 interface NovaAiDrawerProps {
@@ -42,7 +44,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
         { label: "⚠️ نواقص المخزون والتوريد", prompt: "ما هي نواقص المخزون والاصناف التي قاربت على النفاد؟" },
         { label: "💰 أرصدة الخزائن الحالية", prompt: "كم إجمالي رصيد الخزينة والنقدية الحالية؟" },
       ],
-      timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+      timestamp: formatArDate(new Date(), true),
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -76,13 +78,13 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
         (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (SpeechRecognition) {
         const recognition = new SpeechRecognition();
-        recognition.lang = "ar-EG";
+        recognition.lang = "ar-SA";
         recognition.continuous = false;
         recognition.interimResults = false;
 
         recognition.onstart = () => {
           setIsListening(true);
-          setVoiceFeedback("🎤 استمع إليك الآن... تحدث بأمرك (مثال: 'أضف 2 كرتونة بيبسي' أو 'افتح المخازن')");
+          setVoiceFeedback("🎤 استمع إليك الآن... تحدث بأمرك (مثال: 'أضف 2 حليب طازج' أو 'افتح المخازن')");
         };
 
         recognition.onresult = (event: any) => {
@@ -122,7 +124,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
         }
       } else {
         // Fallback for browsers without Web Speech API
-        const simulated = prompt("محاكي الأمر الصوتي (لم يتم العثور على ميكروفون مدمج):\nاكتب الأمر مثل: 'أضف 2 لبن' أو 'افتح المخازن':", "أضف 2 كرتونة لبن جهينة");
+        const simulated = prompt("محاكي الأمر الصوتي (لم يتم العثور على ميكروفون مدمج):\nاكتب الأمر مثل: 'أضف 2 حليب' أو 'افتح المخازن':", "أضف 2 حليب طازج");
         if (simulated) {
           handleVoiceCommand(simulated);
         }
@@ -138,14 +140,13 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
       {
         sender: "user",
         text: `🗣️ ${command}`,
-        timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+        timestamp: formatArDate(new Date(), true),
       },
     ]);
 
     try {
-      const res = await fetch("/api/nova/voice-command", {
+      const res = await authFetch("/api/nova/voice-command", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command, session_id: sessionId }),
       });
       const data = await res.json();
@@ -161,7 +162,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
               sender: "nova",
               text: `🚀 ${feedback_message}`,
               queryType: "voice_command",
-              timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+              timestamp: formatArDate(new Date(), true),
             },
           ]);
           setTimeout(() => {
@@ -189,7 +190,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
               { label: "الانتقال لشاشة الكاشير (POS)", route: "/admin/pos" },
               { label: "عرض النواقص في المخزن", route: "/admin/nova?tab=replenishment" },
             ],
-            timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+            timestamp: formatArDate(new Date(), true),
           },
         ]);
       }
@@ -199,7 +200,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
         {
           sender: "nova",
           text: "حدث خطأ أثناء معالجة الأمر الصوتي. يرجى المحاولة مرة أخرى.",
-          timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+          timestamp: formatArDate(new Date(), true),
         },
       ]);
     } finally {
@@ -220,16 +221,15 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
       {
         sender: "user",
         text: promptToSend,
-        timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+        timestamp: formatArDate(new Date(), true),
       },
     ]);
 
     setLoading(true);
 
     try {
-      const res = await fetch("/api/nova/chat", {
+      const res = await authFetch("/api/nova/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: promptToSend, session_id: sessionId }),
       });
       const json = await res.json();
@@ -245,7 +245,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
             queryType: d.query_type,
             actions: d.suggested_actions,
             widgetData: d.widget_data,
-            timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+            timestamp: formatArDate(new Date(), true),
           },
         ]);
       } else {
@@ -254,7 +254,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
           {
             sender: "nova",
             text: "عذراً، لم أتمكن من الحصول على الإجابة حالياً. يرجى إعادة المحاولة.",
-            timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+            timestamp: formatArDate(new Date(), true),
           },
         ]);
       }
@@ -264,7 +264,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
         {
           sender: "nova",
           text: "تعذر الاتصال بخادم نوفا الذكي. يرجى التحقق من اتصال الشبكة.",
-          timestamp: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }),
+          timestamp: formatArDate(new Date(), true),
         },
       ]);
     } finally {
@@ -274,9 +274,8 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
 
   const handleFeedback = async (logId: number | string, rating: 1 | -1) => {
     try {
-      await fetch(`/api/nova/logs/${logId}/feedback`, {
+      await authFetch(`/api/nova/logs/${logId}/feedback`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rating }),
       });
       setMessages((prev) =>

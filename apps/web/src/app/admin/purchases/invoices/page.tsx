@@ -1,16 +1,13 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { authFetch } from "@/lib/api";
+import { useStoreCurrency, formatArNumber, formatArDate } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   ReceiptText,
   Plus,
   Search,
-  Filter,
-  Calendar,
-  Truck,
   Boxes,
   CheckCircle2,
   Clock,
@@ -18,31 +15,41 @@ import {
   Eye,
   X,
   Printer,
-  Download,
-  Wallet,
-  ArrowRight,
 } from "lucide-react";
-import type { PurchaseInvoice, PurchasePaymentStatus } from "@/lib/domain-types";
-
+import type { PurchaseInvoice, PurchasePaymentStatus, Warehouse } from "@/lib/domain-types";
 
 export default function PurchaseInvoicesListPage() {
   const { symbol: currencySymbol } = useStoreCurrency();
   const [invoices, setInvoices] = useState<PurchaseInvoice[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [warehouseFilter, setWarehouseFilter] = useState<string>("all");
   const [selectedInvoice, setSelectedInvoice] = useState<PurchaseInvoice | null>(null);
+  const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+
+  const fetchWarehouses = useCallback(async () => {
+    try {
+      const res = await authFetch("/api/warehouses");
+      const json = await res.json();
+      if (res.ok && json.status === "success" && Array.isArray(json.data)) {
+        setWarehouses(json.data as Warehouse[]);
+      }
+    } catch (err) {
+      console.error("Error fetching warehouses:", err);
+    }
+  }, []);
 
   const fetchInvoices = useCallback(async () => {
     setIsLoading(true);
     try {
-      let url = `${API_BASE}/purchases/invoices?search=${encodeURIComponent(search)}`;
+      let url = `/api/purchases/invoices?search=${encodeURIComponent(search)}`;
       if (statusFilter !== "all") url += `&payment_status=${statusFilter}`;
       if (warehouseFilter !== "all") url += `&warehouse_id=${warehouseFilter}`;
-      const res = await fetch(url, { headers: getAuthHeaders() });
+      const res = await authFetch(url);
       const data = await res.json();
-      if (data.status === "success" && Array.isArray(data.data)) {
+      if (res.ok && data.status === "success" && Array.isArray(data.data)) {
         setInvoices(data.data as PurchaseInvoice[]);
       } else {
         setInvoices([]);
@@ -56,14 +63,37 @@ export default function PurchaseInvoicesListPage() {
   }, [search, statusFilter, warehouseFilter]);
 
   useEffect(() => {
+    fetchWarehouses();
+  }, [fetchWarehouses]);
+
+  useEffect(() => {
     fetchInvoices();
   }, [fetchInvoices]);
 
+  const handlePreviewInvoice = async (inv: PurchaseInvoice) => {
+    setSelectedInvoice(inv);
+    if (inv.items && inv.items.length > 0) return;
+    setIsLoadingDetails(true);
+    try {
+      const res = await authFetch(`/api/purchases/invoices/${inv.id}`);
+      const json = await res.json();
+      if (res.ok && json.status === "success" && json.data) {
+        setSelectedInvoice(json.data as PurchaseInvoice);
+      }
+    } catch (err) {
+      console.error("Failed to load invoice details:", err);
+    } finally {
+      setIsLoadingDetails(false);
+    }
+  };
+
   const filtered = invoices.filter((inv) => {
+    const q = search.trim().toLowerCase();
     const matchesSearch =
-      inv.invoice_number.toLowerCase().includes(search.toLowerCase()) ||
-      inv.supplier?.name.toLowerCase().includes(search.toLowerCase()) ||
-      inv.supplier?.code.toLowerCase().includes(search.toLowerCase());
+      !q ||
+      inv.invoice_number.toLowerCase().includes(q) ||
+      (inv.supplier?.name || "").toLowerCase().includes(q) ||
+      (inv.supplier?.code || "").toLowerCase().includes(q);
 
     const matchesStatus = statusFilter === "all" || inv.payment_status === statusFilter;
     const matchesWarehouse = warehouseFilter === "all" || inv.warehouse_id.toString() === warehouseFilter;
@@ -163,8 +193,11 @@ export default function PurchaseInvoicesListPage() {
             className="bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-primary"
           >
             <option value="all">كافة المستودعات</option>
-            <option value="1">مخزن الفرع الرئيسي (النرجس)</option>
-            <option value="2">مستودع التبريد والتجميد المركزي</option>
+            {warehouses.map((wh) => (
+              <option key={wh.id} value={wh.id}>
+                {wh.name}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -193,7 +226,7 @@ export default function PurchaseInvoicesListPage() {
             <tbody className="divide-y divide-border">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-text-muted font-bold">
+                  <td colSpan={9} className="py-12 text-center text-text-muted font-bold">
                     جاري تحميل فواتير الشراء...
                   </td>
                 </tr>
@@ -201,25 +234,25 @@ export default function PurchaseInvoicesListPage() {
                 filtered.map((inv) => (
                   <tr key={inv.id} className="hover:bg-accent/20 transition-colors">
                     <td className="py-3.5 px-4 font-black text-foreground">{inv.invoice_number}</td>
-                    <td className="py-3.5 px-4 text-text-muted">{inv.invoice_date}</td>
+                    <td className="py-3.5 px-4 text-text-muted">{formatArDate(inv.invoice_date)}</td>
                     <td className="py-3.5 px-4 font-bold text-foreground">
-                      <div>{inv.supplier?.name}</div>
-                      <span className="text-[10px] text-text-muted">{inv.supplier?.code}</span>
+                      <div>{inv.supplier?.name || "—"}</div>
+                      {inv.supplier?.code && <span className="text-[10px] text-text-muted">{inv.supplier.code}</span>}
                     </td>
-                    <td className="py-3.5 px-4 text-text-muted">{inv.warehouse?.name}</td>
+                    <td className="py-3.5 px-4 text-text-muted">{inv.warehouse?.name || "—"}</td>
                     <td className="py-3.5 px-4 font-black text-foreground">
-                      {inv.total_amount.toLocaleString("ar-EG")} ج.م
+                      {formatArNumber(inv.total_amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </td>
                     <td className="py-3.5 px-4 font-bold text-primary">
-                      {inv.paid_amount.toLocaleString("ar-EG")} ج.م
+                      {formatArNumber(inv.paid_amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </td>
                     <td className="py-3.5 px-4 font-bold text-rose-600">
-                      {inv.remaining_amount.toLocaleString("ar-EG")} ج.م
+                      {formatArNumber(inv.remaining_amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </td>
                     <td className="py-3.5 px-4">{getStatusBadge(inv.payment_status)}</td>
                     <td className="py-3.5 px-4 text-center">
                       <button
-                        onClick={() => setSelectedInvoice(inv)}
+                        onClick={() => handlePreviewInvoice(inv)}
                         className="inline-flex items-center gap-1 bg-accent hover:bg-accent/80 text-foreground px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all"
                       >
                         <Eye className="w-3.5 h-3.5 text-primary" />
@@ -257,7 +290,7 @@ export default function PurchaseInvoicesListPage() {
                     فاتورة شراء: {selectedInvoice.invoice_number}
                   </h3>
                   <p className="text-xs text-text-muted">
-                    تاريخ {selectedInvoice.invoice_date} • المورد: {selectedInvoice.supplier?.name}
+                    تاريخ {formatArDate(selectedInvoice.invoice_date)} • المورد: {selectedInvoice.supplier?.name || "—"}
                   </p>
                 </div>
               </div>
@@ -281,7 +314,7 @@ export default function PurchaseInvoicesListPage() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-accent/30 p-4 rounded-xl border border-border text-xs">
                 <div>
                   <span className="text-text-muted block mb-0.5">المستودع</span>
-                  <span className="font-bold text-foreground">{selectedInvoice.warehouse?.name}</span>
+                  <span className="font-bold text-foreground">{selectedInvoice.warehouse?.name || "—"}</span>
                 </div>
                 <div>
                   <span className="text-text-muted block mb-0.5">طريقة الدفع</span>
@@ -290,13 +323,17 @@ export default function PurchaseInvoicesListPage() {
                       ? "نقداً من الخزينة"
                       : selectedInvoice.payment_method === "bank_transfer"
                       ? "تحويل بنكي"
+                      : selectedInvoice.payment_method === "check"
+                      ? "شيك بنكي"
                       : "آجل"}
                   </span>
                 </div>
                 <div>
                   <span className="text-text-muted block mb-0.5">الخزينة المخصومة</span>
                   <span className="font-bold text-primary">
-                    {selectedInvoice.safe?.name ?? "بدون خصم نقدي"}
+                    {(selectedInvoice.safe as { name_ar?: string; name?: string } | undefined)?.name_ar ||
+                      selectedInvoice.safe?.name ||
+                      "بدون خصم نقدي"}
                   </span>
                 </div>
                 <div>
@@ -318,13 +355,19 @@ export default function PurchaseInvoicesListPage() {
                         <th className="py-2.5 px-3">الوحدة</th>
                         <th className="py-2.5 px-3">الكمية</th>
                         <th className="py-2.5 px-3">سعر الشراء</th>
-                        <th className="py-2.5 px-3">التكلفة الفعلية (Landed)</th>
+                        <th className="py-2.5 px-3">التكلفة الفعلية</th>
                         <th className="py-2.5 px-3">التشغيلة والصلاحية</th>
                         <th className="py-2.5 px-3">الإجمالي</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {selectedInvoice.items && selectedInvoice.items.length > 0 ? (
+                      {isLoadingDetails ? (
+                        <tr>
+                          <td colSpan={7} className="py-4 text-center text-text-muted">
+                            جاري تحميل البنود...
+                          </td>
+                        </tr>
+                      ) : selectedInvoice.items && selectedInvoice.items.length > 0 ? (
                         selectedInvoice.items.map((item) => (
                           <tr key={item.id} className="hover:bg-accent/10">
                             <td className="py-2.5 px-3">
@@ -337,16 +380,16 @@ export default function PurchaseInvoicesListPage() {
                               {item.unit_name} (×{item.unit_factor})
                             </td>
                             <td className="py-2.5 px-3 font-bold text-foreground">{item.quantity}</td>
-                            <td className="py-2.5 px-3 font-bold">{item.unit_price.toFixed(2)} ج.م</td>
+                            <td className="py-2.5 px-3 font-bold">{Number(item.unit_price).toFixed(2)} {currencySymbol}</td>
                             <td className="py-2.5 px-3 font-bold text-primary">
-                              {item.landed_cost.toFixed(2)} ج.م
+                              {Number(item.landed_cost).toFixed(2)} {currencySymbol}
                             </td>
                             <td className="py-2.5 px-3 text-[11px] text-text-muted">
                               {item.batch_number ? `دفعة: ${item.batch_number}` : "-"}
-                              {item.expiry_date && ` (${item.expiry_date})`}
+                              {item.expiry_date && ` (${formatArDate(item.expiry_date)})`}
                             </td>
                             <td className="py-2.5 px-3 font-black text-foreground">
-                              {item.subtotal.toFixed(2)} ج.م
+                              {Number(item.subtotal).toFixed(2)} {currencySymbol}
                             </td>
                           </tr>
                         ))
@@ -367,7 +410,7 @@ export default function PurchaseInvoicesListPage() {
                   <div className="text-text-muted">
                     مصاريف الشحن والتفريغ:{" "}
                     <span className="font-bold text-foreground">
-                      {selectedInvoice.shipping_cost.toFixed(2)} ج.م
+                      {Number(selectedInvoice.shipping_cost || 0).toFixed(2)} {currencySymbol}
                     </span>
                   </div>
                   {selectedInvoice.notes && (
@@ -380,29 +423,29 @@ export default function PurchaseInvoicesListPage() {
                 <div className="space-y-1.5 w-full sm:w-60 border-t sm:border-t-0 sm:border-r border-border pt-3 sm:pt-0 sm:pr-4">
                   <div className="flex justify-between">
                     <span className="text-text-muted">الإجمالي قبل الضريبة:</span>
-                    <span className="font-bold">{selectedInvoice.subtotal.toFixed(2)} ج.م</span>
+                    <span className="font-bold">{Number(selectedInvoice.subtotal || 0).toFixed(2)} {currencySymbol}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-text-muted">الخصم:</span>
                     <span className="font-bold text-primary">
-                      -{selectedInvoice.discount_amount.toFixed(2)} ج.م
+                      -{Number(selectedInvoice.discount_amount || 0).toFixed(2)} {currencySymbol}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-text-muted">ضريبة القيمة المضافة:</span>
-                    <span className="font-bold">+{selectedInvoice.tax_amount.toFixed(2)} ج.م</span>
+                    <span className="font-bold">+{Number(selectedInvoice.tax_amount || 0).toFixed(2)} {currencySymbol}</span>
                   </div>
                   <div className="flex justify-between border-t border-border pt-1.5 font-black text-sm">
                     <span>صافي الفاتورة:</span>
-                    <span className="text-primary">{selectedInvoice.total_amount.toFixed(2)} ج.م</span>
+                    <span className="text-primary">{Number(selectedInvoice.total_amount || 0).toFixed(2)} {currencySymbol}</span>
                   </div>
                   <div className="flex justify-between font-bold text-primary">
                     <span>المبلغ المسدد:</span>
-                    <span>{selectedInvoice.paid_amount.toFixed(2)} ج.م</span>
+                    <span>{Number(selectedInvoice.paid_amount || 0).toFixed(2)} {currencySymbol}</span>
                   </div>
                   <div className="flex justify-between font-bold text-rose-600">
                     <span>المتبقي في حساب المورد:</span>
-                    <span>{selectedInvoice.remaining_amount.toFixed(2)} ج.م</span>
+                    <span>{Number(selectedInvoice.remaining_amount || 0).toFixed(2)} {currencySymbol}</span>
                   </div>
                 </div>
               </div>
