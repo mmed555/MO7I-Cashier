@@ -1,124 +1,141 @@
 "use client";
 
-import { Target, Leaf, Heart, Truck, ShieldCheck, Clock } from "lucide-react";
-import { motion } from "framer-motion";
-import PageGuard from "../../../components/PageGuard";
+import Link from "next/link";
+import { Target, ShieldCheck, Truck, Clock, Store, Layers } from "lucide-react";
+import PageGuard from "@/components/PageGuard";
+import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function AboutPage() {
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: { staggerChildren: 0.2 }
-    }
-  };
+  const { isTenantContext, store, storeHref } = useStorefront();
+  const brandName = isTenantContext ? store?.name || "المتجر" : "مقترن كاشير";
 
-  const itemVariants = {
-    hidden: { opacity: 0, y: 30 },
-    visible: { opacity: 1, y: 0, transition: { duration: 0.6 } }
-  };
+  const features = isTenantContext
+    ? [
+        {
+          icon: <Store size={28} />,
+          title: "تشكيلة متنوعة ومحدثة",
+          desc: "منتجات مختارة بعناية مع تحديث فوري للأسعار والكميات المتوفرة.",
+          color: "bg-emerald-50 text-[#0F4C3A]",
+        },
+        {
+          icon: <Truck size={28} />,
+          title: "تجهيز وتوصيل سريع",
+          desc: "معالجة مباشرة للطلبات من نقطة البيع لضمان وصولها في أسرع وقت.",
+          color: "bg-blue-50 text-blue-600",
+        },
+        {
+          icon: <ShieldCheck size={28} />,
+          title: "أسعار واضحة وشفافة",
+          desc: "تفاصيل الفاتورة والضريبة واضحة قبل تأكيد الطلب دون رسوم خفية.",
+          color: "bg-orange-50 text-orange-600",
+        },
+        {
+          icon: <Clock size={28} />,
+          title: "متابعة مستمرة",
+          desc: "إمكانية متابعة حالة طلباتك والتواصل مع فريق المتجر بسهولة.",
+          color: "bg-purple-50 text-purple-600",
+        },
+      ]
+    : [
+        {
+          icon: <Layers size={28} />,
+          title: "نظام متكامل للتجارة",
+          desc: "نقاط بيع، إدارة مخزون، محاسبة، ومتجر إلكتروني متزامن في منصة واحدة.",
+          color: "bg-emerald-50 text-[#0F4C3A]",
+        },
+        {
+          icon: <ShieldCheck size={28} />,
+          title: "امتثال وموثوقية",
+          desc: "دعم الفوترة الضريبية، صلاحيات الفريق، وسجلات تدقيق كاملة لكل عملية.",
+          color: "bg-blue-50 text-blue-600",
+        },
+        {
+          icon: <Truck size={28} />,
+          title: "إدارة الفروع والتوصيل",
+          desc: "ربط فروعك ومناديب التوصيل والمبيعات الإلكترونية في لوحة تحكم موحدة.",
+          color: "bg-orange-50 text-orange-600",
+        },
+        {
+          icon: <Clock size={28} />,
+          title: "عمل مستمر بدون انقطاع",
+          desc: "البيع مستمر حتى عند ضعف الإنترنت مع مزامنة تلقائية عند عودة الاتصال.",
+          color: "bg-purple-50 text-purple-600",
+        },
+      ];
 
   return (
     <PageGuard pageKey="storefront_about">
-    <div className="bg-[#f9fafb] min-h-screen">
-      {/* Hero Section */}
-      <div className="relative bg-[#0F4C3A] text-white py-24 overflow-hidden">
-        {/* Abstract Background Shapes */}
-        <div className="absolute top-0 right-0 -mr-20 -mt-20 w-72 h-72 rounded-full bg-white opacity-5 blur-3xl"></div>
-        <div className="absolute bottom-0 left-0 -ml-20 -mb-20 w-96 h-96 rounded-full bg-[#0D3F31] opacity-50 blur-3xl"></div>
-        
-        <div className="container mx-auto px-4 relative z-10 text-center">
-          <motion.h1 
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="text-5xl font-bold mb-6"
-          >
-            من نحن
-          </motion.h1>
-          <motion.p 
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.2 }}
-            className="text-xl text-white/80 max-w-2xl mx-auto leading-relaxed"
-          >
-            منصتكم الأولى والموثوقة للتسوق الإلكتروني وتلبية احتياجاتكم اليومية من البقالة والمنتجات الطازجة، حيث تلتقي الجودة بالسرعة.
-          </motion.p>
-        </div>
-      </div>
-
-      <div className="container mx-auto px-4 py-16">
-        
-        {/* Story & Vision */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-16">
-          <motion.div 
-            initial={{ opacity: 0, x: 50 }}
-            whileInView={{ opacity: 1, x: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6 }}
-            className="bg-white rounded-3xl p-10 shadow-sm border border-gray-100 hover:shadow-md transition-shadow relative overflow-hidden group"
-          >
-            <div className="absolute top-0 right-0 w-32 h-32 bg-orange-50 rounded-bl-full -z-0 transition-transform group-hover:scale-110"></div>
-            <Heart size={40} className="text-orange-500 mb-6 relative z-10" />
-            <h2 className="text-3xl font-bold text-gray-900 mb-4 relative z-10">قصتنا</h2>
-            <p className="text-gray-600 leading-relaxed text-lg relative z-10">
-              بدأت رحلتنا من شغف بسيط: تقديم تجربة تسوق سهلة ومريحة تغنيكم عن الزحام وعناء التسوق التقليدي، مع ضمان أعلى معايير الجودة والنظافة. نحن نؤمن بأن وقتك ثمين، لذا نضع التكنولوجيا في خدمتك لنوفر لك كل ما تحتاجه بضغطة زر.
+      <div className="bg-[#f9fafb] min-h-screen">
+        <div className="bg-[#0F4C3A] text-white py-20">
+          <div className="container mx-auto px-4 text-center">
+            <h1 className="text-3xl sm:text-5xl font-black mb-4">من نحن</h1>
+            <p className="text-base sm:text-lg text-white/85 max-w-2xl mx-auto leading-relaxed">
+              {isTenantContext
+                ? `${brandName} يقدم تجربة تسوق إلكترونية مباشرة ومرتبطة لحظياً بالمخزون ونظام نقاط البيع.`
+                : "مقترن كاشير منصة عربية سحابية متكاملة لإدارة نقاط البيع والمخزون والمحاسبة والمتاجر الإلكترونية."}
             </p>
-          </motion.div>
-
-          <motion.div 
-            initial={{ opacity: 0, x: -50 }}
-            whileInView={{ opacity: 1, x: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6 }}
-            className="bg-white rounded-3xl p-10 shadow-sm border border-gray-100 hover:shadow-md transition-shadow relative overflow-hidden group"
-          >
-            <div className="absolute top-0 right-0 w-32 h-32 bg-green-50 rounded-bl-full -z-0 transition-transform group-hover:scale-110"></div>
-            <Target size={40} className="text-[#0F4C3A] mb-6 relative z-10" />
-            <h2 className="text-3xl font-bold text-gray-900 mb-4 relative z-10">رؤيتنا</h2>
-            <p className="text-gray-600 leading-relaxed text-lg relative z-10">
-              نطمح لأن نكون المتجر الإلكتروني الرائد في تقديم المنتجات الطازجة والاستهلاكية، والوجهة الأولى التي يعتمد عليها ملايين المستخدمين لتلبية احتياجاتهم بكل سهولة وسرعة، مع الالتزام التام بالاستدامة ودعم المزارع المحلية.
-            </p>
-          </motion.div>
+          </div>
         </div>
 
-        {/* Features Grid */}
-        <motion.div 
-          initial={{ opacity: 0, y: 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.6 }}
-          className="mb-8 text-center"
-        >
-          <h2 className="text-3xl font-bold text-gray-900 mb-2">لماذا تختار Marketpro؟</h2>
-          <p className="text-gray-500">نقدم لك تجربة تسوق لا تُنسى من خلال معاييرنا الصارمة.</p>
-        </motion.div>
+        <div className="container mx-auto px-4 py-14 max-w-6xl">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-14">
+            <div className="bg-white rounded-3xl p-8 sm:p-10 shadow-sm border border-gray-100">
+              <Store size={36} className="text-[#0F4C3A] mb-5" />
+              <h2 className="text-2xl font-bold text-gray-900 mb-3">رسالتنا</h2>
+              <p className="text-gray-600 leading-relaxed">
+                {isTenantContext
+                  ? `نسعى في ${brandName} لتقديم تجربة طلب سهلة وسريعة لعملائنا، مع وضوح كامل في الأسعار وتوافر المنتجات.`
+                  : "تمكين التجار وأصحاب الأنشطة التجارية في العالم العربي بأدوات تشغيل ومبيعات دقيقة وسهلة الاستخدام دون تعقيد تقني."}
+              </p>
+            </div>
 
-        <motion.div 
-          variants={containerVariants}
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true }}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"
-        >
-          {[
-            { icon: <Leaf size={32} />, title: "جودة لا تُضاهى", desc: "ننتقي منتجاتنا بعناية فائقة من أفضل المزارع لنضمن لك الطزاجة والمذاق الرائع.", color: "bg-green-50 text-[#0F4C3A]" },
-            { icon: <Truck size={32} />, title: "توصيل مبرد وسريع", desc: "أسطولنا مجهز بأحدث تقنيات التبريد ليصلك طلبك في أسرع وقت وبأفضل حالة.", color: "bg-blue-50 text-blue-500" },
-            { icon: <ShieldCheck size={32} />, title: "أسعار تنافسية", desc: "نقدم لك أفضل المنتجات بأسعار مدروسة تناسب ميزانيتك مع عروض يومية.", color: "bg-orange-50 text-orange-500" },
-            { icon: <Clock size={32} />, title: "دعم على مدار الساعة", desc: "فريق خدمة العملاء جاهز للرد على استفساراتك وحل مشكلاتك في أي وقت.", color: "bg-purple-50 text-purple-500" },
-          ].map((feature, idx) => (
-            <motion.div key={idx} variants={itemVariants} className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 text-center hover:-translate-y-2 transition-transform duration-300">
-              <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6 ${feature.color}`}>
-                {feature.icon}
+            <div className="bg-white rounded-3xl p-8 sm:p-10 shadow-sm border border-gray-100">
+              <Target size={36} className="text-orange-500 mb-5" />
+              <h2 className="text-2xl font-bold text-gray-900 mb-3">رؤيتنا</h2>
+              <p className="text-gray-600 leading-relaxed">
+                {isTenantContext
+                  ? `أن يكون ${brandName} خيارك الأول للتسوق اليومي الموثوق مع خدمة عملاء سريعة واستجابة فورية.`
+                  : "توحيد تجربة البيع داخل الفرع وعبر الإنترنت في بنية واحدة سريعة وآمنة تساعد كل متجر على النمو."}
+              </p>
+            </div>
+          </div>
+
+          <div className="text-center mb-10">
+            <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-2">
+              لماذا تختار {brandName}؟
+            </h2>
+            <p className="text-gray-500 text-sm sm:text-base">
+              نلتزم بالوضوح والسرعة في كل خطوة.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
+            {features.map((feature, idx) => (
+              <div
+                key={idx}
+                className="bg-white p-7 rounded-2xl shadow-sm border border-gray-100 text-center"
+              >
+                <div
+                  className={`w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-5 ${feature.color}`}
+                >
+                  {feature.icon}
+                </div>
+                <h3 className="text-lg font-bold text-gray-900 mb-2">{feature.title}</h3>
+                <p className="text-sm text-gray-500 leading-relaxed">{feature.desc}</p>
               </div>
-              <h3 className="text-xl font-bold text-gray-900 mb-3">{feature.title}</h3>
-              <p className="text-gray-500">{feature.desc}</p>
-            </motion.div>
-          ))}
-        </motion.div>
+            ))}
+          </div>
 
+          <div className="text-center">
+            <Link
+              href={storeHref(isTenantContext ? "/shop" : "/register")}
+              className="inline-flex items-center justify-center bg-[#0F4C3A] text-white px-8 py-3.5 rounded-xl font-bold text-sm hover:bg-[#0D3F31] transition-colors"
+            >
+              {isTenantContext ? "تصفح المنتجات الآن" : "ابدأ تجربتك المجانية"}
+            </Link>
+          </div>
+        </div>
       </div>
-    </div>
     </PageGuard>
   );
 }

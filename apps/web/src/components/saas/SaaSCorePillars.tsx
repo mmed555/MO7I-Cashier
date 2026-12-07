@@ -33,12 +33,12 @@ export default function SaaSCorePillars() {
                 <span>المعايير الهندسية</span>
               </span>
               <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950 leading-tight">
-                أبنِ مبيعاتك على{" "}
-                <span className="text-primary">النظام الأسرع والأكثر ثباتاً</span>
+                ابنِ مبيعاتك على{" "}
+                <span className="text-primary inline-block ms-1">النظام الأسرع والأكثر ثباتاً</span>
               </h2>
             </div>
             <p className="lg:col-span-6 text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl lg:mr-auto">
-              صُمم MUQTARIN-Cashier / مقترن كاشير ليمنح متجرك استجابة لحظية عند المحاسبة، وحماية كاملة لفواتيرك عند انقطاع الإنترنت، مع رقابة سحابية حية على المخزون والأرباح.
+              صُمم مقترن كاشير ليمنح متجرك استجابة لحظية عند المحاسبة، وحماية كاملة لفواتيرك عند انقطاع الإنترنت، مع رقابة سحابية حية على المخزون والأرباح.
             </p>
           </div>
         </MotionReveal>
@@ -67,10 +67,10 @@ export default function SaaSCorePillars() {
               <div className="space-y-4">
                 <div>
                   <h3 className="text-xl font-extrabold text-slate-950">
-                    المنظومة الهجينة الأولى للكاشير والـ ERP
+                    المنظومة الهجينة الأولى لنقاط البيع والإدارة
                   </h3>
                   <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                    يجمع بين خفة تطبيقات سطح المكتب الأصلية (Tauri 2 &amp; Rust) ومرونة السحابة دون بطء المتصفحات التقليدية.
+                    يجمع بين سرعة تطبيقات سطح المكتب الأصلية ومرونة السحابة دون بطء المتصفحات التقليدية.
                   </p>
                 </div>
 
@@ -78,19 +78,19 @@ export default function SaaSCorePillars() {
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 grid grid-cols-2 gap-2.5 text-xs">
                   <div className="flex items-center gap-2 font-semibold text-slate-700 group-hover:translate-x-[-2px] transition-transform">
                     <Cpu className="w-4 h-4 text-primary shrink-0" />
-                    <span dir="ltr">&lt; 50MB RAM</span>
+                    <span>خفيف وسريع الأداء</span>
                   </div>
                   <div className="flex items-center gap-2 font-semibold text-slate-700 group-hover:translate-x-[-2px] transition-transform">
                     <WifiOff className="w-4 h-4 text-primary shrink-0" />
-                    <span>عمل أوفلاين كامل</span>
+                    <span>عمل بدون إنترنت</span>
                   </div>
                   <div className="flex items-center gap-2 font-semibold text-slate-700 group-hover:translate-x-[-2px] transition-transform">
                     <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
-                    <span>ZATCA &amp; ETA</span>
+                    <span>فوترة ضريبية معتمدة</span>
                   </div>
                   <div className="flex items-center gap-2 font-semibold text-slate-700 group-hover:translate-x-[-2px] transition-transform">
                     <Sparkles className="w-4 h-4 text-primary shrink-0" />
-                    <span>Nova AI مدمج</span>
+                    <span>مساعد ذكي مدمج</span>
                   </div>
                 </div>
               </div>
@@ -114,7 +114,7 @@ export default function SaaSCorePillars() {
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0A3A2C] bg-[#DCFCE7] px-2.5 py-1 rounded-full shrink-0">
                   <UiverseLiveDot colorClass="bg-[#22C55E]" />
-                  <span>ESC/POS مباشر</span>
+                  <span>طباعة حرارية مباشرة</span>
                 </span>
               </div>
 
@@ -186,7 +186,7 @@ export default function SaaSCorePillars() {
                 </div>
                 <h3 className="text-sm font-bold text-slate-900 mt-1">حفظ محلي فوري</h3>
                 <p className="text-xs text-slate-600 mt-1">
-                  تخزين SQLite مشفر يضمن عدم ضياع أي فاتورة مهما انقطعت الشبكة.
+                  تخزين محلي مشفر يضمن عدم ضياع أي فاتورة مهما انقطعت الشبكة.
                 </p>
               </div>
             </SpotlightCard>
@@ -217,7 +217,7 @@ export default function SaaSCorePillars() {
                 </motion.div>
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-950">مساعد Nova AI مدمج</h3>
+                <h3 className="text-base font-bold text-slate-950">المساعد الذكي نوفا</h3>
                 <p className="text-xs text-slate-600 mt-1">
                   يحلل المبيعات يومياً ويكشف عجز الدرج والنواقص قبل حدوثها.
                 </p>
@@ -239,14 +239,14 @@ export default function SaaSCorePillars() {
                     أعلى استمرارية تشغيل حتى في ساعات الذروة
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-600">
-                    طابور المزامنة الذكي SyncQueue يرسل الفواتير للسحابة في الخلفية فور عودة الإنترنت دون أي تدخل بشري.
+                    المزامنة التلقائية الذكية ترفع الفواتير للسحابة في الخلفية فور عودة الإنترنت دون أي تدخل بشري.
                   </p>
                 </div>
                 <div className="lg:col-span-7 space-y-2">
                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                    <span>ثبات البيع أوفلاين وأونلاين</span>
-                    <span className="text-primary">
-                      <NumberTicker value={99.98} decimals={2} suffix="% Uptime" />
+                    <span>ثبات البيع بدون إنترنت وأونلاين</span>
+                    <span className="text-primary" dir="ltr">
+                      99.98% توافر
                     </span>
                   </div>
                   <div className="h-7 w-full rounded-xl bg-white border border-slate-200 p-1 overflow-hidden">

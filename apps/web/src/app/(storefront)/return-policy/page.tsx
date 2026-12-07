@@ -1,127 +1,119 @@
 "use client";
 
+import Link from "next/link";
 import { Undo2, Clock, AlertTriangle, CheckCircle2, ShieldAlert } from "lucide-react";
-import { motion } from "framer-motion";
-import PageGuard from "../../../components/PageGuard";
+import PageGuard from "@/components/PageGuard";
+import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function ReturnPolicyPage() {
-  const policies = [
-    {
-      icon: <Clock size={32} />,
-      title: "مدة الإرجاع المسموحة",
-      color: "bg-blue-50 text-blue-500",
-      desc: "يحق لك إرجاع المنتجات غير القابلة للتلف خلال 3 أيام من تاريخ الاستلام، بشرط أن تكون في حالتها الأصلية وغلافها سليم."
-    },
-    {
-      icon: <AlertTriangle size={32} />,
-      title: "المنتجات الطازجة",
-      color: "bg-orange-50 text-orange-500",
-      desc: "لضمان الجودة والصحة العامة، الخضروات والفواكه واللحوم والمخبوزات لا يمكن إرجاعها إلا في حال وصولها تالفة أو غير مطابقة للطلب."
-    },
-    {
-      icon: <ShieldAlert size={32} />,
-      title: "الحالات التي لا يقبل فيها الإرجاع",
-      color: "bg-red-50 text-red-500",
-      desc: "لا يمكن إرجاع المنتجات إذا تم فتح العبوة، أو تم تخزينها بشكل خاطئ من قبل العميل، أو المنتجات التي تقترب من تاريخ انتهاء صلاحيتها."
-    },
-    {
-      icon: <CheckCircle2 size={32} />,
-      title: "استرداد الأموال",
-      color: "bg-green-50 text-[#0F4C3A]",
-      desc: "بعد استلام المنتج المرتجع وفحصه، يتم إرجاع المبلغ إلى المحفظة الخاصة بك في المتجر فوراً، أو للبطاقة الائتمانية خلال 5-14 يوم عمل."
-    }
-  ];
+  const { isTenantContext, store, storeHref } = useStorefront();
+  const brandName = isTenantContext ? store?.name || "المتجر" : "مقترن كاشير";
 
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: { staggerChildren: 0.15 }
-    }
-  };
-
-  const itemVariants = {
-    hidden: { opacity: 0, y: 30 },
-    visible: { opacity: 1, y: 0, transition: { duration: 0.5 } }
-  };
+  const policies = isTenantContext
+    ? [
+        {
+          icon: <Clock size={28} />,
+          title: "مدة الاسترجاع المسموحة",
+          color: "bg-blue-50 text-blue-600",
+          desc: "يمكن طلب إرجاع المنتجات غير القابلة للتلف خلال 3 أيام من الاستلام بشرط سلامة العبوة الأصلية وتوفر رقم الفاتورة.",
+        },
+        {
+          icon: <AlertTriangle size={28} />,
+          title: "المنتجات الاستهلاكية والطازجة",
+          color: "bg-orange-50 text-orange-600",
+          desc: "المنتجات سريعة التلف تُستبدل أو تُسترجع فوراً في حال وصولها تالفة أو غير مطابقة للطلب وقت الاستلام.",
+        },
+        {
+          icon: <ShieldAlert size={28} />,
+          title: "حالات لا يقبل فيها الإرجاع",
+          color: "bg-red-50 text-red-600",
+          desc: "لا يشمل الإرجاع المنتجات المفتوحة أو المستخدمة أو التي تضررت نتيجة سوء التخزين بعد التسليم.",
+        },
+        {
+          icon: <CheckCircle2 size={28} />,
+          title: "آلية استرداد المبلغ",
+          color: "bg-emerald-50 text-[#0F4C3A]",
+          desc: "بعد مراجعة المرتجع، يتم رد المبلغ بنفس وسيلة الدفع أو إضافته كرصيد في حساب العميل لدى المتجر.",
+        },
+      ]
+    : [
+        {
+          icon: <Clock size={28} />,
+          title: "الفترة التجريبية والإلغاء",
+          color: "bg-blue-50 text-blue-600",
+          desc: "تبدأ أي باقة بفترة تجربة مجانية 14 يوماً بدون التزام مالي، ويمكنك إلغاء الاشتراك قبل التجديد في أي وقت.",
+        },
+        {
+          icon: <AlertTriangle size={28} />,
+          title: "الخطط السنوية والشهرية",
+          color: "bg-orange-50 text-orange-600",
+          desc: "يمكن طلب استرداد قيمة الاشتراك السنوي خلال أول 14 يوماً من التفعيل في حال لم يناسب النظام احتياج نشاطك.",
+        },
+        {
+          icon: <ShieldAlert size={28} />,
+          title: "الرسوم غير القابلة للاسترداد",
+          color: "bg-red-50 text-red-600",
+          desc: "خدمات التخصيص أو الأجهزة الخارجية المشتراة من أطراف ثالثة تخضع لشروط المورد ولا تشملها رسوم الاشتراك البرمجي.",
+        },
+        {
+          icon: <CheckCircle2 size={28} />,
+          title: "تقديم طلب المراجعة",
+          color: "bg-emerald-50 text-[#0F4C3A]",
+          desc: "يتم معالجة طلبات الاسترداد المعتمدة خلال 5 إلى 10 أيام عمل على نفس وسيلة الدفع الأصلية.",
+        },
+      ];
 
   return (
     <PageGuard pageKey="page_return_policy">
-    <div className="bg-[#f9fafb] min-h-screen">
-      {/* Hero Header */}
-      <div className="bg-gray-900 text-white py-20 relative overflow-hidden">
-        <div className="absolute inset-0 opacity-10 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-white via-transparent to-transparent"></div>
-        <div className="container mx-auto px-4 relative z-10 flex flex-col items-center text-center">
-          <motion.div 
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ type: "spring", stiffness: 200, damping: 20 }}
-            className="w-20 h-20 bg-white/10 rounded-full flex items-center justify-center mb-6 backdrop-blur-sm"
-          >
-            <Undo2 size={40} className="text-[#0F4C3A]" />
-          </motion.div>
-          <motion.h1 
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.1 }}
-            className="text-4xl md:text-5xl font-bold mb-4"
-          >
-            سياسة الإرجاع والاستبدال
-          </motion.h1>
-          <motion.p 
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.2 }}
-            className="text-gray-400 max-w-2xl text-lg"
-          >
-            نحرص في Marketpro على تقديم أفضل المنتجات، ونسعى لضمان رضاك التام من خلال سياسة إرجاع مرنة وعادلة.
-          </motion.p>
+      <div className="bg-[#f9fafb] min-h-screen">
+        <div className="bg-gray-900 text-white py-16 sm:py-20">
+          <div className="container mx-auto px-4 flex flex-col items-center text-center">
+            <div className="w-16 h-16 bg-white/10 rounded-full flex items-center justify-center mb-5">
+              <Undo2 size={32} className="text-emerald-400" />
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-black mb-3">
+              سياسة الإرجاع والاستبدال
+            </h1>
+            <p className="text-gray-300 max-w-2xl text-sm sm:text-base">
+              نحرص في {brandName} على وضوح سياسات الاسترجاع والاستبدال لحفظ حقوق جميع الأطراف.
+            </p>
+          </div>
+        </div>
+
+        <div className="container mx-auto px-4 py-14 max-w-5xl">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
+            {policies.map((policy, index) => (
+              <div
+                key={index}
+                className="bg-white rounded-3xl p-7 shadow-sm border border-gray-100"
+              >
+                <div
+                  className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-5 ${policy.color}`}
+                >
+                  {policy.icon}
+                </div>
+                <h2 className="text-xl font-bold text-gray-900 mb-3">{policy.title}</h2>
+                <p className="text-gray-600 leading-relaxed text-sm sm:text-base">
+                  {policy.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-12 bg-red-50 border border-red-100 rounded-3xl p-8 text-center max-w-3xl mx-auto">
+            <h3 className="text-xl font-bold text-red-950 mb-3">هل لديك طلب استرجاع أو استفسار؟</h3>
+            <p className="text-red-800 mb-6 text-sm sm:text-base">
+              تواصل معنا وأرفق رقم الفاتورة وسيتابع فريق الدعم طلبك مباشرة.
+            </p>
+            <Link
+              href={storeHref("/contact")}
+              className="inline-block bg-red-600 text-white px-7 py-3 rounded-xl font-bold text-sm hover:bg-red-700 transition-colors"
+            >
+              تقديم طلب عبر صفحة التواصل
+            </Link>
+          </div>
         </div>
       </div>
-
-      <div className="container mx-auto px-4 py-16">
-        <motion.div 
-          variants={containerVariants}
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true }}
-          className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-5xl mx-auto"
-        >
-          {policies.map((policy, index) => (
-            <motion.div 
-              key={index} 
-              variants={itemVariants}
-              className="bg-white rounded-3xl p-8 shadow-sm border border-gray-100 hover:shadow-xl transition-all duration-300 group"
-            >
-              <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-6 transition-transform group-hover:scale-110 duration-300 ${policy.color}`}>
-                {policy.icon}
-              </div>
-              <h2 className="text-2xl font-bold text-gray-900 mb-4">{policy.title}</h2>
-              <p className="text-gray-600 leading-relaxed text-lg">
-                {policy.desc}
-              </p>
-            </motion.div>
-          ))}
-        </motion.div>
-
-        {/* Action Section */}
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.95 }}
-          whileInView={{ opacity: 1, scale: 1 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.6 }}
-          className="mt-16 bg-red-50 border border-red-100 rounded-3xl p-8 md:p-12 text-center max-w-4xl mx-auto"
-        >
-          <h3 className="text-2xl font-bold text-red-900 mb-4">هل واجهت مشكلة في طلبك؟</h3>
-          <p className="text-red-700 mb-8 text-lg">
-            إذا وصلك منتج تالف أو غير مطابق لطلبك، يرجى التواصل معنا فوراً وسنقوم بتعويضك مباشرة.
-          </p>
-          <button className="bg-red-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-red-700 transition-colors shadow-sm hover:shadow-md">
-            تقديم طلب إرجاع
-          </button>
-        </motion.div>
-      </div>
-    </div>
     </PageGuard>
   );
 }

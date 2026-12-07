@@ -95,14 +95,14 @@ import {
 interface NavSubItem {
   title: string;
   url: string;
-  icon: any;
+  icon: React.ComponentType<{ className?: string }>;
   badge?: string;
 }
 
 interface NavItem {
   title: string;
   url?: string;
-  icon: any;
+  icon: React.ComponentType<{ className?: string }>;
   badge?: string;
   items?: NavSubItem[];
 }
@@ -364,29 +364,44 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedBranch, setSelectedBranch] = React.useState("الفرع الرئيسي");
   const isCollapsed = state === "collapsed";
-  const [currentUser, setCurrentUser] = React.useState<any>(null);
+  const [currentUser, setCurrentUser] = React.useState<{
+    name?: string;
+    user_type?: string;
+    tenant_id?: number | string | null;
+    tenant?: { name?: string; slug?: string | null; subdomain?: string | null };
+  } | null>(null);
   const [storeName, setStoreName] = React.useState("متجري");
-
-  React.useEffect(() => {
-    try {
-      const u = localStorage.getItem("casher_user");
-      if (u) setCurrentUser(JSON.parse(u));
-    } catch {}
-  }, []);
+  const [storeSlug, setStoreSlug] = React.useState<string>("");
 
   React.useEffect(() => {
     let cancelled = false;
     const loadStoreName = async () => {
       try {
         const { API_BASE, getAuthHeaders, getStoredUser } = await import("@/lib/api");
-        const cached = getStoredUser() as { tenant?: { name?: string } } | null;
+        const cached = getStoredUser() as {
+          name?: string;
+          user_type?: string;
+          tenant_id?: number | string | null;
+          tenant?: { name?: string; slug?: string | null; subdomain?: string | null };
+        } | null;
+        if (cached && !cancelled) {
+          setCurrentUser(cached);
+        }
         if (cached?.tenant?.name && !cancelled) {
           setStoreName(cached.tenant.name);
+        }
+        const initialSlug = cached?.tenant?.slug || cached?.tenant?.subdomain || (cached?.tenant_id ? String(cached.tenant_id) : "");
+        if (initialSlug && !cancelled) {
+          setStoreSlug(initialSlug);
         }
         const res = await fetch(`${API_BASE}/store/settings`, { headers: getAuthHeaders() });
         const json = await res.json();
         if (!cancelled && json?.data?.store_name) {
           setStoreName(json.data.store_name);
+        }
+        const apiSlug = json?.data?.slug || json?.data?.subdomain;
+        if (!cancelled && apiSlug) {
+          setStoreSlug(String(apiSlug));
         }
       } catch {
         // keep fallback
@@ -669,7 +684,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="sm">
                 <Link
-                  href="/?mode=storefront&tenant=store"
+                  href={
+                    storeSlug
+                      ? `/?mode=storefront&tenant=${encodeURIComponent(storeSlug)}`
+                      : "/?mode=storefront"
+                  }
                   target="_blank"
                   className="text-slate-600 hover:text-[#0A3A2C] hover:bg-slate-100 font-bold"
                 >

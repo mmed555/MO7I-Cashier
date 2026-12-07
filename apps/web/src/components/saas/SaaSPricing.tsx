@@ -42,7 +42,7 @@ type PlanCard = {
 };
 
 function registerHref(plan: PlanCard, billingCycle: "annual" | "monthly"): string {
-  if (plan.slug === "enterprise") return "#pricing";
+  if (plan.slug === "enterprise") return "/contact";
   const cycle = billingCycle === "annual" ? "yearly" : "monthly";
   return `/register?plan=${encodeURIComponent(plan.slug)}&cycle=${cycle}`;
 }
@@ -51,9 +51,17 @@ const EGP_PER_SAR = 2;
 
 const PLAN_MARKETING: Record<
   string,
-  { badge: string; description: string; features: string[]; ctaText: string; popular?: boolean }
+  {
+    displayName: string;
+    badge: string;
+    description: string;
+    features: string[];
+    ctaText: string;
+    popular?: boolean;
+  }
 > = {
   starter: {
+    displayName: "الباقة الأساسية",
     badge: "للمتاجر الناشئة ونقطة بيع واحدة",
     description:
       "المثالية للمحلات الصغيرة ومنافذ البيع الفردية التي تبحث عن كاشير سريع وموثوق.",
@@ -62,14 +70,15 @@ const PLAN_MARKETING: Record<
       "فرع واحد ومستودع مخزون واحد",
       "حتى 1,000 صنف وباركود",
       "فواتير مبيعات غير محدودة",
-      "فوترة إلكترونية معتمدة مع QR Code",
-      "عمل أوفلاين كامل مع حفظ محلي",
+      "فوترة إلكترونية معتمدة مع رمز استجابة سريع",
+      "عمل بدون إنترنت كامل مع حفظ محلي آمن",
       "تقارير المبيعات اليومية وإغلاق الوردية",
-      "دعم فني عبر التذاكر والبريد",
+      "دعم فني عبر التذاكر والبريد الإلكتروني",
     ],
     ctaText: "ابدأ تجربة مجانية (14 يوماً)",
   },
   growth: {
+    displayName: "باقة النمو",
     badge: "الأكثر طلباً للشركات والمتاجر",
     description:
       "حل شامل للمتاجر المتوسعة والمطاعم والسوبرماركت متعددة الفروع والمخازن.",
@@ -78,28 +87,29 @@ const PLAN_MARKETING: Record<
       "حتى 3 نقاط بيع كاشير متزامنة",
       "حتى 3 فروع ومستودعات مع التحويلات",
       "منتجات وباركود غير محدود",
-      "مساعد الذكاء الاصطناعي Nova AI",
-      "شاشة المطبخ KDS + تطبيق المناديب",
+      "المساعد الذكي نوفا لتحليل المبيعات والنواقص",
+      "شاشة تحضير المطبخ + تطبيق المناديب",
       "إدارة الصلاحية وباركود الموازين",
-      "شجرة حسابات وقيود يومية و P&L آلي",
+      "شجرة حسابات وقيود يومية وتقارير الأرباح والخسائر الآلية",
       "برامج ولاء العملاء والكوبونات",
       "دعم فني مباشر عبر الواتساب 24/7",
     ],
     ctaText: "ابدأ بباقة النمو مجاناً",
   },
   enterprise: {
+    displayName: "باقة الشركات",
     badge: "للسلاسل الكبرى والشركات",
     description:
-      "بنية تحتية متطورة تدعم الفروع غير المحدودة والربط عبر API وتخصيص كامل للهوية.",
+      "بنية تحتية متطورة تدعم الفروع غير المحدودة والربط البرمجي الخارجي وتخصيص كامل للهوية.",
     features: [
       "نقاط بيع كاشير غير محدودة",
       "فروع ومستودعات غير محدودة",
       "خادم مخصص ونطاق خاص (yourbrand.com)",
-      "واجهات برمجية API للربط الخارجي",
+      "ربط برمجي خارجي مع الأنظمة والمتاجر الأخرى",
       "أدوار وصلاحيات مخصصة لكل موظف",
       "نسخ احتياطي ومزامنة متعددة الخوادم",
       "مدير حساب تقني مخصص للتدريب",
-      "اتفاقية مستوى خدمة SLA 99.99%",
+      "ضمان توافر الخدمة بنسبة 99.99%",
     ],
     ctaText: "تواصل مع فريق المبيعات",
   },
@@ -112,7 +122,7 @@ function mapApiPlanToCard(apiPlan: PublicPlanApi): PlanCard {
   return {
     id: apiPlan.id,
     slug: slugKey || `plan-${apiPlan.id}`,
-    name: apiPlan.name,
+    name: marketing?.displayName || apiPlan.name,
     badge: marketing?.badge ?? "باقة اشتراك",
     description: apiPlan.description?.trim() || marketing?.description || "",
     popular: marketing?.popular ?? false,
@@ -186,7 +196,7 @@ export default function SaaSPricing() {
             </span>
             <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-slate-950">
               اختر الباقة المناسبة{" "}
-              <span className="text-primary">وابدأ خلال دقائق</span>
+              <span className="text-primary inline-block ms-1">وابدأ خلال دقائق</span>
             </h2>
             <p className="text-sm sm:text-base text-slate-600">
               جميع الباقات تشمل تجربة مجانية لمدة 14 يوماً دون بطاقة ائتمانية، مع إمكانية الترقية أو الإلغاء في أي وقت.
@@ -213,7 +223,7 @@ export default function SaaSPricing() {
                   )}
                   <span className="relative z-10">دفع سنوي</span>
                   <span className="relative z-10 text-[10px] bg-[#22C55E] text-slate-950 px-2 py-0.5 rounded-full font-extrabold">
-                    وفر 20%
+                    وفر 16%
                   </span>
                 </button>
                 <button

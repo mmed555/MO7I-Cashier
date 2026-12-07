@@ -1,22 +1,21 @@
-import TopBar from "../../components/TopBar";
-import Header from "../../components/Header";
-import Navbar from "../../components/Navbar";
-import Footer from "../../components/Footer";
+import { headers } from "next/headers";
+import StorefrontShell from "../../components/storefront/StorefrontShell";
 
-export default function StorefrontLayout({
+export default async function StorefrontLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const headersList = await headers();
+  const tenantSlug = headersList.get("x-tenant-slug");
+  const customDomain = headersList.get("x-tenant-custom-domain");
+
   return (
-    <div className="flex flex-col min-h-screen">
-      <TopBar />
-      <Header />
-      <Navbar />
-      <main className="flex-1">
-        {children}
-      </main>
-      <Footer />
-    </div>
+    <StorefrontShell
+      initialTenantSlug={tenantSlug}
+      initialCustomDomain={customDomain}
+    >
+      {children}
+    </StorefrontShell>
   );
 }

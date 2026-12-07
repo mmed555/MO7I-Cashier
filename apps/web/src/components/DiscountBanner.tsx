@@ -1,40 +1,52 @@
+"use client";
+
+import Link from "next/link";
+import { ArrowLeft, ShieldCheck, Truck } from "lucide-react";
+import { useStorefront } from "@/components/storefront/StorefrontProvider";
+
 export default function DiscountBanner() {
+  const { storeHref } = useStorefront();
+
   return (
-    <section className="my-16 grid grid-cols-1 md:grid-cols-2 gap-6">
-      {/* Banner 1 */}
-      <div className="bg-[#0F4C3A] rounded-2xl p-8 flex items-center justify-between text-white relative overflow-hidden group cursor-pointer">
-        <div className="z-10 w-2/3">
-          <p className="text-yellow-300 text-sm font-bold mb-2">عروض خاصة</p>
-          <h3 className="text-3xl font-bold mb-4">$5 خصم على طلبك الأول</h3>
-          <p className="text-white/80 text-sm mb-6">احصل على خصم فوري عند تسجيل الدخول والتسوق</p>
-          <button className="bg-white text-[#0F4C3A] px-6 py-2 rounded-full font-bold flex items-center gap-2 hover:bg-gray-100 transition-colors">
-            تسوق الآن
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-          </button>
+    <section className="my-12 grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="bg-[#0F4C3A] rounded-2xl p-7 sm:p-8 flex items-center justify-between text-white relative overflow-hidden">
+        <div className="z-10 max-w-md">
+          <p className="text-emerald-200 text-xs font-bold mb-2">طلب إلكتروني مباشر</p>
+          <h3 className="text-2xl font-bold mb-3">اطلب منتجاتك وتابعها من حسابك</h3>
+          <p className="text-white/80 text-sm mb-5">
+            تجهيز سريع للطلبات مع إمكانية اختيار الدفع عند الاستلام أو التحويل البنكي.
+          </p>
+          <Link
+            href={storeHref("/shop")}
+            className="bg-white text-[#0F4C3A] px-5 py-2.5 rounded-full text-sm font-bold inline-flex items-center gap-2 hover:bg-gray-100 transition-colors"
+          >
+            <span>ابدأ التسوق</span>
+            <ArrowLeft size={15} />
+          </Link>
         </div>
-        <div className="text-8xl z-10 group-hover:scale-110 transition-transform origin-center">
-          🛒
+        <div className="hidden sm:flex w-16 h-16 rounded-2xl bg-white/10 items-center justify-center shrink-0">
+          <Truck size={32} />
         </div>
-        {/* Decor */}
-        <div className="absolute -right-20 -bottom-20 w-64 h-64 bg-white/10 rounded-full blur-3xl"></div>
       </div>
 
-      {/* Banner 2 */}
-      <div className="bg-[#0D3F31] rounded-2xl p-8 flex items-center justify-between text-white relative overflow-hidden group cursor-pointer">
-        <div className="z-10 w-2/3">
-          <p className="text-yellow-300 text-sm font-bold mb-2">توصيل مجاني</p>
-          <h3 className="text-3xl font-bold mb-4">$5 خصم على طلبك الأول</h3>
-          <p className="text-white/80 text-sm mb-6">اطلب بـ 100 ريال واحصل على توصيل مجاني</p>
-          <button className="bg-white text-[#0D3F31] px-6 py-2 rounded-full font-bold flex items-center gap-2 hover:bg-gray-100 transition-colors">
-            تسوق الآن
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-          </button>
+      <div className="bg-[#0D3F31] rounded-2xl p-7 sm:p-8 flex items-center justify-between text-white relative overflow-hidden">
+        <div className="z-10 max-w-md">
+          <p className="text-emerald-200 text-xs font-bold mb-2">شفافية وضمان</p>
+          <h3 className="text-2xl font-bold mb-3">سياسة استرجاع واستبدال واضحة</h3>
+          <p className="text-white/80 text-sm mb-5">
+            مراجعة سهلة لفاتورتك وحالة الطلبات في أي وقت من صفحة الطلبات.
+          </p>
+          <Link
+            href={storeHref("/returns")}
+            className="bg-white text-[#0D3F31] px-5 py-2.5 rounded-full text-sm font-bold inline-flex items-center gap-2 hover:bg-gray-100 transition-colors"
+          >
+            <span>سياسة الإرجاع</span>
+            <ArrowLeft size={15} />
+          </Link>
         </div>
-        <div className="text-8xl z-10 group-hover:scale-110 transition-transform origin-center">
-          🛵
+        <div className="hidden sm:flex w-16 h-16 rounded-2xl bg-white/10 items-center justify-center shrink-0">
+          <ShieldCheck size={32} />
         </div>
-        {/* Decor */}
-        <div className="absolute -left-20 -top-20 w-64 h-64 bg-white/10 rounded-full blur-3xl"></div>
       </div>
     </section>
   );

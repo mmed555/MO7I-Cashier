@@ -1,94 +1,174 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { useState, useEffect } from "react";
-import { authFetch, getStoredUser } from "@/lib/api";
-import { useStoreCurrency, formatCurrency } from "@/lib/store-currency";
+import Link from "next/link";
+import { useState } from "react";
+import { Heart, Scale, ShoppingBag, Check, Plus } from "lucide-react";
+import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
-export default function ProductGrid() {
-  const { currencyCode } = useStoreCurrency();
-  const storedUser = getStoredUser<{ tenant?: { name?: string } }>();
-  const storeName = storedUser?.tenant?.name || "المتجر";
-  const [products, setProducts] = useState<any[]>([]);
+interface ProductGridProps {
+  title?: string;
+  limit?: number;
+}
 
-  useEffect(() => {
-    authFetch("/api/products")
-      .then((res) => res.json())
-      .then((payload) => {
-        const list = Array.isArray(payload) ? payload : payload?.data || [];
-        const formatted = list.map((item: any) => ({
-          id: item.id,
-          name: item.name_ar || item.name,
-          unit: item.unit?.name_ar || "قطعة",
-          price: item.sell_price ?? item.price ?? 0,
-          oldPrice: item.compare_at_price || null,
-          rating: item.rating || null,
-          img: item.category?.name_ar?.includes("فاكه") || item.category === "Fruits" ? "🍎" : "📦",
-          badge: null,
-        }));
-        setProducts(formatted);
-      })
-      .catch((err) => console.error(err));
-  }, []);
+export default function ProductGrid({ title = "منتجات المتجر", limit = 10 }: ProductGridProps) {
+  const {
+    products,
+    loading,
+    store,
+    addToCart,
+    toggleWishlist,
+    isWishlisted,
+    toggleCompare,
+    compareIds,
+    formatPrice,
+    storeHref,
+  } = useStorefront();
+
+  const [addedId, setAddedId] = useState<number | null>(null);
+  const storeName = store?.name || "المتجر";
+  const displayedProducts = products.slice(0, limit);
+
+  const handleAdd = (product: (typeof products)[number]) => {
+    addToCart(product, 1);
+    setAddedId(product.id);
+    setTimeout(() => {
+      setAddedId((prev) => (prev === product.id ? null : prev));
+    }, 1200);
+  };
 
   return (
-    <section className="my-16">
-      <div className="flex justify-between items-end mb-8">
-        <h3 className="text-2xl font-bold text-gray-900">عروض اليوم</h3>
-        <div className="flex items-center gap-2">
-          <button className="text-sm font-medium text-gray-500 hover:text-[#0F4C3A]">عرض كل الصفقات</button>
-          <div className="flex gap-1">
-            <button className="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center hover:bg-[#0F4C3A] hover:text-white hover:border-[#0F4C3A] transition-colors">&lt;</button>
-            <button className="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center hover:bg-[#0F4C3A] hover:text-white hover:border-[#0F4C3A] transition-colors">&gt;</button>
-          </div>
+    <section className="my-12">
+      <div className="flex justify-between items-center mb-6">
+        <h3 className="text-2xl font-bold text-gray-900">{title}</h3>
+        <Link
+          href={storeHref("/shop")}
+          className="text-sm font-bold text-[#0F4C3A] hover:underline"
+        >
+          عرض كل المنتجات
+        </Link>
+      </div>
+
+      {loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-5">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div
+              key={i}
+              className="bg-white rounded-2xl p-4 border border-gray-100 animate-pulse space-y-3"
+            >
+              <div className="h-44 bg-gray-100 rounded-xl" />
+              <div className="h-4 bg-gray-100 rounded w-1/2" />
+              <div className="h-4 bg-gray-100 rounded w-3/4" />
+              <div className="h-9 bg-gray-100 rounded-xl" />
+            </div>
+          ))}
         </div>
-      </div>
+      ) : displayedProducts.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-gray-100 p-10 text-center">
+          <ShoppingBag className="mx-auto text-gray-300 mb-3" size={40} />
+          <h4 className="font-bold text-gray-800 mb-1">لا توجد منتجات منشورة حالياً</h4>
+          <p className="text-sm text-gray-500">
+            يمكن لصاحب المتجر إضافة المنتجات وتفعيلها للعرض من لوحة التحكم.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-5">
+          {displayedProducts.map((product) => {
+            const wished = isWishlisted(product.id);
+            const compared = compareIds.includes(product.id);
+            const justAdded = addedId === product.id;
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
-        {products.map((product, index) => (
-          <motion.div 
-            key={product.id} 
-            initial={{ opacity: 0, y: 30 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-50px" }}
-            transition={{ duration: 0.5, delay: index * 0.1 }}
-            className="bg-white rounded-2xl p-4 border border-gray-100 hover:border-[#0F4C3A] hover:shadow-lg transition-all group flex flex-col relative"
-          >
-            
-            {/* Badge */}
-            {product.badge && (
-              <div className="absolute top-4 right-4 bg-[#ECFDF5] text-[#0F4C3A] text-xs font-bold px-2 py-1 rounded-md z-10">
-                {product.badge}
+            return (
+              <div
+                key={product.id}
+                className="bg-white rounded-2xl p-4 border border-gray-100 hover:border-[#0F4C3A] hover:shadow-lg transition-all group flex flex-col relative"
+              >
+                {/* Action Badges */}
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[11px] font-semibold text-gray-500 truncate">
+                    {product.category || storeName}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleWishlist(product.id)}
+                      aria-label="إضافة للمفضلة"
+                      className={`p-1.5 rounded-lg transition-colors ${
+                        wished
+                          ? "bg-rose-50 text-rose-500"
+                          : "bg-gray-50 text-gray-400 hover:text-rose-500"
+                      }`}
+                    >
+                      <Heart size={15} className={wished ? "fill-rose-500" : ""} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleCompare(product.id)}
+                      aria-label="مقارنة المنتج"
+                      className={`p-1.5 rounded-lg transition-colors ${
+                        compared
+                          ? "bg-emerald-50 text-[#0F4C3A]"
+                          : "bg-gray-50 text-gray-400 hover:text-[#0F4C3A]"
+                      }`}
+                    >
+                      <Scale size={15} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Image */}
+                <div className="h-44 bg-[#f9fafb] rounded-xl flex items-center justify-center mb-4 overflow-hidden">
+                  {product.image_url ? (
+                    <img
+                      src={product.image_url}
+                      alt={product.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                    />
+                  ) : (
+                    <span className="text-5xl">📦</span>
+                  )}
+                </div>
+
+                {/* Details */}
+                <div className="flex-1 flex flex-col">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-lg font-black text-[#0F4C3A]">
+                      {formatPrice(product.price)}
+                    </span>
+                    <span className="text-xs text-gray-500">/ {product.unit || "قطعة"}</span>
+                  </div>
+
+                  <h4 className="font-bold text-gray-800 text-sm mb-1 line-clamp-2 min-h-[2.5rem]">
+                    {product.name}
+                  </h4>
+                  <p className="text-xs text-gray-400 mb-3 truncate">{storeName}</p>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAdd(product)}
+                    className={`mt-auto w-full font-bold py-2.5 rounded-xl transition-colors flex items-center justify-center gap-1.5 text-sm ${
+                      justAdded
+                        ? "bg-[#0F4C3A] text-white"
+                        : "bg-[#ECFDF5] text-[#0F4C3A] hover:bg-[#0F4C3A] hover:text-white"
+                    }`}
+                  >
+                    {justAdded ? (
+                      <>
+                        <Check size={16} />
+                        <span>تمت الإضافة</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus size={16} />
+                        <span>إضافة للسلة</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
-            )}
-
-            {/* Image */}
-            <div className="h-48 bg-[#f9fafb] rounded-xl flex items-center justify-center text-7xl mb-4 group-hover:scale-105 transition-transform">
-              {product.img}
-            </div>
-            
-            {/* Details */}
-            <div className="flex-1 flex flex-col">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-xl font-bold text-[#0F4C3A]">{formatCurrency(product.price, currencyCode)}</span>
-                {product.oldPrice && (
-                  <span className="text-sm text-gray-400 line-through">{formatCurrency(product.oldPrice, currencyCode)}</span>
-                )}
-                <span className="text-xs text-gray-500 mr-auto">/ {product.unit}</span>
-              </div>
-
-              <h4 className="font-bold text-gray-800 text-sm mb-1 line-clamp-2">{product.name}</h4>
-              <p className="text-xs text-gray-400 mb-4">{storeName}</p>
-              
-              {/* Add Button */}
-              <button className="mt-auto w-full bg-[#ECFDF5] text-[#0F4C3A] font-bold py-2 rounded-xl hover:bg-[#0F4C3A] hover:text-white transition-colors flex items-center justify-center gap-2">
-                <span>إضافة</span>
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>
-              </button>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

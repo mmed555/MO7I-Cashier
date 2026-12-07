@@ -1,39 +1,52 @@
+"use client";
+
+import Link from "next/link";
 import { Package, Wallet, Star, ShoppingBag } from "lucide-react";
+import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function DashboardOverview() {
+  const { customer, formatPrice, storeHref } = useStorefront();
+  if (!customer) return null;
+
+  const recentOrders = customer.orders.slice(0, 3);
+
   return (
     <div className="space-y-6">
-      <h2 className="text-2xl font-bold text-gray-900 mb-6">مرحباً بعودتك، أحمد! 👋</h2>
+      <h2 className="text-2xl font-bold text-gray-900 mb-6">
+        مرحباً، {customer.name}
+      </h2>
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
-          <div className="w-14 h-14 bg-blue-50 text-blue-500 rounded-xl flex items-center justify-center">
-            <Package size={28} />
+          <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
+            <Package size={26} />
           </div>
           <div>
-            <p className="text-sm text-gray-500 mb-1">الطلبات المفتوحة</p>
-            <p className="text-2xl font-bold text-gray-900">2</p>
+            <p className="text-sm text-gray-500 mb-1">إجمالي الطلبات</p>
+            <p className="text-2xl font-bold text-gray-900">{customer.orders.length}</p>
           </div>
         </div>
 
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
-          <div className="w-14 h-14 bg-green-50 text-green-500 rounded-xl flex items-center justify-center">
-            <Wallet size={28} />
+          <div className="w-14 h-14 bg-green-50 text-green-600 rounded-xl flex items-center justify-center shrink-0">
+            <Wallet size={26} />
           </div>
           <div>
             <p className="text-sm text-gray-500 mb-1">رصيد المحفظة</p>
-            <p className="text-2xl font-bold text-gray-900">150 ج.م</p>
+            <p className="text-2xl font-bold text-gray-900">
+              {formatPrice(customer.walletBalance)}
+            </p>
           </div>
         </div>
 
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
-          <div className="w-14 h-14 bg-orange-50 text-orange-500 rounded-xl flex items-center justify-center">
-            <Star size={28} />
+          <div className="w-14 h-14 bg-orange-50 text-orange-500 rounded-xl flex items-center justify-center shrink-0">
+            <Star size={26} />
           </div>
           <div>
             <p className="text-sm text-gray-500 mb-1">نقاط الولاء</p>
-            <p className="text-2xl font-bold text-gray-900">450 نقطة</p>
+            <p className="text-2xl font-bold text-gray-900">{customer.loyaltyPoints} نقطة</p>
           </div>
         </div>
       </div>
@@ -42,31 +55,59 @@ export default function DashboardOverview() {
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden mt-8">
         <div className="p-6 border-b border-gray-100 flex justify-between items-center">
           <h3 className="font-bold text-gray-900 text-lg">أحدث الطلبات</h3>
-          <a href="/account/orders" className="text-sm text-[#0F4C3A] hover:underline font-bold">عرض الكل</a>
+          <Link
+            href={storeHref("/account/orders")}
+            className="text-sm text-[#0F4C3A] hover:underline font-bold"
+          >
+            عرض الكل
+          </Link>
         </div>
         <div className="p-6">
-          <div className="border border-gray-100 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 bg-gray-50 text-gray-500 rounded-lg flex items-center justify-center"><ShoppingBag size={24} /></div>
-              <div>
-                <p className="font-bold text-gray-900">طلب رقم #ORD-2023-991</p>
-                <p className="text-sm text-gray-500">تم الطلب في 24 أكتوبر 2023</p>
-              </div>
+          {recentOrders.length === 0 ? (
+            <div className="text-center py-8 text-gray-500">
+              <ShoppingBag className="mx-auto text-gray-300 mb-3" size={36} />
+              <p className="text-sm mb-4">لا توجد طلبات مسجلة في حسابك حتى الآن.</p>
+              <Link
+                href={storeHref("/shop")}
+                className="inline-block bg-[#0F4C3A] text-white px-5 py-2 rounded-xl text-sm font-bold hover:bg-[#0D3F31] transition-colors"
+              >
+                ابدأ التسوق
+              </Link>
             </div>
-            <div className="flex items-center gap-6">
-              <div className="text-right">
-                <p className="text-sm text-gray-500 mb-1">الحالة</p>
-                <span className="bg-orange-100 text-orange-600 px-3 py-1 rounded-full text-xs font-bold">جاري التجهيز</span>
-              </div>
-              <div className="text-right">
-                <p className="text-sm text-gray-500 mb-1">الإجمالي</p>
-                <p className="font-bold text-gray-900">124.50 ج.م</p>
-              </div>
-              <button className="text-[#0F4C3A] bg-[#ECFDF5] px-4 py-2 rounded-lg text-sm font-bold hover:bg-[#0F4C3A] hover:text-white transition-colors">
-                تتبع الطلب
-              </button>
+          ) : (
+            <div className="space-y-4">
+              {recentOrders.map((order) => (
+                <div
+                  key={order.id}
+                  className="border border-gray-100 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="w-12 h-12 bg-gray-50 text-gray-500 rounded-lg flex items-center justify-center shrink-0">
+                      <ShoppingBag size={22} />
+                    </div>
+                    <div>
+                      <p className="font-bold text-gray-900" dir="ltr">
+                        #{order.id}
+                      </p>
+                      <p className="text-xs text-gray-500">{order.date}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-6">
+                    <span className="bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-xs font-bold">
+                      {order.status}
+                    </span>
+                    <p className="font-bold text-gray-900">{formatPrice(order.total)}</p>
+                    <Link
+                      href={storeHref(`/account/orders/${encodeURIComponent(order.id)}`)}
+                      className="text-[#0F4C3A] bg-[#ECFDF5] px-4 py-2 rounded-lg text-sm font-bold hover:bg-[#0F4C3A] hover:text-white transition-colors"
+                    >
+                      التفاصيل
+                    </Link>
+                  </div>
+                </div>
+              ))}
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

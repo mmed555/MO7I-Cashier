@@ -33,15 +33,15 @@ export default function SaaSIndustrySolutions() {
     {
       icon: Coffee,
       tag: "المطاعم والكافيهات",
-      title: "إدارة الصالة، الطاولات، وشاشة المطبخ KDS",
+      title: "إدارة الصالة، الطاولات، وشاشة تحضير المطبخ",
       desc: "تسريع استقبال الطلبات في ساعات الذروة مع إرسال فوري للمطبخ، تقسيم الفواتير، وإدارة الإضافات والمكونات.",
       features: [
         "خريطة طاولات تفاعلية وحجوزات الصالة",
-        "شاشة مطبخ KDS لتقليل أخطاء التحضير",
-        "إضافات ومكونات الأصناف (Modifiers)",
+        "شاشة تحضير للمطبخ لتقليل أخطاء التحضير",
+        "إضافات ومكونات مرنة لكل صنف",
         "طباعة مستقلة لكل قسم (باريستا / مطبخ)",
       ],
-      previewTitle: "شاشة تحضير المطبخ KDS · طلب #204",
+      previewTitle: "شاشة تحضير المطبخ · طلب #204",
       previewItems: [
         { label: "طاولة 6 · صالة داخلية", status: "قيد التحضير (03:12)" },
         { label: "2 × فلات وايت + حليب شوفان", status: "الباريستا" },
@@ -72,7 +72,7 @@ export default function SaaSIndustrySolutions() {
       title: "مصفوفة المقاسات والألوان وبرامج الولاء",
       desc: "تحكم كامل في الموديلات والمتغيرات، طباعة ملصقات الباركود والأسعار، واستبدال مرن مع نقاط ولاء العملاء.",
       features: [
-        "مصفوفة المقاسات والألوان لكل منتج (Variants)",
+        "مصفوفة المقاسات والألوان لكل منتج",
         "طباعة ملصقات الباركود بمقاسات متعددة",
         "برامج نقاط الولاء واسترداد الكوبونات",
         "توحيد المخزون بين الفروع والمتجر الإلكتروني",
@@ -80,26 +80,26 @@ export default function SaaSIndustrySolutions() {
       previewTitle: "إدارة المتغيرات والملصقات · فرع التجزئة",
       previewItems: [
         { label: "قميص كتان · أزرق (M / L / XL)", status: "متوفر 48 قطعة" },
-        { label: "ملصقات باركود جاهزة للطباعة", status: "Zebra / Xprinter" },
+        { label: "ملصقات باركود جاهزة للطباعة", status: "طابعات الملصقات" },
         { label: "نقاط العميل: 1,450 نقطة", status: "خصم متاح 50 ر.س" },
       ],
     },
     {
       icon: Wrench,
       tag: "مراكز الصيانة والخدمات",
-      title: "استلام الأجهزة، تتبع QR، وإشعارات الواتساب",
+      title: "استلام الأجهزة، تتبع التذاكر، وإشعارات الواتساب",
       desc: "تنظيم كامل لتذاكر الصيانة منذ استلام الجهاز وحتى تسليمه مع ربط قطع الغيار وسندات الضمان.",
       features: [
-        "تذكرة صيانة برقم تتبع ورمز QR للعميل",
+        "تذكرة صيانة برقم تتبع ورمز استجابة للعميل",
         "ربط قطع الغيار المستهلكة بأجر الفني",
-        "تحديثات حالة الجهاز عبر WhatsApp",
+        "تحديثات حالة الجهاز عبر الواتساب",
         "أرشفة شروط وسندات الضمان لكل فاتورة",
       ],
       previewTitle: "تذكرة صيانة #SRV-891 · تتبع حي",
       previewItems: [
         { label: "iPhone 15 Pro · استبدال شاشة", status: "تم الفحص" },
         { label: "قطع الغيار المربوطة: 1 شاشة أصلية", status: "مخصومة من المستودع" },
-        { label: "إشعار العميل بالجاهزية", status: "WhatsApp جاهز" },
+        { label: "إشعار العميل بالجاهزية", status: "إشعار واتساب جاهز" },
       ],
     },
   ];
@@ -117,10 +117,11 @@ export default function SaaSIndustrySolutions() {
                 حلول لكل نشاط تجاري
               </span>
               <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950">
-                مصمم خصيصاً ليناسب <span className="text-primary">طبيعة مجالك</span>
+                مصمم خصيصاً ليناسب{" "}
+                <span className="text-primary inline-block ms-1">طبيعة مجالك</span>
               </h2>
               <p className="text-sm sm:text-base text-slate-600">
-                اختر نشاطك التجاري لتشاهد كيف يتكيف MUQTARIN-Cashier مع تفاصيل عملك اليومية دون أي تعقيد.
+                اختر نشاطك التجاري لتشاهد كيف يتكيف مقترن كاشير مع تفاصيل عملك اليومية دون أي تعقيد.
               </p>
             </div>
           </MotionReveal>
@@ -259,13 +260,13 @@ export default function SaaSIndustrySolutions() {
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 text-xs font-bold text-slate-700">
                     <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">
-                      طابعات حرارية 80mm / 58mm
+                      طابعات حرارية 80 ملم / 58 ملم
                     </div>
                     <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">
                       فتح درج النقدية التلقائي
                     </div>
                     <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">
-                      قوارئ الباركود USB &amp; Wireless
+                      قوارئ الباركود السلكية واللاسلكية
                     </div>
                     <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">
                       موازين التجزئة والملصقات
@@ -286,21 +287,21 @@ export default function SaaSIndustrySolutions() {
                       <h3 className="text-lg font-extrabold text-slate-950">
                         بوابات الدفع والفاتورة الضريبية
                       </h3>
-                      <p className="text-xs text-slate-500">امتثال كامل لمتطلبات ZATCA و ETA</p>
+                      <p className="text-xs text-slate-500">امتثال كامل لمتطلبات الضرائب في السعودية ومصر</p>
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 text-xs font-bold text-slate-700">
                     <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">
-                      ZATCA المرحلة 1 و 2 (QR TLV)
+                      الفاتورة الإلكترونية السعودية (المرحلة 1 و 2)
                     </div>
                     <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">
-                      الضرائب المصرية ETA
+                      مصلحة الضرائب المصرية
                     </div>
                     <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">
                       مدى، ميزة، و Apple Pay
                     </div>
                     <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-xl p-3">
-                      بوابات Paymob و Stripe
+                      بوابات الدفع الإلكتروني
                     </div>
                   </div>
                 </div>
