@@ -152,6 +152,9 @@ export default function ShiftClosingPage() {
       const data = await res.json();
       if (data.success) {
         setReconcileResult(data.data);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("casher:shift-changed"));
+        }
         showToast("success", data.message || "تمت تسوية وإغلاق الوردية بنجاح");
       } else {
         showToast("error", data.message || "فشلت عملية تسوية الوردية");
@@ -161,6 +164,105 @@ export default function ShiftClosingPage() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handlePrintZReport = () => {
+    if (!reconcileResult || typeof document === "undefined") return;
+
+    const shiftLabel = activeShift
+      ? `#${activeShift.tenant_shift_number || activeShift.shift_number || activeShift.id}`
+      : "—";
+    const cashierName = String(activeShift?.cashier_name || "الكاشير");
+    const branchName = String(activeShift?.branch_name || "الفرع الرئيسي");
+    const statusLabel =
+      reconcileResult.status === "matched"
+        ? "مطابق دفترياً 100%"
+        : reconcileResult.status === "surplus"
+          ? "زيادة نقدية"
+          : reconcileResult.status === "shortage"
+            ? "عجز نقدي"
+            : String(reconcileResult.status || "مغلق");
+
+    const escapeHtml = (value: string) =>
+      value
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+
+    const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <title>تقرير إغلاق الوردية ${escapeHtml(shiftLabel)}</title>
+  <style>
+    body { font-family: Tahoma, Arial, sans-serif; margin: 24px; color: #0f172a; direction: rtl; }
+    .card { max-width: 520px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; }
+    h1 { font-size: 18px; margin: 0 0 6px; }
+    p.sub { font-size: 12px; color: #475569; margin: 0 0 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid #e2e8f0; text-align: right; }
+    td.num { text-align: left; font-family: monospace; font-weight: bold; }
+    .total { font-weight: bold; background: #f8fafc; }
+    @media print { body { margin: 0; } .card { border: none; } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>تقرير إغلاق وتسوية الوردية (Z-Report)</h1>
+    <p class="sub">${escapeHtml(branchName)} — ${escapeHtml(formatArDate(new Date().toISOString(), true))}</p>
+    <table>
+      <tr><th>رقم الوردية</th><td class="num">${escapeHtml(shiftLabel)}</td></tr>
+      <tr><th>الكاشير</th><td>${escapeHtml(cashierName)}</td></tr>
+      <tr><th>الحالة</th><td>${escapeHtml(statusLabel)}</td></tr>
+      <tr><th>الرصيد الفعلي المعدود</th><td class="num">${escapeHtml(formatCurrency(reconcileResult.actual_cash, currencyCode))}</td></tr>
+      <tr><th>الرصيد الدفتري المتوقع</th><td class="num">${escapeHtml(formatCurrency(reconcileResult.expected_cash, currencyCode))}</td></tr>
+      <tr class="total"><th>الفارق المالي</th><td class="num">${escapeHtml(formatCurrency(reconcileResult.variance, currencyCode))}</td></tr>
+    </table>
+  </div>
+</body>
+</html>`;
+
+    const iframe = document.createElement("iframe");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    iframe.style.visibility = "hidden";
+    document.body.appendChild(iframe);
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      setTimeout(() => {
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+      }, 200);
+    };
+
+    const doc = iframe.contentDocument || iframe.contentWindow?.document;
+    if (!doc || !iframe.contentWindow) {
+      cleanup();
+      return;
+    }
+
+    doc.open();
+    doc.write(html);
+    doc.close();
+
+    iframe.contentWindow.addEventListener("afterprint", cleanup, { once: true });
+    setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } finally {
+        setTimeout(cleanup, 1500);
+      }
+    }, 50);
   };
 
   const posDrawers = safes.filter((s) => s.type === "pos_drawer");
@@ -202,7 +304,7 @@ export default function ShiftClosingPage() {
                 <Clock className="size-5" />
               </div>
               <h1 className="text-lg font-black text-slate-900">
-                تسوية وإغلاق الوردية بالعدّ الأعمى (Blind Cash Counting & Z-Report)
+                تسوية وإغلاق الوردية بالعدّ الأعمى
               </h1>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -214,11 +316,12 @@ export default function ShiftClosingPage() {
         <div className="flex items-center gap-2.5">
           {reconcileResult && (
             <button
-              onClick={() => window.print()}
+              type="button"
+              onClick={handlePrintZReport}
               className="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer shadow-md shadow-slate-900/15"
             >
               <Printer className="size-4" />
-              <span>طباعة تقرير الإغلاق Z-Report</span>
+              <span>طباعة تقرير الإغلاق</span>
             </button>
           )}
           <button

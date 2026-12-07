@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { authFetch } from "@/lib/api";
+import { authFetch, getStoredUser } from "@/lib/api";
+import { resolveStoreNameFromSettings } from "@/lib/round7-helpers";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import Link from "next/link";
 import {
@@ -55,7 +56,9 @@ export default function BarcodesAndScalesMasterPage() {
   // Label Designer Options (Section 03)
   const [labelSize, setLabelSize] = useState<"38x25" | "50x25" | "50x30" | "40x30" | "a4">("38x25");
   const [barcodeType, setBarcodeType] = useState<"ean13" | "code128" | "qr">("ean13");
-  const [storeNameAr, setStoreNameAr] = useState("");
+  const [storeNameAr, setStoreNameAr] = useState(
+    () => ((getStoredUser()?.tenant as { name?: string } | undefined)?.name ?? ""),
+  );
   const [showStoreName, setShowStoreName] = useState(true);
   const [showPrice, setShowPrice] = useState(true);
   const [showOldPrice, setShowOldPrice] = useState(true);
@@ -81,9 +84,11 @@ export default function BarcodesAndScalesMasterPage() {
         authFetch("/api/store/settings"),
       ]);
       const settingsJson = await settingsRes.json().catch(() => null);
-      const loadedStoreName = settingsJson?.data?.name || settingsJson?.tenant?.name || "";
+      const cachedTenantName =
+        (getStoredUser()?.tenant as { name?: string } | undefined)?.name ?? "";
+      const loadedStoreName = resolveStoreNameFromSettings(settingsJson, cachedTenantName);
       if (loadedStoreName) {
-        setStoreNameAr((prev) => prev || String(loadedStoreName));
+        setStoreNameAr(loadedStoreName);
       }
       const data = await res.json();
       if (data.status === "success") {
@@ -303,11 +308,11 @@ export default function BarcodesAndScalesMasterPage() {
                 إدارة وتصميم ملصقات الباركود والموازين الإلكترونية
               </h2>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                محرك EAN-13 والموازين
+                محرك الباركود والموازين
               </span>
             </div>
             <p className="text-xs text-text-muted mt-0.5">
-              مصمم استيكرات الرفوف، طابور الطباعة الجماعية، تفكيك باركود الميزان وتصدير ملفات PLU
+              مصمم ملصقات الرفوف، طابور الطباعة الجماعية، تفكيك باركود الميزان وتصدير ملفات الميزان
             </p>
           </div>
         </div>
@@ -412,9 +417,9 @@ export default function BarcodesAndScalesMasterPage() {
                 <label className="block text-xs font-bold text-foreground mb-1.5">نوع الترميز:</label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { id: "ean13", label: "EAN-13" },
-                    { id: "code128", label: "Code 128" },
-                    { id: "qr", label: "QR Code" },
+                    { id: "ean13", label: "رمز دولي 13" },
+                    { id: "code128", label: "رمز خطي 128" },
+                    { id: "qr", label: "استجابة سريعة" },
                   ].map((t) => (
                     <button
                       key={t.id}
@@ -494,7 +499,7 @@ export default function BarcodesAndScalesMasterPage() {
                       onChange={(e) => setShowExpiry(e.target.checked)}
                       className="w-4 h-4 rounded text-primary"
                     />
-                    <span>إظهار تاريخ الصلاحية ورقم التشغيلة (FIFO)</span>
+                    <span>إظهار تاريخ الصلاحية ورقم التشغيلة (الأقدم أولاً)</span>
                   </label>
 
                   <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
@@ -888,7 +893,7 @@ export default function BarcodesAndScalesMasterPage() {
               {/* PLU Export */}
               <div className="p-4 bg-[#ECFDF5] border border-[#BBF7D0] rounded-2xl space-y-3">
                 <span className="text-xs font-bold text-[#052E1C] block">
-                  تصدير الأصناف الموزونة للموازين (ملف PLU):
+                  تصدير الأصناف الموزونة للموازين (ملف أصناف الميزان):
                 </span>
                 <div className="grid grid-cols-2 gap-2">
                   <select
@@ -907,7 +912,7 @@ export default function BarcodesAndScalesMasterPage() {
                     className="flex items-center justify-center gap-1.5 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl text-xs font-bold p-2 shadow-sm"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>تنزيل ملف PLU</span>
+                    <span>تنزيل ملف الميزان</span>
                   </button>
                 </div>
               </div>
@@ -970,7 +975,7 @@ export default function BarcodesAndScalesMasterPage() {
                     </div>
 
                     <div className="bg-white p-2.5 rounded-xl border border-border">
-                      <span className="text-[10px] text-text-muted block">كود الصنف (PLU):</span>
+                      <span className="text-[10px] text-text-muted block">كود الصنف بالميزان:</span>
                       <span className="font-mono font-bold text-primary text-sm">{simulatorResult.plu}</span>
                     </div>
 
@@ -1007,7 +1012,7 @@ export default function BarcodesAndScalesMasterPage() {
             </div>
             <div>
               <h3 className="text-base font-black text-foreground">
-                المولد التلقائي الذكي للباركود الدولي EAN-13
+                المولد التلقائي الذكي للباركود الدولي
               </h3>
               <p className="text-xs text-text-muted">
                 توليد باركود فريد للأصناف والخدمات التي لا تحمل باركود مصنعي دولي مع حساب رقم التحقق

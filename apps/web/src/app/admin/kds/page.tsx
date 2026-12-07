@@ -45,7 +45,7 @@ import {
 const STATIONS = [
   { id: "all", name: "جميع المحطات", icon: Layers },
   { id: "kitchen", name: "المطبخ الساخن", icon: ChefHat },
-  { id: "grill", name: "المشويات (Grill)", icon: Flame },
+  { id: "grill", name: "المشويات", icon: Flame },
   { id: "beverages", name: "المشروبات والبار", icon: Coffee },
   { id: "bakery", name: "المخبوزات والحلويات", icon: Utensils },
 ];
@@ -342,9 +342,9 @@ export default function KitchenDisplaySystemPage() {
   const getWaitBadge = (status: KitchenWaitStatus, elapsed: number, priority: string) => {
     if (priority === "urgent" || priority === "vip") {
       return (
-        <span className="px-2.5 py-1 text-xs font-bold uppercase rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1 animate-pulse">
+        <span className="px-2.5 py-1 text-xs font-bold rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1 animate-pulse">
           <Flame className="w-3.5 h-3.5 text-rose-400" />
-          عاجل {priority === "vip" ? "(VIP)" : ""}
+          {priority === "vip" ? "عاجل ومميز" : "عاجل"}
         </span>
       );
     }
@@ -395,9 +395,9 @@ export default function KitchenDisplaySystemPage() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-black tracking-tight text-white flex items-center gap-2">
-                  شاشة المطبخ الذكية (KDS)
+                  شاشة المطبخ الذكية
                   <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-400 border border-orange-500/30">
-                    Live Kitchen
+                    بث مباشر
                   </span>
                 </h1>
               </div>
@@ -808,9 +808,9 @@ export default function KitchenDisplaySystemPage() {
                     onChange={(e) => setNewOrderForm({ ...newOrderForm, order_type: e.target.value as any })}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500"
                   >
-                    <option value="dine_in">صالة (Dine-in)</option>
-                    <option value="takeaway">تيك أواي (Takeaway)</option>
-                    <option value="delivery">توصيل (Delivery)</option>
+                    <option value="dine_in">صالة</option>
+                    <option value="takeaway">استلام ذاتي</option>
+                    <option value="delivery">توصيل</option>
                   </select>
                 </div>
               </div>
@@ -835,7 +835,7 @@ export default function KitchenDisplaySystemPage() {
                   >
                     <option value="normal">عادي</option>
                     <option value="urgent">عاجل</option>
-                    <option value="vip">VIP</option>
+                    <option value="vip">عاجل ومميز</option>
                   </select>
                 </div>
                 <div>
@@ -925,7 +925,7 @@ export default function KitchenDisplaySystemPage() {
                         className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-[11px] text-white"
                       >
                         <option value="kitchen">المطبخ الساخن</option>
-                        <option value="grill">المشويات (Grill)</option>
+                        <option value="grill">المشويات</option>
                         <option value="beverages">المشروبات</option>
                         <option value="bakery">المخبوزات</option>
                       </select>

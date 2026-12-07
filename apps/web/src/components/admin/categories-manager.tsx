@@ -212,12 +212,13 @@ export function CategoriesManager() {
       if (payload.parent_id) {
         setExpandedNodes((prev) => ({ ...prev, [payload.parent_id!]: true }));
       }
-      await fetchCategories(savedId || undefined);
       setModalOpen(false);
+      setIsSaving(false);
       setFeedback({
         type: "success",
         message: data?.message || (isEditMode ? "تم تحديث التصنيف بنجاح." : "تم إنشاء التصنيف بنجاح."),
       });
+      void fetchCategories(savedId || undefined);
     } catch (err) {
       setFeedback({
         type: "error",

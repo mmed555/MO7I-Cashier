@@ -51,7 +51,7 @@ function NewSalesReturnContent() {
 
   const [returnType, setReturnType] = useState<"linked" | "free">("linked");
   const [invoiceSearchQuery, setInvoiceSearchQuery] = useState(initialInvoiceId);
-  const [isSearchingInvoice, setIsSearchingInvoice] = useState(false);
+  const [isSearchingInvoice, setIsSearchingInvoice] = useState(Boolean(initialInvoiceId));
   const [foundInvoice, setFoundInvoice] = useState<any>(null);
   const [invoiceSearchError, setInvoiceSearchError] = useState("");
 
@@ -521,7 +521,12 @@ function NewSalesReturnContent() {
               <span className="text-xs text-slate-400">حدد الكمية وحالة الصنف وسبب الإرجاع</span>
             </div>
 
-            {returnItems.length === 0 ? (
+            {isSearchingInvoice ? (
+              <div className="p-12 text-center text-slate-400">
+                <RefreshCw className="w-10 h-10 animate-spin mx-auto mb-3 text-primary" />
+                <p className="font-bold text-sm text-slate-600">جاري تحميل أصناف الفاتورة...</p>
+              </div>
+            ) : returnItems.length === 0 ? (
               <div className="p-12 text-center text-slate-400">
                 <RotateCcw className="w-12 h-12 stroke-1 mx-auto mb-3 text-slate-300" />
                 <p className="font-bold text-sm text-slate-600">لا توجد أصناف في قائمة المرتجع حالياً</p>

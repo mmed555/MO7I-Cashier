@@ -447,13 +447,6 @@ export default function RolesAndPermissionsPage() {
                       }`}
                     >
                       <span>{r.name_ar}</span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-                          isSelected ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"
-                        }`}
-                      >
-                        {r.name_en}
-                      </span>
                     </button>
                   );
                 })}
@@ -521,9 +514,6 @@ export default function RolesAndPermissionsPage() {
                 <Shield className="w-4 h-4 text-primary" />
                 صلاحيات الدور المحدد:{" "}
                 <span className="text-primary font-black">{selectedRole?.name_ar}</span>
-                {selectedRole?.name_en && (
-                  <span className="text-muted-foreground font-mono">({selectedRole.name_en})</span>
-                )}
               </div>
 
               {saveSuccess && (
