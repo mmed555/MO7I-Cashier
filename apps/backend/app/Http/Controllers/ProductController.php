@@ -148,6 +148,8 @@ class ProductController extends Controller
             'expiry_date' => ['nullable', 'date'],
             'is_taxable' => ['nullable', 'boolean'],
             'is_scale_item' => ['nullable', 'boolean'],
+            'show_in_store' => ['nullable', 'boolean'],
+            'is_active' => ['nullable', 'boolean'],
         ]);
 
         if (!empty($validated['category_id']) && empty($validated['category'])) {
@@ -262,6 +264,8 @@ class ProductController extends Controller
             'expiry_date' => ['nullable', 'date'],
             'is_taxable' => ['nullable', 'boolean'],
             'is_scale_item' => ['nullable', 'boolean'],
+            'show_in_store' => ['nullable', 'boolean'],
+            'is_active' => ['nullable', 'boolean'],
         ]);
 
         if (!empty($validated['category_id']) && !array_key_exists('category', $validated)) {

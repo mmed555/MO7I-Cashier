@@ -9,6 +9,7 @@ use App\Models\FraudAlert;
 use App\Models\Role;
 use App\Models\SupervisorOverride;
 use App\Models\User;
+use App\Services\EnsureTenantDefaultsService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -139,9 +140,9 @@ class PermissionController extends Controller
      */
     public function roles(): JsonResponse
     {
-        $tenantId = app()->bound('current_tenant_id')
-            ? (int) app('current_tenant_id')
-            : (auth()->user()?->tenant_id ? (int) auth()->user()->tenant_id : null);
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
+        $tenantId = $this->resolveTenantId();
 
         $rolesQuery = Role::with('actionPermissions')->where('is_active', true);
         if ($tenantId) {
@@ -286,8 +287,17 @@ class PermissionController extends Controller
      */
     public function getRolePermissions(int $roleId): JsonResponse
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $tenantId = $this->resolveTenantId();
         $role = Role::findOrFail($roleId);
+
+        if ($tenantId && !is_null($role->tenant_id) && (int) $role->tenant_id !== $tenantId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'غير مصرح بعرض صلاحيات هذا الدور.',
+            ], 403);
+        }
 
         $permQuery = ActionPermission::where('role_id', $role->id);
         if ($tenantId) {
@@ -337,6 +347,14 @@ class PermissionController extends Controller
 
         $tenantId = $this->resolveTenantId();
         $role = Role::findOrFail((int) $validated['role_id']);
+
+        if ($tenantId && (is_null($role->tenant_id) || (int) $role->tenant_id !== $tenantId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'غير مصرح بتعديل صلاحيات هذا الدور.',
+            ], 403);
+        }
+
         $roleId = $role->id;
 
         $defMap = collect(self::$actionDefinitions)->keyBy('code');
@@ -379,6 +397,14 @@ class PermissionController extends Controller
 
         $tenantId = $this->resolveTenantId();
         $role = Role::findOrFail((int) $validated['role_id']);
+
+        if ($tenantId && (is_null($role->tenant_id) || (int) $role->tenant_id !== $tenantId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'غير مصرح بتعديل صلاحيات هذا الدور.',
+            ], 403);
+        }
+
         $roleId = $role->id;
         $def = collect(self::$actionDefinitions)->firstWhere('code', $validated['action_code']);
 

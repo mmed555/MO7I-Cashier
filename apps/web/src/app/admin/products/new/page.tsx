@@ -696,7 +696,7 @@ export default function NewProductPage() {
               <tbody className="divide-y divide-border font-medium">
                 {units.map((unit) => {
                   const margin = unit.salePriceRetail - unit.costPrice;
-                  const marginPercent = unit.costPrice > 0 ? ((margin / unit.costPrice) * 100).toFixed(1) : 0;
+                  const marginPercent = unit.costPrice > 0 ? formatArNumber((margin / unit.costPrice) * 100, { maximumFractionDigits: 1 }) : formatArNumber(0);
                   return (
                     <tr key={unit.id} className="hover:bg-gray-50/80">
                       <td className="py-3 px-3 font-bold text-foreground">{unit.name}</td>
@@ -761,7 +761,7 @@ export default function NewProductPage() {
                         />
                       </td>
                       <td className="py-3 px-3 text-primary font-bold">
-                        +{margin.toFixed(2)} ({marginPercent}%)
+                        +{formatArNumber(margin, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({marginPercent}%)
                       </td>
                     </tr>
                   );
@@ -831,7 +831,7 @@ export default function NewProductPage() {
                     <div>
                       <span className="text-xs font-bold text-foreground block">{s.name}</span>
                       <span className="text-[11px] text-text-muted">
-                        آخر سعر شراء: {s.lastPrice.toFixed(2)} {symbol} | مدة التوريد: {s.deliveryDays} أيام
+                        آخر سعر شراء: {formatArNumber(s.lastPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol} | مدة التوريد: {formatArNumber(s.deliveryDays)} أيام
                       </span>
                     </div>
                     <div>

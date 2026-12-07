@@ -119,14 +119,15 @@ class ReportEngineController extends Controller
     public function sales(Request $request): JsonResponse
     {
         $fromDate = $request->query('from_date', Carbon::now()->startOfMonth()->toDateString());
-        $toDate = $request->query('to_date', Carbon::now()->endOfDay()->toDateString());
+        $toDate = $request->query('to_date', Carbon::now()->toDateString());
+        $from = Carbon::parse($fromDate)->startOfDay();
+        $to = Carbon::parse($toDate)->endOfDay();
         $cashierId = $request->query('cashier_id');
         $branchName = $request->query('branch_name');
         $paymentMethod = $request->query('payment_method');
 
         $query = SalesInvoice::query()
-            ->whereDate('created_at', '>=', $fromDate)
-            ->whereDate('created_at', '<=', $toDate)
+            ->whereBetween('created_at', [$from, $to])
             ->whereNotIn('status', ['voided']);
 
         if ($cashierId) {
@@ -139,14 +140,24 @@ class ReportEngineController extends Controller
             $query->where('payment_method', $paymentMethod);
         }
 
+        $totalCogs = round((float) (clone $query)->sum('total_cost'), 2);
+        $invoiceCount = (int) (clone $query)->count();
+        if ($invoiceCount > 0 && $totalCogs <= 0) {
+            $fallbackIds = (clone $query)->pluck('id');
+            $itemCogs = round((float) SalesInvoiceItem::whereIn('invoice_id', $fallbackIds)->selectRaw('SUM(quantity * cost_price) as c')->value('c'), 2);
+            if ($itemCogs > 0) {
+                $totalCogs = $itemCogs;
+            }
+        }
+
         $summary = [
-            'total_invoices_count' => (int) (clone $query)->count(),
+            'total_invoices_count' => $invoiceCount,
             'total_gross_sales' => round((float) (clone $query)->sum('subtotal'), 2),
             'total_discounts' => round((float) (clone $query)->sum('discount_amount'), 2),
             'total_tax' => round((float) (clone $query)->sum('tax_amount'), 2),
             'total_delivery_fees' => round((float) (clone $query)->sum('delivery_fee'), 2),
             'total_net_sales' => round((float) (clone $query)->sum('total_net'), 2),
-            'total_cogs' => round((float) (clone $query)->sum('total_cost'), 2),
+            'total_cogs' => $totalCogs,
             'total_gross_profit' => round((float) (clone $query)->sum('total_profit'), 2),
         ];
 
@@ -357,10 +368,10 @@ class ReportEngineController extends Controller
         $products = $productsQuery->get();
 
         // Calculate sales volume and revenue per product (last 90 days)
-        $cutoffDate = Carbon::now()->subDays(90)->toDateString();
+        $cutoffDate = Carbon::now()->subDays(90)->startOfDay();
         $salesStats = SalesInvoiceItem::query()
             ->where('created_at', '>=', $cutoffDate)
-            ->whereHas('invoice', fn ($q) => $q->whereNotIn('status', ['voided']))
+            ->whereIn('invoice_id', SalesInvoice::query()->whereNotIn('status', ['voided'])->select('id'))
             ->select('product_id', DB::raw('sum(quantity) as units_sold'), DB::raw('sum(total_price) as revenue'))
             ->groupBy('product_id')
             ->get()
@@ -412,10 +423,10 @@ class ReportEngineController extends Controller
         foreach ($items as &$item) {
             $prevPct = $totalRevenueAllProducts > 0 ? (($runningRevenue) / $totalRevenueAllProducts) * 100 : 0;
             $runningRevenue += $item['revenue'];
-            $pct = $totalRevenueAllProducts > 0 ? ($runningRevenue / $totalRevenueAllProducts) * 100 : 100;
+            $pct = $totalRevenueAllProducts > 0 ? ($runningRevenue / $totalRevenueAllProducts) * 100 : 0;
             $item['cumulative_revenue_percent'] = round($pct, 2);
 
-            if ($item['revenue'] > 0 && ($prevPct < 80 || $totalRevenueAllProducts == 0)) {
+            if ($item['revenue'] > 0 && $prevPct < 80) {
                 $item['abc_class'] = 'A';
                 $classACount++;
             } elseif ($item['revenue'] > 0 && $prevPct < 95) {
@@ -474,15 +485,16 @@ class ReportEngineController extends Controller
     public function treasury(Request $request): JsonResponse
     {
         $fromDate = $request->query('from_date', Carbon::now()->startOfMonth()->toDateString());
-        $toDate = $request->query('to_date', Carbon::now()->endOfDay()->toDateString());
+        $toDate = $request->query('to_date', Carbon::now()->toDateString());
+        $from = Carbon::parse($fromDate)->startOfDay();
+        $to = Carbon::parse($toDate)->endOfDay();
         $safeId = $request->query('safe_id');
 
         $safes = Safe::query()->get();
         $totalSafesBalance = round((float) $safes->sum('current_balance'), 2);
 
         $txQuery = SafeTransaction::query()
-            ->whereDate('created_at', '>=', $fromDate)
-            ->whereDate('created_at', '<=', $toDate);
+            ->whereBetween('created_at', [$from, $to]);
 
         if ($safeId) {
             $txQuery->where('safe_id', $safeId);
@@ -492,8 +504,7 @@ class ReportEngineController extends Controller
         $totalOutflows = round((float) (clone $txQuery)->where('type', 'credit')->sum('amount'), 2);
 
         $expensesQuery = Expense::query()
-            ->whereDate('created_at', '>=', $fromDate)
-            ->whereDate('created_at', '<=', $toDate);
+            ->whereBetween('created_at', [$from, $to]);
 
         $totalExpenses = round((float) (clone $expensesQuery)->sum('total_amount'), 2);
 
@@ -512,8 +523,7 @@ class ReportEngineController extends Controller
             });
 
         $shiftVariances = CashierShift::query()
-            ->whereDate('opened_at', '>=', $fromDate)
-            ->whereDate('opened_at', '<=', $toDate)
+            ->whereBetween('opened_at', [$from, $to])
             ->whereNotNull('cash_variance')
             ->where('cash_variance', '!=', 0)
             ->orderByDesc('opened_at')
@@ -753,11 +763,12 @@ class ReportEngineController extends Controller
     public function couriers(Request $request): JsonResponse
     {
         $fromDate = $request->query('from_date', Carbon::now()->startOfMonth()->toDateString());
-        $toDate = $request->query('to_date', Carbon::now()->endOfDay()->toDateString());
+        $toDate = $request->query('to_date', Carbon::now()->toDateString());
+        $from = Carbon::parse($fromDate)->startOfDay();
+        $to = Carbon::parse($toDate)->endOfDay();
 
         $ordersQuery = DeliveryOrder::query()
-            ->whereDate('created_at', '>=', $fromDate)
-            ->whereDate('created_at', '<=', $toDate);
+            ->whereBetween('created_at', [$from, $to]);
 
         $totalOrders = (int) (clone $ordersQuery)->count();
         $totalCod = round((float) (clone $ordersQuery)->where('status', 'delivered')->sum('cash_to_collect'), 2);
@@ -778,11 +789,11 @@ class ReportEngineController extends Controller
         $deliveredOrders = (clone $ordersQuery)->where('status', 'delivered')->count();
         $successRate = $totalOrders > 0 ? round(($deliveredOrders / $totalOrders) * 100, 1) : 0;
 
-        $agents = DeliveryAgent::all()->map(function ($agent) use ($fromDate, $toDate) {
-            $assigned = $agent->orders()->whereDate('created_at', '>=', $fromDate)->whereDate('created_at', '<=', $toDate)->count();
-            $delivered = $agent->orders()->whereDate('created_at', '>=', $fromDate)->whereDate('created_at', '<=', $toDate)->where('status', 'delivered')->count();
-            $returned = $agent->orders()->whereDate('created_at', '>=', $fromDate)->whereDate('created_at', '<=', $toDate)->where('status', 'returned')->count();
-            $cash = $agent->orders()->whereDate('created_at', '>=', $fromDate)->whereDate('created_at', '<=', $toDate)->where('status', 'delivered')->sum('cash_to_collect');
+        $agents = DeliveryAgent::all()->map(function ($agent) use ($from, $to) {
+            $assigned = $agent->orders()->whereBetween('created_at', [$from, $to])->count();
+            $delivered = $agent->orders()->whereBetween('created_at', [$from, $to])->where('status', 'delivered')->count();
+            $returned = $agent->orders()->whereBetween('created_at', [$from, $to])->where('status', 'returned')->count();
+            $cash = $agent->orders()->whereBetween('created_at', [$from, $to])->where('status', 'delivered')->sum('cash_to_collect');
 
             return [
                 'agent_id' => $agent->id,
@@ -879,35 +890,51 @@ class ReportEngineController extends Controller
     public function pnl(Request $request): JsonResponse
     {
         $fromDate = $request->query('from_date', Carbon::now()->startOfMonth()->toDateString());
-        $toDate = $request->query('to_date', Carbon::now()->endOfDay()->toDateString());
+        $toDate = $request->query('to_date', Carbon::now()->toDateString());
+        $from = Carbon::parse($fromDate)->startOfDay();
+        $to = Carbon::parse($toDate)->endOfDay();
         $branchName = $request->query('branch_name');
 
         $salesQuery = SalesInvoice::query()
-            ->whereDate('created_at', '>=', $fromDate)
-            ->whereDate('created_at', '<=', $toDate)
+            ->whereBetween('created_at', [$from, $to])
             ->whereNotIn('status', ['voided']);
 
         if ($branchName) {
             $salesQuery->where('branch_name', $branchName);
         }
 
-        $grossSales = round((float) (clone $salesQuery)->sum('subtotal'), 2);
+        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : auth()->user()?->tenant_id;
+        $tenant = $tenantId ? \App\Models\Tenant::find($tenantId) : null;
+        $vatMode = $tenant?->vat_mode
+            ?: \App\Support\VatCalculator::defaultsForCurrency((string) ($tenant?->currency ?: 'SAR'))['vat_mode'];
+
+        $rawSubtotal = round((float) (clone $salesQuery)->sum('subtotal'), 2);
+        $taxesCollected = round((float) (clone $salesQuery)->sum('tax_amount'), 2);
+        $grossSales = $vatMode === 'inclusive'
+            ? round(max(0, $rawSubtotal - $taxesCollected), 2)
+            : $rawSubtotal;
         $deliveryRev = round((float) (clone $salesQuery)->sum('delivery_fee'), 2);
 
         $returnsAmount = round((float) SalesReturnsInvoice::query()
-            ->whereDate('created_at', '>=', $fromDate)
-            ->whereDate('created_at', '<=', $toDate)
+            ->whereBetween('created_at', [$from, $to])
             ->sum('net_refund'), 2);
 
         $netSales = round($grossSales - $returnsAmount, 2);
         $totalCogs = round((float) (clone $salesQuery)->sum('total_cost'), 2);
+        $salesCount = (int) (clone $salesQuery)->count();
+        if ($salesCount > 0 && $totalCogs <= 0) {
+            $fallbackIds = (clone $salesQuery)->pluck('id');
+            $itemCogs = round((float) SalesInvoiceItem::whereIn('invoice_id', $fallbackIds)->selectRaw('SUM(quantity * cost_price) as c')->value('c'), 2);
+            if ($itemCogs > 0) {
+                $totalCogs = $itemCogs;
+            }
+        }
         $grossProfit = round($netSales - $totalCogs, 2);
         $grossMargin = $netSales > 0 ? round(($grossProfit / $netSales) * 100, 2) : 0;
 
         // Operating Expenses Breakdown
         $expensesQuery = Expense::query()
-            ->whereDate('created_at', '>=', $fromDate)
-            ->whereDate('created_at', '<=', $toDate);
+            ->whereBetween('created_at', [$from, $to]);
 
         $totalExpensesFromDb = round((float) (clone $expensesQuery)->sum('total_amount'), 2);
         $adminExpenses = round($totalExpensesFromDb * 0.4, 2);
@@ -915,13 +942,11 @@ class ReportEngineController extends Controller
         $pettyExpenses = round($totalExpensesFromDb - $adminExpenses - $marketingExpenses, 2);
 
         $payrollQuery = PayrollRecord::query()
-            ->whereDate('created_at', '>=', $fromDate)
-            ->whereDate('created_at', '<=', $toDate);
+            ->whereBetween('created_at', [$from, $to]);
         $salariesExpenses = round((float) $payrollQuery->sum('net_salary'), 2);
 
         $courierCosts = round((float) DeliveryOrder::query()
-            ->whereDate('created_at', '>=', $fromDate)
-            ->whereDate('created_at', '<=', $toDate)
+            ->whereBetween('created_at', [$from, $to])
             ->where('status', 'delivered')
             ->sum('delivery_fee'), 2);
 
@@ -929,10 +954,8 @@ class ReportEngineController extends Controller
         $operatingIncomeEbit = round($grossProfit - $totalOperatingExpenses, 2);
         $operatingMargin = $netSales > 0 ? round(($operatingIncomeEbit / $netSales) * 100, 2) : 0;
 
-        $taxesCollected = round((float) (clone $salesQuery)->sum('tax_amount'), 2);
         $safeDiscrepancies = round((float) CashierShift::query()
-            ->whereDate('opened_at', '>=', $fromDate)
-            ->whereDate('opened_at', '<=', $toDate)
+            ->whereBetween('opened_at', [$from, $to])
             ->sum('cash_variance'), 2);
 
         $otherIncome = 0; // Digital services commission, etc.
@@ -945,8 +968,12 @@ class ReportEngineController extends Controller
             $mStart = Carbon::now()->subMonths($i)->startOfMonth();
             $mEnd = Carbon::now()->subMonths($i)->endOfMonth();
 
-            $mRev = (float) SalesInvoice::whereBetween('created_at', [$mStart, $mEnd])->sum('total_net');
-            $mCogs = (float) SalesInvoice::whereBetween('created_at', [$mStart, $mEnd])->sum('total_cost');
+            $mRev = (float) SalesInvoice::whereBetween('created_at', [$mStart, $mEnd])
+                ->whereNotIn('status', ['voided'])
+                ->sum('total_net');
+            $mCogs = (float) SalesInvoice::whereBetween('created_at', [$mStart, $mEnd])
+                ->whereNotIn('status', ['voided'])
+                ->sum('total_cost');
             $mExp = (float) Expense::whereBetween('created_at', [$mStart, $mEnd])->sum('total_amount');
             $mNet = $mRev - $mCogs - $mExp;
 

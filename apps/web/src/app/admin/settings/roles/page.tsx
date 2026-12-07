@@ -29,6 +29,7 @@ import {
   X
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArDate, formatArNumber } from "@/lib/store-currency";
 import type {
   Role,
   ActionDefinition,
@@ -47,6 +48,7 @@ export default function RolesAndPermissionsPage() {
   const [matrixPermissions, setMatrixPermissions] = useState<Record<string, boolean>>({});
   const [isLoadingRoles, setIsLoadingRoles] = useState(true);
   const [isLoadingMatrix, setIsLoadingMatrix] = useState(false);
+  const [rolesError, setRolesError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -92,29 +94,35 @@ export default function RolesAndPermissionsPage() {
 
   const fetchRolesAndActions = async () => {
     setIsLoadingRoles(true);
+    setRolesError(null);
     try {
       const [rolesRes, actionsRes] = await Promise.all([
         fetch(`${API_BASE}/rbac/roles`, { headers: getAuthHeaders() }),
         fetch(`${API_BASE}/rbac/actions`, { headers: getAuthHeaders() }),
       ]);
 
-      const rolesData = await rolesRes.json();
-      const actionsData = await actionsRes.json();
+      const rolesData = await rolesRes.json().catch(() => null);
+      const actionsData = await actionsRes.json().catch(() => null);
 
-      if (rolesData.success && rolesData.data) {
+      if (!rolesRes.ok || !actionsRes.ok || !rolesData?.success || !actionsData?.success) {
+        setRolesError(rolesData?.message || actionsData?.message || "تعذر تحميل الأدوار والصلاحيات. يرجى المحاولة مرة أخرى.");
+        return;
+      }
+
+      if (rolesData.data) {
         setRoles(rolesData.data);
         if (rolesData.data.length > 0 && !selectedRole) {
-          // Default select Cashier or second role
           const defaultRole = rolesData.data.find((r: Role) => r.name_en === "Cashier") || rolesData.data[0];
           setSelectedRole(defaultRole);
         }
       }
 
-      if (actionsData.success && actionsData.data) {
+      if (actionsData.data) {
         setActions(actionsData.data);
       }
     } catch (err) {
       console.error("Failed to load roles and actions", err);
+      setRolesError("تعذر الاتصال بالخادم لتحميل الأدوار والصلاحيات.");
     } finally {
       setIsLoadingRoles(false);
     }
@@ -122,12 +130,17 @@ export default function RolesAndPermissionsPage() {
 
   const fetchRoleMatrix = async (roleId: number) => {
     setIsLoadingMatrix(true);
+    setRolesError(null);
     try {
       const res = await fetch(`${API_BASE}/rbac/roles/${roleId}/permissions`, {
         headers: getAuthHeaders(),
       });
-      const data = await res.json();
-      if (data.success && data.data) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setRolesError(data?.message || "تعذر تحميل مصفوفة الصلاحيات للدور المحدد.");
+        return;
+      }
+      if (data.data) {
         const stateMap: Record<string, boolean> = {};
         data.data.forEach((item: any) => {
           stateMap[item.action_code] = item.is_allowed;
@@ -136,6 +149,7 @@ export default function RolesAndPermissionsPage() {
       }
     } catch (err) {
       console.error("Failed to load role matrix", err);
+      setRolesError("تعذر الاتصال بالخادم لتحميل مصفوفة الصلاحيات.");
     } finally {
       setIsLoadingMatrix(false);
     }
@@ -193,6 +207,7 @@ export default function RolesAndPermissionsPage() {
     if (!selectedRole) return;
     setIsSaving(true);
     setSaveSuccess(false);
+    setRolesError(null);
 
     try {
       const payload = {
@@ -210,14 +225,17 @@ export default function RolesAndPermissionsPage() {
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         setSaveSuccess(true);
         setTimeout(() => setSaveSuccess(false), 3000);
         fetchRolesAndActions();
+      } else {
+        setRolesError(data?.message || "تعذر حفظ تعديلات الصلاحيات.");
       }
     } catch (err) {
       console.error("Failed to save permissions matrix", err);
+      setRolesError("تعذر الاتصال بالخادم أثناء حفظ مصفوفة الصلاحيات.");
     } finally {
       setIsSaving(false);
     }
@@ -325,10 +343,10 @@ export default function RolesAndPermissionsPage() {
             </div>
             <div>
               <h1 className="text-xl font-black text-foreground">
-                إدارة الصلاحيات الدقيقة وتفويضات المشرف (RBAC)
+                إدارة الصلاحيات الدقيقة وتفويضات المشرف
               </h1>
               <p className="text-xs text-muted-foreground mt-0.5">
-                مصفوفة الإجراءات الحساسة للكاشيرية، موافقات المشرف برمز PIN، وحماية الاحتيال وقفل الورديات
+                مصفوفة الإجراءات الحساسة للكاشيرية، موافقات المشرف برمز التحقق السريع، وحماية الاحتيال وقفل الورديات
               </p>
             </div>
           </div>
@@ -369,6 +387,22 @@ export default function RolesAndPermissionsPage() {
         </div>
       </div>
 
+      {rolesError && (
+        <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-xs text-rose-700 dark:text-rose-300 font-bold flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            {rolesError}
+          </span>
+          <button
+            type="button"
+            onClick={() => fetchRolesAndActions()}
+            className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-[11px] font-bold hover:bg-rose-50"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
+
       {actionSuccessMessage && (
         <div className="p-3.5 bg-[#ECFDF5] dark:bg-[#052E1C]/30 border border-[#BBF7D0] dark:border-[#166534] rounded-xl text-xs text-[#0F4C3A] dark:text-[#BBF7D0] font-bold flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-primary" />
@@ -393,31 +427,38 @@ export default function RolesAndPermissionsPage() {
               </button>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              {roles.map((r) => {
-                const isSelected = selectedRole?.id === r.id;
-                return (
-                  <button
-                    key={r.id}
-                    onClick={() => setSelectedRole(r)}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 border ${
-                      isSelected
-                        ? "bg-primary text-white border-primary shadow-sm"
-                        : "bg-muted/40 hover:bg-muted text-foreground border-border hover:border-primary/40"
-                    }`}
-                  >
-                    <span>{r.name_ar}</span>
-                    <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-                        isSelected ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"
+            {isLoadingRoles ? (
+              <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+                <RefreshCw className="w-4 h-4 animate-spin text-primary" />
+                <span>جاري تحميل الأدوار الوظيفية...</span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {roles.map((r) => {
+                  const isSelected = selectedRole?.id === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      onClick={() => setSelectedRole(r)}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 border ${
+                        isSelected
+                          ? "bg-primary text-white border-primary shadow-sm"
+                          : "bg-muted/40 hover:bg-muted text-foreground border-border hover:border-primary/40"
                       }`}
                     >
-                      {r.name_en}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span>{r.name_ar}</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
+                          isSelected ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {r.name_en}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Matrix Controls & Filters */}
@@ -496,7 +537,7 @@ export default function RolesAndPermissionsPage() {
               <table className="w-full text-right text-xs">
                 <thead>
                   <tr className="bg-muted/50 text-muted-foreground border-b border-border">
-                    <th className="p-4 font-bold">الإجراء الحساس (Action)</th>
+                    <th className="p-4 font-bold">الإجراء الحساس</th>
                     <th className="p-4 font-bold">القسم الوظيفي</th>
                     <th className="p-4 font-bold">طريقة التفويض</th>
                     <th className="p-4 font-bold text-center">حالة الصلاحية</th>
@@ -504,7 +545,15 @@ export default function RolesAndPermissionsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredActions.map((act) => {
+                  {isLoadingMatrix ? (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-muted-foreground">
+                        <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-primary" />
+                        <span>جاري تحميل مصفوفة الصلاحيات...</span>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredActions.map((act) => {
                     const isAllowed = !!matrixPermissions[act.code];
                     return (
                       <tr
@@ -562,7 +611,8 @@ export default function RolesAndPermissionsPage() {
                         </td>
                       </tr>
                     );
-                  })}
+                  })
+                )}
                 </tbody>
               </table>
             </div>
@@ -633,7 +683,7 @@ export default function RolesAndPermissionsPage() {
                     <th className="p-3.5 font-bold">الكاشير الطالب</th>
                     <th className="p-3.5 font-bold">الإجراء الحساس</th>
                     <th className="p-3.5 font-bold">سبب التجاوز والترخيص</th>
-                    <th className="p-3.5 font-bold">عنوان الـ IP</th>
+                    <th className="p-3.5 font-bold">عنوان الشبكة</th>
                     <th className="p-3.5 font-bold text-center">حالة الأمان</th>
                   </tr>
                 </thead>
@@ -653,10 +703,7 @@ export default function RolesAndPermissionsPage() {
                         }`}
                       >
                         <td className="p-3.5 font-mono text-muted-foreground">
-                          {new Date(log.authorized_at).toLocaleString("ar-EG", {
-                            dateStyle: "short",
-                            timeStyle: "short",
-                          })}
+                          {formatArDate(log.authorized_at, true)}
                         </td>
                         <td className="p-3.5 font-bold text-foreground">
                           <div className="flex items-center gap-1.5">
@@ -682,7 +729,7 @@ export default function RolesAndPermissionsPage() {
                         <td className="p-3.5 text-center">
                           {log.is_suspicious ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 px-2.5 py-1 rounded-xl">
-                              <AlertTriangle className="w-3 h-3 text-rose-600" /> مريب (Flagged)
+                              <AlertTriangle className="w-3 h-3 text-rose-600" /> مريب
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0A3A2C] bg-[#ECFDF5] dark:bg-[#052E1C]/40 border border-[#BBF7D0] dark:border-[#166534] px-2.5 py-1 rounded-xl">
@@ -710,7 +757,7 @@ export default function RolesAndPermissionsPage() {
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">إجمالي إنذارات الاحتيال</p>
-                <p className="text-2xl font-black text-foreground mt-0.5">{fraudAlerts.length}</p>
+                <p className="text-2xl font-black text-foreground mt-0.5">{formatArNumber(fraudAlerts.length)}</p>
               </div>
             </div>
 
@@ -721,7 +768,7 @@ export default function RolesAndPermissionsPage() {
               <div>
                 <p className="text-xs text-muted-foreground">الورديات المقفلة حالياً</p>
                 <p className="text-2xl font-black text-foreground mt-0.5">
-                  {fraudAlerts.filter((a) => a.shift_locked && !a.is_resolved).length}
+                  {formatArNumber(fraudAlerts.filter((a) => a.shift_locked && !a.is_resolved).length)}
                 </p>
               </div>
             </div>
@@ -733,7 +780,7 @@ export default function RolesAndPermissionsPage() {
               <div>
                 <p className="text-xs text-muted-foreground">الإنذارات التي تم تسويتها</p>
                 <p className="text-2xl font-black text-foreground mt-0.5">
-                  {fraudAlerts.filter((a) => a.is_resolved).length}
+                  {formatArNumber(fraudAlerts.filter((a) => a.is_resolved).length)}
                 </p>
               </div>
             </div>
@@ -778,12 +825,7 @@ export default function RolesAndPermissionsPage() {
                     fraudAlerts.map((alert) => (
                       <tr key={alert.id} className="hover:bg-muted/30 transition">
                         <td className="p-3.5 font-mono text-muted-foreground">
-                          {alert.created_at
-                            ? new Date(alert.created_at).toLocaleString("ar-EG", {
-                                dateStyle: "short",
-                                timeStyle: "short",
-                              })
-                            : "-"}
+                          {alert.created_at ? formatArDate(alert.created_at, true) : "-"}
                         </td>
                         <td className="p-3.5 font-bold text-foreground">
                           {alert.cashier_name || `كاشير #${alert.cashier_id}`}
@@ -791,17 +833,17 @@ export default function RolesAndPermissionsPage() {
                         <td className="p-3.5">
                           <p className="font-semibold text-foreground">{alert.message}</p>
                           <span className="text-[10px] text-muted-foreground">
-                            عدد التجاوزات: {alert.frequency_count} خلال {alert.time_window_minutes} دقيقة
+                            عدد التجاوزات: {formatArNumber(alert.frequency_count)} خلال {formatArNumber(alert.time_window_minutes)} دقيقة
                           </span>
                         </td>
                         <td className="p-3.5">
                           {alert.severity === "critical" ? (
                             <span className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-300">
-                              حرج (Critical)
+                              حرج
                             </span>
                           ) : (
                             <span className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-300">
-                              تحذير (Warning)
+                              تحذير
                             </span>
                           )}
                         </td>

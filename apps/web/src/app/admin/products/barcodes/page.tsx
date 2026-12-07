@@ -122,6 +122,9 @@ export default function BarcodesAndScalesMasterPage() {
   const [scaleBrand, setScaleBrand] = useState<"dibal" | "cas" | "rongta" | "bizerba">("cas");
   const [simulatorBarcode, setSimulatorBarcode] = useState("200045003502");
 
+  const activeItem = queue[selectedPreviewIndex] || queue[0];
+  const totalLabelsToPrint = queue.reduce((sum, item) => sum + item.count, 0);
+
   // Scale Barcode Simulator Decoder Logic
   const decodeScaleBarcode = (code: string) => {
     if (!code || code.length < 12) {
@@ -136,32 +139,32 @@ export default function BarcodesAndScalesMasterPage() {
       return { isValid: false, reason: `البادئة (${prefix}) لا تطابق بادئة الميزان المضبوطة (${scalePrefix})` };
     }
 
+    const unitPrice = activeItem?.price || catalogProducts[0]?.price || 100;
+
     if (scaleMode === "weight") {
       const weightKg = rawValue / 1000;
-      const unitPrice = 280.00;
       const totalPrice = weightKg * unitPrice;
       return {
         isValid: true,
         prefix,
         plu,
         mode: "وزن مدمج",
-        rawWeight: `${rawValue} جرام`,
-        weightKg: `${weightKg.toFixed(3)} كجم`,
+        rawWeight: `${formatArNumber(rawValue)} جرام`,
+        weightKg: `${formatArNumber(weightKg, { minimumFractionDigits: 3, maximumFractionDigits: 3 })} كجم`,
         calculatedPrice: `${formatArNumber(totalPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol} (بناءً على سعر الكيلو ${formatArNumber(unitPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol})`,
         checkDigit
       };
     } else {
       const totalPrice = rawValue / 100;
-      const unitPrice = 280.00;
-      const weightKg = totalPrice / unitPrice;
+      const weightKg = unitPrice > 0 ? totalPrice / unitPrice : 0;
       return {
         isValid: true,
         prefix,
         plu,
         mode: "سعر إجمالي مدمج",
-        rawPrice: `${rawValue}`,
+        rawPrice: `${formatArNumber(rawValue)}`,
         totalPrice: `${formatArNumber(totalPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`,
-        calculatedWeight: `${weightKg.toFixed(3)} كجم (بناءً على سعر الكيلو ${formatArNumber(unitPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol})`,
+        calculatedWeight: `${formatArNumber(weightKg, { minimumFractionDigits: 3, maximumFractionDigits: 3 })} كجم (بناءً على سعر الكيلو ${formatArNumber(unitPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol})`,
         checkDigit
       };
     }
@@ -187,9 +190,6 @@ export default function BarcodesAndScalesMasterPage() {
     const fullEan = raw12 + checkDigit.toString();
     setGeneratedBarcode(fullEan);
   };
-
-  const activeItem = queue[selectedPreviewIndex] || queue[0];
-  const totalLabelsToPrint = queue.reduce((sum, item) => sum + item.count, 0);
 
   // Add Item to Queue
   const handleAddToQueue = (e: React.FormEvent) => {
@@ -303,7 +303,7 @@ export default function BarcodesAndScalesMasterPage() {
                 إدارة وتصميم ملصقات الباركود والموازين الإلكترونية
               </h2>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                EAN-13 & Scales Engine
+                محرك EAN-13 والموازين
               </span>
             </div>
             <p className="text-xs text-text-muted mt-0.5">
@@ -318,7 +318,7 @@ export default function BarcodesAndScalesMasterPage() {
             className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105"
           >
             <Printer className="w-4 h-4" />
-            <span>طباعة الملصقات ({totalLabelsToPrint} ملصق)</span>
+            <span>طباعة الملصقات ({formatArNumber(totalLabelsToPrint)} ملصق)</span>
           </button>
         </div>
       </div>
@@ -326,8 +326,8 @@ export default function BarcodesAndScalesMasterPage() {
       {/* 2. NAVIGATION TABS */}
       <div className="flex items-center gap-2 border-b border-border bg-white p-2 rounded-2xl shadow-sm overflow-x-auto">
         {[
-          { id: "designer", name: "1. مصمم وطابور طباعة الملصقات", icon: Printer, badge: `${totalLabelsToPrint} ملصق` },
-          { id: "scales", name: "2. محرك وإعدادات الموازين الإلكترونية", icon: Scale, badge: `Prefix: ${scalePrefix}` },
+          { id: "designer", name: "1. مصمم وطابور طباعة الملصقات", icon: Printer, badge: `${formatArNumber(totalLabelsToPrint)} ملصق` },
+          { id: "scales", name: "2. محرك وإعدادات الموازين الإلكترونية", icon: Scale, badge: `بادئة: ${scalePrefix}` },
           { id: "generator", name: "3. المولد التلقائي الذكي للباركود", icon: QrCode },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -368,7 +368,7 @@ export default function BarcodesAndScalesMasterPage() {
             {/* Label Dimensions */}
             <div className="bg-white rounded-2xl border border-border shadow-sm p-5 space-y-4">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-                <Settings className="w-4 h-4 text-primary" /> مقاس وشكل الملصق (Label Size)
+                <Settings className="w-4 h-4 text-primary" /> مقاس وشكل الملصق
               </h3>
 
               <div>
@@ -376,7 +376,7 @@ export default function BarcodesAndScalesMasterPage() {
                 <div className="grid grid-cols-1 gap-2">
                   {[
                     { id: "38x25", title: "38 × 25 مم", desc: "استيكر البقالة والتجزئة القياسي للمنتج" },
-                    { id: "50x25", title: "50 × 25 مم", desc: "استيكر الرفوف العريض (Shelf Label)" },
+                    { id: "50x25", title: "50 × 25 مم", desc: "استيكر الرفوف العريض" },
                     { id: "50x30", title: "50 × 30 مم", desc: "استيكر اللحوم والأجبان مع الصلاحية" },
                     { id: "40x30", title: "40 × 30 مم", desc: "ملصق الميزان الإلكتروني المباشر" },
                     { id: "a4", title: "ورق A4 (24 ملصق بالصفحة)", desc: "للطابعات المكتبية العادية الليزر والحبر" },
@@ -409,7 +409,7 @@ export default function BarcodesAndScalesMasterPage() {
 
               {/* Barcode Type */}
               <div className="pt-2 border-t border-border">
-                <label className="block text-xs font-bold text-foreground mb-1.5">نوع الترميز (Barcode Type):</label>
+                <label className="block text-xs font-bold text-foreground mb-1.5">نوع الترميز:</label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     { id: "ean13", label: "EAN-13" },
@@ -521,7 +521,7 @@ export default function BarcodesAndScalesMasterPage() {
                     <Eye className="w-4 h-4" />
                   </span>
                   <h4 className="text-xs font-bold text-foreground">
-                    معاينة حية للملصق (Live Render Preview) - مقاس {labelSize} مم
+                    معاينة حية للملصق — مقاس {labelSize} مم
                   </h4>
                 </div>
                 <span className="text-[11px] text-text-muted font-mono">
@@ -781,7 +781,7 @@ export default function BarcodesAndScalesMasterPage() {
                       onClick={() => handleSetBulkCopies(n)}
                       className="px-2 py-1 bg-gray-100 hover:bg-gray-200 text-foreground rounded-lg font-mono font-bold text-[11px]"
                     >
-                      {n}
+                      {formatArNumber(n)}
                     </button>
                   ))}
                 </div>
@@ -812,10 +812,10 @@ export default function BarcodesAndScalesMasterPage() {
               </div>
               <div>
                 <h3 className="text-sm font-black text-foreground">
-                  إعدادات وتزامن الموازين الإلكترونية (Scale Settings)
+                  إعدادات وتزامن الموازين الإلكترونية
                 </h3>
                 <p className="text-xs text-text-muted">
-                  تحديد بادئة الميزان (Prefix) ونمط الباركود وتصدير الأصناف لبرامج الميزان
+                  تحديد بادئة الميزان ونمط الباركود وتصدير الأصناف لبرامج الميزان
                 </p>
               </div>
             </div>
@@ -823,7 +823,7 @@ export default function BarcodesAndScalesMasterPage() {
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1">
-                  بادئة باركود الميزان (Scale Prefix - خانتين):
+                  بادئة باركود الميزان (خانتين):
                 </label>
                 <div className="flex gap-2">
                   {["20", "21", "22", "99"].map((pre) => (
@@ -888,7 +888,7 @@ export default function BarcodesAndScalesMasterPage() {
               {/* PLU Export */}
               <div className="p-4 bg-[#ECFDF5] border border-[#BBF7D0] rounded-2xl space-y-3">
                 <span className="text-xs font-bold text-[#052E1C] block">
-                  تصدير الأصناف الموزونة للموازين (PLU Sync File):
+                  تصدير الأصناف الموزونة للموازين (ملف PLU):
                 </span>
                 <div className="grid grid-cols-2 gap-2">
                   <select
@@ -897,7 +897,7 @@ export default function BarcodesAndScalesMasterPage() {
                     className="bg-white border border-border rounded-xl p-2 text-xs font-semibold"
                   >
                     <option value="cas">موازين CAS (CL-5000 / CL-5200)</option>
-                    <option value="dibal">موازين Dibal (Scale Data)</option>
+                    <option value="dibal">موازين Dibal</option>
                     <option value="rongta">موازين Rongta / Aclas</option>
                     <option value="bizerba">موازين Bizerba</option>
                   </select>
@@ -907,7 +907,7 @@ export default function BarcodesAndScalesMasterPage() {
                     className="flex items-center justify-center gap-1.5 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl text-xs font-bold p-2 shadow-sm"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>تنزيل ملف الـ PLU</span>
+                    <span>تنزيل ملف PLU</span>
                   </button>
                 </div>
               </div>
@@ -922,7 +922,7 @@ export default function BarcodesAndScalesMasterPage() {
               </div>
               <div>
                 <h3 className="text-sm font-black text-foreground">
-                  محاكي قراءة وتفكيك باركود الميزان (POS Live Decoder)
+                  محاكي قراءة وتفكيك باركود الميزان
                 </h3>
                 <p className="text-xs text-text-muted">
                   اختبر قراءة أي باركود صادر من الميزان وشاهد كيف يفسره الكاشير لحظياً
@@ -965,12 +965,12 @@ export default function BarcodesAndScalesMasterPage() {
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="bg-white p-2.5 rounded-xl border border-border">
-                      <span className="text-[10px] text-text-muted block">بادئة الميزان (Prefix):</span>
+                      <span className="text-[10px] text-text-muted block">بادئة الميزان:</span>
                       <span className="font-mono font-bold text-foreground text-sm">{simulatorResult.prefix}</span>
                     </div>
 
                     <div className="bg-white p-2.5 rounded-xl border border-border">
-                      <span className="text-[10px] text-text-muted block">كود الصنف (PLU Code):</span>
+                      <span className="text-[10px] text-text-muted block">كود الصنف (PLU):</span>
                       <span className="font-mono font-bold text-primary text-sm">{simulatorResult.plu}</span>
                     </div>
 
@@ -1010,7 +1010,7 @@ export default function BarcodesAndScalesMasterPage() {
                 المولد التلقائي الذكي للباركود الدولي EAN-13
               </h3>
               <p className="text-xs text-text-muted">
-                توليد باركود فريد للأصناف والخدمات التي لا تحمل باركود مصنعي دولي مع حساب الـ Check Digit
+                توليد باركود فريد للأصناف والخدمات التي لا تحمل باركود مصنعي دولي مع حساب رقم التحقق
               </p>
             </div>
           </div>
@@ -1018,7 +1018,7 @@ export default function BarcodesAndScalesMasterPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-foreground mb-1">
-                بادئة الباركود المحلي (Country / Local Prefix):
+                بادئة الباركود المحلي والدولي:
               </label>
               <div className="flex gap-2">
                 {["622 (مصر)", "628 (السعودية)", "20 (داخلي)", "99 (خدمات)"].map((opt) => {

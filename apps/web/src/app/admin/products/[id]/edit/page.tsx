@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { authFetch } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import {
   Package,
   Layers,
@@ -130,6 +130,7 @@ export default function EditProductPage() {
       setMinStockLimit(Number(p.min_stock_level ?? 0));
       setExpiryDate(p.expiry_date ? String(p.expiry_date).slice(0, 10) : "");
       setIsScaleItem(Boolean(p.is_scale_item));
+      setShowInStore(p.show_in_store !== false);
       setShortDesc(String(p.description ?? ""));
 
       if (p.is_scale_item && p.expiry_date) {
@@ -245,6 +246,7 @@ export default function EditProductPage() {
         unit: baseUnit?.name?.trim() || "قطعة",
         expiry_date: expiryDate || null,
         is_scale_item: productType === "weighted" || productType === "weighted_expiry" || isScaleItem,
+        show_in_store: showInStore,
       };
 
       const res = await authFetch(`/api/products/${productId}`, {
@@ -658,7 +660,7 @@ export default function EditProductPage() {
               <tbody className="divide-y divide-border">
                 {units.map((unit, idx) => {
                   const profit = unit.salePriceRetail - unit.costPrice;
-                  const profitPercent = unit.costPrice > 0 ? ((profit / unit.costPrice) * 100).toFixed(0) : "0";
+                  const profitPercent = unit.costPrice > 0 ? formatArNumber((profit / unit.costPrice) * 100, { maximumFractionDigits: 0 }) : formatArNumber(0);
                   return (
                     <tr key={unit.id} className="hover:bg-gray-50">
                       <td className="py-3 px-3 font-bold text-foreground">{unit.name}</td>
@@ -731,7 +733,7 @@ export default function EditProductPage() {
                         />
                       </td>
                       <td className="py-3 px-3 font-bold text-primary">
-                        +{profit.toFixed(2)} {symbol} ({profitPercent}%)
+                        +{formatArNumber(profit, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol} ({profitPercent}%)
                       </td>
                     </tr>
                   );

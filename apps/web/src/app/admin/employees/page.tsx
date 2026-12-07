@@ -265,7 +265,7 @@ export default function EmployeesDirectoryPage() {
             <Users className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-lg font-black text-slate-800">إدارة الموارد البشرية والموظفين (HR)</h1>
+            <h1 className="text-lg font-black text-slate-800">إدارة الموارد البشرية والموظفين</h1>
             <p className="text-xs text-slate-500">دليل الموظفين، سجل الحضور، السلف النقدية، ومسيرات الرواتب</p>
           </div>
         </div>
@@ -315,9 +315,9 @@ export default function EmployeesDirectoryPage() {
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-bold text-slate-500">إجمالي الموظفين</p>
-            <h3 className="text-2xl font-black text-slate-800 mt-1">{totalEmployees}</h3>
+            <h3 className="text-2xl font-black text-slate-800 mt-1">{formatArNumber(totalEmployees)}</h3>
             <span className="text-[11px] text-primary font-bold mt-1 inline-block">
-              {activeEmployees} على رأس العمل
+              {formatArNumber(activeEmployees)} على رأس العمل
             </span>
           </div>
           <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
@@ -607,7 +607,7 @@ export default function EmployeesDirectoryPage() {
                     maxLength={currencyCode === "EGP" ? 14 : 30}
                     value={formData.national_id}
                     onChange={(e) => setFormData({ ...formData, national_id: e.target.value })}
-                    placeholder={currencyCode === "EGP" ? "29801011234567" : "10xxxxxxxx"}
+                    placeholder="أدخل الرقم القومي أو رقم الهوية"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
@@ -619,7 +619,7 @@ export default function EmployeesDirectoryPage() {
                     dir="ltr"
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder={currencyCode === "EGP" ? "01012345678" : "0500000000"}
+                    placeholder="أدخل رقم الهاتف"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono text-right focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
@@ -628,9 +628,11 @@ export default function EmployeesDirectoryPage() {
                   <label className="block text-xs font-bold text-slate-700 mb-1">تاريخ التعيين</label>
                   <input
                     type="date"
+                    dir="ltr"
+                    lang="en"
                     value={formData.hire_date}
                     onChange={(e) => setFormData({ ...formData, hire_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono text-left focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
 

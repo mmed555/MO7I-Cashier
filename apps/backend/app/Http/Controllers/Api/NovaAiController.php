@@ -29,6 +29,41 @@ use Illuminate\Support\Str;
 
 class NovaAiController extends Controller
 {
+    private function resolveTenantId(?Request $request = null): ?int
+    {
+        $tenantId = app()->bound('current_tenant_id')
+            ? app('current_tenant_id')
+            : config('tenant.current_id');
+
+        if (!$tenantId && $request?->user()?->tenant_id) {
+            $tenantId = $request->user()->tenant_id;
+        }
+
+        if (!$tenantId && auth()->user()?->tenant_id) {
+            $tenantId = auth()->user()->tenant_id;
+        }
+
+        if (!$tenantId) {
+            return null;
+        }
+
+        $tenantId = (int) $tenantId;
+        if (!app()->bound('current_tenant_id')) {
+            app()->instance('current_tenant_id', $tenantId);
+        }
+
+        return $tenantId;
+    }
+
+    private function tenantRequiredResponse(): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'message' => 'سياق المتجر مطلوب لتنفيذ الطلب.',
+            'code' => 'TENANT_REQUIRED',
+        ], 403);
+    }
+
     private function currencySymbol(?int $tenantId = null): string
     {
         return CurrencyHelper::symbol($tenantId);
@@ -40,6 +75,11 @@ class NovaAiController extends Controller
 
     public function chat(Request $request): JsonResponse
     {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return $this->tenantRequiredResponse();
+        }
+
         $validated = $request->validate([
             'prompt' => 'required|string|max:1000',
             'session_id' => 'nullable|string|max:100',
@@ -49,7 +89,7 @@ class NovaAiController extends Controller
         $prompt = trim($validated['prompt']);
         $sessionId = $validated['session_id'] ?? (string) Str::uuid();
         $promptLower = mb_strtolower($prompt, 'UTF-8');
-        $sym = $this->currencySymbol();
+        $sym = $this->currencySymbol($tenantId);
 
         $queryType = 'general';
         $suggestedActions = [];
@@ -59,17 +99,18 @@ class NovaAiController extends Controller
         // Intent 1: Top Selling Products
         if ($this->matchesKeywords($promptLower, ['اكثر', 'الاكثر', 'أكثر', 'أعلى مبيعا', 'top selling', 'best seller', 'popular', 'الاصناف الاكثر'])) {
             $queryType = 'sales_top_products';
-            $topProducts = SalesInvoiceItem::select(
-                'product_id',
-                'product_name',
-                DB::raw('SUM(quantity) as total_qty'),
-                DB::raw('SUM(total_price) as total_revenue'),
-                DB::raw('SUM(profit_amount) as total_profit')
-            )
-            ->groupBy('product_id', 'product_name')
-            ->orderByDesc('total_qty')
-            ->limit(5)
-            ->get();
+            $topProducts = SalesInvoiceItem::where('tenant_id', $tenantId)
+                ->select(
+                    'product_id',
+                    'product_name',
+                    DB::raw('SUM(quantity) as total_qty'),
+                    DB::raw('SUM(total_price) as total_revenue'),
+                    DB::raw('SUM(profit_amount) as total_profit')
+                )
+                ->groupBy('product_id', 'product_name')
+                ->orderByDesc('total_qty')
+                ->limit(5)
+                ->get();
 
             if ($topProducts->isEmpty()) {
                 $responseText = "لم يتم تسجيل مبيعات كافية حتى الآن لتحديد الأصناف الأكثر طلباً. يمكنك الاطلاع على شاشة المبيعات للبدء.";
@@ -93,8 +134,8 @@ class NovaAiController extends Controller
         } elseif ($this->matchesKeywords($promptLower, ['مبيعات', 'ارباح', 'أرباح', 'الدخل', 'sales', 'revenue', 'profit', 'today sales', 'اليوم'])) {
             $queryType = 'sales_summary';
             $today = Carbon::today();
-            $invoices = SalesInvoice::whereDate('created_at', $today)->get();
-            $returns = SalesReturnsInvoice::whereDate('created_at', $today)->get();
+            $invoices = SalesInvoice::where('tenant_id', $tenantId)->whereDate('created_at', $today)->get();
+            $returns = SalesReturnsInvoice::where('tenant_id', $tenantId)->whereDate('created_at', $today)->get();
 
             $totalGross = (float) $invoices->sum('total_net');
             $totalReturns = (float) $returns->sum('net_refund');
@@ -103,7 +144,9 @@ class NovaAiController extends Controller
             $paidAmount = (float) $invoices->sum('paid_amount');
 
             // Estimated profit
-            $itemsProfit = (float) SalesInvoiceItem::whereIn('invoice_id', $invoices->pluck('id'))->sum('profit_amount');
+            $itemsProfit = (float) SalesInvoiceItem::where('tenant_id', $tenantId)
+                ->whereIn('invoice_id', $invoices->pluck('id'))
+                ->sum('profit_amount');
             if ($itemsProfit <= 0) {
                 $itemsProfit = (float) $invoices->sum('total_profit');
             }
@@ -130,7 +173,7 @@ class NovaAiController extends Controller
         // Intent 3: Treasury & Safes Balances
         } elseif ($this->matchesKeywords($promptLower, ['خزينة', 'خزائن', 'فلوس', 'درج', 'نقدية', 'cash', 'treasury', 'safe', 'balance', 'ارصدة'])) {
             $queryType = 'treasury_balance';
-            $safes = Safe::all();
+            $safes = Safe::where('tenant_id', $tenantId)->get();
             $totalCash = 0;
 
             if ($safes->isEmpty()) {
@@ -141,7 +184,7 @@ class NovaAiController extends Controller
                     $bal = (float) ($safe->current_balance ?? 0);
                     $totalCash += $bal;
                     $branch = $safe->branch_name ?? 'الرئيسي';
-                    $safeSym = CurrencyHelper::symbol($safe->currency_code ?: null);
+                    $safeSym = CurrencyHelper::symbol($safe->currency_code ?: $tenantId);
                     $responseText .= "• **{$safe->name_ar}** ({$branch}): **" . number_format($bal, 2) . " {$safeSym}**\n";
                 }
                 $responseText .= "\n🔹 **إجمالي السيولة النقدية المتوفرة:** **" . number_format($totalCash, 2) . " {$sym}**";
@@ -156,7 +199,8 @@ class NovaAiController extends Controller
         // Intent 4: Stock Depletion & Low Stock Warning
         } elseif ($this->matchesKeywords($promptLower, ['نواقص', 'ناقص', 'المخزون', 'ينفد', 'نفذ', 'منخفض', 'low stock', 'out of stock', 'depletion', 'reorder'])) {
             $queryType = 'stock_replenishment';
-            $lowStockProducts = Product::where(function ($q) {
+            $lowStockProducts = Product::where('tenant_id', $tenantId)
+                ->where(function ($q) {
                     $q->whereColumn('stock_quantity', '<=', 'min_stock_level')
                       ->orWhere('stock_quantity', '<=', 5);
                 })
@@ -188,11 +232,13 @@ class NovaAiController extends Controller
         // Intent 5: Stagnant & Dead Stock
         } elseif ($this->matchesKeywords($promptLower, ['راكد', 'الراكدة', 'بطيئة', 'dead stock', 'stagnant', 'slow moving'])) {
             $queryType = 'dead_stock';
-            $activeProductIdsWithSales = SalesInvoiceItem::where('created_at', '>=', Carbon::now()->subDays(30))
+            $activeProductIdsWithSales = SalesInvoiceItem::where('tenant_id', $tenantId)
+                ->where('created_at', '>=', Carbon::now()->subDays(30))
                 ->pluck('product_id')
                 ->unique();
 
-            $deadProducts = Product::where('stock_quantity', '>', 0)
+            $deadProducts = Product::where('tenant_id', $tenantId)
+                ->where('stock_quantity', '>', 0)
                 ->whereNotIn('id', $activeProductIdsWithSales)
                 ->orderByDesc('stock_quantity')
                 ->limit(5)
@@ -210,7 +256,7 @@ class NovaAiController extends Controller
                     $name = $p->name ?? $p->name_ar;
                     $responseText .= "• **{$name}** - الكمية بالمخزن: {$p->stock_quantity} (قيمة رأس المال المعطل: " . number_format($val, 2) . " {$sym})\n";
                 }
-                $responseText .= "\n💡 *توصية نوفا:* إجمالي السيولة المعطلة في هذه الأصناف **" . number_format($tiedCapital, 2) . " {$sym}**. يُفضل إنشاء عرض ترويجي أو خصم حزم (Bundle Discount) لتسييل هذه البضاعة وتفريغ المساحة التخزينية.";
+                $responseText .= "\n💡 *توصية نوفا:* إجمالي السيولة المعطلة في هذه الأصناف **" . number_format($tiedCapital, 2) . " {$sym}**. يُفضل إنشاء عرض ترويجي أو خصم حزم لتسييل هذه البضاعة وتفريغ المساحة التخزينية.";
             }
 
             $suggestedActions = [
@@ -222,7 +268,7 @@ class NovaAiController extends Controller
         // Intent 6: Anomalies, Fraud & Irregularities
         } elseif ($this->matchesKeywords($promptLower, ['شبهة', 'مشبوه', 'غير طبيعي', 'تنبيه', 'احتيال', 'خطر', 'anomaly', 'anomalies', 'fraud', 'suspicious'])) {
             $queryType = 'anomalies';
-            $anomalies = $this->detectSystemAnomalies();
+            $anomalies = $this->detectSystemAnomalies($tenantId);
 
             if (empty($anomalies)) {
                 $responseText = "🛡️ **العمليات التشغيلية آمنة وطبيعية تماماً.** لم تسجل خوارزميات نوفا أي خصومات مفرطة أو عجز في الورديات أو أرصدة سالبة.";
@@ -237,19 +283,20 @@ class NovaAiController extends Controller
 
             $suggestedActions = [
                 ['label' => 'مركز فحص العمليات غير الطبيعية', 'route' => '/admin/nova?tab=anomalies'],
-                ['label' => 'سجل موافقات المشرفين (Overrides)', 'route' => '/admin/settings/permissions'],
+                ['label' => 'سجل موافقات المشرفين', 'route' => '/admin/settings/roles'],
             ];
             $widgetData = ['anomalies' => $anomalies];
 
         // Intent 7: Customer Debts & Receivables
         } elseif ($this->matchesKeywords($promptLower, ['ديون', 'مديونين', 'مستحقات', 'عملاء', 'debt', 'debtors', 'receivables', 'customers'])) {
             $queryType = 'customer_debts';
-            $debtors = Customer::where('current_balance', '>', 0)
+            $debtors = Customer::where('tenant_id', $tenantId)
+                ->where('current_balance', '>', 0)
                 ->orderByDesc('current_balance')
                 ->limit(5)
                 ->get();
 
-            $totalDebts = (float) Customer::where('current_balance', '>', 0)->sum('current_balance');
+            $totalDebts = (float) Customer::where('tenant_id', $tenantId)->where('current_balance', '>', 0)->sum('current_balance');
 
             if ($debtors->isEmpty()) {
                 $responseText = "🎉 لا توجد ديون مستحقة على أي عملاء حالياً. جميع الفواتير مسددة بالكامل.";
@@ -272,12 +319,12 @@ class NovaAiController extends Controller
         // Intent 8: Help, Shortcuts & General Guidance
         } elseif ($this->matchesKeywords($promptLower, ['مساعدة', 'شرح', 'كيف', 'ازاي', 'اختصارات', 'help', 'shortcuts', 'نوفا', 'nova'])) {
             $queryType = 'help';
-            $responseText = "👋 **أهلاً بك! أنا نوفا (NOVA AI) مساعدك الذكي المتكامل لإدارة نقطة البيع والـ ERP.**\n\n"
+            $responseText = "👋 **أهلاً بك! أنا نوفا مساعدك الذكي المتكامل لإدارة نقطة البيع والنظام.**\n\n"
                 . "يمكنني مساعدتك في المهام التالية فوراً:\n"
                 . "1. 🗣️ **الأوامر الصوتية:** قل 'أضف 2 لبن جهينة' لإدراج الصنف مباشرة في فاتورة الكاشير، أو 'افتح المخازن' للانتقال الفوري.\n"
                 . "2. 📈 **الاستفسار عن الأعمال:** اسألني عن 'مبيعات اليوم'، 'أكثر الأصناف مبيعاً'، أو 'رصيد الخزينة'.\n"
                 . "3. 📦 **التوريد التنبؤي:** حساب معدلات الاستهلاك وتوليد مسودة أمر شراء تلقائياً قبل نفاد البضاعة.\n"
-                . "4. 📸 **مسح الفواتير بالـ OCR:** تصوير فاتورة المورد الورقية بالكاميرا وتحويلها تلقائياً لفاتورة شراء بالسيستم.\n"
+                . "4. 📸 **المسح الضوئي للفواتير:** تصوير فاتورة المورد الورقية وتحويلها تلقائياً لفاتورة شراء في النظام.\n"
                 . "5. 🛡️ **مراقبة الأمان:** كشف الخصومات غير العادية وعجز الورديات والأرصدة السالبة.\n\n"
                 . "⌨️ **أهم اختصارات لوحة المفاتيح في الكاشير:**\n"
                 . "• `F1`: فاتورة جديدة | `F2`: بحث عن صنف | `F4`: إتمام الدفع نقداً | `F8`: تعليق الفاتورة";
@@ -291,7 +338,7 @@ class NovaAiController extends Controller
         // Fallback Intelligent Conversation
         } else {
             $responseText = "أهلاً بك! لقد فهمت استفسارك: \"{$prompt}\".\n\n"
-                . "بصفتي مساعدك الذكي في MUQTARIN-Cashier / مقترن كاشير، يمكنني تقديم تقارير دقيقة عن المبيعات والأرباح، مراجعة النواقص، تنفيذ أوامر الكاشير صوتياً، أو مسح فواتير الموردين بالكاميرا.\n\n"
+                . "بصفتي مساعدك الذكي في مقترن كاشير، يمكنني تقديم تقارير دقيقة عن المبيعات والأرباح، مراجعة النواقص، تنفيذ أوامر الكاشير صوتياً، أو مسح فواتير الموردين بالكاميرا.\n\n"
                 . "اختر أحد الاستفسارات الشائعة أدناه للمتابعة:";
 
             $suggestedActions = [
@@ -304,7 +351,6 @@ class NovaAiController extends Controller
 
         // Save Interaction Log
         $userId = $request->user()?->id ?? null;
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : ($request->user()?->tenant_id ?? null);
 
         $log = NovaAiLog::create([
             'tenant_id' => $tenantId,
@@ -337,6 +383,11 @@ class NovaAiController extends Controller
 
     public function voiceCommand(Request $request): JsonResponse
     {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return $this->tenantRequiredResponse();
+        }
+
         $validated = $request->validate([
             'command' => 'required|string|max:500',
             'session_id' => 'nullable|string|max:100',
@@ -367,7 +418,7 @@ class NovaAiController extends Controller
                 $screenName = 'فواتير المشتريات';
             } elseif ($this->matchesKeywords($target, ['مطبخ', 'kds', 'kitchen'])) {
                 $route = '/admin/kds';
-                $screenName = 'شاشة المطبخ KDS';
+                $screenName = 'شاشة المطبخ';
             } elseif ($this->matchesKeywords($target, ['تقارير', 'ارباح', 'reports', 'analytics'])) {
                 $route = '/admin/reports';
                 $screenName = 'لوحة التقارير والتحليلات';
@@ -403,7 +454,8 @@ class NovaAiController extends Controller
             // Clean query of common filler words
             $searchQuery = preg_replace('/^(من|صنف|منتج|كود|باركود)\s+/u', '', $searchQuery);
 
-            $product = Product::where(function ($q) use ($searchQuery) {
+            $product = Product::where('tenant_id', $tenantId)
+                ->where(function ($q) use ($searchQuery) {
                     $q->where('name', 'like', "%{$searchQuery}%")
                       ->orWhere('barcode', $searchQuery);
                 })
@@ -434,7 +486,6 @@ class NovaAiController extends Controller
         }
 
         // Log Voice Command
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : ($request->user()?->tenant_id ?? null);
         NovaAiLog::create([
             'tenant_id' => $tenantId,
             'user_id' => $request->user()?->id ?? null,
@@ -462,8 +513,12 @@ class NovaAiController extends Controller
 
     public function replenishmentSuggestions(Request $request): JsonResponse
     {
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : ($request->user()?->tenant_id ?? null);
-        $products = Product::all();
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return $this->tenantRequiredResponse();
+        }
+
+        $products = Product::where('tenant_id', $tenantId)->get();
 
         // Calculate velocity over the last 30 days
         $thirtyDaysAgo = Carbon::now()->subDays(30);
@@ -471,12 +526,15 @@ class NovaAiController extends Controller
             'product_id',
             DB::raw('SUM(quantity) as total_sold_30d')
         )
+        ->whereHas('invoice', function ($q) use ($tenantId) {
+            $q->where('tenant_id', $tenantId);
+        })
         ->where('created_at', '>=', $thirtyDaysAgo)
         ->groupBy('product_id')
         ->pluck('total_sold_30d', 'product_id');
 
         $suggestions = [];
-        $defaultWarehouse = Warehouse::first();
+        $defaultWarehouse = Warehouse::where('tenant_id', $tenantId)->first();
 
         foreach ($products as $p) {
             $currentStock = (float) ($p->stock_quantity ?? 0);
@@ -576,6 +634,11 @@ class NovaAiController extends Controller
 
     public function generatePurchaseOrder(Request $request): JsonResponse
     {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return $this->tenantRequiredResponse();
+        }
+
         $validated = $request->validate([
             'suggestion_ids' => 'required|array|min:1',
             'suggestion_ids.*' => 'integer',
@@ -583,25 +646,25 @@ class NovaAiController extends Controller
             'warehouse_id' => 'nullable|integer',
         ]);
 
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : ($request->user()?->tenant_id ?? null);
         $supplier = !empty($validated['supplier_id'])
-            ? Supplier::find($validated['supplier_id'])
-            : Supplier::first();
+            ? Supplier::where('tenant_id', $tenantId)->find($validated['supplier_id'])
+            : Supplier::where('tenant_id', $tenantId)->first();
 
         if (!$supplier) {
             $supplier = Supplier::create([
                 'tenant_id' => $tenantId,
                 'code' => 'SUP-AUTO-01',
                 'name' => 'المورد العام الافتراضي',
-                'phone' => '01000000000',
+                'phone' => null,
             ]);
         }
 
         $warehouse = !empty($validated['warehouse_id'])
-            ? Warehouse::find($validated['warehouse_id'])
-            : Warehouse::first();
+            ? Warehouse::where('tenant_id', $tenantId)->find($validated['warehouse_id'])
+            : Warehouse::where('tenant_id', $tenantId)->first();
 
         $suggestions = NovaReplenishmentSuggestion::with('product')
+            ->where('tenant_id', $tenantId)
             ->whereIn('id', $validated['suggestion_ids'])
             ->get();
 
@@ -688,7 +751,12 @@ class NovaAiController extends Controller
 
     public function anomalies(Request $request): JsonResponse
     {
-        $anomalies = $this->detectSystemAnomalies();
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return $this->tenantRequiredResponse();
+        }
+
+        $anomalies = $this->detectSystemAnomalies($tenantId);
 
         return response()->json([
             'success' => true,
@@ -700,12 +768,13 @@ class NovaAiController extends Controller
         ]);
     }
 
-    private function detectSystemAnomalies(): array
+    private function detectSystemAnomalies(?int $tenantId = null): array
     {
         $anomalies = [];
 
         // Anomaly 1: Unclosed cashier shifts older than 14 hours
-        $oldShifts = CashierShift::where('status', 'active')
+        $oldShifts = CashierShift::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->where('status', 'active')
             ->where('opened_at', '<', Carbon::now()->subHours(14))
             ->get();
 
@@ -723,13 +792,14 @@ class NovaAiController extends Controller
         }
 
         // Anomaly 2: Invoices with unusually high discounts (> 25%)
-        $highDiscountInvoices = SalesInvoice::where('discount_amount', '>', 0)
+        $highDiscountInvoices = SalesInvoice::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->where('discount_amount', '>', 0)
             ->where('subtotal', '>', 0)
             ->whereRaw('(discount_amount / subtotal) > 0.25')
             ->where('created_at', '>=', Carbon::now()->subDays(7))
             ->get();
 
-        $sym = $this->currencySymbol();
+        $sym = $this->currencySymbol($tenantId);
 
         if ($highDiscountInvoices->isNotEmpty()) {
             $count = $highDiscountInvoices->count();
@@ -746,7 +816,9 @@ class NovaAiController extends Controller
         }
 
         // Anomaly 3: Negative stock products
-        $negativeProducts = Product::where('stock_quantity', '<', 0)->get();
+        $negativeProducts = Product::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->where('stock_quantity', '<', 0)
+            ->get();
 
         if ($negativeProducts->isNotEmpty()) {
             $count = $negativeProducts->count();
@@ -762,7 +834,8 @@ class NovaAiController extends Controller
         }
 
         // Anomaly 4: Overdue courier cash collection
-        $overdueCouriers = DeliveryOrder::where('status', 'delivered')
+        $overdueCouriers = DeliveryOrder::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->where('status', 'delivered')
             ->where('cod_collected', '>', 0)
             ->whereDoesntHave('salesInvoice', function ($q) {
                 $q->where('status', 'paid');
@@ -784,8 +857,12 @@ class NovaAiController extends Controller
         }
 
         // Anomaly 5: High sales returns ratio (> 30% of sales today)
-        $todayGross = (float) SalesInvoice::whereDate('created_at', Carbon::today())->sum('total_net');
-        $todayReturns = (float) SalesReturnsInvoice::whereDate('created_at', Carbon::today())->sum('net_refund');
+        $todayGross = (float) SalesInvoice::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->whereDate('created_at', Carbon::today())
+            ->sum('total_net');
+        $todayReturns = (float) SalesReturnsInvoice::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->whereDate('created_at', Carbon::today())
+            ->sum('net_refund');
 
         if ($todayGross > 500 && ($todayReturns / $todayGross) > 0.30) {
             $ratio = round(($todayReturns / $todayGross) * 100, 1);
@@ -817,6 +894,11 @@ class NovaAiController extends Controller
 
     public function ocrDocument(Request $request): JsonResponse
     {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return $this->tenantRequiredResponse();
+        }
+
         $validated = $request->validate([
             'image' => 'nullable|file|mimes:jpeg,png,jpg,pdf|max:10240',
             'image_base64' => 'nullable|string',
@@ -824,7 +906,6 @@ class NovaAiController extends Controller
             'raw_text_override' => 'nullable|string',
         ]);
 
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : ($request->user()?->tenant_id ?? null);
         $fileName = 'paper_invoice_' . date('Ymd_His') . '.jpg';
 
         if ($request->hasFile('image')) {
@@ -847,7 +928,7 @@ class NovaAiController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'تم استخراج بيانات الفاتورة ومطابقة الأصناف تلقائياً بنجاح بواسطة محرك الـ OCR.',
+            'message' => 'تم استخراج بيانات الفاتورة ومطابقة الأصناف تلقائياً بنجاح بواسطة المسح الضوئي الذكي.',
             'data' => [
                 'scan_id' => $scan->id,
                 'extracted_data' => $extracted,
@@ -859,7 +940,9 @@ class NovaAiController extends Controller
 
     private function simulateOcrExtraction(?string $rawText, $tenantId): array
     {
-        $products = Product::limit(4)->get();
+        $products = Product::when($tenantId, fn ($q) => $q->where('tenant_id', (int) $tenantId))
+            ->limit(4)
+            ->get();
         $sym = $this->currencySymbol($tenantId ? (int) $tenantId : null);
         $currencyCode = CurrencyHelper::resolveCode($tenantId ? (int) $tenantId : null);
         $tenantModel = $tenantId ? \App\Models\Tenant::find((int) $tenantId) : null;
@@ -896,7 +979,7 @@ class NovaAiController extends Controller
         $tax = round($subtotal * ($vatRate / 100), 2);
         $total = round($subtotal + $tax, 2);
 
-        $supplier = Supplier::first();
+        $supplier = Supplier::when($tenantId, fn ($q) => $q->where('tenant_id', (int) $tenantId))->first();
         $supplierName = $supplier ? $supplier->name : 'مورد غير محدد';
         $taxNumber = $supplier ? ($supplier->tax_number ?? '') : '';
 
@@ -919,7 +1002,12 @@ class NovaAiController extends Controller
 
     public function convertOcrToPurchaseInvoice(Request $request, $scanId): JsonResponse
     {
-        $scan = NovaOcrScan::findOrFail($scanId);
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return $this->tenantRequiredResponse();
+        }
+
+        $scan = NovaOcrScan::where('tenant_id', $tenantId)->findOrFail($scanId);
 
         if ($scan->status === 'converted_to_invoice') {
             return response()->json([
@@ -929,20 +1017,21 @@ class NovaAiController extends Controller
         }
 
         $extracted = $scan->extracted_data;
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : ($request->user()?->tenant_id ?? null);
 
-        $supplier = Supplier::where('name', 'like', '%' . ($extracted['supplier_name'] ?? '') . '%')->first();
+        $supplier = Supplier::where('tenant_id', $tenantId)
+            ->where('name', 'like', '%' . ($extracted['supplier_name'] ?? '') . '%')
+            ->first();
         if (!$supplier) {
             $supplier = Supplier::create([
                 'tenant_id' => $tenantId,
                 'code' => 'SUP-OCR-' . rand(100, 999),
                 'name' => $extracted['supplier_name'] ?? 'مورد تم مسحه ضوئياً',
                 'tax_number' => $extracted['supplier_tax_number'] ?? null,
-                'phone' => '01012345678',
+                'phone' => null,
             ]);
         }
 
-        $warehouse = Warehouse::first();
+        $warehouse = Warehouse::where('tenant_id', $tenantId)->first();
 
         DB::beginTransaction();
         try {
@@ -966,7 +1055,9 @@ class NovaAiController extends Controller
             foreach ($extracted['items'] as $item) {
                 $productId = $item['matched_product_id'] ?? null;
                 if (!$productId) {
-                    $existing = Product::where('name', 'like', '%' . $item['raw_description'] . '%')->first();
+                    $existing = Product::where('tenant_id', $tenantId)
+                        ->where('name', 'like', '%' . $item['raw_description'] . '%')
+                        ->first();
                     $productId = $existing?->id;
                 }
 
@@ -1016,7 +1107,13 @@ class NovaAiController extends Controller
 
     public function listLogs(Request $request): JsonResponse
     {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return $this->tenantRequiredResponse();
+        }
+
         $logs = NovaAiLog::with('user:id,name,email')
+            ->where('tenant_id', $tenantId)
             ->orderByDesc('created_at')
             ->paginate($request->query('per_page', 20));
 
@@ -1028,11 +1125,16 @@ class NovaAiController extends Controller
 
     public function giveFeedback(Request $request, $id): JsonResponse
     {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return $this->tenantRequiredResponse();
+        }
+
         $validated = $request->validate([
             'rating' => 'required|integer|in:-1,1',
         ]);
 
-        $log = NovaAiLog::findOrFail($id);
+        $log = NovaAiLog::where('tenant_id', $tenantId)->findOrFail($id);
         $log->update(['feedback_rating' => $validated['rating']]);
 
         return response()->json([

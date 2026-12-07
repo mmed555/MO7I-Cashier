@@ -22,7 +22,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { Coupon, CouponDiscountType } from "@mo7i/shared-types";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { useStoreCurrency, formatArNumber, formatArDate } from "@/lib/store-currency";
 import { authFetch } from "@/lib/api";
 
 export default function CouponsPage() {
@@ -188,7 +188,7 @@ export default function CouponsPage() {
             <span>نظام قسائم وأكواد الخصم الترويجية</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            كوبونات الخصم (Discount Coupons)
+            كوبونات الخصم
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             إنشاء وإدارة أكواد الكوبونات، تحديد سقف الخصم، حدود الاستخدام، وتاريخ الصلاحية
@@ -211,7 +211,7 @@ export default function CouponsPage() {
             <span className="text-xs font-semibold">إجمالي الكوبونات</span>
             <Ticket className="size-4 text-slate-600" />
           </div>
-          <div className="text-2xl font-black text-slate-900">{totalCount}</div>
+          <div className="text-2xl font-black text-slate-900">{formatArNumber(totalCount)}</div>
           <div className="text-[11px] text-slate-400 mt-1">كود مسجل</div>
         </div>
 
@@ -220,7 +220,7 @@ export default function CouponsPage() {
             <span className="text-xs font-semibold">الكوبونات النشطة</span>
             <CheckCircle2 className="size-4 text-primary" />
           </div>
-          <div className="text-2xl font-black text-[#0F4C3A]">{activeCount}</div>
+          <div className="text-2xl font-black text-[#0F4C3A]">{formatArNumber(activeCount)}</div>
           <div className="text-[11px] text-primary mt-1">جاهزة للاستخدام في نقاط البيع</div>
         </div>
 
@@ -229,7 +229,7 @@ export default function CouponsPage() {
             <span className="text-xs font-semibold">مرات الاستخدام الفعلية</span>
             <Sparkles className="size-4 text-blue-600" />
           </div>
-          <div className="text-2xl font-black text-blue-800">{totalUses}</div>
+          <div className="text-2xl font-black text-blue-800">{formatArNumber(totalUses)}</div>
           <div className="text-[11px] text-blue-600 mt-1">عملية شراء استعملت كوبون</div>
         </div>
 
@@ -238,8 +238,8 @@ export default function CouponsPage() {
             <span className="text-xs font-semibold">كوبونات النسبة المئوية</span>
             <Percent className="size-4 text-amber-600" />
           </div>
-          <div className="text-2xl font-black text-amber-800">{percentageCount}</div>
-          <div className="text-[11px] text-amber-600 mt-1">مقابل {totalCount - percentageCount} مبلغ ثابت</div>
+          <div className="text-2xl font-black text-amber-800">{formatArNumber(percentageCount)}</div>
+          <div className="text-[11px] text-amber-600 mt-1">مقابل {formatArNumber(totalCount - percentageCount)} مبلغ ثابت</div>
         </div>
       </div>
 
@@ -341,26 +341,26 @@ export default function CouponsPage() {
                       <td className="py-3 px-4">
                         {coupon.discount_type === "percentage" ? (
                           <span className="font-bold text-blue-700">
-                            {coupon.discount_value}% خصم
+                            {formatArNumber(Number(coupon.discount_value || 0))}% خصم
                           </span>
                         ) : (
                           <span className="font-bold text-[#0A3A2C]">
-                            {coupon.discount_value} {symbol} خصم
+                            {formatArNumber(Number(coupon.discount_value || 0))} {symbol} خصم
                           </span>
                         )}
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-700">
-                        {Number(coupon.min_spend) > 0 ? `${coupon.min_spend} ${symbol}` : "بدون حد"}
+                        {Number(coupon.min_spend) > 0 ? `${formatArNumber(Number(coupon.min_spend))} ${symbol}` : "بدون حد"}
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-700">
-                        {coupon.max_discount ? `${coupon.max_discount} ${symbol}` : "غير محدود"}
+                        {coupon.max_discount ? `${formatArNumber(Number(coupon.max_discount))} ${symbol}` : "غير محدود"}
                       </td>
                       <td className="py-3 px-4">
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[11px] font-mono">
-                            <span>{coupon.times_used} استخدام</span>
+                            <span>{formatArNumber(coupon.times_used || 0)} استخدام</span>
                             <span className="text-slate-400">
-                              {coupon.usage_limit ? `من ${coupon.usage_limit}` : "لا نهائي"}
+                              {coupon.usage_limit ? `من ${formatArNumber(coupon.usage_limit)}` : "لا نهائي"}
                             </span>
                           </div>
                           {coupon.usage_limit && (
@@ -380,7 +380,7 @@ export default function CouponsPage() {
                       <td className="py-3 px-4 text-slate-500 text-[11px]">
                         {coupon.expires_at ? (
                           <span className={isExpired ? "text-rose-600 font-bold" : ""}>
-                            {coupon.expires_at.substring(0, 10)}
+                            {formatArDate(coupon.expires_at)}
                             {isExpired && " (منتهي)"}
                           </span>
                         ) : (
@@ -445,7 +445,7 @@ export default function CouponsPage() {
             <form onSubmit={handleSubmit} className="p-4 space-y-4 overflow-y-auto flex-1 text-xs">
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="font-bold text-slate-700">كود الكوبون (Alphanumeric) *</label>
+                  <label className="font-bold text-slate-700">كود الكوبون (حروف وأرقام) *</label>
                   {!editingCoupon && (
                     <button
                       type="button"
@@ -534,7 +534,7 @@ export default function CouponsPage() {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">تاريخ الانتهاء</label>
+                  <label className="block font-bold text-slate-700 mb-1">تاريخ الانتهاء (سنة-شهر-يوم)</label>
                   <input
                     type="date"
                     dir="ltr"

@@ -508,17 +508,20 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('reports')->group(f
 });
 
 // Ticket 19: Nova AI Assistant & Operational Automation
-Route::prefix('nova')->group(function () {
-    Route::post('chat', [\App\Http\Controllers\Api\NovaAiController::class, 'chat']);
-    Route::post('query', [\App\Http\Controllers\Api\NovaAiController::class, 'chat']);
+Route::middleware(['auth:sanctum'])->prefix('nova')->group(function () {
     Route::post('voice-command', [\App\Http\Controllers\Api\NovaAiController::class, 'voiceCommand']);
-    Route::get('replenishment-suggestions', [\App\Http\Controllers\Api\NovaAiController::class, 'replenishmentSuggestions']);
-    Route::post('generate-po', [\App\Http\Controllers\Api\NovaAiController::class, 'generatePurchaseOrder']);
-    Route::get('anomalies', [\App\Http\Controllers\Api\NovaAiController::class, 'anomalies']);
-    Route::post('ocr-document', [\App\Http\Controllers\Api\NovaAiController::class, 'ocrDocument']);
-    Route::post('ocr-document/{id}/convert', [\App\Http\Controllers\Api\NovaAiController::class, 'convertOcrToPurchaseInvoice']);
-    Route::get('logs', [\App\Http\Controllers\Api\NovaAiController::class, 'listLogs']);
-    Route::post('logs/{id}/feedback', [\App\Http\Controllers\Api\NovaAiController::class, 'giveFeedback']);
+
+    Route::middleware('store_manager')->group(function () {
+        Route::post('chat', [\App\Http\Controllers\Api\NovaAiController::class, 'chat']);
+        Route::post('query', [\App\Http\Controllers\Api\NovaAiController::class, 'chat']);
+        Route::get('replenishment-suggestions', [\App\Http\Controllers\Api\NovaAiController::class, 'replenishmentSuggestions']);
+        Route::post('generate-po', [\App\Http\Controllers\Api\NovaAiController::class, 'generatePurchaseOrder']);
+        Route::get('anomalies', [\App\Http\Controllers\Api\NovaAiController::class, 'anomalies']);
+        Route::post('ocr-document', [\App\Http\Controllers\Api\NovaAiController::class, 'ocrDocument']);
+        Route::post('ocr-document/{id}/convert', [\App\Http\Controllers\Api\NovaAiController::class, 'convertOcrToPurchaseInvoice']);
+        Route::get('logs', [\App\Http\Controllers\Api\NovaAiController::class, 'listLogs']);
+        Route::post('logs/{id}/feedback', [\App\Http\Controllers\Api\NovaAiController::class, 'giveFeedback']);
+    });
 });
 
 

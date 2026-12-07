@@ -35,7 +35,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import {
   ReportSuiteType,
   SalesReportData,
@@ -50,6 +50,13 @@ import {
   PnlStatementData,
 } from "@mo7i/shared-types";
 
+function toLocalYmd(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export default function ReportsDashboard({
   initialTab = "pnl",
 }: {
@@ -62,10 +69,10 @@ export default function ReportsDashboard({
   const [fromDate, setFromDate] = useState(() => {
     const d = new Date();
     d.setDate(1); // 1st of current month
-    return d.toISOString().split("T")[0];
+    return toLocalYmd(d);
   });
   const [toDate, setToDate] = useState(() => {
-    return new Date().toISOString().split("T")[0];
+    return toLocalYmd(new Date());
   });
   const [branchFilter, setBranchFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -147,7 +154,7 @@ export default function ReportsDashboard({
   // Quick Date presets
   const applyPreset = (preset: "today" | "this_week" | "this_month" | "this_year") => {
     const today = new Date();
-    const todayStr = today.toISOString().split("T")[0];
+    const todayStr = toLocalYmd(today);
 
     if (preset === "today") {
       setFromDate(todayStr);
@@ -155,15 +162,15 @@ export default function ReportsDashboard({
     } else if (preset === "this_week") {
       const startOfWeek = new Date(today);
       startOfWeek.setDate(today.getDate() - today.getDay());
-      setFromDate(startOfWeek.toISOString().split("T")[0]);
+      setFromDate(toLocalYmd(startOfWeek));
       setToDate(todayStr);
     } else if (preset === "this_month") {
       const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-      setFromDate(startOfMonth.toISOString().split("T")[0]);
+      setFromDate(toLocalYmd(startOfMonth));
       setToDate(todayStr);
     } else if (preset === "this_year") {
       const startOfYear = new Date(today.getFullYear(), 0, 1);
-      setFromDate(startOfYear.toISOString().split("T")[0]);
+      setFromDate(toLocalYmd(startOfYear));
       setToDate(todayStr);
     }
   };
@@ -330,13 +337,13 @@ export default function ReportsDashboard({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block mb-1">
-                صافي المبيعات (Net Sales)
+                صافي المبيعات قبل الضريبة (Net Sales)
               </span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {pnlData ? pnlData.revenues.net_sales.toLocaleString("ar-EG") : "0"} {currencySymbol}
+                {pnlData ? formatArNumber(pnlData.revenues.net_sales, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00"} {currencySymbol}
               </div>
               <span className="text-[11px] text-primary font-bold flex items-center gap-1 mt-2">
-                <TrendingUp className="w-3.5 h-3.5" /> إجمالي الفواتير الصادرة
+                <TrendingUp className="w-3.5 h-3.5" /> ضريبة مبيعات محصلة: {pnlData ? formatArNumber(pnlData.taxes_and_adjustments.sales_tax_collected, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00"} {currencySymbol}
               </span>
             </div>
 
@@ -345,7 +352,7 @@ export default function ReportsDashboard({
                 تكلفة البضاعة المباعة (COGS)
               </span>
               <div className="text-2xl font-black text-amber-600 dark:text-amber-400 font-mono">
-                {pnlData ? pnlData.cogs.cogs_amount.toLocaleString("ar-EG") : "0"} {currencySymbol}
+                {pnlData ? formatArNumber(pnlData.cogs.cogs_amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00"} {currencySymbol}
               </div>
               <span className="text-[11px] text-slate-400 font-bold block mt-2">
                 تكلفة الشراء والإنتاج المباشرة
@@ -357,7 +364,7 @@ export default function ReportsDashboard({
                 مجمل الربح (Gross Profit)
               </span>
               <div className="text-2xl font-black text-blue-600 dark:text-blue-400 font-mono">
-                {pnlData ? pnlData.gross_profit.amount.toLocaleString("ar-EG") : "0"} {currencySymbol}
+                {pnlData ? formatArNumber(pnlData.gross_profit.amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00"} {currencySymbol}
               </div>
               <span className="text-[11px] text-blue-600 font-bold block mt-2">
                 هامش مجمل ربح: {pnlData ? pnlData.gross_profit.margin_percent : 0}%
@@ -369,7 +376,7 @@ export default function ReportsDashboard({
                 صافي الربح النهائي (Net Profit)
               </span>
               <div className="text-2xl font-black text-[#0A3A2C] dark:text-[#22C55E] font-mono">
-                {pnlData ? pnlData.net_profit.amount.toLocaleString("ar-EG") : "0"} {currencySymbol}
+                {pnlData ? formatArNumber(pnlData.net_profit.amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00"} {currencySymbol}
               </div>
               <span className="text-[11px] text-primary dark:text-[#22C55E] font-bold block mt-2">
                 هامش صافي ربح: {pnlData ? pnlData.net_profit.margin_percent : 0}%
@@ -395,21 +402,25 @@ export default function ReportsDashboard({
                 <div className="font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-lg flex justify-between">
                   <span>1. الإيرادات التشغيلية (Operating Revenues)</span>
                   <span className="font-mono text-primary">
-                    {pnlData?.revenues.total_revenues.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                    {formatArNumber(pnlData?.revenues.total_revenues ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                   </span>
                 </div>
                 <div className="pl-4 space-y-1 text-slate-600 dark:text-slate-400">
                   <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
-                    <span>إجمالي المبيعات (Gross Sales)</span>
-                    <span className="font-mono">{pnlData?.revenues.gross_sales.toLocaleString("ar-EG") ?? 0} {currencySymbol}</span>
+                    <span>إجمالي المبيعات (بدون ضريبة)</span>
+                    <span className="font-mono">{formatArNumber(pnlData?.revenues.gross_sales ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50 text-rose-500">
                     <span>- مردودات ومسترجعات المبيعات (Sales Returns)</span>
-                    <span className="font-mono">-{pnlData?.revenues.sales_returns.toLocaleString("ar-EG") ?? 0} {currencySymbol}</span>
+                    <span className="font-mono">-{formatArNumber(pnlData?.revenues.sales_returns ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
                     <span>+ رسوم وإيرادات التوصيل</span>
-                    <span className="font-mono">{pnlData?.revenues.delivery_revenue.toLocaleString("ar-EG") ?? 0} {currencySymbol}</span>
+                    <span className="font-mono">{formatArNumber(pnlData?.revenues.delivery_revenue ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
+                  </div>
+                  <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50 text-slate-500">
+                    <span>ضريبة القيمة المضافة المحصلة (أمانات ضريبية)</span>
+                    <span className="font-mono">{formatArNumber(pnlData?.taxes_and_adjustments.sales_tax_collected ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                   </div>
                 </div>
 
@@ -417,7 +428,7 @@ export default function ReportsDashboard({
                 <div className="font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-lg flex justify-between">
                   <span>2. تكلفة البضاعة المباعة (COGS)</span>
                   <span className="font-mono text-amber-600">
-                    -{pnlData?.cogs.cogs_amount.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                    -{formatArNumber(pnlData?.cogs.cogs_amount ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                   </span>
                 </div>
 
@@ -425,7 +436,7 @@ export default function ReportsDashboard({
                 <div className="font-black text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 p-2.5 rounded-lg flex justify-between border border-blue-200 dark:border-blue-900">
                   <span>مجمل الربح التجاري (Gross Profit)</span>
                   <span className="font-mono text-sm">
-                    {pnlData?.gross_profit.amount.toLocaleString("ar-EG") ?? 0} {currencySymbol} ({pnlData?.gross_profit.margin_percent}%)
+                    {formatArNumber(pnlData?.gross_profit.amount ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol} ({pnlData?.gross_profit.margin_percent ?? 0}%)
                   </span>
                 </div>
 
@@ -433,38 +444,38 @@ export default function ReportsDashboard({
                 <div className="font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-lg flex justify-between">
                   <span>3. المصروفات التشغيلية (Operating Expenses)</span>
                   <span className="font-mono text-rose-600">
-                    -{pnlData?.operating_expenses.total_operating_expenses.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                    -{formatArNumber(pnlData?.operating_expenses.total_operating_expenses ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                   </span>
                 </div>
                 <div className="pl-4 space-y-1 text-slate-600 dark:text-slate-400">
                   <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
                     <span>مصروفات إدارية وعمومية</span>
                     <span className="font-mono">
-                      {pnlData?.operating_expenses.administrative_expenses.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                      {formatArNumber(pnlData?.operating_expenses.administrative_expenses ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
                     <span>مصروفات التسويق والعروض</span>
                     <span className="font-mono">
-                      {pnlData?.operating_expenses.marketing_and_promotions.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                      {formatArNumber(pnlData?.operating_expenses.marketing_and_promotions ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
                     <span>الرواتب والأجور الشهرية</span>
                     <span className="font-mono">
-                      {pnlData?.operating_expenses.salaries_and_payroll.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                      {formatArNumber(pnlData?.operating_expenses.salaries_and_payroll ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
                     <span>تكاليف مناديب التوصيل</span>
                     <span className="font-mono">
-                      {pnlData?.operating_expenses.courier_delivery_costs.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                      {formatArNumber(pnlData?.operating_expenses.courier_delivery_costs ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
                     <span>مصروفات نثرية وصيانة دورية</span>
                     <span className="font-mono">
-                      {pnlData?.operating_expenses.petty_cash_expenses.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                      {formatArNumber(pnlData?.operating_expenses.petty_cash_expenses ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </span>
                   </div>
                 </div>
@@ -473,7 +484,7 @@ export default function ReportsDashboard({
                 <div className="font-black text-[#0F4C3A] dark:text-[#86EFAC] bg-[#DCFCE7] dark:bg-[#052E1C] p-3 rounded-xl flex justify-between border-2 border-[#22C55E] shadow-sm text-sm">
                   <span>صافي الربح الصافي بعد المصروفات (Net Profit)</span>
                   <span className="font-mono">
-                    {pnlData?.net_profit.amount.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                    {formatArNumber(pnlData?.net_profit.amount ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                   </span>
                 </div>
               </div>
@@ -492,16 +503,15 @@ export default function ReportsDashboard({
                 {pnlData?.monthly_trend.map((m, idx) => {
                   const maxVal = Math.max(...pnlData.monthly_trend.map((x) => x.revenue || 1));
                   const revWidth = Math.min(100, (m.revenue / (maxVal || 1)) * 100);
-                  const netWidth = Math.min(100, Math.max(5, (m.net_profit / (maxVal || 1)) * 100));
 
                   return (
                     <div key={idx} className="space-y-1.5 text-xs">
                       <div className="flex justify-between items-center font-bold text-slate-700 dark:text-slate-300">
                         <span>{m.month}</span>
                         <div className="flex items-center gap-3 font-mono">
-                          <span className="text-slate-500">إيراد: {m.revenue.toLocaleString("ar-EG")} {currencySymbol}</span>
+                          <span className="text-slate-500">إيراد: {formatArNumber(m.revenue, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                           <span className="text-primary font-black">
-                            صافي: {m.net_profit.toLocaleString("ar-EG")} {currencySymbol}
+                            صافي: {formatArNumber(m.net_profit, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                           </span>
                         </div>
                       </div>
@@ -530,37 +540,37 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">عدد الفواتير الصادرة</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {salesData?.summary.total_invoices_count ?? 0}
+                {formatArNumber(salesData?.summary.total_invoices_count ?? 0)}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
-                متوسط الفاتورة: {salesData?.summary.average_invoice_value ?? 0} {currencySymbol}
+                متوسط الفاتورة: {formatArNumber(salesData?.summary.average_invoice_value ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </span>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">صافي قيمة المبيعات</span>
               <div className="text-2xl font-black text-primary dark:text-[#22C55E] font-mono">
-                {salesData?.summary.total_net_sales.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(salesData?.summary.total_net_sales ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
-                الخصومات الممنوحة: {salesData?.summary.total_discounts.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                الخصومات الممنوحة: {formatArNumber(salesData?.summary.total_discounts ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </span>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">تكلفة البضاعة (COGS)</span>
               <div className="text-2xl font-black text-amber-600 font-mono">
-                {salesData?.summary.total_cogs.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(salesData?.summary.total_cogs ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
-                ضرائب المبيعات: {salesData?.summary.total_tax.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                ضرائب المبيعات: {formatArNumber(salesData?.summary.total_tax ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </span>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">أرباح المبيعات المحققة</span>
               <div className="text-2xl font-black text-primary font-mono">
-                {salesData?.summary.total_gross_profit.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(salesData?.summary.total_gross_profit ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-primary font-bold mt-2 block">
                 هامش ربح: {salesData?.summary.gross_profit_margin_percent ?? 0}%
@@ -585,20 +595,28 @@ export default function ReportsDashboard({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                    {salesData?.top_products.map((p, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                        <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">
-                          {p.product_name}
-                        </td>
-                        <td className="py-2.5 text-center font-mono font-bold">{p.quantity_sold}</td>
-                        <td className="py-2.5 text-center font-mono font-bold text-primary">
-                          {p.revenue.toLocaleString("ar-EG")} {currencySymbol}
-                        </td>
-                        <td className="py-2.5 text-left font-mono font-bold text-primary">
-                          {p.profit.toLocaleString("ar-EG")} {currencySymbol}
+                    {salesData?.top_products.length ? (
+                      salesData.top_products.map((p, idx) => (
+                        <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                          <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">
+                            {p.product_name}
+                          </td>
+                          <td className="py-2.5 text-center font-mono font-bold">{formatArNumber(p.quantity_sold)}</td>
+                          <td className="py-2.5 text-center font-mono font-bold text-primary">
+                            {formatArNumber(p.revenue, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
+                          </td>
+                          <td className="py-2.5 text-left font-mono font-bold text-primary">
+                            {formatArNumber(p.profit, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={4} className="py-6 text-center text-slate-400">
+                          لا توجد مبيعات في هذه الفترة
                         </td>
                       </tr>
-                    ))}
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -614,11 +632,11 @@ export default function ReportsDashboard({
                   {salesData?.payment_methods_breakdown.map((pm, idx) => (
                     <div key={idx} className="flex justify-between items-center text-xs p-2.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl">
                       <span className="font-bold text-slate-800 dark:text-slate-200">
-                        {pm.method === "cash" ? "نقدي (Cash)" : pm.method === "card" ? "بطاقة بنكية (Visa/Master)" : pm.method}
+                        {pm.method === "cash" ? "نقدي" : pm.method === "card" ? "بطاقة بنكية / مدى" : pm.method}
                       </span>
                       <div className="flex items-center gap-3 font-mono">
                         <span className="text-slate-400">{pm.count} فاتورة</span>
-                        <span className="font-bold text-primary">{pm.total.toLocaleString("ar-EG")} {currencySymbol}</span>
+                        <span className="font-bold text-primary">{formatArNumber(pm.total, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                       </div>
                     </div>
                   ))}
@@ -635,7 +653,7 @@ export default function ReportsDashboard({
                       <span className="font-bold text-slate-800 dark:text-slate-200">{c.cashier_name}</span>
                       <div className="flex items-center gap-3 font-mono">
                         <span className="text-slate-400">{c.invoices_count} عملية</span>
-                        <span className="font-bold text-primary">{c.total_sales.toLocaleString("ar-EG")} {currencySymbol}</span>
+                        <span className="font-bold text-primary">{formatArNumber(c.total_sales, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                       </div>
                     </div>
                   ))}
@@ -655,7 +673,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">فواتير الشراء الواردة</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {purchasesData?.summary.total_purchase_invoices ?? 0}
+                {formatArNumber(purchasesData?.summary.total_purchase_invoices ?? 0)}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">فواتير موردين رسمية</span>
             </div>
@@ -663,17 +681,17 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي المشتريات</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {purchasesData?.summary.total_purchase_amount.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(purchasesData?.summary.total_purchase_amount ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
-                خصومات مكتسبة: {purchasesData?.summary.total_discount_amount ?? 0} {currencySymbol}
+                خصومات مكتسبة: {formatArNumber(purchasesData?.summary.total_discount_amount ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </span>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">المدفوع نقداً/بنوك</span>
               <div className="text-2xl font-black text-primary font-mono">
-                {purchasesData?.summary.total_paid_amount.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(purchasesData?.summary.total_paid_amount ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-primary font-bold mt-2 block">تم سداده للموردين</span>
             </div>
@@ -681,7 +699,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">المتبقي آجل للموردين</span>
               <div className="text-2xl font-black text-rose-600 font-mono">
-                {purchasesData?.summary.total_remaining_amount.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(purchasesData?.summary.total_remaining_amount ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-rose-500 font-bold mt-2 block">ذمم دائنة مستحقة</span>
             </div>
@@ -707,12 +725,12 @@ export default function ReportsDashboard({
                     <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
                       <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">{s.supplier_name}</td>
                       <td className="py-2.5 text-center font-mono font-bold">{s.invoices_count}</td>
-                      <td className="py-2.5 text-center font-mono font-bold">{s.total_amount.toLocaleString("ar-EG")} {currencySymbol}</td>
+                      <td className="py-2.5 text-center font-mono font-bold">{formatArNumber(s.total_amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</td>
                       <td className="py-2.5 text-center font-mono font-bold text-primary">
-                        {s.total_paid.toLocaleString("ar-EG")} {currencySymbol}
+                        {formatArNumber(s.total_paid, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                       </td>
                       <td className="py-2.5 text-left font-mono font-bold text-rose-600">
-                        {s.total_remaining.toLocaleString("ar-EG")} {currencySymbol}
+                        {formatArNumber(s.total_remaining, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                       </td>
                     </tr>
                   ))}
@@ -732,7 +750,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي الأصناف بالمخازن</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {inventoryData?.summary.total_products_count ?? 0}
+                {formatArNumber(inventoryData?.summary.total_products_count ?? 0)}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">دليل الأصناف النشطة</span>
             </div>
@@ -740,10 +758,10 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">قيمة المخزون بالتكلفة</span>
               <div className="text-2xl font-black text-amber-600 font-mono">
-                {inventoryData?.summary.total_inventory_cost_value.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(inventoryData?.summary.total_inventory_cost_value ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
-                القيمة بسعر البيع: {inventoryData?.summary.total_inventory_retail_value.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                القيمة بسعر البيع: {formatArNumber(inventoryData?.summary.total_inventory_retail_value ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </span>
             </div>
 
@@ -814,13 +832,13 @@ export default function ReportsDashboard({
                               : "text-slate-700 dark:text-slate-300"
                           }`}
                         >
-                          {item.current_stock}
+                          {formatArNumber(item.current_stock)}
                         </span>
                       </td>
-                      <td className="py-2.5 text-center font-mono">{item.cost_price} {currencySymbol}</td>
-                      <td className="py-2.5 text-center font-mono font-bold">{item.selling_price} {currencySymbol}</td>
+                      <td className="py-2.5 text-center font-mono">{formatArNumber(item.cost_price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</td>
+                      <td className="py-2.5 text-center font-mono font-bold">{formatArNumber(item.selling_price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</td>
                       <td className="py-2.5 text-center font-mono font-bold text-slate-600 dark:text-slate-400">
-                        {item.units_sold}
+                        {formatArNumber(item.units_sold)}
                       </td>
                       <td className="py-2.5 text-center font-mono font-bold">
                         {item.cumulative_revenue_percent}%
@@ -856,7 +874,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي رصيد الخزائن والسيولة</span>
               <div className="text-2xl font-black text-primary font-mono">
-                {treasuryData?.summary.total_safes_balance.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(treasuryData?.summary.total_safes_balance ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
                 {treasuryData?.summary.active_safes_count ?? 0} خزن وحسابات بنكية نشطة
@@ -866,7 +884,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">المقبوضات والوارد النقدي</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {treasuryData?.summary.total_inflows.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(treasuryData?.summary.total_inflows ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-primary font-bold mt-2 block">تدفقات واردة للفترة</span>
             </div>
@@ -874,17 +892,17 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">المدفوعات والمصروفات</span>
               <div className="text-2xl font-black text-rose-600 font-mono">
-                {treasuryData?.summary.total_outflows.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(treasuryData?.summary.total_outflows ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-rose-500 font-bold mt-2 block">
-                منها مصروفات: {treasuryData?.summary.total_expenses.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                منها مصروفات: {formatArNumber(treasuryData?.summary.total_expenses ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </span>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">صافي التدفق النقدي (Cashflow)</span>
               <div className="text-2xl font-black text-primary font-mono">
-                {treasuryData?.summary.net_cash_flow.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(treasuryData?.summary.net_cash_flow ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-primary font-bold mt-2 block">الفائض النقدي التشغيلي</span>
             </div>
@@ -904,7 +922,7 @@ export default function ReportsDashboard({
                       <span className="text-[11px] text-slate-400 font-mono">{s.code} • {s.branch_name}</span>
                     </div>
                     <span className="text-sm font-black font-mono text-primary">
-                      {s.current_balance.toLocaleString("ar-EG")} {currencySymbol}
+                      {formatArNumber(s.current_balance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </span>
                   </div>
                 ))}
@@ -921,7 +939,7 @@ export default function ReportsDashboard({
                     <span className="font-bold text-slate-800 dark:text-slate-200">{e.category_name}</span>
                     <div className="flex items-center gap-3 font-mono">
                       <span className="text-slate-400">{e.count} إيصال</span>
-                      <span className="font-black text-rose-600">{e.total_amount.toLocaleString("ar-EG")} {currencySymbol}</span>
+                      <span className="font-black text-rose-600">{formatArNumber(e.total_amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                     </div>
                   </div>
                 ))}
@@ -940,7 +958,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي العملاء المسجلين</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {customersData?.summary.total_customers_count ?? 0}
+                {formatArNumber(customersData?.summary.total_customers_count ?? 0)}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
                 العملاء النشطين: {customersData?.summary.active_customers_count ?? 0}
@@ -950,7 +968,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي ديون وذمم العملاء (آجل)</span>
               <div className="text-2xl font-black text-rose-600 font-mono">
-                {customersData?.summary.total_receivables_balance.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(customersData?.summary.total_receivables_balance ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-rose-500 font-bold mt-2 block">مستحقات واجبة التحصيل</span>
             </div>
@@ -958,7 +976,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">الحدود الائتمانية الممنوحة</span>
               <div className="text-2xl font-black text-blue-600 font-mono">
-                {customersData?.summary.total_credit_limits.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(customersData?.summary.total_credit_limits ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">سقف الائتمان الكلي</span>
             </div>
@@ -966,7 +984,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">رصيد نقاط الولاء القائمة</span>
               <div className="text-2xl font-black text-amber-600 font-mono">
-                {customersData?.summary.total_loyalty_points_balance ?? 0} نقطة
+                {formatArNumber(customersData?.summary.total_loyalty_points_balance ?? 0)} نقطة
               </div>
               <span className="text-[11px] text-amber-600 font-bold mt-2 block">برنامج الولاء والمكافآت</span>
             </div>
@@ -987,7 +1005,7 @@ export default function ReportsDashboard({
                 ].map((bucket, idx) => (
                   <div key={idx} className="flex justify-between items-center text-xs p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl">
                     <span className="font-bold text-slate-800 dark:text-slate-200">{bucket.label}</span>
-                    <span className={`font-mono text-sm ${bucket.color}`}>{bucket.val.toLocaleString("ar-EG")} {currencySymbol}</span>
+                    <span className={`font-mono text-sm ${bucket.color}`}>{formatArNumber(bucket.val, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                   </div>
                 ))}
               </div>
@@ -1005,7 +1023,7 @@ export default function ReportsDashboard({
                       <span className="text-[11px] text-slate-400 font-mono">{c.phone}</span>
                     </div>
                     <span className="text-sm font-black font-mono text-rose-600">
-                      {c.current_balance.toLocaleString("ar-EG")} {currencySymbol}
+                      {formatArNumber(c.current_balance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </span>
                   </div>
                 ))}
@@ -1024,7 +1042,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي الموردين</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {suppliersData?.summary.total_suppliers_count ?? 0}
+                {formatArNumber(suppliersData?.summary.total_suppliers_count ?? 0)}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
                 النشطين: {suppliersData?.summary.active_suppliers_count ?? 0}
@@ -1034,7 +1052,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي مستحقات الموردين</span>
               <div className="text-2xl font-black text-rose-600 font-mono">
-                {suppliersData?.summary.total_payables_balance.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(suppliersData?.summary.total_payables_balance ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-rose-500 font-bold mt-2 block">ديون تجارية مستحقة للموردين</span>
             </div>
@@ -1042,7 +1060,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي المشتريات المسجلة</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {suppliersData?.summary.total_purchases_recorded.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(suppliersData?.summary.total_purchases_recorded ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">حجم التوريدات التراكمي</span>
             </div>
@@ -1050,7 +1068,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">المدفوعات المسددة للموردين</span>
               <div className="text-2xl font-black text-primary font-mono">
-                {suppliersData?.summary.total_payments_made.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(suppliersData?.summary.total_payments_made ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-primary font-bold mt-2 block">سندات صرف دفعات</span>
             </div>
@@ -1078,10 +1096,10 @@ export default function ReportsDashboard({
                       <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">{s.name}</td>
                       <td className="py-2.5 text-center font-mono text-slate-400">{s.phone}</td>
                       <td className="py-2.5 text-center font-mono font-bold">
-                        {s.total_purchases.toLocaleString("ar-EG")} {currencySymbol}
+                        {formatArNumber(s.total_purchases, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                       </td>
                       <td className="py-2.5 text-left font-mono font-bold text-rose-600">
-                        {s.current_balance.toLocaleString("ar-EG")} {currencySymbol}
+                        {formatArNumber(s.current_balance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                       </td>
                     </tr>
                   ))}
@@ -1101,7 +1119,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي الكادر الوظيفي</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {employeesData?.summary.total_employees ?? 0}
+                {formatArNumber(employeesData?.summary.total_employees ?? 0)}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
                 على رأس العمل: {employeesData?.summary.active_employees ?? 0}
@@ -1121,7 +1139,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">أرصدة سلف الموظفين القائمة</span>
               <div className="text-2xl font-black text-amber-600 font-mono">
-                {employeesData?.summary.total_advances_balance.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(employeesData?.summary.total_advances_balance ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-amber-600 font-bold mt-2 block">تُخصم من مسيرات الرواتب</span>
             </div>
@@ -1129,7 +1147,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي صافي الرواتب</span>
               <div className="text-2xl font-black text-primary font-mono">
-                {employeesData?.summary.total_net_payroll.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(employeesData?.summary.total_net_payroll ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-primary font-bold mt-2 block">مسير الرواتب الشهري</span>
             </div>
@@ -1156,10 +1174,10 @@ export default function ReportsDashboard({
                     <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
                       <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">{emp.employee_name}</td>
                       <td className="py-2.5 text-slate-500">{emp.job_title} ({emp.department})</td>
-                      <td className="py-2.5 text-center font-mono">{emp.base_salary} {currencySymbol}</td>
-                      <td className="py-2.5 text-center font-mono text-primary">+{emp.total_allowances} {currencySymbol}</td>
-                      <td className="py-2.5 text-center font-mono text-rose-500">-{emp.total_deductions} {currencySymbol}</td>
-                      <td className="py-2.5 text-left font-mono font-bold text-primary">{emp.net_salary} {currencySymbol}</td>
+                      <td className="py-2.5 text-center font-mono">{formatArNumber(emp.base_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</td>
+                      <td className="py-2.5 text-center font-mono text-primary">+{formatArNumber(emp.total_allowances, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</td>
+                      <td className="py-2.5 text-center font-mono text-rose-500">-{formatArNumber(emp.total_deductions, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</td>
+                      <td className="py-2.5 text-left font-mono font-bold text-primary">{formatArNumber(emp.net_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1178,7 +1196,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إجمالي طلبات التوصيل</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {couriersData?.summary.total_delivery_orders ?? 0}
+                {formatArNumber(couriersData?.summary.total_delivery_orders ?? 0)}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
                 نسبة النجاح والتسليم: {couriersData?.summary.delivery_success_rate ?? 0}%
@@ -1188,7 +1206,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">تحصيلات الدفع عند الاستلام (COD)</span>
               <div className="text-2xl font-black text-primary font-mono">
-                {couriersData?.summary.total_cod_collected.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(couriersData?.summary.total_cod_collected ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-primary font-bold mt-2 block">مبالغ مسلّمة نقدياً للمناديب</span>
             </div>
@@ -1196,7 +1214,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">إيرادات خدمة التوصيل</span>
               <div className="text-2xl font-black text-primary font-mono">
-                {couriersData?.summary.total_delivery_fees.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(couriersData?.summary.total_delivery_fees ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-primary font-bold mt-2 block">رسوم الشحن المحصلة</span>
             </div>
@@ -1204,7 +1222,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">عهدة المناديب بانتظار التوريد</span>
               <div className="text-2xl font-black text-rose-600 font-mono">
-                {couriersData?.summary.pending_safe_settlement.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(couriersData?.summary.pending_safe_settlement ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-rose-500 font-bold mt-2 block">مبالغ لم تُورد للخزينة بعد</span>
             </div>
@@ -1236,10 +1254,10 @@ export default function ReportsDashboard({
                       <td className="py-2.5 text-center font-mono font-bold text-rose-500">{c.orders_returned}</td>
                       <td className="py-2.5 text-center font-mono font-bold">{c.success_rate}%</td>
                       <td className="py-2.5 text-center font-mono font-bold text-primary">
-                        {c.total_cash_collected.toLocaleString("ar-EG")} {currencySymbol}
+                        {formatArNumber(c.total_cash_collected, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                       </td>
                       <td className="py-2.5 text-left font-mono font-bold text-rose-600">
-                        {c.pending_settlement_balance.toLocaleString("ar-EG")} {currencySymbol}
+                        {formatArNumber(c.pending_settlement_balance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                       </td>
                     </tr>
                   ))}
@@ -1259,7 +1277,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">الحملات والعروض النشطة</span>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                {promotionsData?.summary.active_promotions_count ?? 0}
+                {formatArNumber(promotionsData?.summary.active_promotions_count ?? 0)}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">
                 كوبونات نشطة: {promotionsData?.summary.active_coupons_count ?? 0}
@@ -1269,7 +1287,7 @@ export default function ReportsDashboard({
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <span className="text-xs font-bold text-slate-500 block mb-1">الخصومات الممنوحة للعملاء</span>
               <div className="text-2xl font-black text-rose-600 font-mono">
-                {promotionsData?.summary.total_discounts_granted.toLocaleString("ar-EG") ?? 0} {currencySymbol}
+                {formatArNumber(promotionsData?.summary.total_discounts_granted ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
               </div>
               <span className="text-[11px] text-slate-400 mt-2 block">وفورات ترويجية للمتسوقين</span>
             </div>
@@ -1304,7 +1322,7 @@ export default function ReportsDashboard({
                     <span className="font-bold text-slate-800 dark:text-slate-200">{p.name_ar}</span>
                     <div className="flex items-center gap-3 font-mono">
                       <span className="text-slate-400">{p.times_applied} تطبيق</span>
-                      <span className="font-bold text-rose-600">{p.total_discount_amount.toLocaleString("ar-EG")} {currencySymbol}</span>
+                      <span className="font-bold text-rose-600">{formatArNumber(p.total_discount_amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                     </div>
                   </div>
                 ))}
@@ -1321,7 +1339,7 @@ export default function ReportsDashboard({
                     <span className="font-bold text-slate-800 dark:text-slate-200 font-mono">{c.code}</span>
                     <div className="flex items-center gap-3 font-mono">
                       <span className="text-slate-400">{c.usage_count} استخدام</span>
-                      <span className="font-bold text-primary">{c.total_savings.toLocaleString("ar-EG")} {currencySymbol}</span>
+                      <span className="font-bold text-primary">{formatArNumber(c.total_savings, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                     </div>
                   </div>
                 ))}

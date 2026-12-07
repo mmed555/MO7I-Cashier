@@ -62,7 +62,10 @@ class PublicStorefrontController extends Controller
             ->orderBy('id')
             ->get(['id', 'name', 'name_en', 'slug']);
 
-        $productsQuery = Product::query()->where('tenant_id', $tenant->id);
+        $productsQuery = Product::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('is_active', true)
+            ->where('show_in_store', true);
 
         if ($request->filled('category')) {
             $categoryParam = trim((string) $request->query('category'));

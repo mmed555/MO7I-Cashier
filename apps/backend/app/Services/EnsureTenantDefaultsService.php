@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Http\Controllers\Api\PermissionController;
+use App\Models\ActionPermission;
 use App\Models\ChartOfAccount;
 use App\Models\ExpenseCategory;
 use App\Models\FiscalYear;
+use App\Models\Role;
 use App\Models\Safe;
 use App\Models\SafeVoucherCategory;
 use App\Models\Tenant;
@@ -46,6 +49,7 @@ class EnsureTenantDefaultsService
         self::ensureChartOfAccounts($tenant);
         self::ensureExpenseCategories($tenant);
         self::ensureVoucherCategories($tenant);
+        self::ensureRolesAndPermissions($tenant);
     }
 
     private static function ensureSafes(Tenant $tenant, string $currencyCode, ?int $ownerId): void
@@ -265,6 +269,86 @@ class EnsureTenantDefaultsService
                 'requires_supervisor_approval' => false,
                 'is_active' => true,
             ]);
+        }
+    }
+
+    private static function ensureRolesAndPermissions(Tenant $tenant): void
+    {
+        if (!Schema::hasTable('roles') || !Schema::hasTable('action_permissions')) {
+            return;
+        }
+
+        $hasRoles = Role::withoutGlobalScopes()
+            ->where('tenant_id', $tenant->id)
+            ->exists();
+
+        if (!$hasRoles) {
+            $defaultRoles = [
+                [
+                    'name_ar' => 'مدير المتجر',
+                    'name_en' => 'Store Admin',
+                    'description' => 'صلاحيات إدارة المتجر الكاملة',
+                ],
+                [
+                    'name_ar' => 'مشرف الوردية',
+                    'name_en' => 'Supervisor',
+                    'description' => 'صلاحيات الإشراف والموافقات الفورية',
+                ],
+                [
+                    'name_ar' => 'كاشير مبيعات',
+                    'name_en' => 'Cashier',
+                    'description' => 'صلاحيات نقطة البيع والوردية',
+                ],
+                [
+                    'name_ar' => 'محاسب مالي',
+                    'name_en' => 'Accountant',
+                    'description' => 'صلاحيات المحاسبة والخزينة والتقارير',
+                ],
+            ];
+
+            foreach ($defaultRoles as $roleData) {
+                Role::withoutGlobalScopes()->create([
+                    'tenant_id' => $tenant->id,
+                    'name_ar' => $roleData['name_ar'],
+                    'name_en' => $roleData['name_en'],
+                    'description' => $roleData['description'],
+                    'is_active' => true,
+                ]);
+            }
+        }
+
+        $roles = Role::withoutGlobalScopes()
+            ->where('tenant_id', $tenant->id)
+            ->where('is_active', true)
+            ->get();
+
+        foreach ($roles as $role) {
+            $hasPermissions = ActionPermission::withoutGlobalScopes()
+                ->where('tenant_id', $tenant->id)
+                ->where('role_id', $role->id)
+                ->exists();
+
+            if ($hasPermissions) {
+                continue;
+            }
+
+            $isFullAdmin = in_array($role->name_en, ['Super Admin', 'Store Admin'], true);
+
+            foreach (PermissionController::$actionDefinitions as $definition) {
+                $isAllowed = $isFullAdmin
+                    || in_array($role->name_en, $definition['default_roles'] ?? [], true);
+
+                ActionPermission::withoutGlobalScopes()->create([
+                    'tenant_id' => $tenant->id,
+                    'role_id' => $role->id,
+                    'page_identifier' => $definition['category'] ?? 'pos',
+                    'action_code' => $definition['code'],
+                    'action_name_ar' => $definition['name_ar'],
+                    'action_name_en' => $definition['name_en'],
+                    'is_allowed' => $isAllowed,
+                    'requires_supervisor_override' => (bool) ($definition['requires_supervisor_override'] ?? true),
+                ]);
+            }
         }
     }
 }

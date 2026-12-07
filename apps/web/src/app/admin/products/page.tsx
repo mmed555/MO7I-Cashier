@@ -724,7 +724,7 @@ export default function ProductsDirectoryPage() {
               ) : (
                 filteredProducts.map((item) => {
                   const profitMargin = item.retailPrice - item.costPrice;
-                  const profitPercent = item.costPrice > 0 ? ((profitMargin / item.costPrice) * 100).toFixed(0) : 0;
+                  const profitPercent = item.costPrice > 0 ? formatArNumber((profitMargin / item.costPrice) * 100, { maximumFractionDigits: 0 }) : formatArNumber(0);
                   const preferredSupplier = item.suppliers.find(s => s.isPreferred) || item.suppliers[0];
 
                   return (
@@ -807,7 +807,7 @@ export default function ProductsDirectoryPage() {
                           <div>
                             <div className="flex items-center gap-1.5 font-black text-sm">
                               <span className={item.stockBaseQuantity <= 0 ? "text-red-600" : item.stockBaseQuantity <= item.minStockLimit ? "text-amber-600" : "text-foreground"}>
-                                {item.stockBaseQuantity} {item.baseUnit}
+                                {formatArNumber(item.stockBaseQuantity)} {item.baseUnit}
                               </span>
                               {item.stockBaseQuantity <= 0 ? (
                                 <span className="text-[10px] px-1.5 py-0.2 bg-red-100 text-red-700 rounded-full font-bold">منتهي</span>
@@ -819,7 +819,7 @@ export default function ProductsDirectoryPage() {
                               {item.smartStockDisplay}
                             </span>
                             <span className="text-[9px] text-gray-400 block mt-0.5">
-                              حد الطلب: {item.minStockLimit} • المقترح: {item.reorderQuantity}
+                              حد الطلب: {formatArNumber(item.minStockLimit)} • المقترح: {formatArNumber(item.reorderQuantity)}
                             </span>
                           </div>
                         )}
@@ -835,7 +835,7 @@ export default function ProductsDirectoryPage() {
                           className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gray-50 hover:bg-[#ECFDF5] text-text-muted hover:text-[#0A3A2C] border border-border rounded-xl transition-all text-[11px] font-bold"
                         >
                           <Layers className="w-3.5 h-3.5 text-primary" />
-                          <span>{item.units.length} وحدات مسجلة</span>
+                          <span>{formatArNumber(item.units.length)} وحدات مسجلة</span>
                         </button>
                         <span className="text-[10px] text-text-muted block mt-1">
                           البيع: {item.units.find(u => u.isDefaultSale)?.name || item.baseUnit}
@@ -846,16 +846,16 @@ export default function ProductsDirectoryPage() {
                       <td className="py-3 px-4">
                         <div>
                           <div className="flex items-baseline gap-1">
-                            <span className="text-sm font-black text-foreground">{item.retailPrice.toFixed(2)} {currencySymbol}</span>
+                            <span className="text-sm font-black text-foreground">{formatArNumber(item.retailPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                             <span className="text-[10px] text-text-muted">قطاعي</span>
                           </div>
                           <div className="flex items-center gap-2 text-[10px] text-text-muted mt-0.5">
-                            <span>جملة: <b className="text-foreground">{item.wholesalePrice.toFixed(2)}</b></span>
+                            <span>جملة: <b className="text-foreground">{formatArNumber(item.wholesalePrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></span>
                             <span>|</span>
-                            <span>تكلفة: <b className="text-foreground">{item.costPrice.toFixed(2)}</b></span>
+                            <span>تكلفة: <b className="text-foreground">{formatArNumber(item.costPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></span>
                           </div>
                           <span className="text-[10px] text-primary font-bold block mt-0.5">
-                            هامش الربح: +{profitMargin.toFixed(2)} {currencySymbol} ({profitPercent}%)
+                            هامش الربح: +{formatArNumber(profitMargin, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol} ({profitPercent}%)
                           </span>
                         </div>
                       </td>
@@ -874,7 +874,7 @@ export default function ProductsDirectoryPage() {
                               {preferredSupplier.name}
                             </button>
                             <span className="text-[10px] text-text-muted block mt-0.5">
-                              آخر تكلفة: {preferredSupplier.lastCost.toFixed(2)} {currencySymbol} ({preferredSupplier.deliveryDays} يوم)
+                              آخر تكلفة: {formatArNumber(preferredSupplier.lastCost, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol} ({formatArNumber(preferredSupplier.deliveryDays)} يوم)
                             </span>
                           </div>
                         ) : (
@@ -1036,14 +1036,14 @@ export default function ProductsDirectoryPage() {
                           {u.type === "base" ? "صغرى مرجعية" : "كبرى"}
                         </td>
                         <td className="py-2.5 px-3 font-mono font-bold text-primary">
-                          {u.factor} {selectedProduct.baseUnit}
+                          {formatArNumber(u.factor)} {selectedProduct.baseUnit}
                         </td>
                         <td className="py-2.5 px-3 font-mono text-[11px] text-text-muted">
                           {u.barcode}
                         </td>
-                        <td className="py-2.5 px-3 font-bold text-foreground">{u.salePriceRetail.toFixed(2)}</td>
-                        <td className="py-2.5 px-3 text-text-muted">{u.salePriceWholesale.toFixed(2)}</td>
-                        <td className="py-2.5 px-3 text-red-600 font-bold">{u.minSalePrice.toFixed(2)}</td>
+                        <td className="py-2.5 px-3 font-bold text-foreground">{formatArNumber(u.salePriceRetail, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="py-2.5 px-3 text-text-muted">{formatArNumber(u.salePriceWholesale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="py-2.5 px-3 text-red-600 font-bold">{formatArNumber(u.minSalePrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1122,9 +1122,9 @@ export default function ProductsDirectoryPage() {
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 font-bold text-foreground">{sup.lastCost.toFixed(2)} {currencySymbol}</td>
-                        <td className="py-2.5 px-3 text-text-muted">{sup.avgCost.toFixed(2)} {currencySymbol}</td>
-                        <td className="py-2.5 px-3 text-text-muted">{sup.deliveryDays} أيام</td>
+                        <td className="py-2.5 px-3 font-bold text-foreground">{formatArNumber(sup.lastCost, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</td>
+                        <td className="py-2.5 px-3 text-text-muted">{formatArNumber(sup.avgCost, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</td>
+                        <td className="py-2.5 px-3 text-text-muted">{formatArNumber(sup.deliveryDays)} أيام</td>
                         <td className="py-2.5 px-3 text-[11px] text-text-muted">{sup.lastPurchaseDate}</td>
                       </tr>
                     ))}
@@ -1255,11 +1255,11 @@ export default function ProductsDirectoryPage() {
                         return (
                           <tr key={p.id} className="hover:bg-gray-50">
                             <td className="py-2.5 px-3 font-bold text-foreground">{p.name}</td>
-                            <td className="py-2.5 px-3 text-red-600 font-bold">{p.stockBaseQuantity} {p.baseUnit}</td>
-                            <td className="py-2.5 px-3 text-text-muted">{p.minStockLimit}</td>
-                            <td className="py-2.5 px-3 font-black text-primary font-mono">{p.reorderQuantity} {p.baseUnit}</td>
+                            <td className="py-2.5 px-3 text-red-600 font-bold">{formatArNumber(p.stockBaseQuantity)} {p.baseUnit}</td>
+                            <td className="py-2.5 px-3 text-text-muted">{formatArNumber(p.minStockLimit)}</td>
+                            <td className="py-2.5 px-3 font-black text-primary font-mono">{formatArNumber(p.reorderQuantity)} {p.baseUnit}</td>
                             <td className="py-2.5 px-3 text-text-muted">{sup?.name || "غير محدد"}</td>
-                            <td className="py-2.5 px-3 font-bold text-foreground">{estCost.toFixed(2)} {currencySymbol}</td>
+                            <td className="py-2.5 px-3 font-bold text-foreground">{formatArNumber(estCost, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</td>
                           </tr>
                         );
                       })}
