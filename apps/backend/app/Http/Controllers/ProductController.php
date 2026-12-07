@@ -33,12 +33,60 @@ class ProductController extends Controller
         return $tenantId ? (int) $tenantId : null;
     }
 
+    private function resolveTenantProductSequence(Product $product): int
+    {
+        if (!$product->tenant_id) {
+            return (int) $product->id;
+        }
+
+        return (int) Product::withoutGlobalScopes()
+            ->where('tenant_id', (int) $product->tenant_id)
+            ->where('id', '<=', (int) $product->id)
+            ->count();
+    }
+
+    private function generateNextTenantSku(int $tenantId): string
+    {
+        $existingSkus = Product::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->whereNotNull('sku')
+            ->pluck('sku');
+
+        $maxNumber = 0;
+        foreach ($existingSkus as $existingSku) {
+            if (preg_match('/^PRD-(\d+)$/i', (string) $existingSku, $matches)) {
+                $num = (int) $matches[1];
+                if ($num > $maxNumber) {
+                    $maxNumber = $num;
+                }
+            }
+        }
+
+        $count = (int) Product::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->count();
+        $nextNumber = max($maxNumber + 1, $count);
+
+        do {
+            $candidate = 'PRD-' . str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
+            $exists = Product::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('sku', $candidate)
+                ->exists();
+            if ($exists) {
+                $nextNumber++;
+            }
+        } while ($exists);
+
+        return $candidate;
+    }
+
     private function formatProduct(Product $product): array
     {
         $salePrice = $product->selling_price ?? $product->sale_price ?? $product->price ?? 0;
         $sku = !empty($product->sku)
             ? $product->sku
-            : ('PRD-' . str_pad((string) $product->id, 4, '0', STR_PAD_LEFT));
+            : ('PRD-' . str_pad((string) $this->resolveTenantProductSequence($product), 4, '0', STR_PAD_LEFT));
 
         return array_merge($product->toArray(), [
             'sku' => $sku,
@@ -167,14 +215,13 @@ class ProductController extends Controller
         $this->quotaGuard->ensureWithinLimit($tenantId, 'products');
 
         $product = DB::transaction(function () use ($validated, $tenantId, $request) {
+            if (empty($validated['sku'])) {
+                $validated['sku'] = $this->generateNextTenantSku((int) $tenantId);
+            }
+
             $product = Product::create(array_merge($validated, [
                 'tenant_id' => $tenantId,
             ]));
-
-            if (empty($product->sku)) {
-                $product->sku = 'PRD-' . str_pad((string) $product->id, 4, '0', STR_PAD_LEFT);
-                $product->save();
-            }
 
             $openingStock = round((float) ($product->stock_quantity ?? 0), 3);
             if ($openingStock > 0) {

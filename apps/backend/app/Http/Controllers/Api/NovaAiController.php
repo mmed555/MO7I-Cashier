@@ -134,8 +134,18 @@ class NovaAiController extends Controller
         } elseif ($this->matchesKeywords($promptLower, ['مبيعات', 'ارباح', 'أرباح', 'الدخل', 'sales', 'revenue', 'profit', 'today sales', 'اليوم'])) {
             $queryType = 'sales_summary';
             $today = Carbon::today();
-            $invoices = SalesInvoice::where('tenant_id', $tenantId)->whereDate('created_at', $today)->get();
-            $returns = SalesReturnsInvoice::where('tenant_id', $tenantId)->whereDate('created_at', $today)->get();
+            $invoices = SalesInvoice::where('tenant_id', $tenantId)
+                ->whereDate('created_at', $today)
+                ->whereNotIn('status', ['voided'])
+                ->with('items')
+                ->get();
+            $returns = SalesReturnsInvoice::where('tenant_id', $tenantId)
+                ->whereDate('created_at', $today)
+                ->where(function ($q) {
+                    $q->whereNull('status')->orWhere('status', '!=', 'voided');
+                })
+                ->with(['items', 'originalInvoice.items'])
+                ->get();
 
             $totalGross = (float) $invoices->sum('total_net');
             $totalReturns = (float) $returns->sum('net_refund');
@@ -143,13 +153,54 @@ class NovaAiController extends Controller
             $orderCount = $invoices->count();
             $paidAmount = (float) $invoices->sum('paid_amount');
 
-            // Estimated profit
-            $itemsProfit = (float) SalesInvoiceItem::where('tenant_id', $tenantId)
-                ->whereIn('invoice_id', $invoices->pluck('id'))
-                ->sum('profit_amount');
-            if ($itemsProfit <= 0) {
-                $itemsProfit = (float) $invoices->sum('total_profit');
+            // Estimated profit (Net-of-VAT basis, deducting profit reversed by returns)
+            $grossProfit = 0.0;
+            foreach ($invoices as $inv) {
+                $hasExplicitProfit = $inv->total_profit !== null
+                    && ((float) $inv->total_profit != 0.0 || (float) $inv->total_cost > 0.0);
+                $grossProfit += $hasExplicitProfit
+                    ? (float) $inv->total_profit
+                    : (float) $inv->items->sum('profit_amount');
             }
+
+            $returnedProfit = 0.0;
+            foreach ($returns as $ret) {
+                $origInv = $ret->originalInvoice;
+                if ($origInv && (float) $origInv->total_net > 0) {
+                    $origHasExplicitProfit = $origInv->total_profit !== null
+                        && ((float) $origInv->total_profit != 0.0 || (float) $origInv->total_cost > 0.0);
+                    $origProfit = $origHasExplicitProfit
+                        ? (float) $origInv->total_profit
+                        : (float) $origInv->items->sum('profit_amount');
+
+                    if ($ret->items->isNotEmpty() && $origInv->items->isNotEmpty()) {
+                        $origItemsTotal = (float) $origInv->items->sum('total_price');
+                        $origNetRevenue = $origHasExplicitProfit
+                            ? ($origProfit + (float) $origInv->total_cost)
+                            : $origItemsTotal;
+
+                        foreach ($ret->items as $retItem) {
+                            $origItem = $origInv->items->firstWhere('product_id', $retItem->product_id);
+                            if ($origItem && (float) $origItem->quantity > 0) {
+                                $origQty = (float) $origItem->quantity;
+                                $retQty = min((float) $retItem->quantity, $origQty);
+                                if ($origHasExplicitProfit && $origItemsTotal > 0) {
+                                    $itemNetRev = ((float) $origItem->total_price / $origItemsTotal) * $origNetRevenue;
+                                    $itemProfit = $itemNetRev - ($origQty * (float) $origItem->cost_price);
+                                } else {
+                                    $itemProfit = (float) $origItem->profit_amount;
+                                }
+                                $returnedProfit += ($retQty / $origQty) * $itemProfit;
+                            }
+                        }
+                    } else {
+                        $ratio = min(1.0, (float) $ret->net_refund / (float) $origInv->total_net);
+                        $returnedProfit += $origProfit * $ratio;
+                    }
+                }
+            }
+
+            $itemsProfit = round(max(0.0, $grossProfit - $returnedProfit), 2);
 
             $responseText = "📊 **ملخص مبيعات اليوم (" . $today->format('Y-m-d') . "):**\n\n"
                 . "• عدد الفواتير: **{$orderCount} فاتورة**\n"

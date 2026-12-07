@@ -102,6 +102,7 @@ class SalesController extends Controller
         $shift->loadMissing('cashier');
 
         $tenantShiftNumber = (int) CashierShift::query()
+            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
             ->where('id', '<=', $shift->id)
             ->count();
         $shift->setAttribute('tenant_shift_number', $tenantShiftNumber);
@@ -721,37 +722,34 @@ class SalesController extends Controller
 
             // Deduct from Drawer Safe if refund method is cash
             if ($netRefund > 0 && in_array($refundMethod, ['cash'], true)) {
-                try {
-                    $safe = null;
-                    if ($request->filled('safe_id')) {
-                        $safe = Safe::find($request->safe_id);
-                    }
-                    if (!$safe) {
-                        $safe = Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
-                            ?? Safe::where('status', 'active')->first();
-                    }
+                $safe = null;
+                if ($request->filled('safe_id')) {
+                    $safe = Safe::find($request->safe_id);
+                }
+                if (!$safe) {
+                    $safe = Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
+                        ?? Safe::where('status', 'active')->first();
+                }
 
-                    if ($safe) {
-                        $this->treasuryService->recordTransaction(
-                            $safe->id,
-                            'credit',
-                            'sales_return_cash',
-                            (float) $netRefund,
-                            "صرف نقدية مرتجع مبيعات إشعار [{$returnInvoice->return_no}] للفاتورة [{$returnInvoice->original_invoice_no}]",
-                            [
-                                'shift_id' => $shift?->id,
-                                'source_document_type' => 'SalesReturnsInvoice',
-                                'source_document_id' => $returnInvoice->id,
-                                'source_document_number' => $returnInvoice->return_no,
-                                'entity_type' => 'customer',
-                                'entity_id' => $customerId,
-                                'entity_name' => $returnInvoice->client_name,
-                                'created_by' => auth()->id() ?? optional(User::first())->id,
-                            ]
-                        );
-                    }
-                } catch (\Exception $e) {
-                    Log::warning("Treasury auto-record skipped for return {$returnInvoice->return_no}: " . $e->getMessage());
+                if ($safe) {
+                    $this->treasuryService->recordTransaction(
+                        $safe->id,
+                        'credit',
+                        'sales_return_cash',
+                        (float) $netRefund,
+                        "صرف نقدية مرتجع مبيعات إشعار [{$returnInvoice->return_no}] للفاتورة [{$returnInvoice->original_invoice_no}]",
+                        [
+                            'allow_overdraft' => true,
+                            'shift_id' => $shift?->id,
+                            'source_document_type' => 'SalesReturnsInvoice',
+                            'source_document_id' => $returnInvoice->id,
+                            'source_document_number' => $returnInvoice->return_no,
+                            'entity_type' => 'customer',
+                            'entity_id' => $customerId,
+                            'entity_name' => $returnInvoice->client_name,
+                            'created_by' => auth()->id() ?? optional(User::first())->id,
+                        ]
+                    );
                 }
             }
 
