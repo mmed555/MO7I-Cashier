@@ -19,6 +19,8 @@ use App\Models\SalesInvoiceItem;
 use App\Models\SalesReturnsInvoice;
 use App\Models\Supplier;
 use App\Models\Warehouse;
+use App\Support\CurrencyHelper;
+use App\Support\VatCalculator;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,6 +29,11 @@ use Illuminate\Support\Str;
 
 class NovaAiController extends Controller
 {
+    private function currencySymbol(?int $tenantId = null): string
+    {
+        return CurrencyHelper::symbol($tenantId);
+    }
+
     // ==========================================
     // 1. CONVERSATIONAL QUERY & INTELLIGENT CHAT
     // ==========================================
@@ -42,6 +49,7 @@ class NovaAiController extends Controller
         $prompt = trim($validated['prompt']);
         $sessionId = $validated['session_id'] ?? (string) Str::uuid();
         $promptLower = mb_strtolower($prompt, 'UTF-8');
+        $sym = $this->currencySymbol();
 
         $queryType = 'general';
         $suggestedActions = [];
@@ -70,7 +78,7 @@ class NovaAiController extends Controller
                 foreach ($topProducts as $idx => $p) {
                     $rank = $idx + 1;
                     $rev = number_format($p->total_revenue, 2);
-                    $responseText .= "\n{$rank}. **{$p->product_name}** - تم بيع {$p->total_qty} قطعة بإجمالي مبيعات {$rev} ج.م";
+                    $responseText .= "\n{$rank}. **{$p->product_name}** - تم بيع {$p->total_qty} قطعة بإجمالي مبيعات {$rev} {$sym}";
                 }
                 $responseText .= "\n\n💡 *نصيحة نوفا:* احرص على مراجعة مستويات المخزون لهذه الأصناف لضمان عدم نفادها في ساعات الذروة.";
             }
@@ -102,11 +110,11 @@ class NovaAiController extends Controller
 
             $responseText = "📊 **ملخص مبيعات اليوم (" . $today->format('Y-m-d') . "):**\n\n"
                 . "• عدد الفواتير: **{$orderCount} فاتورة**\n"
-                . "• إجمالي المبيعات: **" . number_format($totalGross, 2) . " ج.م**\n"
-                . "• مرتجعات اليوم: **" . number_format($totalReturns, 2) . " ج.م**\n"
-                . "• صافي الإيراد: **" . number_format($netSales, 2) . " ج.م**\n"
-                . "• المحصل نقداً/إلكترونياً: **" . number_format($paidAmount, 2) . " ج.م**\n"
-                . "• الأرباح التقديرية: **" . number_format($itemsProfit, 2) . " ج.م**";
+                . "• إجمالي المبيعات: **" . number_format($totalGross, 2) . " {$sym}**\n"
+                . "• مرتجعات اليوم: **" . number_format($totalReturns, 2) . " {$sym}**\n"
+                . "• صافي الإيراد: **" . number_format($netSales, 2) . " {$sym}**\n"
+                . "• المحصل نقداً/إلكترونياً: **" . number_format($paidAmount, 2) . " {$sym}**\n"
+                . "• الأرباح التقديرية: **" . number_format($itemsProfit, 2) . " {$sym}**";
 
             $suggestedActions = [
                 ['label' => 'تقرير قائمة الدخل والأرباح (P&L)', 'route' => '/admin/reports/pnl'],
@@ -133,9 +141,10 @@ class NovaAiController extends Controller
                     $bal = (float) ($safe->current_balance ?? 0);
                     $totalCash += $bal;
                     $branch = $safe->branch_name ?? 'الرئيسي';
-                    $responseText .= "• **{$safe->name_ar}** ({$branch}): **" . number_format($bal, 2) . " ج.م**\n";
+                    $safeSym = CurrencyHelper::symbol($safe->currency_code ?: null);
+                    $responseText .= "• **{$safe->name_ar}** ({$branch}): **" . number_format($bal, 2) . " {$safeSym}**\n";
                 }
-                $responseText .= "\n🔹 **إجمالي السيولة النقدية المتوفرة:** **" . number_format($totalCash, 2) . " ج.م**";
+                $responseText .= "\n🔹 **إجمالي السيولة النقدية المتوفرة:** **" . number_format($totalCash, 2) . " {$sym}**";
             }
 
             $suggestedActions = [
@@ -199,9 +208,9 @@ class NovaAiController extends Controller
                     $val = (float) $p->stock_quantity * $cost;
                     $tiedCapital += $val;
                     $name = $p->name ?? $p->name_ar;
-                    $responseText .= "• **{$name}** - الكمية بالمخزن: {$p->stock_quantity} (قيمة رأس المال المعطل: " . number_format($val, 2) . " ج.م)\n";
+                    $responseText .= "• **{$name}** - الكمية بالمخزن: {$p->stock_quantity} (قيمة رأس المال المعطل: " . number_format($val, 2) . " {$sym})\n";
                 }
-                $responseText .= "\n💡 *توصية نوفا:* إجمالي السيولة المعطلة في هذه الأصناف **" . number_format($tiedCapital, 2) . " ج.م**. يُفضل إنشاء عرض ترويجي أو خصم حزم (Bundle Discount) لتسييل هذه البضاعة وتفريغ المساحة التخزينية.";
+                $responseText .= "\n💡 *توصية نوفا:* إجمالي السيولة المعطلة في هذه الأصناف **" . number_format($tiedCapital, 2) . " {$sym}**. يُفضل إنشاء عرض ترويجي أو خصم حزم (Bundle Discount) لتسييل هذه البضاعة وتفريغ المساحة التخزينية.";
             }
 
             $suggestedActions = [
@@ -245,11 +254,11 @@ class NovaAiController extends Controller
             if ($debtors->isEmpty()) {
                 $responseText = "🎉 لا توجد ديون مستحقة على أي عملاء حالياً. جميع الفواتير مسددة بالكامل.";
             } else {
-                $responseText = "👥 **أعلى العملاء مديونية (إجمالي المستحقات: " . number_format($totalDebts, 2) . " ج.م):**\n\n";
+                $responseText = "👥 **أعلى العملاء مديونية (إجمالي المستحقات: " . number_format($totalDebts, 2) . " {$sym}):**\n\n";
                 foreach ($debtors as $c) {
                     $debt = number_format($c->current_balance, 2);
                     $phone = $c->phone_1 ?? 'بدون هاتف';
-                    $responseText .= "• **{$c->name}** ({$phone}): **{$debt} ج.م**\n";
+                    $responseText .= "• **{$c->name}** ({$phone}): **{$debt} {$sym}**\n";
                 }
                 $responseText .= "\n📲 يمكنك استخدام أتمتة الواتساب لإرسال رسائل تذكير لطيفة بالمديونية دفعة واحدة.";
             }
@@ -720,6 +729,8 @@ class NovaAiController extends Controller
             ->where('created_at', '>=', Carbon::now()->subDays(7))
             ->get();
 
+        $sym = $this->currencySymbol();
+
         if ($highDiscountInvoices->isNotEmpty()) {
             $count = $highDiscountInvoices->count();
             $totalDiscounts = $highDiscountInvoices->sum('discount_amount');
@@ -727,8 +738,8 @@ class NovaAiController extends Controller
                 'id' => 'excessive_discounts',
                 'severity' => 'warning',
                 'title' => 'فواتير بخصومات تتجاوز 25%',
-                'description' => "تم تسجيل {$count} فواتير خلال الأسبوع الأخير بنسبة خصم تتجاوز 25% (إجمالي الخصم: " . number_format($totalDiscounts, 2) . " ج.م).",
-                'metric' => number_format($totalDiscounts, 2) . ' ج.م',
+                'description' => "تم تسجيل {$count} فواتير خلال الأسبوع الأخير بنسبة خصم تتجاوز 25% (إجمالي الخصم: " . number_format($totalDiscounts, 2) . " {$sym}).",
+                'metric' => number_format($totalDiscounts, 2) . " {$sym}",
                 'action_label' => 'فحص تقرير المبيعات المفصل',
                 'action_route' => '/admin/reports/sales',
             ];
@@ -765,8 +776,8 @@ class NovaAiController extends Controller
                 'id' => 'courier_unsettled_cod',
                 'severity' => 'warning',
                 'title' => 'مبالغ دفع عند الاستلام معلقة مع المناديب',
-                'description' => "يوجد {$count} طلبات تم تسليمها للعملاء بإجمالي تحصيل " . number_format($sumCod, 2) . " ج.م لم يتم توريدها للخزينة بعد.",
-                'metric' => number_format($sumCod, 2) . ' ج.م',
+                'description' => "يوجد {$count} طلبات تم تسليمها للعملاء بإجمالي تحصيل " . number_format($sumCod, 2) . " {$sym} لم يتم توريدها للخزينة بعد.",
+                'metric' => number_format($sumCod, 2) . " {$sym}",
                 'action_label' => 'تسوية عهدة المناديب',
                 'action_route' => '/admin/delivery/settlements',
             ];
@@ -849,14 +860,21 @@ class NovaAiController extends Controller
     private function simulateOcrExtraction(?string $rawText, $tenantId): array
     {
         $products = Product::limit(4)->get();
+        $sym = $this->currencySymbol($tenantId ? (int) $tenantId : null);
+        $currencyCode = CurrencyHelper::resolveCode($tenantId ? (int) $tenantId : null);
+        $tenantModel = $tenantId ? \App\Models\Tenant::find((int) $tenantId) : null;
+        $vatDefaults = VatCalculator::defaultsForCurrency($currencyCode);
+        $vatRate = $tenantModel && $tenantModel->vat_rate !== null
+            ? (float) $tenantModel->vat_rate
+            : (float) $vatDefaults['vat_rate'];
 
         $items = [];
-        $subtotal = 0;
+        $subtotal = 0.0;
 
         if ($products->isNotEmpty()) {
             foreach ($products as $idx => $p) {
                 $qty = ($idx + 1) * 5;
-                $cost = (float) ($p->purchase_price ?? 25.00);
+                $cost = (float) ($p->purchase_price ?? $p->cost_price ?? 0);
                 $total = round($qty * $cost, 2);
                 $subtotal += $total;
                 $name = $p->name ?? $p->name_ar;
@@ -873,52 +891,29 @@ class NovaAiController extends Controller
                     'match_confidence' => 98.2,
                 ];
             }
-        } else {
-            $items = [
-                [
-                    'line_no' => 1,
-                    'raw_description' => 'شاي العروسة ناعم 250 جم',
-                    'matched_product_id' => null,
-                    'matched_product_name' => 'شاي العروسة ناعم 250 جم',
-                    'barcode' => '6221001234567',
-                    'quantity' => 20,
-                    'unit_price' => 45.00,
-                    'total_price' => 900.00,
-                    'match_confidence' => 94.0,
-                ],
-                [
-                    'line_no' => 2,
-                    'raw_description' => 'سكر أبيض فاخر 1 كجم',
-                    'matched_product_id' => null,
-                    'matched_product_name' => 'سكر أبيض فاخر 1 كجم',
-                    'barcode' => '6221009876543',
-                    'quantity' => 15,
-                    'unit_price' => 32.00,
-                    'total_price' => 480.00,
-                    'match_confidence' => 97.5,
-                ],
-            ];
-            $subtotal = 1380.00;
         }
 
-        $tax = round($subtotal * 0.14, 2);
+        $tax = round($subtotal * ($vatRate / 100), 2);
         $total = round($subtotal + $tax, 2);
 
         $supplier = Supplier::first();
-        $supplierName = $supplier ? $supplier->name : 'شركة الأهرام للمواد الغذائية والتوزيع';
-        $taxNumber = $supplier ? ($supplier->tax_number ?? '100-245-890') : '100-245-890';
+        $supplierName = $supplier ? $supplier->name : 'مورد غير محدد';
+        $taxNumber = $supplier ? ($supplier->tax_number ?? '') : '';
 
         return [
             'supplier_name' => $supplierName,
             'supplier_tax_number' => $taxNumber,
             'invoice_number' => 'INV-SUP-' . rand(10000, 99999),
             'invoice_date' => Carbon::today()->toDateString(),
-            'subtotal' => $subtotal,
+            'subtotal' => round($subtotal, 2),
             'tax_amount' => $tax,
             'total_amount' => $total,
-            'confidence_score' => 97.4,
+            'currency_symbol' => $sym,
+            'confidence_score' => $products->isNotEmpty() ? 97.4 : 0.0,
             'items' => $items,
-            'raw_text_sample' => $rawText ?: "شركة الأهرام للتجارة والتوزيع - فاتورة ضريبية رقم 84729 - التاريخ: " . Carbon::today()->toDateString() . " - الإجمالي: {$total} ج.م",
+            'raw_text_sample' => $rawText ?: ($products->isNotEmpty()
+                ? "{$supplierName} - مسح ضوئي للفاتورة - التاريخ: " . Carbon::today()->toDateString() . " - الإجمالي: {$total} {$sym}"
+                : ''),
         ];
     }
 

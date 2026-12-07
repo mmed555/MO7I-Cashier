@@ -7,9 +7,11 @@ use App\Models\ChartOfAccount;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Services\AccountingService;
+use App\Services\EnsureTenantDefaultsService;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class AccountingController extends Controller
 {
@@ -20,11 +22,22 @@ class AccountingController extends Controller
         $this->accountingService = $accountingService;
     }
 
+    protected function currentTenantId(): ?int
+    {
+        if (app()->bound('current_tenant_id') && app('current_tenant_id')) {
+            return (int) app('current_tenant_id');
+        }
+
+        return auth()->user()?->tenant_id ? (int) auth()->user()->tenant_id : null;
+    }
+
     /**
      * Get Chart of Accounts (دليل وشجرة الحسابات)
      */
     public function chartOfAccounts(Request $request)
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $query = ChartOfAccount::with(['parent'])->orderBy('code', 'asc');
 
         if ($request->filled('type')) {
@@ -34,11 +47,11 @@ class AccountingController extends Controller
             $query->where('is_leaf', filter_var($request->is_leaf, FILTER_VALIDATE_BOOLEAN));
         }
         if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('code', 'like', "%{$search}%")
-                  ->orWhere('name_ar', 'like', "%{$search}%")
-                  ->orWhere('name_en', 'ilike', "%{$search}%");
+            $term = mb_strtolower(trim((string) $request->search), 'UTF-8');
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw("LOWER(COALESCE(code, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(name_ar, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(name_en, '')) LIKE ?", ["%{$term}%"]);
             });
         }
 
@@ -68,9 +81,20 @@ class AccountingController extends Controller
      */
     public function storeAccount(Request $request)
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+        $tenantId = $this->currentTenantId();
+
         $validated = $request->validate([
-            'parent_id' => 'required|exists:chart_of_accounts,id',
-            'code' => 'required|string|max:50|unique:chart_of_accounts,code',
+            'parent_id' => [
+                'required',
+                Rule::exists('chart_of_accounts', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'code' => [
+                'required',
+                'string',
+                'max:50',
+                Rule::unique('chart_of_accounts', 'code')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'name_ar' => 'required|string|max:150',
             'name_en' => 'nullable|string|max:150',
             'notes' => 'nullable|string',
@@ -79,6 +103,7 @@ class AccountingController extends Controller
         $parent = ChartOfAccount::findOrFail($validated['parent_id']);
 
         $account = ChartOfAccount::create([
+            'tenant_id' => $tenantId,
             'parent_id' => $parent->id,
             'code' => $validated['code'],
             'name_ar' => $validated['name_ar'],
@@ -181,11 +206,11 @@ class AccountingController extends Controller
             $query->whereDate('entry_date', '<=', $request->to_date);
         }
         if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('entry_number', 'ilike', "%{$search}%")
-                  ->orWhere('notes', 'ilike', "%{$search}%")
-                  ->orWhere('source_document_number', 'ilike', "%{$search}%");
+            $term = mb_strtolower(trim((string) $request->search), 'UTF-8');
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw("LOWER(COALESCE(entry_number, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(notes, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(source_document_number, '')) LIKE ?", ["%{$term}%"]);
             });
         }
 
@@ -252,6 +277,8 @@ class AccountingController extends Controller
      */
     public function trialBalance(Request $request)
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $report = $this->accountingService->getTrialBalance(
             $request->input('from_date'),
             $request->input('to_date')
@@ -268,6 +295,8 @@ class AccountingController extends Controller
      */
     public function incomeStatement(Request $request)
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $report = $this->accountingService->getIncomeStatement(
             $request->input('from_date'),
             $request->input('to_date')
@@ -284,6 +313,8 @@ class AccountingController extends Controller
      */
     public function balanceSheet(Request $request)
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $report = $this->accountingService->getBalanceSheet(
             $request->input('as_of_date')
         );
@@ -316,6 +347,8 @@ class AccountingController extends Controller
      */
     public function zakatAndTax(Request $request)
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $year = $request->input('year', date('Y'));
         $report = $this->accountingService->getZakatAndTaxSummary((int) $year);
 
@@ -330,6 +363,8 @@ class AccountingController extends Controller
      */
     public function postZakatEntry(Request $request)
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $validated = $request->validate([
             'amount' => 'required|numeric|min:0.01',
             'safe_id' => 'nullable|exists:safes,id',

@@ -27,6 +27,7 @@ use App\Models\Supplier;
 use App\Models\SupplierPayment;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
+use App\Support\CurrencyHelper;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -359,6 +360,7 @@ class ReportEngineController extends Controller
         $cutoffDate = Carbon::now()->subDays(90)->toDateString();
         $salesStats = SalesInvoiceItem::query()
             ->where('created_at', '>=', $cutoffDate)
+            ->whereHas('invoice', fn ($q) => $q->whereNotIn('status', ['voided']))
             ->select('product_id', DB::raw('sum(quantity) as units_sold'), DB::raw('sum(total_price) as revenue'))
             ->groupBy('product_id')
             ->get()
@@ -428,7 +430,7 @@ class ReportEngineController extends Controller
 
         // Warehouses breakdown
         $warehouses = Warehouse::withCount('inventory')->get()->map(function ($wh) {
-            $inv = WarehouseInventory::where('warehouse_id', $wh->id)->get();
+            $inv = WarehouseInventory::with('product')->where('warehouse_id', $wh->id)->get();
             $totalQty = $inv->sum('quantity');
             return [
                 'warehouse_id' => $wh->id,
@@ -436,7 +438,7 @@ class ReportEngineController extends Controller
                 'products_count' => $wh->inventory_count,
                 'total_quantity' => round((float) $totalQty, 2),
                 'total_cost_value' => round((float) $inv->sum(function ($i) {
-                    return $i->quantity * ($i->product?->cost_price ?? 0);
+                    return $i->quantity * ($i->product?->purchase_price ?? $i->product?->cost_price ?? 0);
                 }), 2),
             ];
         });
@@ -833,10 +835,10 @@ class ReportEngineController extends Controller
         $topPromotions = Promotion::take(5)->get()->map(function ($p) {
             return [
                 'id' => $p->id,
-                'name_ar' => $p->name_ar,
+                'name_ar' => $p->name ?? $p->name_ar,
                 'type' => $p->type,
-                'times_applied' => (int) ($p->usage_count ?? 12),
-                'total_discount_amount' => round((float) ($p->discount_value ?? 250), 2),
+                'times_applied' => (int) ($p->usage_count ?? 0),
+                'total_discount_amount' => round((float) ($p->discount_value ?? 0), 2),
             ];
         });
 
@@ -1108,7 +1110,8 @@ class ReportEngineController extends Controller
                     break;
 
                 case 'pnl':
-                    fputcsv($output, ['البند المالي', 'المبلغ (ج.م)']);
+                    $sym = CurrencyHelper::symbol();
+                    fputcsv($output, ['البند المالي', "المبلغ ({$sym})"]);
                     $pnlResponse = $this->pnl($request)->getData(true)['data'];
                     fputcsv($output, ['إجمالي المبيعات (Gross Sales)', $pnlResponse['revenues']['gross_sales']]);
                     fputcsv($output, ['مردودات المبيعات (Returns)', $pnlResponse['revenues']['sales_returns']]);

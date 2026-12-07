@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\SubscriptionPlan;
 use App\Models\Tenant;
+use App\Support\CurrencyHelper;
 use App\Support\VatCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +28,7 @@ class StoreSettingsController extends Controller
             ], 403);
         }
 
-        $tenant = Tenant::find($user->tenant_id);
+        $tenant = Tenant::with('plan')->find($user->tenant_id);
 
         return response()->json([
             'status' => 'success',
@@ -49,6 +51,7 @@ class StoreSettingsController extends Controller
             'vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'vat_mode' => ['nullable', 'string', Rule::in(self::ALLOWED_VAT_MODES)],
             'store_name' => ['nullable', 'string', 'max:255'],
+            'business_type' => ['nullable', 'string', 'max:64'],
             'phone' => ['nullable', 'string', 'max:50'],
             'address' => ['nullable', 'string', 'max:500'],
             'tax_number' => ['nullable', 'string', 'max:50'],
@@ -56,7 +59,7 @@ class StoreSettingsController extends Controller
             'receipt_footer' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $tenant = Tenant::findOrFail($user->tenant_id);
+        $tenant = Tenant::with('plan')->findOrFail($user->tenant_id);
         $currency = strtoupper($validated['currency']);
         $defaults = VatCalculator::defaultsForCurrency($currency);
 
@@ -71,6 +74,9 @@ class StoreSettingsController extends Controller
         if (array_key_exists('store_name', $validated) && filled($validated['store_name'])) {
             $tenant->name = trim((string) $validated['store_name']);
         }
+        if (array_key_exists('business_type', $validated)) {
+            $tenant->business_type = $validated['business_type'];
+        }
         if (array_key_exists('phone', $validated)) {
             $tenant->phone = $validated['phone'];
         }
@@ -83,6 +89,7 @@ class StoreSettingsController extends Controller
         }
         $tenant->theme_settings = $theme;
         $tenant->save();
+        $tenant->load('plan');
 
         return response()->json([
             'status' => 'success',
@@ -91,18 +98,59 @@ class StoreSettingsController extends Controller
         ]);
     }
 
+    public function changePlan(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (!$user?->tenant_id) {
+            return response()->json([
+                'message' => 'سياق المتجر غير متوفر.',
+                'code' => 'TENANT_REQUIRED',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'plan_id' => ['nullable', 'integer', 'exists:subscription_plans,id'],
+            'plan_slug' => ['nullable', 'string', 'max:64'],
+            'billing_cycle' => ['nullable', 'string', 'in:monthly,yearly'],
+        ]);
+
+        if (empty($validated['plan_id']) && empty($validated['plan_slug'])) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'يرجى اختيار الباقة المطلوبة.',
+            ], 422);
+        }
+
+        $planQuery = SubscriptionPlan::query()->where('is_active', true);
+        if (!empty($validated['plan_id'])) {
+            $planQuery->whereKey((int) $validated['plan_id']);
+        } else {
+            $planQuery->where('slug', (string) $validated['plan_slug']);
+        }
+        $plan = $planQuery->first();
+
+        if (!$plan) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'الباقة المختارة غير متاحة أو غير نشطة.',
+            ], 422);
+        }
+
+        $tenant = Tenant::findOrFail($user->tenant_id);
+        $tenant->plan_id = $plan->id;
+        $tenant->subscription_plan = $plan->slug ?: $plan->name;
+        $tenant->save();
+        $tenant->load('plan');
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "تم تغيير باقة الاشتراك إلى ({$plan->name}) بنجاح.",
+            'data' => $this->payload($tenant),
+        ]);
+    }
+
     /**
-     * @return array{
-     *   currency: string,
-     *   vat_rate: float,
-     *   vat_mode: string,
-     *   store_name: ?string,
-     *   phone: ?string,
-     *   address: ?string,
-     *   tax_number: ?string,
-     *   commercial_register: ?string,
-     *   receipt_footer: ?string
-     * }
+     * @return array<string, mixed>
      */
     private function payload(?Tenant $tenant): array
     {
@@ -113,20 +161,66 @@ class StoreSettingsController extends Controller
             ? (string) $tenant->vat_mode
             : $defaults['vat_mode'];
         $theme = is_array($tenant?->theme_settings) ? $tenant->theme_settings : [];
+        $plan = $tenant?->plan;
+
+        $availablePlans = SubscriptionPlan::query()
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->map(static function (SubscriptionPlan $p): array {
+                return [
+                    'id' => $p->id,
+                    'slug' => $p->slug,
+                    'name' => $p->name,
+                    'description' => $p->description,
+                    'monthly_price' => $p->monthly_price,
+                    'yearly_price' => $p->yearly_price,
+                    'currency' => $p->currency ?? 'SAR',
+                    'trial_days' => $p->trial_days,
+                    'features' => $p->features_json ?? [],
+                    'limits' => [
+                        'max_employees' => $p->max_employees,
+                        'max_branches' => $p->max_branches,
+                        'max_products' => $p->max_products,
+                        'max_warehouses' => $p->max_warehouses,
+                        'max_invoices' => $p->max_invoices,
+                        'max_devices' => $p->max_devices,
+                    ],
+                ];
+            })
+            ->values();
 
         return [
             'currency' => $currency,
+            'currency_symbol' => CurrencyHelper::symbol($currency),
             'vat_rate' => $vatRate,
             'vat_mode' => $vatMode,
             'store_name' => $tenant?->name,
+            'slug' => $tenant?->slug,
+            'subdomain' => $tenant?->subdomain,
+            'business_type' => $tenant?->business_type,
             'phone' => $tenant?->phone,
             'address' => $theme['address'] ?? null,
             'tax_number' => $theme['tax_number'] ?? null,
             'commercial_register' => $theme['commercial_register'] ?? null,
             'receipt_footer' => $theme['receipt_footer'] ?? null,
             'is_demo' => (bool) ($tenant?->is_demo ?? false),
+            'plan_id' => $tenant?->plan_id,
+            'plan_name' => $plan?->name ?? $tenant?->subscription_plan,
+            'plan_slug' => $plan?->slug ?? $tenant?->subscription_plan,
+            'subscription_status' => $tenant?->subscription_status,
             'subscription_expires_at' => $tenant?->subscription_expires_at?->toIso8601String(),
             'demo_expires_at' => $tenant?->demo_expires_at?->toIso8601String(),
+            'limits' => $plan ? [
+                'max_employees' => $plan->max_employees,
+                'max_branches' => $plan->max_branches,
+                'max_products' => $plan->max_products,
+                'max_warehouses' => $plan->max_warehouses,
+                'max_invoices' => $plan->max_invoices,
+                'max_devices' => $plan->max_devices,
+            ] : null,
+            'available_plans' => $availablePlans,
         ];
     }
 }

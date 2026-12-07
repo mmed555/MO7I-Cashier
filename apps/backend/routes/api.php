@@ -9,9 +9,19 @@ Route::get('/user', function (Request $request) {
 
 // Public catalog for storefront / X-Tenant-ID; writes require a store manager.
 Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
+Route::get('/products/{id}', [\App\Http\Controllers\ProductController::class, 'show'])->whereNumber('id');
+Route::get('/product-categories', [\App\Http\Controllers\ProductController::class, 'indexCategories']);
 
 Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
     Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
+    Route::put('/products/{id}', [\App\Http\Controllers\ProductController::class, 'update'])->whereNumber('id');
+    Route::patch('/products/{id}', [\App\Http\Controllers\ProductController::class, 'update'])->whereNumber('id');
+    Route::delete('/products/{id}', [\App\Http\Controllers\ProductController::class, 'destroy'])->whereNumber('id');
+    Route::get('/products/{id}/movements', [\App\Http\Controllers\ProductController::class, 'movements'])->whereNumber('id');
+
+    Route::post('/product-categories', [\App\Http\Controllers\ProductController::class, 'storeCategory']);
+    Route::put('/product-categories/{id}', [\App\Http\Controllers\ProductController::class, 'updateCategory'])->whereNumber('id');
+    Route::delete('/product-categories/{id}', [\App\Http\Controllers\ProductController::class, 'destroyCategory'])->whereNumber('id');
 });
 
 Route::middleware('auth:sanctum')->prefix('store')->group(function () {
@@ -20,12 +30,15 @@ Route::middleware('auth:sanctum')->prefix('store')->group(function () {
     Route::middleware('store_manager')->group(function () {
         Route::put('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'update']);
         Route::patch('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'update']);
+        Route::post('subscription/change-plan', [\App\Http\Controllers\Api\StoreSettingsController::class, 'changePlan']);
         Route::patch('onboarding', [\App\Http\Controllers\Api\OnboardingController::class, 'update']);
     });
 });
 
 // Public marketing & read-only APIs (no auth)
 Route::get('public/plans', [\App\Http\Controllers\Api\PublicPlansController::class, 'index']);
+Route::get('public/storefront', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'show']);
+Route::post('public/storefront/orders', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'storeOrder']);
 
 // Public Theme & PageGuard Read-Only APIs
 Route::get('theme/active', [\App\Http\Controllers\ThemeController::class, 'active']);
@@ -39,6 +52,8 @@ Route::apiResource('page-sections', \App\Http\Controllers\PageSectionController:
 Route::post('auth/login', [\App\Http\Controllers\AuthController::class, 'login']);
 Route::post('auth/signup-trial', [\App\Http\Controllers\Api\SignupController::class, 'signupTrial']);
 Route::post('auth/verify-otp', [\App\Http\Controllers\AuthController::class, 'verifyOtp']);
+Route::post('auth/forgot-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'forgotPassword']);
+Route::post('auth/reset-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'resetPassword']);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('auth/me', [\App\Http\Controllers\AuthController::class, 'me']);

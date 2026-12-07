@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\StockTransaction;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
 use App\Services\QuotaGuardService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
@@ -16,7 +20,7 @@ class ProductController extends Controller
     ) {
     }
 
-    public function index(Request $request)
+    private function resolveTenantId(Request $request): ?int
     {
         $tenantId = app()->bound('current_tenant_id')
             ? app('current_tenant_id')
@@ -25,6 +29,35 @@ class ProductController extends Controller
         if (!$tenantId && $request->user()?->tenant_id) {
             $tenantId = (int) $request->user()->tenant_id;
         }
+
+        return $tenantId ? (int) $tenantId : null;
+    }
+
+    private function formatProduct(Product $product): array
+    {
+        $salePrice = $product->selling_price ?? $product->sale_price ?? $product->price ?? 0;
+        $sku = !empty($product->sku)
+            ? $product->sku
+            : ('PRD-' . str_pad((string) $product->id, 4, '0', STR_PAD_LEFT));
+
+        return array_merge($product->toArray(), [
+            'sku' => $sku,
+            'sale_price' => (float) $salePrice,
+            'price' => (float) ($product->price ?? $salePrice),
+            'selling_price' => (float) ($product->selling_price ?? $salePrice),
+            'purchase_price' => (float) ($product->purchase_price ?? 0),
+            'wholesale_price' => $product->wholesale_price !== null ? (float) $product->wholesale_price : null,
+            'half_wholesale_price' => $product->half_wholesale_price !== null ? (float) $product->half_wholesale_price : null,
+            'min_price' => $product->min_price !== null ? (float) $product->min_price : null,
+            'stock_quantity' => (float) ($product->stock_quantity ?? 0),
+            'min_stock_level' => (float) ($product->min_stock_level ?? 0),
+            'category_name' => $product->category ?? 'عام',
+        ]);
+    }
+
+    public function index(Request $request)
+    {
+        $tenantId = $this->resolveTenantId($request);
 
         if (!$tenantId) {
             return response()->json([
@@ -36,44 +69,52 @@ class ProductController extends Controller
             ]);
         }
 
-        $query = \App\Models\Product::query();
-        
-        if ($request->has('category') && $request->category !== 'الكل') {
+        $query = Product::query();
+
+        if ($request->filled('category_id')) {
+            $query->where('category_id', (int) $request->query('category_id'));
+        } elseif ($request->filled('category') && $request->category !== 'الكل') {
             $query->where('category', $request->category);
         }
-        
-        if ($request->has('search') && !empty($request->search)) {
-            $s = $request->search;
-            $query->where(function($q) use ($s) {
-                $q->where('name', 'ilike', "%{$s}%")
-                  ->orWhere('barcode', 'like', "%{$s}%");
+
+        if ($request->filled('search')) {
+            $term = mb_strtolower(trim((string) $request->search), 'UTF-8');
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw('LOWER(COALESCE(name, \'\')) LIKE ?', ["%{$term}%"])
+                    ->orWhereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$term}%"])
+                    ->orWhereRaw('LOWER(COALESCE(sku, \'\')) LIKE ?', ["%{$term}%"]);
             });
         }
-        
-        $products = $query->orderBy('id', 'asc')->get()->map(function (\App\Models\Product $product) {
-            $salePrice = $product->selling_price ?? $product->price ?? 0;
 
-            return array_merge($product->toArray(), [
-                'sale_price' => (float) $salePrice,
-                'price' => (float) ($product->price ?? $salePrice),
-                'selling_price' => (float) ($product->selling_price ?? $salePrice),
-            ]);
-        });
-        
+        $products = $query->orderBy('id', 'asc')->get()->map(fn (Product $product) => $this->formatProduct($product));
+
         return response()->json([
             'status' => 'success',
             'data' => [
                 'data' => $products,
-                'total' => $products->count()
-            ]
+                'total' => $products->count(),
+            ],
+        ]);
+    }
+
+    public function show(Request $request, int $id)
+    {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return response()->json(['message' => 'Tenant context is required.', 'code' => 'TENANT_REQUIRED'], 403);
+        }
+
+        $product = Product::findOrFail($id);
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->formatProduct($product),
         ]);
     }
 
     public function store(Request $request)
     {
-        $tenantId = app()->bound('current_tenant_id')
-            ? (int) app('current_tenant_id')
-            : ($request->user()?->tenant_id ? (int) $request->user()->tenant_id : null);
+        $tenantId = $this->resolveTenantId($request);
 
         if (!$tenantId) {
             return response()->json([
@@ -85,23 +126,53 @@ class ProductController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'price' => ['nullable', 'numeric', 'min:0'],
+            'sale_price' => ['nullable', 'numeric', 'min:0'],
             'selling_price' => ['nullable', 'numeric', 'min:0'],
             'purchase_price' => ['nullable', 'numeric', 'min:0'],
+            'wholesale_price' => ['nullable', 'numeric', 'min:0'],
+            'half_wholesale_price' => ['nullable', 'numeric', 'min:0'],
+            'min_price' => ['nullable', 'numeric', 'min:0'],
             'barcode' => ['nullable', 'string', 'max:100'],
+            'sku' => ['nullable', 'string', 'max:100'],
             'category' => ['nullable', 'string', 'max:100'],
+            'category_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('product_categories', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
             'description' => ['nullable', 'string'],
             'stock_quantity' => ['nullable', 'numeric'],
             'min_stock_level' => ['nullable', 'numeric', 'min:0'],
             'unit' => ['nullable', 'string', 'max:50'],
+            'brand' => ['nullable', 'string', 'max:120'],
+            'expiry_date' => ['nullable', 'date'],
             'is_taxable' => ['nullable', 'boolean'],
+            'is_scale_item' => ['nullable', 'boolean'],
         ]);
+
+        if (!empty($validated['category_id']) && empty($validated['category'])) {
+            $cat = ProductCategory::where('tenant_id', $tenantId)->find($validated['category_id']);
+            if ($cat) {
+                $validated['category'] = $cat->name;
+            }
+        }
+
+        $resolvedPrice = $validated['selling_price'] ?? $validated['sale_price'] ?? $validated['price'] ?? 0;
+        $validated['price'] = $validated['price'] ?? $resolvedPrice;
+        $validated['selling_price'] = $validated['selling_price'] ?? $resolvedPrice;
+        $validated['sale_price'] = $validated['sale_price'] ?? $resolvedPrice;
 
         $this->quotaGuard->ensureWithinLimit($tenantId, 'products');
 
         $product = DB::transaction(function () use ($validated, $tenantId, $request) {
-            $product = \App\Models\Product::create(array_merge($validated, [
+            $product = Product::create(array_merge($validated, [
                 'tenant_id' => $tenantId,
             ]));
+
+            if (empty($product->sku)) {
+                $product->sku = 'PRD-' . str_pad((string) $product->id, 4, '0', STR_PAD_LEFT);
+                $product->save();
+            }
 
             $openingStock = round((float) ($product->stock_quantity ?? 0), 3);
             if ($openingStock > 0) {
@@ -153,7 +224,239 @@ class ProductController extends Controller
 
         return response()->json([
             'status' => 'success',
-            'data' => $product,
+            'data' => $this->formatProduct($product),
         ], 201);
+    }
+
+    public function update(Request $request, int $id)
+    {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return response()->json(['message' => 'Tenant context is required.', 'code' => 'TENANT_REQUIRED'], 403);
+        }
+
+        $product = Product::findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'price' => ['nullable', 'numeric', 'min:0'],
+            'sale_price' => ['nullable', 'numeric', 'min:0'],
+            'selling_price' => ['nullable', 'numeric', 'min:0'],
+            'purchase_price' => ['nullable', 'numeric', 'min:0'],
+            'wholesale_price' => ['nullable', 'numeric', 'min:0'],
+            'half_wholesale_price' => ['nullable', 'numeric', 'min:0'],
+            'min_price' => ['nullable', 'numeric', 'min:0'],
+            'barcode' => ['nullable', 'string', 'max:100'],
+            'sku' => ['nullable', 'string', 'max:100'],
+            'category' => ['nullable', 'string', 'max:100'],
+            'category_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('product_categories', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
+            'description' => ['nullable', 'string'],
+            'stock_quantity' => ['nullable', 'numeric'],
+            'min_stock_level' => ['nullable', 'numeric', 'min:0'],
+            'unit' => ['nullable', 'string', 'max:50'],
+            'brand' => ['nullable', 'string', 'max:120'],
+            'expiry_date' => ['nullable', 'date'],
+            'is_taxable' => ['nullable', 'boolean'],
+            'is_scale_item' => ['nullable', 'boolean'],
+        ]);
+
+        if (!empty($validated['category_id']) && !array_key_exists('category', $validated)) {
+            $cat = ProductCategory::where('tenant_id', $tenantId)->find($validated['category_id']);
+            if ($cat) {
+                $validated['category'] = $cat->name;
+            }
+        }
+
+        $resolvedPrice = $validated['selling_price'] ?? $validated['sale_price'] ?? $validated['price'] ?? null;
+        if ($resolvedPrice !== null) {
+            $validated['price'] = $validated['price'] ?? $resolvedPrice;
+            $validated['selling_price'] = $validated['selling_price'] ?? $resolvedPrice;
+            $validated['sale_price'] = $validated['sale_price'] ?? $resolvedPrice;
+        }
+
+        $product->update($validated);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم تحديث بيانات الصنف بنجاح.',
+            'data' => $this->formatProduct($product->fresh()),
+        ]);
+    }
+
+    public function destroy(Request $request, int $id)
+    {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return response()->json(['message' => 'Tenant context is required.', 'code' => 'TENANT_REQUIRED'], 403);
+        }
+
+        $product = Product::findOrFail($id);
+        $product->delete();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم حذف الصنف بنجاح.',
+        ]);
+    }
+
+    public function movements(Request $request, int $id)
+    {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return response()->json(['message' => 'Tenant context is required.', 'code' => 'TENANT_REQUIRED'], 403);
+        }
+
+        $product = Product::findOrFail($id);
+
+        $transactions = StockTransaction::with(['warehouse:id,name,code', 'creator:id,name'])
+            ->where('product_id', $product->id)
+            ->orderByDesc('id')
+            ->paginate((int) $request->input('per_page', 50));
+
+        return response()->json([
+            'status' => 'success',
+            'product' => $this->formatProduct($product),
+            'data' => $transactions,
+        ]);
+    }
+
+    public function indexCategories(Request $request)
+    {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return response()->json(['status' => 'success', 'data' => []]);
+        }
+
+        $categories = ProductCategory::query()
+            ->withCount('products')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        // Fallback: if product_categories has no rows yet, include distinct legacy product.category names
+        if ($categories->isEmpty()) {
+            $legacyNames = Product::query()
+                ->whereNotNull('category')
+                ->where('category', '!=', '')
+                ->distinct()
+                ->pluck('category');
+
+            foreach ($legacyNames as $idx => $name) {
+                $cat = ProductCategory::create([
+                    'tenant_id' => $tenantId,
+                    'name' => $name,
+                    'slug' => Str::slug($name) ?: ('cat-' . ($idx + 1)),
+                    'sort_order' => $idx,
+                    'is_active' => true,
+                ]);
+                Product::where('category', $name)->whereNull('category_id')->update(['category_id' => $cat->id]);
+            }
+
+            $categories = ProductCategory::query()
+                ->withCount('products')
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->get();
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $categories,
+        ]);
+    }
+
+    public function storeCategory(Request $request)
+    {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return response()->json(['message' => 'Tenant context is required.', 'code' => 'TENANT_REQUIRED'], 403);
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'name_en' => ['nullable', 'string', 'max:150'],
+            'parent_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('product_categories', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
+            'code' => ['nullable', 'string', 'max:60'],
+            'sort_order' => ['nullable', 'integer'],
+            'is_active' => ['nullable', 'boolean'],
+        ]);
+
+        $category = ProductCategory::create([
+            'tenant_id' => $tenantId,
+            'parent_id' => $validated['parent_id'] ?? null,
+            'name' => trim($validated['name']),
+            'name_en' => $validated['name_en'] ?? null,
+            'slug' => Str::slug($validated['name']) ?: ('cat-' . Str::lower(Str::random(6))),
+            'code' => $validated['code'] ?? null,
+            'sort_order' => $validated['sort_order'] ?? 0,
+            'is_active' => $validated['is_active'] ?? true,
+        ]);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم إنشاء التصنيف بنجاح.',
+            'data' => $category->loadCount('products'),
+        ], 201);
+    }
+
+    public function updateCategory(Request $request, int $id)
+    {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return response()->json(['message' => 'Tenant context is required.', 'code' => 'TENANT_REQUIRED'], 403);
+        }
+
+        $category = ProductCategory::findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:150'],
+            'name_en' => ['nullable', 'string', 'max:150'],
+            'parent_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('product_categories', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
+            'code' => ['nullable', 'string', 'max:60'],
+            'sort_order' => ['nullable', 'integer'],
+            'is_active' => ['nullable', 'boolean'],
+        ]);
+
+        $oldName = $category->name;
+        $category->update($validated);
+
+        if (isset($validated['name']) && $validated['name'] !== $oldName) {
+            Product::where('category_id', $category->id)->update(['category' => $category->name]);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم تحديث التصنيف بنجاح.',
+            'data' => $category->fresh()->loadCount('products'),
+        ]);
+    }
+
+    public function destroyCategory(Request $request, int $id)
+    {
+        $tenantId = $this->resolveTenantId($request);
+        if (!$tenantId) {
+            return response()->json(['message' => 'Tenant context is required.', 'code' => 'TENANT_REQUIRED'], 403);
+        }
+
+        $category = ProductCategory::findOrFail($id);
+        Product::where('category_id', $category->id)->update(['category_id' => null]);
+        $category->delete();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم حذف التصنيف بنجاح.',
+        ]);
     }
 }

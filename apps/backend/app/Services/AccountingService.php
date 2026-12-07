@@ -6,6 +6,7 @@ use App\Models\ChartOfAccount;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
+use App\Support\CurrencyHelper;
 use Exception;
 use Illuminate\Support\Facades\DB;
 
@@ -34,7 +35,8 @@ class AccountingService
 
         // Strict Balance Guard: Debit must equal Credit
         if (abs($totalDebit - $totalCredit) > 0.001) {
-            throw new Exception("القيد غير متزن محاسبياً! إجمالي المدين ({$totalDebit} ج.م) لا يتطابق مع إجمالي الدائن ({$totalCredit} ج.م). الفارق: " . abs($totalDebit - $totalCredit) . " ج.م.");
+            $sym = CurrencyHelper::symbol();
+            throw new Exception("القيد غير متزن محاسبياً! إجمالي المدين ({$totalDebit} {$sym}) لا يتطابق مع إجمالي الدائن ({$totalCredit} {$sym}). الفارق: " . abs($totalDebit - $totalCredit) . " {$sym}.");
         }
 
         if ($totalDebit <= 0) {

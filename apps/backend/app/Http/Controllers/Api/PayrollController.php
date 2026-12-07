@@ -306,9 +306,12 @@ class PayrollController extends Controller
             $record->refresh();
             $record->load(['employee', 'safe', 'paidBy']);
 
+            $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
+            $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
+
             return response()->json([
                 'success' => true,
-                'message' => "تم صرف راتب الموظف ({$employee->name}) بقيمة صافية ({$record->net_salary} ج.م) من خزينة ({$safe->name}) بنجاح",
+                'message' => "تم صرف راتب الموظف ({$employee->name}) بقيمة صافية ({$record->net_salary} {$sym}) من خزينة ({$safeLabel}) بنجاح",
                 'data' => $record,
             ]);
         } catch (Exception $e) {

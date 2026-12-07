@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use App\Models\Safe;
 use App\Models\SafeTransaction;
 use App\Models\SafeTransfer;
@@ -16,7 +17,9 @@ use App\Models\ChangeRequest;
 use App\Models\CashierShift;
 use App\Models\ShiftSettlementDenomination;
 use App\Models\User;
+use App\Services\EnsureTenantDefaultsService;
 use App\Services\TreasuryService;
+use App\Support\CurrencyHelper;
 use Illuminate\Support\Facades\DB;
 use Exception;
 
@@ -34,11 +37,22 @@ class TreasuryController extends Controller
         return auth()->id() ?? optional(User::first())->id;
     }
 
+    protected function currentTenantId(): ?int
+    {
+        if (app()->bound('current_tenant_id') && app('current_tenant_id')) {
+            return (int) app('current_tenant_id');
+        }
+
+        return auth()->user()?->tenant_id ? (int) auth()->user()->tenant_id : null;
+    }
+
     /**
      * Get Central Treasury & Liquidity Dashboard Data
      */
     public function dashboard()
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $safes = Safe::with('custodian')->where('status', '!=', 'closed')->get();
 
         $cashInDrawers = $safes->where('type', 'pos_drawer')->sum('current_balance');
@@ -80,6 +94,8 @@ class TreasuryController extends Controller
      */
     public function listSafes()
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $safes = Safe::with('custodian')
             ->withCount('transactions')
             ->orderBy('id', 'asc')
@@ -96,8 +112,13 @@ class TreasuryController extends Controller
      */
     public function storeSafe(Request $request)
     {
+        $tenantId = $this->currentTenantId();
         $validated = $request->validate([
-            'code' => 'required|string|unique:safes,code',
+            'code' => [
+                'required',
+                'string',
+                Rule::unique('safes', 'code')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'name_ar' => 'required|string|max:150',
             'name_en' => 'nullable|string|max:150',
             'type' => 'required|in:pos_drawer,main_safe,bank_account,digital_wallet,petty_cash,transit',
@@ -113,6 +134,8 @@ class TreasuryController extends Controller
 
         $openingBal = (float) ($validated['opening_balance'] ?? 0.00);
         $validated['current_balance'] = $openingBal;
+        $validated['tenant_id'] = $tenantId;
+        $validated['currency_code'] = CurrencyHelper::resolveCode($tenantId);
 
         $safe = Safe::create($validated);
 
@@ -154,9 +177,10 @@ class TreasuryController extends Controller
 
         // Guard: cannot close or suspend if balance > 0 (Spec rule)
         if (isset($validated['status']) && in_array($validated['status'], ['closed', 'suspended']) && $safe->current_balance > 0) {
+            $sym = CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
             return response()->json([
                 'success' => false,
-                'message' => 'لا يمكن إيقاف أو إغلاق الخزينة لأن رصيدها الحالي لا يساوي صفراً (' . number_format($safe->current_balance, 2) . ' ج.م). يجب تصفير أو تحويل الرصيد بالكامل إلى خزينة أخرى أولاً لتجنب فقدان تتبع التدفقات المالية.'
+                'message' => 'لا يمكن إيقاف أو إغلاق الخزينة لأن رصيدها الحالي لا يساوي صفراً (' . number_format($safe->current_balance, 2) . " {$sym}). يجب تصفير أو تحويل الرصيد بالكامل إلى خزينة أخرى أولاً لتجنب فقدان تتبع التدفقات المالية."
             ], 422);
         }
 
@@ -192,10 +216,11 @@ class TreasuryController extends Controller
             $query->whereDate('created_at', '<=', $request->to_date);
         }
         if ($request->filled('search')) {
-            $query->where(function ($q) use ($request) {
-                $q->where('transaction_number', 'ilike', "%{$request->search}%")
-                  ->orWhere('description', 'ilike', "%{$request->search}%")
-                  ->orWhere('entity_name', 'ilike', "%{$request->search}%");
+            $term = mb_strtolower(trim((string) $request->search), 'UTF-8');
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw("LOWER(COALESCE(transaction_number, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(description, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(entity_name, '')) LIKE ?", ["%{$term}%"]);
             });
         }
 
@@ -230,11 +255,11 @@ class TreasuryController extends Controller
             $query->whereDate('created_at', '<=', $request->to_date);
         }
         if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('voucher_number', 'ilike', "%{$search}%")
-                  ->orWhere('person_name', 'ilike', "%{$search}%")
-                  ->orWhere('notes', 'ilike', "%{$search}%");
+            $term = mb_strtolower(trim((string) $request->search), 'UTF-8');
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw("LOWER(COALESCE(voucher_number, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(person_name, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(notes, '')) LIKE ?", ["%{$term}%"]);
             });
         }
 
@@ -251,9 +276,13 @@ class TreasuryController extends Controller
      */
     public function storeVoucher(Request $request)
     {
+        $tenantId = $this->currentTenantId();
         $validated = $request->validate([
             'type' => 'required|in:receipt,payment',
-            'safe_id' => 'required|exists:safes,id',
+            'safe_id' => [
+                'required',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'amount' => 'required|numeric|min:0.01',
             'person_name' => 'required|string|max:150',
             'payment_method' => 'required|in:cash,cheque,bank_transfer,electronic_wallet',
@@ -308,12 +337,12 @@ class TreasuryController extends Controller
             $query->whereDate('created_at', '<=', $request->to_date);
         }
         if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('transfer_number', 'ilike', "%{$search}%")
-                  ->orWhere('courier_name', 'ilike', "%{$search}%")
-                  ->orWhere('notes', 'ilike', "%{$search}%")
-                  ->orWhere('rejection_reason', 'ilike', "%{$search}%");
+            $term = mb_strtolower(trim((string) $request->search), 'UTF-8');
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw("LOWER(COALESCE(transfer_number, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(courier_name, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(notes, '')) LIKE ?", ["%{$term}%"])
+                  ->orWhereRaw("LOWER(COALESCE(rejection_reason, '')) LIKE ?", ["%{$term}%"]);
             });
         }
 
@@ -330,9 +359,17 @@ class TreasuryController extends Controller
      */
     public function storeTransfer(Request $request)
     {
+        $tenantId = $this->currentTenantId();
         $validated = $request->validate([
-            'from_safe_id' => 'required|exists:safes,id|different:to_safe_id',
-            'to_safe_id' => 'required|exists:safes,id',
+            'from_safe_id' => [
+                'required',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+                'different:to_safe_id',
+            ],
+            'to_safe_id' => [
+                'required',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'sent_amount' => 'required|numeric|min:0.01',
             'transfer_type' => 'required|in:intra_branch,inter_branch,bank_deposit,bank_withdrawal,wallet_transfer',
             'transfer_fee' => 'nullable|numeric|min:0',
@@ -346,9 +383,10 @@ class TreasuryController extends Controller
         $transferFee = (float) ($validated['transfer_fee'] ?? 0);
 
         if ($fromSafe->current_balance < ($sentAmount + $transferFee) && !$fromSafe->allow_overdraft) {
+            $sym = CurrencyHelper::symbol($fromSafe->currency_code ?: $fromSafe->tenant_id);
             return response()->json([
                 'success' => false,
-                'message' => "رصيد الخزينة المحول منها لا يكفي ({$fromSafe->current_balance} ج.م)."
+                'message' => "رصيد الخزينة المحول منها لا يكفي ({$fromSafe->current_balance} {$sym})."
             ], 422);
         }
 
@@ -369,6 +407,7 @@ class TreasuryController extends Controller
                 $autoConfirm = $validated['auto_confirm'] ?? false;
 
                 $transfer = SafeTransfer::create([
+                    'tenant_id' => $fromSafe->tenant_id,
                     'transfer_number' => $trNumber,
                     'transfer_type' => $validated['transfer_type'],
                     'from_safe_id' => $fromSafe->id,
@@ -507,6 +546,8 @@ class TreasuryController extends Controller
      */
     public function categories()
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $voucherCategories = SafeVoucherCategory::where('is_active', true)->get();
         $expenseCategories = ExpenseCategory::where('is_active', true)->orderBy('id', 'asc')->get();
 
@@ -524,15 +565,27 @@ class TreasuryController extends Controller
      */
     public function storeExpenseCategory(Request $request)
     {
+        $tenantId = $this->currentTenantId();
         $validated = $request->validate([
-            'name_ar' => 'required|string|max:150|unique:expense_categories,name_ar',
-            'code' => 'nullable|string|max:50|unique:expense_categories,code',
+            'name_ar' => [
+                'required',
+                'string',
+                'max:150',
+                Rule::unique('expense_categories', 'name_ar')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'code' => [
+                'nullable',
+                'string',
+                'max:50',
+                Rule::unique('expense_categories', 'code')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'is_tax_deductible' => 'boolean',
         ]);
 
         $code = $validated['code'] ?? ('EXP-' . strtoupper(substr(uniqid(), -6)));
 
         $category = ExpenseCategory::create([
+            'tenant_id' => $tenantId,
             'name_ar' => $validated['name_ar'],
             'code' => $code,
             'is_tax_deductible' => $validated['is_tax_deductible'] ?? false,
@@ -566,9 +619,16 @@ class TreasuryController extends Controller
      */
     public function storeExpense(Request $request)
     {
+        $tenantId = $this->currentTenantId();
         $validated = $request->validate([
-            'safe_id' => 'required|exists:safes,id',
-            'category_id' => 'required|exists:expense_categories,id',
+            'safe_id' => [
+                'required',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'category_id' => [
+                'required',
+                Rule::exists('expense_categories', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'net_amount' => 'required|numeric|min:0.01',
             'tax_rate' => 'nullable|numeric|min:0|max:100',
             'recipient_name' => 'required|string|max:150',
@@ -583,11 +643,12 @@ class TreasuryController extends Controller
         $total = $net + $tax;
 
         try {
-            $expense = DB::transaction(function () use ($validated, $net, $rate, $tax, $total) {
+            $expense = DB::transaction(function () use ($validated, $tenantId, $net, $rate, $tax, $total) {
                 $count = Expense::count() + 1;
                 $expNumber = 'EXP-' . date('Ymd') . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
 
                 $expense = Expense::create([
+                    'tenant_id' => $tenantId,
                     'expense_number' => $expNumber,
                     'safe_id' => $validated['safe_id'],
                     'category_id' => $validated['category_id'],
@@ -639,8 +700,12 @@ class TreasuryController extends Controller
      */
     public function logDrawerOpen(Request $request)
     {
+        $tenantId = $this->currentTenantId();
         $validated = $request->validate([
-            'safe_id' => 'required|exists:safes,id',
+            'safe_id' => [
+                'required',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'reason' => 'required|string',
             'reason_notes' => 'nullable|string',
             'shift_id' => 'nullable|exists:cashier_shifts,id',
@@ -649,6 +714,7 @@ class TreasuryController extends Controller
         $shiftId = $validated['shift_id'] ?? optional(CashierShift::where('status', 'active')->latest()->first())->id;
 
         $log = DrawerOpenLog::create([
+            'tenant_id' => $tenantId,
             'safe_id' => $validated['safe_id'],
             'shift_id' => $shiftId,
             'cashier_id' => $this->currentUserId(),
@@ -670,11 +736,18 @@ class TreasuryController extends Controller
      */
     public function closeShiftReconciliation(Request $request)
     {
+        $tenantId = $this->currentTenantId();
         $validated = $request->validate([
             'shift_id' => 'required|exists:cashier_shifts,id',
-            'safe_id' => 'required|exists:safes,id',
+            'safe_id' => [
+                'required',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'denominations' => 'required|array', // [{"value": 200, "count": 10}, {"value": 100, "count": 5}...]
-            'destination_safe_id' => 'nullable|exists:safes,id', // Main safe to transfer cash to
+            'destination_safe_id' => [
+                'nullable',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ], // Main safe to transfer cash to
             'retain_float_amount' => 'nullable|numeric|min:0', // Float cash to keep in drawer
             'shortage_action' => 'nullable|in:deduct_from_salary,company_expense,pending_investigation',
             'notes' => 'nullable|string',
@@ -702,6 +775,7 @@ class TreasuryController extends Controller
                 $val = (float) $denom['value'];
                 $cnt = (int) $denom['count'];
                 ShiftSettlementDenomination::create([
+                    'tenant_id' => $shift->tenant_id ?? $safe->tenant_id,
                     'shift_id' => $shift->id,
                     'denomination_value' => $val,
                     'denomination_type' => $val <= 1.00 ? 'coin' : 'paper',
@@ -722,10 +796,10 @@ class TreasuryController extends Controller
 
             // If destination safe provided, transfer counted cash (minus retained float)
             $destSafeId = $validated['destination_safe_id'] ?? null;
-            $retainedFloat = (float) ($validated['retain_float_amount'] ?? 200.00);
+            $retainedFloat = (float) ($validated['retain_float_amount'] ?? 0.00);
 
-            if ($destSafeId && $destSafeId != $safe->id) {
-                $transferAmount = max(0, $totalActualCash - $retainedFloat);
+            if ($destSafeId && (int) $destSafeId !== (int) $safe->id) {
+                $transferAmount = max(0.0, round($totalActualCash - $retainedFloat, 2));
 
                 if ($transferAmount > 0) {
                     // Transfer from drawer to main safe
@@ -733,6 +807,7 @@ class TreasuryController extends Controller
                     $trNo = 'TR-SHIFT-' . date('Ymd') . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
 
                     SafeTransfer::create([
+                        'tenant_id' => $safe->tenant_id,
                         'transfer_number' => $trNo,
                         'transfer_type' => 'intra_branch',
                         'from_safe_id' => $safe->id,
@@ -746,14 +821,39 @@ class TreasuryController extends Controller
                         'confirmed_at' => now(),
                     ]);
 
-                    // Deduct from drawer
+                    $beforeDrawer = (float) $safe->current_balance;
                     $safe->current_balance = $retainedFloat;
                     $safe->save();
 
-                    // Credit destination safe
-                    $destSafe = Safe::find($destSafeId);
-                    $destSafe->current_balance += $transferAmount;
-                    $destSafe->save();
+                    SafeTransaction::create([
+                        'tenant_id' => $safe->tenant_id,
+                        'transaction_number' => 'TX-' . date('Ymd') . '-' . str_pad(SafeTransaction::count() + 1, 5, '0', STR_PAD_LEFT),
+                        'safe_id' => $safe->id,
+                        'shift_id' => $shift->id,
+                        'type' => 'credit',
+                        'transaction_type' => 'transfer_out',
+                        'amount' => $transferAmount,
+                        'balance_before' => $beforeDrawer,
+                        'balance_after' => $retainedFloat,
+                        'source_document_type' => 'SafeTransfer',
+                        'source_document_number' => $trNo,
+                        'description' => "ترحيل نقدية إغلاق الوردية [{$shift->shift_number}]",
+                        'created_by' => $this->currentUserId(),
+                    ]);
+
+                    $this->treasuryService->recordTransaction(
+                        (int) $destSafeId,
+                        'debit',
+                        'transfer_in',
+                        $transferAmount,
+                        "استلام نقدية إغلاق الوردية [{$shift->shift_number}] من [{$safe->name_ar}]",
+                        [
+                            'shift_id' => $shift->id,
+                            'source_document_type' => 'SafeTransfer',
+                            'source_document_number' => $trNo,
+                            'created_by' => $this->currentUserId(),
+                        ]
+                    );
                 }
             }
         });
@@ -806,6 +906,8 @@ class TreasuryController extends Controller
      */
     public function getPosDrawerStatus(Request $request)
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
         $activeShift = CashierShift::where('status', 'active')->latest()->first();
 
         // Find POS drawer safe (either specified or first active pos_drawer)
@@ -858,9 +960,16 @@ class TreasuryController extends Controller
      */
     public function executeSafeDrop(Request $request)
     {
+        $tenantId = $this->currentTenantId();
         $validated = $request->validate([
-            'from_safe_id' => 'required|exists:safes,id',
-            'to_safe_id' => 'nullable|exists:safes,id',
+            'from_safe_id' => [
+                'required',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'to_safe_id' => [
+                'nullable',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'amount' => 'required|numeric|min:1',
             'shift_id' => 'nullable|exists:cashier_shifts,id',
             'notes' => 'nullable|string',
@@ -870,9 +979,10 @@ class TreasuryController extends Controller
         $amount = (float) $validated['amount'];
 
         if ($fromSafe->current_balance < $amount && !$fromSafe->allow_overdraft) {
+            $sym = CurrencyHelper::symbol($fromSafe->currency_code ?: $fromSafe->tenant_id);
             return response()->json([
                 'success' => false,
-                'message' => "رصيد الدرج لا يكفي لإخلاء هذا المبلغ ({$fromSafe->current_balance} ج.م)."
+                'message' => "رصيد الدرج لا يكفي لإخلاء هذا المبلغ ({$fromSafe->current_balance} {$sym})."
             ], 422);
         }
 
@@ -917,6 +1027,7 @@ class TreasuryController extends Controller
                 );
 
                 $transfer = SafeTransfer::create([
+                    'tenant_id' => $fromSafe->tenant_id,
                     'transfer_number' => $trNumber,
                     'transfer_type' => 'intra_branch',
                     'from_safe_id' => $fromSafe->id,
@@ -977,9 +1088,16 @@ class TreasuryController extends Controller
      */
     public function storeChangeRequest(Request $request)
     {
+        $tenantId = $this->currentTenantId();
         $validated = $request->validate([
-            'to_safe_id' => 'required|exists:safes,id',
-            'from_safe_id' => 'nullable|exists:safes,id',
+            'to_safe_id' => [
+                'required',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'from_safe_id' => [
+                'nullable',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'shift_id' => 'nullable|exists:cashier_shifts,id',
             'denominations_breakdown' => 'required|array',
             'total_amount' => 'required|numeric|min:1',
@@ -1002,6 +1120,7 @@ class TreasuryController extends Controller
         $reqNumber = 'CRQ-' . date('Ymd') . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
 
         $changeRequest = ChangeRequest::create([
+            'tenant_id' => $tenantId,
             'request_number' => $reqNumber,
             'from_safe_id' => $fromSafeId,
             'to_safe_id' => $validated['to_safe_id'],
@@ -1038,9 +1157,10 @@ class TreasuryController extends Controller
         $amount = (float) $changeRequest->total_amount;
 
         if ($fromSafe->current_balance < $amount && !$fromSafe->allow_overdraft) {
+            $sym = CurrencyHelper::symbol($fromSafe->currency_code ?: $fromSafe->tenant_id);
             return response()->json([
                 'success' => false,
-                'message' => "رصيد الخزينة المصدر ({$fromSafe->name_ar}) لا يكفي لصرف الفكة ({$fromSafe->current_balance} ج.م)."
+                'message' => "رصيد الخزينة المصدر ({$fromSafe->name_ar}) لا يكفي لصرف الفكة ({$fromSafe->current_balance} {$sym})."
             ], 422);
         }
 
