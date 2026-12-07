@@ -16,10 +16,12 @@ export default async function RootHomePage({
   // When explicitly requesting storefront mode, or accessed via tenant subdomain/custom domain:
   if (tenantSlug || customDomain || params.mode === "storefront" || params.tenant) {
     const resolvedSlug = params.tenant || tenantSlug || (params.mode === "storefront" ? "store" : null);
+    const hasQueryTenant = Boolean(!tenantSlug && !customDomain && (params.tenant || params.mode === "storefront"));
     return (
       <StorefrontShell
         initialTenantSlug={resolvedSlug}
         initialCustomDomain={customDomain}
+        initialHasQueryTenant={hasQueryTenant}
         forceStorefrontChrome
       >
         <StorefrontHomeView />

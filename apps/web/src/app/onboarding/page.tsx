@@ -27,6 +27,10 @@ import {
   defaultsForCurrency,
   type VatMode,
 } from "@/lib/store-currency";
+import {
+  PLATFORM_ROOT_DOMAIN,
+  buildStorefrontSubdomainUrl,
+} from "@/lib/round7-helpers";
 import { cn } from "@/lib/utils";
 
 type OnboardingStatus = {
@@ -298,10 +302,18 @@ export default function OnboardingPage() {
                     className="h-11 rounded-lg font-mono text-sm"
                     dir="ltr"
                   />
-                  <span className="text-xs font-bold text-slate-400 shrink-0">.muqtaren.com</span>
+                  <span className="text-xs font-bold text-slate-400 shrink-0" dir="ltr">
+                    .{PLATFORM_ROOT_DOMAIN}
+                  </span>
                 </div>
                 <p className="mt-1.5 text-[11px] text-slate-500">
                   اختر اسماً إنجليزياً قصيراً ومقروءاً لرابط متجرك (حروف إنجليزية وأرقام وشرطة فقط).
+                </p>
+                <p className="mt-1 text-[11px] font-semibold text-slate-600">
+                  سيكون رابط متجرك:{" "}
+                  <span dir="ltr" className="font-mono font-bold text-[#0F4C3A]">
+                    {buildStorefrontSubdomainUrl(subdomain)}
+                  </span>
                 </p>
               </div>
               <Button

@@ -75,7 +75,7 @@ export default function ReturnPolicyPage() {
               سياسة الإرجاع والاستبدال
             </h1>
             <p className="text-gray-300 max-w-2xl text-sm sm:text-base">
-              نحرص في {brandName} على وضوح سياسات الاسترجاع والاستبدال لحفظ حقوق جميع الأطراف.
+              {`نحرص في ${brandName} على وضوح سياسات الاسترجاع والاستبدال لحفظ حقوق جميع الأطراف.`}
             </p>
           </div>
         </div>

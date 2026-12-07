@@ -276,7 +276,7 @@ export default function TenantsPage() {
       } else {
         setToast({
           type: "error",
-          message: `فشل التحقق: يرجى التأكد من توجيه CNAME إلى ${res.expected_cname || "cname.casher.app"}`,
+          message: `فشل التحقق: يرجى التأكد من توجيه CNAME إلى ${res.expected_cname || "cname.muqtaren.com"}`,
         });
       }
       loadData();
@@ -412,7 +412,7 @@ export default function TenantsPage() {
                     )}
                   </td>
                   <td className="p-4 text-xs font-mono text-gray-600">
-                    <div>{t.subdomain}.casher.app</div>
+                    <div>{t.subdomain}.muqtaren.com</div>
                     {t.domain && (
                       <div className="text-primary font-bold mt-0.5 flex items-center gap-1">
                         <Globe className="w-3 h-3" /> {t.domain}
@@ -496,7 +496,7 @@ export default function TenantsPage() {
               <div>
                 <h2 className="text-xl font-black text-gray-900">{selectedTenant.name}</h2>
                 <div className="text-xs text-gray-400 font-mono mt-0.5">
-                  ID: #{selectedTenant.id} | {selectedTenant.subdomain}.casher.app
+                  ID: #{selectedTenant.id} | {selectedTenant.subdomain}.muqtaren.com
                 </div>
               </div>
               <button
@@ -729,7 +729,7 @@ export default function TenantsPage() {
                       </div>
                       <div className="bg-blue-50 p-3 rounded-xl text-blue-800 text-[11px] leading-relaxed">
                         لإتمام الربط، يجب على المشترك توجيه سجل <strong>CNAME</strong> في لوحة تحكم نطاقه إلى:
-                        <div className="font-mono font-bold mt-1">cname.casher.app</div>
+                        <div className="font-mono font-bold mt-1">cname.muqtaren.com</div>
                       </div>
                       <button
                         onClick={handleVerifyCustomDomain}
@@ -803,7 +803,7 @@ export default function TenantsPage() {
                       className="flex-1 px-3 py-2 border rounded-r-xl font-mono text-left"
                     />
                     <span className="bg-gray-100 border border-r-0 px-3 py-2 rounded-l-xl text-gray-500 font-mono">
-                      .casher.app
+                      .muqtaren.com
                     </span>
                   </div>
                 </div>
