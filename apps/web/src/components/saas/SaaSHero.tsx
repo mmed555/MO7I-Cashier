@@ -18,7 +18,6 @@ import {
   BorderBeam,
   FlipWords,
   FloatingParticles,
-  NumberTicker,
   ShimmerButton,
   TiltCard3D,
   UiverseLiveDot,
@@ -26,13 +25,13 @@ import {
 
 export default function SaaSHero() {
   const tickerItems = [
-    "يعمل أوفلاين 100%",
-    "طابعات حرارية 80mm و 58mm",
+    "يعمل بدون إنترنت 100%",
+    "طابعات حرارية 80 ملم و 58 ملم",
     "فتح درج النقدية آلياً",
-    "فاتورة إلكترونية ZATCA و ETA",
-    "شاشة المطبخ KDS",
-    "مساعد Nova AI الذكي",
-    "تخزين SQLite مشفر",
+    "فاتورة إلكترونية معتمدة (السعودية ومصر)",
+    "شاشة تحضير المطبخ",
+    "المساعد الذكي نوفا",
+    "تخزين محلي مشفر وآمن",
     "تطبيق المناديب والمتجر",
     "قراءة باركود الموازين",
     "إدارة الفروع والمخازن",
@@ -73,7 +72,7 @@ export default function SaaSHero() {
             className="lg:col-span-6 space-y-7 text-right"
           >
             <AnimatedShinyBadge>
-              الجيل الجديد من أنظمة الكاشير والـ ERP · إصدار 2026
+              الجيل الجديد من أنظمة نقاط البيع وإدارة الأعمال · إصدار 2026
             </AnimatedShinyBadge>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[3.35rem] font-black tracking-tight leading-[1.25] text-white">
@@ -84,7 +83,7 @@ export default function SaaSHero() {
             </h1>
 
             <p className="text-base sm:text-lg text-zinc-300/90 leading-relaxed max-w-xl font-normal">
-              منظومة MUQTARIN-Cashier / مقترن كاشير تجمع كاشير سطح المكتب فائق السرعة (Tauri &amp; Rust) مع لوحة الويب السحابية، الفاتورة الإلكترونية المعتمدة، ومساعد الذكاء الاصطناعي Nova، وتعمل بكفاءة كاملة حتى عند انقطاع الإنترنت.
+              منظومة مقترن كاشير تجمع كاشير سطح المكتب فائق السرعة مع لوحة الويب السحابية، الفاتورة الإلكترونية المعتمدة، والمساعد الذكي نوفا، وتعمل بكفاءة كاملة حتى عند انقطاع الإنترنت.
             </p>
 
             {/* Primary Shimmer Button + Secondary Uiverse Glow CTA */}
@@ -120,7 +119,7 @@ export default function SaaSHero() {
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
-                <span>معتمد لـ ZATCA و ETA</span>
+                <span>معتمد للفوترة الإلكترونية</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
@@ -147,8 +146,8 @@ export default function SaaSHero() {
               </div>
               <div>
                 <div className="text-xs font-bold text-white">أسرع كاشير هجين</div>
-                <div className="text-[11px] text-[#86EFAC]/90" dir="ltr">
-                  &lt; 50MB RAM · Rust Core
+                <div className="text-[11px] text-[#86EFAC]/90">
+                  أداء فائق وخفيف على الجهاز
                 </div>
               </div>
             </motion.div>
@@ -174,7 +173,7 @@ export default function SaaSHero() {
                   </div>
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 text-[#86EFAC] text-[11px] font-bold">
                     <WifiOff className="w-3 h-3" />
-                    <span>جاهز أوفلاين</span>
+                    <span>جاهز بدون إنترنت</span>
                   </span>
                 </div>
 
@@ -184,8 +183,8 @@ export default function SaaSHero() {
                   <div className="sm:col-span-7 rounded-2xl bg-black/45 border border-white/[0.08] p-3.5 flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-white">فاتورة #1084</span>
-                      <span className="text-[#22C55E] font-mono" dir="ltr">
-                        ZATCA TLV ✓
+                      <span className="text-[#22C55E] font-bold">
+                        فاتورة ضريبية معتمدة ✓
                       </span>
                     </div>
 
@@ -243,8 +242,8 @@ export default function SaaSHero() {
                         <span>مبيعات اليوم</span>
                         <Zap className="w-3.5 h-3.5 animate-pulse" />
                       </div>
-                      <div className="text-xl font-black text-white">
-                        <NumberTicker value={18450} /> <span className="text-xs font-bold">ر.س</span>
+                      <div className="text-xl font-black text-white tabular-nums">
+                        <span dir="ltr">18,450</span> <span className="text-xs font-bold">ر.س</span>
                       </div>
                       <div className="text-[11px] text-[#86EFAC]/90">+14.8% مقارنة بالأمس</div>
                     </div>
@@ -252,7 +251,7 @@ export default function SaaSHero() {
                     <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] p-3.5 space-y-2 flex-1 flex flex-col justify-between">
                       <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#86EFAC]">
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>تنبيه Nova AI</span>
+                        <span>تنبيه المساعد الذكي</span>
                       </div>
                       <p className="text-[11px] text-zinc-300 leading-relaxed">
                         ارتفاع الطلب المسائي على المخبوزات بنسبة 35%. يُنصح برفع توريد الغد.
@@ -262,7 +261,7 @@ export default function SaaSHero() {
                           <Cpu className="w-3 h-3 text-[#22C55E]" />
                           <span>درج النقدية متصل</span>
                         </span>
-                        <span className="text-[#22C55E] font-mono">0ms</span>
+                        <span className="text-[#22C55E] font-bold">فوري</span>
                       </div>
                     </div>
                   </div>
@@ -284,27 +283,27 @@ export default function SaaSHero() {
           </motion.div>
         </div>
 
-        {/* Bottom 4-Stat KPI Strip with Magic UI NumberTicker */}
+        {/* Bottom 4-Stat KPI Strip (static so stats never flash 0) */}
         <div className="mt-16 pt-10 border-t border-white/[0.08] grid grid-cols-2 lg:grid-cols-4 gap-6 text-center">
           <div className="space-y-1">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-white">
-              <NumberTicker value={2500} prefix="+" />
+            <div className="text-3xl sm:text-4xl font-black tracking-tight text-white tabular-nums" dir="ltr">
+              +2,500
             </div>
             <div className="text-xs sm:text-sm text-zinc-400 font-medium">
               متجر ونقطة بيع نشطة
             </div>
           </div>
           <div className="space-y-1">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-[#22C55E]">
-              <NumberTicker value={99.98} decimals={2} suffix="%" />
+            <div className="text-3xl sm:text-4xl font-black tracking-tight text-[#22C55E] tabular-nums" dir="ltr">
+              99.98%
             </div>
             <div className="text-xs sm:text-sm text-zinc-400 font-medium">
               توافر الخوادم السحابية
             </div>
           </div>
           <div className="space-y-1">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-white">
-              <NumberTicker value={1.8} decimals={1} suffix="ms" />
+            <div className="text-3xl sm:text-4xl font-black tracking-tight text-white tabular-nums" dir="ltr">
+              1.8ms
             </div>
             <div className="text-xs sm:text-sm text-zinc-400 font-medium">
               سرعة معالجة الفاتورة محلياً

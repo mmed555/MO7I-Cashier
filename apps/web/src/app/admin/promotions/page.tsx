@@ -26,8 +26,11 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { Promotion, PromotionType } from "@mo7i/shared-types";
+import { authFetch } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 
 export default function PromotionsPage() {
+  const { currencyCode, symbol } = useStoreCurrency();
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -63,12 +66,12 @@ export default function PromotionsPage() {
   const fetchPromotions = async () => {
     setIsLoading(true);
     try {
-      let url = `http://127.0.0.1:8001/api/promotions?per_page=100`;
+      let url = `/api/promotions?per_page=100`;
       if (searchQuery) url += `&search=${encodeURIComponent(searchQuery)}`;
       if (typeFilter !== "all") url += `&type=${typeFilter}`;
       if (statusFilter !== "all") url += `&is_active=${statusFilter === "active" ? 1 : 0}`;
 
-      const res = await fetch(url);
+      const res = await authFetch(url);
       const data = await res.json();
       if (data.success && data.data) {
         setPromotions(data.data.data || []);
@@ -179,14 +182,13 @@ export default function PromotionsPage() {
       };
 
       const url = editingPromotion
-        ? `http://127.0.0.1:8001/api/promotions/${editingPromotion.id}`
-        : "http://127.0.0.1:8001/api/promotions";
+        ? `/api/promotions/${editingPromotion.id}`
+        : "/api/promotions";
 
       const method = editingPromotion ? "PUT" : "POST";
 
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
@@ -206,7 +208,7 @@ export default function PromotionsPage() {
 
   const handleToggle = async (id: number) => {
     try {
-      await fetch(`http://127.0.0.1:8001/api/promotions/${id}/toggle`, { method: "POST" });
+      await authFetch(`/api/promotions/${id}/toggle`, { method: "POST" });
       fetchPromotions();
     } catch (err) {
       console.error(err);
@@ -216,7 +218,7 @@ export default function PromotionsPage() {
   const handleDelete = async (id: number) => {
     if (!confirm("هل أنت متأكد من حذف هذا العرض الترويجي؟")) return;
     try {
-      await fetch(`http://127.0.0.1:8001/api/promotions/${id}`, { method: "DELETE" });
+      await authFetch(`/api/promotions/${id}`, { method: "DELETE" });
       fetchPromotions();
     } catch (err) {
       console.error(err);
@@ -315,7 +317,7 @@ export default function PromotionsPage() {
           >
             <option value="all">كافة أنواع العروض</option>
             <option value="percentage">خصم نسبة مئوية (%)</option>
-            <option value="fixed_amount">مبلغ خصم ثابت (SAR)</option>
+            <option value="fixed_amount">مبلغ خصم ثابت ({currencyCode})</option>
             <option value="bogo">اشترِ X واحصل على Y (BOGO)</option>
             <option value="bundle">باقة منتجات (Bundle Deal)</option>
           </select>
@@ -398,13 +400,13 @@ export default function PromotionsPage() {
                       </td>
                       <td className="py-3 px-4 text-slate-700 font-medium">
                         {promo.type === "percentage" && `خصم ${rules.discount_percentage || 0}%`}
-                        {promo.type === "fixed_amount" && `خصم ${rules.discount_amount || 0} SAR`}
+                        {promo.type === "fixed_amount" && `خصم ${rules.discount_amount || 0} ${symbol}`}
                         {promo.type === "bogo" &&
                           `اشترِ ${rules.buy_quantity || 1} واحصل على ${rules.get_quantity || 1} بخصم ${rules.discount_percentage || 100}%`}
-                        {promo.type === "bundle" && `سعر الباقة الإجمالي: ${rules.bundle_price || 0} SAR`}
+                        {promo.type === "bundle" && `سعر الباقة الإجمالي: ${rules.bundle_price || 0} ${symbol}`}
                       </td>
                       <td className="py-3 px-4 font-mono font-semibold text-slate-800">
-                        {Number(promo.min_purchase_amount) > 0 ? `${promo.min_purchase_amount} SAR` : "لا يوجد حد أدنى"}
+                        {Number(promo.min_purchase_amount) > 0 ? `${promo.min_purchase_amount} ${symbol}` : "لا يوجد حد أدنى"}
                       </td>
                       <td className="py-3 px-4 text-slate-500 text-[11px]">
                         {promo.start_date || promo.end_date ? (
@@ -501,14 +503,14 @@ export default function PromotionsPage() {
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden"
                   >
                     <option value="percentage">خصم نسبة مئوية (%)</option>
-                    <option value="fixed_amount">مبلغ خصم ثابت (SAR)</option>
+                    <option value="fixed_amount">مبلغ خصم ثابت ({currencyCode})</option>
                     <option value="bogo">اشترِ X واحصل على Y (BOGO)</option>
                     <option value="bundle">باقة منتجات (Bundle Deal)</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">الحد الأدنى لقيمة السلة (SAR)</label>
+                  <label className="block font-bold text-slate-700 mb-1">الحد الأدنى لقيمة السلة ({currencyCode})</label>
                   <input
                     type="number"
                     step="0.01"
@@ -542,7 +544,7 @@ export default function PromotionsPage() {
 
                 {formType === "fixed_amount" && (
                   <div>
-                    <label className="block text-slate-600 mb-1">مبلغ الخصم النقدي (SAR)</label>
+                    <label className="block text-slate-600 mb-1">مبلغ الخصم النقدي ({currencyCode})</label>
                     <input
                       type="number"
                       step="0.01"
@@ -616,7 +618,7 @@ export default function PromotionsPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-slate-600 mb-1">سعر الباقة الخاص (SAR)</label>
+                      <label className="block text-slate-600 mb-1">سعر الباقة الخاص ({currencyCode})</label>
                       <input
                         type="number"
                         step="0.01"
@@ -635,18 +637,22 @@ export default function PromotionsPage() {
                   <label className="block font-bold text-slate-700 mb-1">تاريخ البدء</label>
                   <input
                     type="date"
+                    dir="ltr"
+                    lang="en"
                     value={formStartDate}
                     onChange={(e) => setFormStartDate(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-left font-mono"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">تاريخ الانتهاء</label>
                   <input
                     type="date"
+                    dir="ltr"
+                    lang="en"
                     value={formEndDate}
                     onChange={(e) => setFormEndDate(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-left font-mono"
                   />
                 </div>
               </div>

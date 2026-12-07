@@ -1,109 +1,92 @@
 "use client";
 
+import Link from "next/link";
 import { FileText, UserCheck, CreditCard, RefreshCcw, Copyright } from "lucide-react";
-import { motion } from "framer-motion";
-import PageGuard from "../../../components/PageGuard";
+import PageGuard from "@/components/PageGuard";
+import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function TermsPage() {
+  const { isTenantContext, store, storeHref } = useStorefront();
+  const brandName = isTenantContext ? store?.name || "المتجر" : "مقترن كاشير";
+
   const terms = [
     {
-      icon: <UserCheck size={28} />,
+      icon: <UserCheck size={26} />,
       title: "الحساب والتسجيل",
-      desc: "يجب أن تكون معلومات التسجيل دقيقة ومحدثة. أنت مسؤول عن الحفاظ على سرية بيانات حسابك وكلمة المرور. نحتفظ بالحق في إنهاء الحسابات المخالفة."
+      desc: "يجب تقديم بيانات دقيقة ومحدثة عند التسجيل أو إتمام الطلب، مع الحفاظ على سرية بيانات الدخول الخاصة بك.",
     },
     {
-      icon: <CreditCard size={28} />,
-      title: "الطلبات والأسعار",
-      desc: "جميع الأسعار قابلة للتغيير. نحتفظ بالحق في إلغاء أي طلب لعدم التوفر أو أخطاء التسعير. قد تختلف أوزان المنتجات الطازجة قليلاً، ويحسب السعر الفعلي."
+      icon: <CreditCard size={26} />,
+      title: "الأسعار والفوترة",
+      desc: isTenantContext
+        ? "تعرض الأسعار بعملة المتجر المعتمدة وتشمل أو تُضاف إليها الضريبة حسب إعدادات المتجر المعلنة قبل تأكيد الطلب."
+        : "تُحتسب اشتراكات المنصة وفق الباقة المختارة ودورة الفوترة الشهرية أو السنوية المعلنة في صفحة الأسعار.",
     },
     {
-      icon: <RefreshCcw size={28} />,
-      title: "التوصيل والإرجاع",
-      desc: "يمكن إرجاع المنتجات غير القابلة للتلف خلال 3 أيام. المنتجات الطازجة (خضار، لحوم) لا تُسترجع إلا في حال وجود عيب مصنعي أو تلف واضح عند الاستلام."
+      icon: <RefreshCcw size={26} />,
+      title: "الإلغاء والاسترجاع",
+      desc: isTenantContext
+        ? "تخضع طلبات الاسترجاع والاستبدال لسياسة الإرجاع الخاصة بالمتجر وفترة السماح المعلنة."
+        : "يمكن تعديل الباقة أو إلغاء التجديد في أي وقت من لوحة التحكم وفق سياسة الاسترجاع المعلنة.",
     },
     {
-      icon: <Copyright size={28} />,
+      icon: <Copyright size={26} />,
       title: "حقوق الملكية الفكرية",
-      desc: "جميع المحتويات على المنصة (نصوص، رسومات، شعارات، صور، كود) هي ملكية حصرية لـ Marketpro ومحمية بموجب قوانين حقوق النشر محلياً ودولياً."
-    }
+      desc: `جميع العلامات التجارية والمحتوى والبرمجيات المرتبطة بـ ${brandName} محمية بموجب الأنظمة المعمول بها ولا يجوز نسخها أو استغلالها دون إذن.`,
+    },
   ];
 
   return (
     <PageGuard pageKey="page_terms">
-    <div className="bg-[#f9fafb] min-h-screen">
-      {/* Header */}
-      <div className="bg-white border-b border-gray-100 py-16">
-        <div className="container mx-auto px-4 text-center">
-          <motion.div 
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ type: "spring", stiffness: 200, damping: 20 }}
-            className="inline-flex items-center justify-center p-4 bg-orange-50 text-orange-500 rounded-full mb-6"
-          >
-            <FileText size={40} />
-          </motion.div>
-          <motion.h1 
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.1 }}
-            className="text-4xl md:text-5xl font-bold text-gray-900 mb-6"
-          >
-            الشروط والأحكام
-          </motion.h1>
-          <motion.p 
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.2 }}
-            className="text-gray-500 max-w-3xl mx-auto text-lg leading-relaxed"
-          >
-            مرحباً بك في Marketpro. باستخدامك لمنصتنا، فإنك توافق على الالتزام بكافة الشروط والأحكام. نرجو منك قراءتها بعناية لضمان تجربة تسوق آمنة وسليمة.
-          </motion.p>
-        </div>
-      </div>
-
-      {/* Grid Content */}
-      <div className="container mx-auto px-4 py-16">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {terms.map((term, index) => (
-            <motion.div 
-              key={index} 
-              initial={{ opacity: 0, y: 50 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: index * 0.1 }}
-              className="bg-white p-8 md:p-10 rounded-3xl border border-gray-100 shadow-sm hover:shadow-lg transition-all duration-300 group"
-            >
-              <div className="flex items-center gap-6 mb-6">
-                <div className="w-16 h-16 bg-gray-50 rounded-2xl flex items-center justify-center text-gray-700 group-hover:bg-[#0F4C3A] group-hover:text-white transition-colors duration-300">
-                  {term.icon}
-                </div>
-                <h2 className="text-2xl font-bold text-gray-900">{term.title}</h2>
-              </div>
-              <p className="text-gray-600 text-lg leading-relaxed">
-                {term.desc}
-              </p>
-            </motion.div>
-          ))}
-        </div>
-
-        {/* Footer Note */}
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.95 }}
-          whileInView={{ opacity: 1, scale: 1 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.6 }}
-          className="mt-16 bg-[#0F4C3A] text-white rounded-3xl p-10 flex flex-col md:flex-row items-center justify-between gap-8 shadow-lg"
-        >
-          <div>
-            <h3 className="text-2xl font-bold mb-2">موافقتك تعني الكثير</h3>
-            <p className="text-white/80">استمرارك في تصفح المتجر وإجراء الطلبات يعُد موافقة صريحة على هذه الشروط.</p>
+      <div className="bg-[#f9fafb] min-h-screen">
+        <div className="bg-white border-b border-gray-100 py-14">
+          <div className="container mx-auto px-4 text-center">
+            <div className="inline-flex items-center justify-center p-4 bg-orange-50 text-orange-500 rounded-full mb-5">
+              <FileText size={34} />
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4">
+              الشروط والأحكام
+            </h1>
+            <p className="text-gray-600 max-w-2xl mx-auto text-sm sm:text-base leading-relaxed">
+              مرحباً بك في {brandName}. باستخدامك للخدمة فإنك توافق على الالتزام بهذه الشروط والأحكام.
+            </p>
           </div>
-          <button className="bg-white text-[#0F4C3A] px-8 py-4 rounded-xl font-bold hover:bg-gray-50 transition-colors whitespace-nowrap">
-            العودة للمتجر
-          </button>
-        </motion.div>
+        </div>
+
+        <div className="container mx-auto px-4 py-14 max-w-6xl">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
+            {terms.map((term, index) => (
+              <div
+                key={index}
+                className="bg-white p-7 sm:p-8 rounded-3xl border border-gray-100 shadow-sm"
+              >
+                <div className="flex items-center gap-4 mb-4">
+                  <div className="w-12 h-12 bg-gray-50 rounded-2xl flex items-center justify-center text-[#0F4C3A]">
+                    {term.icon}
+                  </div>
+                  <h2 className="text-xl font-bold text-gray-900">{term.title}</h2>
+                </div>
+                <p className="text-gray-600 text-sm sm:text-base leading-relaxed">{term.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-12 bg-[#0F4C3A] text-white rounded-3xl p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
+            <div>
+              <h3 className="text-xl font-bold mb-1">استمرارك يعني موافقتك</h3>
+              <p className="text-white/80 text-sm">
+                في حال وجود أي استفسار حول الشروط، تواصل معنا قبل متابعة الاستخدام.
+              </p>
+            </div>
+            <Link
+              href={storeHref(isTenantContext ? "/shop" : "/")}
+              className="bg-white text-[#0F4C3A] px-7 py-3 rounded-xl font-bold text-sm hover:bg-gray-50 transition-colors whitespace-nowrap"
+            >
+              {isTenantContext ? "العودة للمتجر" : "العودة للرئيسية"}
+            </Link>
+          </div>
+        </div>
       </div>
-    </div>
     </PageGuard>
   );
 }

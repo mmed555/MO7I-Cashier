@@ -26,6 +26,7 @@ import {
 import Dropdown from "../../../components/Dropdown";
 import Alert from "../../../components/Alert";
 import LogoUploadZone from "../../../components/LogoUploadZone";
+import { authFetch } from "@/lib/api";
 
 export default function ThemeSettingsPage() {
   const { theme, updateTheme } = useTheme();
@@ -129,7 +130,7 @@ export default function ThemeSettingsPage() {
   }, []);
 
   const fetchGlobalSettings = () => {
-    fetch("/api/settings")
+    authFetch("/api/settings")
       .then((res) => res.json())
       .then((data) => {
         if (data && Object.keys(data).length > 0) {
@@ -152,7 +153,7 @@ export default function ThemeSettingsPage() {
 
   const fetchTenants = () => {
     setLoadingTenants(true);
-    fetch("/api/tenants")
+    authFetch("/api/tenants")
       .then((res) => res.json())
       .then((data) => {
         setTenants(data);
@@ -186,9 +187,8 @@ export default function ThemeSettingsPage() {
   const handleSaveGlobal = async () => {
     setSavingGlobal(true);
     try {
-      const response = await fetch("/api/settings", {
+      const response = await authFetch("/api/settings", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(globalSettings),
       });
       if (response.ok) {
@@ -259,9 +259,8 @@ export default function ThemeSettingsPage() {
     if (!selectedTenant) return;
     setSavingTenant(true);
     try {
-      const response = await fetch(`/api/tenants/${selectedTenant.id}`, {
+      const response = await authFetch(`/api/tenants/${selectedTenant.id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: selectedTenant.name,
           theme_settings: tenantSettings

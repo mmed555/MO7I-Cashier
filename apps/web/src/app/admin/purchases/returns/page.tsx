@@ -1,42 +1,135 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { authFetch } from "@/lib/api";
+import { useStoreCurrency, formatArNumber, formatArDate } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   RotateCcw,
   Plus,
   Search,
   Building2,
-  Boxes,
-  Calendar,
-  CheckCircle2,
-  AlertCircle,
   Eye,
   X,
   Printer,
   Trash2,
   Wallet,
+  AlertCircle,
+  CheckCircle2,
 } from "lucide-react";
-import type { PurchaseReturn, PurchaseReturnRefundMethod } from "@/lib/domain-types";
+import type { PurchaseReturn, PurchaseReturnRefundMethod, Supplier, Warehouse } from "@/lib/domain-types";
 
+interface ProductOption {
+  id: number;
+  name: string;
+  barcode: string;
+  purchase_price: number;
+}
+
+interface SafeOption {
+  id: number;
+  name?: string;
+  name_ar?: string;
+  code?: string;
+  current_balance: number;
+}
+
+interface ReturnFormLine {
+  product_id: number;
+  quantity: number;
+  unit_price: number;
+  batch_number: string;
+}
 
 export default function PurchaseReturnsPage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
   const [returns, setReturns] = useState<PurchaseReturn[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [safes, setSafes] = useState<SafeOption[]>([]);
+  const [products, setProducts] = useState<ProductOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<string>("all");
   const [selectedReturn, setSelectedReturn] = useState<PurchaseReturn | null>(null);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+
+  // Form State for new Return
+  const [formSupplierId, setFormSupplierId] = useState("");
+  const [formWarehouseId, setFormWarehouseId] = useState("");
+  const [formRefundMethod, setFormRefundMethod] = useState<PurchaseReturnRefundMethod>("credit_balance");
+  const [formSafeId, setFormSafeId] = useState("");
+  const [formNotes, setFormNotes] = useState("");
+  const [formItems, setFormItems] = useState<ReturnFormLine[]>([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const fetchReferenceData = useCallback(async () => {
+    try {
+      const [supRes, whRes, safeRes, prodRes] = await Promise.all([
+        authFetch("/api/suppliers"),
+        authFetch("/api/warehouses"),
+        authFetch("/api/treasury/safes"),
+        authFetch("/api/products?per_page=500"),
+      ]);
+
+      if (supRes.ok) {
+        const j = await supRes.json();
+        const list: Supplier[] = Array.isArray(j?.data) ? j.data : [];
+        setSuppliers(list);
+        if (list.length > 0) setFormSupplierId(String(list[0].id));
+      }
+
+      if (whRes.ok) {
+        const j = await whRes.json();
+        const list: Warehouse[] = Array.isArray(j?.data) ? j.data : [];
+        setWarehouses(list);
+        if (list.length > 0) setFormWarehouseId(String(list[0].id));
+      }
+
+      if (safeRes.ok) {
+        const j = await safeRes.json();
+        const list: SafeOption[] = Array.isArray(j?.data) ? j.data : Array.isArray(j?.safes) ? j.safes : [];
+        setSafes(list);
+        if (list.length > 0) setFormSafeId(String(list[0].id));
+      }
+
+      if (prodRes.ok) {
+        const j = await prodRes.json();
+        const raw = Array.isArray(j?.data?.data) ? j.data.data : Array.isArray(j?.data) ? j.data : [];
+        const mapped: ProductOption[] = raw.map((p: Record<string, unknown>) => ({
+          id: Number(p.id),
+          name: String(p.name || ""),
+          barcode: String(p.barcode || p.sku || ""),
+          purchase_price: Number(p.purchase_price || p.cost_price || 0),
+        }));
+        setProducts(mapped);
+        if (mapped.length > 0) {
+          setFormItems([
+            {
+              product_id: mapped[0].id,
+              quantity: 1,
+              unit_price: mapped[0].purchase_price,
+              batch_number: "",
+            },
+          ]);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to fetch reference data:", err);
+    }
+  }, []);
 
   const fetchReturns = useCallback(async () => {
     setIsLoading(true);
     try {
-      let url = `${API_BASE}/purchases/returns?search=${encodeURIComponent(search)}`;
+      let url = `/api/purchases/returns?search=${encodeURIComponent(search)}`;
       if (methodFilter !== "all") url += `&refund_method=${methodFilter}`;
-      const res = await fetch(url, { headers: getAuthHeaders() });
+      const res = await authFetch(url);
       const data = await res.json();
-      if (data.status === "success" && Array.isArray(data.data)) {
+      if (res.ok && data.status === "success" && Array.isArray(data.data)) {
         setReturns(data.data as PurchaseReturn[]);
       } else {
         setReturns([]);
@@ -50,84 +143,125 @@ export default function PurchaseReturnsPage() {
   }, [search, methodFilter]);
 
   useEffect(() => {
+    fetchReferenceData();
+  }, [fetchReferenceData]);
+
+  useEffect(() => {
     fetchReturns();
   }, [fetchReturns]);
 
-  // Form State for new Return
-  const [formSupplierId, setFormSupplierId] = useState("1");
-  const [formWarehouseId, setFormWarehouseId] = useState("1");
-  const [formRefundMethod, setFormRefundMethod] = useState<PurchaseReturnRefundMethod>("credit_balance");
-  const [formSafeId, setFormSafeId] = useState("1");
-  const [formNotes, setFormNotes] = useState("");
-  const [formItems, setFormItems] = useState([
-    {
-      product_id: 1,
-      product_name: "حليب المراعي كامل الدسم 1 لتر",
-      quantity: 2,
-      unit_price: 240.0,
-      batch_number: "ALM-2026-11",
-    },
-  ]);
+  const handlePreviewReturn = async (ret: PurchaseReturn) => {
+    setSelectedReturn(ret);
+    if (ret.items && ret.items.length > 0) return;
+    setIsLoadingDetail(true);
+    try {
+      const res = await authFetch(`/api/purchases/returns/${ret.id}`);
+      const json = await res.json();
+      if (res.ok && json.status === "success" && json.data) {
+        setSelectedReturn(json.data as PurchaseReturn);
+      }
+    } catch (err) {
+      console.error("Error fetching return details:", err);
+    } finally {
+      setIsLoadingDetail(false);
+    }
+  };
 
   const filtered = returns.filter((ret) => {
+    const q = search.trim().toLowerCase();
     const matchesSearch =
-      ret.return_number.toLowerCase().includes(search.toLowerCase()) ||
-      ret.supplier?.name.toLowerCase().includes(search.toLowerCase());
+      !q ||
+      ret.return_number.toLowerCase().includes(q) ||
+      (ret.supplier?.name || "").toLowerCase().includes(q);
 
     const matchesMethod = methodFilter === "all" || ret.refund_method === methodFilter;
 
     return matchesSearch && matchesMethod;
   });
 
-  const handleCreateReturn = (e: React.FormEvent) => {
+  const handleAddReturnRow = () => {
+    if (products.length === 0) return;
+    const first = products[0];
+    setFormItems((prev) => [
+      ...prev,
+      {
+        product_id: first.id,
+        quantity: 1,
+        unit_price: first.purchase_price,
+        batch_number: "",
+      },
+    ]);
+  };
+
+  const handleCreateReturn = async (e: React.FormEvent) => {
     e.preventDefault();
-    const totalAmount = formItems.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+    setErrorMsg(null);
+    setFeedbackMsg(null);
 
-    const newReturn: PurchaseReturn = {
-      id: Date.now(),
-      return_number: `PRET-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-0002`,
-      supplier_id: Number(formSupplierId),
-      warehouse_id: Number(formWarehouseId),
-      return_date: new Date().toISOString().split("T")[0],
-      total_amount: totalAmount,
-      refund_method: formRefundMethod,
-      refund_status: "completed",
-      notes: formNotes,
-      supplier: {
-        id: Number(formSupplierId),
-        code: "SUP-001",
-        name: "شركة المراعي لمنتجات الألبان",
-        opening_balance: 15000,
-        balance_type: "credit",
-        current_balance: 23290,
-        status: "active",
-      },
-      warehouse: {
-        id: Number(formWarehouseId),
-        code: "WH-001",
-        name: "مخزن الفرع الرئيسي (النرجس)",
-        status: "active",
-      },
-      items: formItems.map((item, index) => ({
-        id: index + 1,
-        purchase_return_id: Date.now(),
-        product_id: item.product_id,
-        unit_name: "قطعة",
-        unit_factor: 1,
-        quantity: item.quantity,
-        unit_price: item.unit_price,
-        subtotal: item.quantity * item.unit_price,
-        batch_number: item.batch_number,
-        product: { id: item.product_id, name: item.product_name, barcode: "6281001234567" },
-      })),
-    };
+    if (!formSupplierId || !formWarehouseId) {
+      setErrorMsg("يرجى اختيار المورد والمستودع.");
+      return;
+    }
+    if (formItems.length === 0) {
+      setErrorMsg("يرجى إضافة صنف واحد على الأقل للمرتجع.");
+      return;
+    }
+    if (formRefundMethod === "safe_refund" && !formSafeId) {
+      setErrorMsg("يرجى اختيار الخزينة المودع بها.");
+      return;
+    }
 
-    setReturns([newReturn, ...returns]);
-    setIsNewModalOpen(false);
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        supplier_id: Number(formSupplierId),
+        warehouse_id: Number(formWarehouseId),
+        safe_id: formRefundMethod === "safe_refund" ? Number(formSafeId) : null,
+        return_date: new Date().toISOString().split("T")[0],
+        refund_method: formRefundMethod,
+        notes: formNotes.trim() || undefined,
+        items: formItems.map((it) => ({
+          product_id: it.product_id,
+          quantity: Number(it.quantity),
+          unit_price: Number(it.unit_price),
+          batch_number: it.batch_number.trim() || undefined,
+        })),
+      };
+
+      const res = await authFetch("/api/purchases/returns", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok || json.status !== "success") {
+        throw new Error(json.message || "فشل تسجيل مرتجع الشراء");
+      }
+
+      setFeedbackMsg(json.message || "تم تسجيل مرتجع الشراء وخصم المخزون بنجاح.");
+      setIsNewModalOpen(false);
+      setFormNotes("");
+      fetchReturns();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "حدث خطأ غير متوقع");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-6">
+      {feedbackMsg && (
+        <div className="p-4 bg-[#22C55E]/10 border border-[#22C55E]/30 text-primary rounded-2xl text-xs font-bold flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>{feedbackMsg}</span>
+          </div>
+          <button onClick={() => setFeedbackMsg(null)}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div>
@@ -148,7 +282,10 @@ export default function PurchaseReturnsPage() {
         </div>
 
         <button
-          onClick={() => setIsNewModalOpen(true)}
+          onClick={() => {
+            setErrorMsg(null);
+            setIsNewModalOpen(true);
+          }}
           className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
         >
           <Plus className="w-4 h-4" />
@@ -213,14 +350,14 @@ export default function PurchaseReturnsPage() {
                 filtered.map((ret) => (
                   <tr key={ret.id} className="hover:bg-accent/20 transition-colors">
                     <td className="py-3.5 px-4 font-black text-foreground">{ret.return_number}</td>
-                    <td className="py-3.5 px-4 text-text-muted">{ret.return_date}</td>
-                    <td className="py-3.5 px-4 font-bold text-foreground">{ret.supplier?.name}</td>
-                    <td className="py-3.5 px-4 text-text-muted">{ret.warehouse?.name}</td>
+                    <td className="py-3.5 px-4 text-text-muted">{formatArDate(ret.return_date)}</td>
+                    <td className="py-3.5 px-4 font-bold text-foreground">{ret.supplier?.name || "—"}</td>
+                    <td className="py-3.5 px-4 text-text-muted">{ret.warehouse?.name || "—"}</td>
                     <td className="py-3.5 px-4 text-text-muted">
                       {ret.invoice?.invoice_number ?? "مرتجع مباشر بدون فاتورة"}
                     </td>
                     <td className="py-3.5 px-4 font-black text-foreground">
-                      {ret.total_amount.toLocaleString("ar-EG")} ج.م
+                      {formatArNumber(ret.total_amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </td>
                     <td className="py-3.5 px-4">
                       {ret.refund_method === "credit_balance" ? (
@@ -237,7 +374,7 @@ export default function PurchaseReturnsPage() {
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <button
-                        onClick={() => setSelectedReturn(ret)}
+                        onClick={() => handlePreviewReturn(ret)}
                         className="inline-flex items-center gap-1 bg-accent hover:bg-accent/80 text-foreground px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all"
                       >
                         <Eye className="w-3.5 h-3.5 text-primary" />
@@ -282,17 +419,28 @@ export default function PurchaseReturnsPage() {
             </div>
 
             <form onSubmit={handleCreateReturn} className="p-6 overflow-y-auto space-y-4 text-xs">
+              {errorMsg && (
+                <div className="p-3 bg-rose-500/10 border border-rose-500/30 text-rose-700 rounded-xl font-bold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="font-bold text-foreground block mb-1">المورد</label>
                   <select
                     value={formSupplierId}
                     onChange={(e) => setFormSupplierId(e.target.value)}
+                    required
                     className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-primary"
                   >
-                    <option value="1">شركة المراعي لمنتجات الألبان</option>
-                    <option value="2">مجموعة الأهرام للمواد الغذائية</option>
-                    <option value="3">شركة النور للزيوت والسلع</option>
+                    <option value="">-- اختر المورد --</option>
+                    {suppliers.map((sup) => (
+                      <option key={sup.id} value={sup.id}>
+                        {sup.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -301,10 +449,15 @@ export default function PurchaseReturnsPage() {
                   <select
                     value={formWarehouseId}
                     onChange={(e) => setFormWarehouseId(e.target.value)}
+                    required
                     className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-primary"
                   >
-                    <option value="1">مخزن الفرع الرئيسي (النرجس)</option>
-                    <option value="2">مستودع التبريد والتجميد المركزي</option>
+                    <option value="">-- اختر المستودع --</option>
+                    {warehouses.map((wh) => (
+                      <option key={wh.id} value={wh.id}>
+                        {wh.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -312,7 +465,7 @@ export default function PurchaseReturnsPage() {
                   <label className="font-bold text-foreground block mb-1">طريقة التسوية المالية</label>
                   <select
                     value={formRefundMethod}
-                    onChange={(e) => setFormRefundMethod(e.target.value as any)}
+                    onChange={(e) => setFormRefundMethod(e.target.value as PurchaseReturnRefundMethod)}
                     className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-primary"
                   >
                     <option value="credit_balance">إضافة لرصيد الحساب (تخفيض مديونية المورد)</option>
@@ -326,10 +479,15 @@ export default function PurchaseReturnsPage() {
                     <select
                       value={formSafeId}
                       onChange={(e) => setFormSafeId(e.target.value)}
+                      required
                       className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-primary"
                     >
-                      <option value="1">الخزينة الرئيسية</option>
-                      <option value="2">حساب بنك مصر التجاري</option>
+                      <option value="">-- اختر الخزينة --</option>
+                      {safes.map((sf) => (
+                        <option key={sf.id} value={sf.id}>
+                          {sf.name_ar || sf.name || sf.code}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 )}
@@ -337,47 +495,92 @@ export default function PurchaseReturnsPage() {
 
               {/* Items Section */}
               <div className="border border-border rounded-xl p-4 bg-accent/20 space-y-3">
-                <span className="font-bold block text-foreground">الأصناف المرتجعة</span>
-                {formItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                    <div className="col-span-5">
-                      <input
-                        type="text"
-                        value={item.product_name}
-                        disabled
-                        className="w-full bg-white border border-border rounded-lg px-2.5 py-1.5 font-bold text-foreground"
-                      />
+                <div className="flex items-center justify-between">
+                  <span className="font-bold block text-foreground">الأصناف المرتجعة</span>
+                  <button
+                    type="button"
+                    onClick={handleAddReturnRow}
+                    disabled={products.length === 0}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>إضافة صنف</span>
+                  </button>
+                </div>
+
+                {formItems.length === 0 ? (
+                  <p className="text-center text-text-muted py-3">لا توجد أصناف متاحة للإرجاع.</p>
+                ) : (
+                  formItems.map((item, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <div className="col-span-5">
+                        <select
+                          value={item.product_id}
+                          onChange={(e) => {
+                            const pid = Number(e.target.value);
+                            const prod = products.find((p) => p.id === pid);
+                            setFormItems(
+                              formItems.map((fi, i) =>
+                                i === idx
+                                  ? { ...fi, product_id: pid, unit_price: prod?.purchase_price ?? fi.unit_price }
+                                  : fi
+                              )
+                            );
+                          }}
+                          className="w-full bg-white border border-border rounded-lg px-2.5 py-1.5 font-bold text-foreground"
+                        >
+                          {products.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="col-span-2">
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={item.quantity}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setFormItems(formItems.map((fi, i) => (i === idx ? { ...fi, quantity: val } : fi)));
+                          }}
+                          placeholder="الكمية"
+                          className="w-full bg-white border border-border rounded-lg px-2 py-1.5 font-bold text-foreground"
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={item.unit_price}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setFormItems(formItems.map((fi, i) => (i === idx ? { ...fi, unit_price: val } : fi)));
+                          }}
+                          placeholder="السعر"
+                          className="w-full bg-white border border-border rounded-lg px-2 py-1.5 font-bold text-foreground"
+                        />
+                      </div>
+                      <div className="col-span-2 flex items-center justify-between gap-1">
+                        <span className="font-black text-primary">
+                          {(item.quantity * item.unit_price).toFixed(2)} {currencySymbol}
+                        </span>
+                        {formItems.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setFormItems(formItems.filter((_, i) => i !== idx))}
+                            className="text-rose-500 hover:text-rose-700"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="col-span-3">
-                      <input
-                        type="number"
-                        min="1"
-                        value={item.quantity}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          setFormItems(
-                            formItems.map((fi, i) => (i === idx ? { ...fi, quantity: val } : fi))
-                          );
-                        }}
-                        placeholder="الكمية"
-                        className="w-full bg-white border border-border rounded-lg px-2.5 py-1.5 font-bold text-foreground"
-                      />
-                    </div>
-                    <div className="col-span-3">
-                      <input
-                        type="number"
-                        value={item.unit_price}
-                        disabled
-                        className="w-full bg-white border border-border rounded-lg px-2.5 py-1.5 font-bold text-foreground"
-                      />
-                    </div>
-                    <div className="col-span-1 text-center">
-                      <span className="font-black text-primary">
-                        {(item.quantity * item.unit_price).toFixed(0)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
 
               <div>
@@ -401,12 +604,91 @@ export default function PurchaseReturnsPage() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-primary text-white px-5 py-2 rounded-xl font-bold hover:bg-primary/90"
+                  disabled={isSubmitting}
+                  className="bg-primary text-white px-5 py-2 rounded-xl font-bold hover:bg-primary/90 disabled:opacity-50"
                 >
-                  تأكيد وترحيل المرتجع
+                  {isSubmitting ? "جاري الترحيل..." : "تأكيد وترحيل المرتجع"}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Detail Modal */}
+      {selectedReturn && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-white w-full max-w-2xl rounded-2xl border border-border shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="p-5 border-b border-border flex items-center justify-between bg-accent/30">
+              <div>
+                <h3 className="font-black text-base text-foreground">إذن مرتجع شراء: {selectedReturn.return_number}</h3>
+                <p className="text-xs text-text-muted">
+                  تاريخ {formatArDate(selectedReturn.return_date)} • المورد: {selectedReturn.supplier?.name || "—"}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => window.print()}
+                  className="p-2 text-text-muted hover:text-foreground hover:bg-accent rounded-lg"
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setSelectedReturn(null)}
+                  className="p-2 text-text-muted hover:text-foreground hover:bg-accent rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4 text-xs">
+              <div className="border border-border rounded-xl overflow-hidden">
+                <table className="w-full text-right">
+                  <thead className="bg-accent/60 text-text-muted font-bold border-b border-border">
+                    <tr>
+                      <th className="py-2.5 px-3">الصنف</th>
+                      <th className="py-2.5 px-3">الكمية</th>
+                      <th className="py-2.5 px-3">السعر</th>
+                      <th className="py-2.5 px-3">الإجمالي</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {isLoadingDetail ? (
+                      <tr>
+                        <td colSpan={4} className="py-4 text-center text-text-muted">
+                          جاري تحميل التفاصيل...
+                        </td>
+                      </tr>
+                    ) : selectedReturn.items && selectedReturn.items.length > 0 ? (
+                      selectedReturn.items.map((item) => (
+                        <tr key={item.id}>
+                          <td className="py-2.5 px-3 font-bold text-foreground">
+                            {item.product?.name ?? `صنف #${item.product_id}`}
+                          </td>
+                          <td className="py-2.5 px-3">{item.quantity}</td>
+                          <td className="py-2.5 px-3">{Number(item.unit_price).toFixed(2)} {currencySymbol}</td>
+                          <td className="py-2.5 px-3 font-black">{Number(item.subtotal).toFixed(2)} {currencySymbol}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={4} className="py-4 text-center text-text-muted">
+                          لا توجد بنود مسجلة
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex justify-between items-center p-3 bg-accent/20 rounded-xl border border-border font-black text-sm">
+                <span>إجمالي قيمة المرتجع:</span>
+                <span className="text-primary">
+                  {formatArNumber(selectedReturn.total_amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       )}

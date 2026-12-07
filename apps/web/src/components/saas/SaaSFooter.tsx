@@ -13,7 +13,12 @@ import {
   UiverseLiveDot,
 } from "./motion-primitives";
 
+const SUPPORT_WHATSAPP = (process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "").replace(/\D/g, "");
+
 export default function SaaSFooter() {
+  const hasWhatsapp = SUPPORT_WHATSAPP.length >= 8;
+  const salesHref = hasWhatsapp ? `https://wa.me/${SUPPORT_WHATSAPP}` : "/contact";
+
   return (
     <div className="bg-white">
       {/* Pre-Footer Rounded Dark Spotlight CTA Card */}
@@ -39,7 +44,7 @@ export default function SaaSFooter() {
                 متجرك وكاشيرك السحابي على بُعد دقائق
               </h2>
               <p className="text-sm sm:text-base text-zinc-300 leading-relaxed">
-                انضم إلى آلاف التجار الذين يديرون مبيعاتهم ومخازنهم وفروعهم بسرعة وثبات على MUQTARIN-Cashier / مقترن كاشير.
+                انضم إلى آلاف التجار الذين يديرون مبيعاتهم ومخازنهم وفروعهم بسرعة وثبات على مقترن كاشير.
               </p>
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3.5">
                 <ShimmerButton
@@ -51,15 +56,15 @@ export default function SaaSFooter() {
                   <ArrowLeft className="w-4 h-4" />
                 </ShimmerButton>
                 <motion.a
-                  href="https://wa.me/201000000000"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={salesHref}
+                  target={hasWhatsapp ? "_blank" : undefined}
+                  rel={hasWhatsapp ? "noopener noreferrer" : undefined}
                   whileHover={{ y: -2, scale: 1.015 }}
                   whileTap={{ scale: 0.98 }}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/[0.06] hover:bg-white/15 border border-white/15 hover:border-[#4ADE80]/40 text-white font-bold text-sm transition-colors"
                 >
                   <MessageCircle className="w-4 h-4 text-[#22C55E]" />
-                  <span>محادثة المبيعات عبر الواتساب</span>
+                  <span>{hasWhatsapp ? "محادثة المبيعات عبر الواتساب" : "تواصل مع فريق المبيعات"}</span>
                 </motion.a>
               </div>
             </div>
@@ -74,11 +79,11 @@ export default function SaaSFooter() {
             <div className="lg:col-span-2 space-y-4">
               <MuqtarinLogo size={36} wordmarkVariant="light" />
               <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed max-w-sm">
-                منظومة سحابية هجينة لإدارة نقاط البيع، المخازن، الفوترة الإلكترونية، والمحاسبة عبر سطح المكتب والويب والموبايل.
+                منظومة سحابية متكاملة لإدارة نقاط البيع، المخازن، الفوترة الإلكترونية، والمحاسبة عبر سطح المكتب والويب والموبايل.
               </p>
               <div className="flex items-center gap-2 text-xs text-zinc-500 pt-1">
                 <ShieldCheck className="w-4 h-4 text-[#22C55E] shrink-0" />
-                <span>جاهز لمتطلبات الفاتورة الإلكترونية ZATCA و ETA</span>
+                <span>جاهز لمتطلبات الفاتورة الإلكترونية في السعودية ومصر</span>
               </div>
             </div>
 
@@ -88,14 +93,14 @@ export default function SaaSFooter() {
                 <li><a href="#platforms" className="hover:text-[#22C55E] transition-colors">تطبيق سطح المكتب (Windows / Mac)</a></li>
                 <li><a href="#platforms" className="hover:text-[#22C55E] transition-colors">لوحة التحكم السحابية</a></li>
                 <li><a href="#platforms" className="hover:text-[#22C55E] transition-colors">تطبيق الموبايل والمناديب</a></li>
-                <li><a href="#features" className="hover:text-[#22C55E] transition-colors">محرك الأوفلاين SQLite</a></li>
+                <li><a href="#features" className="hover:text-[#22C55E] transition-colors">العمل بدون إنترنت والحفظ المحلي</a></li>
               </ul>
             </div>
 
             <div className="space-y-3">
               <h4 className="text-xs font-extrabold text-white uppercase tracking-wider">القطاعات</h4>
               <ul className="space-y-2 text-xs sm:text-sm">
-                <li><a href="#solutions" className="hover:text-[#22C55E] transition-colors">المطاعم وشاشات KDS</a></li>
+                <li><a href="#solutions" className="hover:text-[#22C55E] transition-colors">المطاعم وشاشات المطبخ</a></li>
                 <li><a href="#solutions" className="hover:text-[#22C55E] transition-colors">السوبرماركت والموازين</a></li>
                 <li><a href="#solutions" className="hover:text-[#22C55E] transition-colors">الملابس والتجزئة</a></li>
                 <li><a href="#solutions" className="hover:text-[#22C55E] transition-colors">مراكز الصيانة والخدمات</a></li>
@@ -107,15 +112,17 @@ export default function SaaSFooter() {
               <ul className="space-y-2 text-xs sm:text-sm">
                 <li><Link href="/admin" className="hover:text-[#22C55E] transition-colors">دخول التجار</Link></li>
                 <li><a href="#pricing" className="hover:text-[#22C55E] transition-colors">الأسعار والباقات</a></li>
+                <li><Link href="/about" className="hover:text-[#22C55E] transition-colors">من نحن</Link></li>
                 <li><Link href="/terms" className="hover:text-[#22C55E] transition-colors">الشروط والأحكام</Link></li>
                 <li><Link href="/privacy" className="hover:text-[#22C55E] transition-colors">سياسة الخصوصية</Link></li>
+                <li><Link href="/returns" className="hover:text-[#22C55E] transition-colors">سياسة الإرجاع</Link></li>
                 <li><Link href="/contact" className="hover:text-[#22C55E] transition-colors">مركز المساعدة</Link></li>
               </ul>
             </div>
           </div>
 
           <div className="mt-12 pt-6 border-t border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-            <div>© {new Date().getFullYear()} منظومة MUQTARIN-Cashier / مقترن كاشير. جميع الحقوق محفوظة.</div>
+            <div>© {new Date().getFullYear()} منظومة مقترن كاشير. جميع الحقوق محفوظة.</div>
             <div>صُمم لسرعة وثبات المتاجر في الوطن العربي</div>
           </div>
         </div>

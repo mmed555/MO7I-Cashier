@@ -21,11 +21,13 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 
 export default function EditCustomerPage() {
   const params = useParams();
   const router = useRouter();
   const id = params?.id;
+  const { currencyCode, symbol: currencySymbol } = useStoreCurrency();
 
   const [isLoading, setIsLoading] = useState(true);
   const [name, setName] = useState("");
@@ -70,7 +72,7 @@ export default function EditCustomerPage() {
           setNotes(c.notes || "");
         }
       })
-      .catch((err) => setErrorMsg("تعذر جلب بيانات العميل"))
+      .catch(() => setErrorMsg("تعذر جلب بيانات العميل"))
       .finally(() => setIsLoading(false));
 
     // Fetch Parent options
@@ -93,6 +95,11 @@ export default function EditCustomerPage() {
       return;
     }
 
+    if (currencyCode === "EGP" && nationalId && nationalId.length !== 14) {
+      setErrorMsg("الرقم القومي يجب أن يتكون من 14 رقماً بالضبط");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const payload = {
@@ -112,7 +119,7 @@ export default function EditCustomerPage() {
 
       const res = await fetch(`${API_BASE}/customers/${id}`, {
         method: "PUT",
-        headers: { ...getAuthHeaders(),  "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
@@ -122,7 +129,7 @@ export default function EditCustomerPage() {
       } else {
         setErrorMsg(data.message || "حدث خطأ أثناء تحديث بيانات العميل");
       }
-    } catch (err) {
+    } catch {
       setErrorMsg("تعذر الاتصال بالخادم");
     } finally {
       setIsSubmitting(false);
@@ -231,10 +238,12 @@ export default function EditCustomerPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700">الرقم القومي (14 رقم)</label>
+              <label className="text-xs font-bold text-slate-700">
+                {currencyCode === "EGP" ? "الرقم القومي (14 رقم)" : "رقم الهوية / الإقامة"}
+              </label>
               <input
                 type="text"
-                maxLength={14}
+                maxLength={currencyCode === "EGP" ? 14 : 30}
                 value={nationalId}
                 onChange={(e) => setNationalId(e.target.value)}
                 className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
@@ -245,10 +254,11 @@ export default function EditCustomerPage() {
               <label className="text-xs font-bold text-slate-700">رقم الهاتف الأساسي *</label>
               <input
                 type="text"
+                dir="ltr"
                 required
                 value={phone1}
                 onChange={(e) => setPhone1(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono text-right focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -256,9 +266,10 @@ export default function EditCustomerPage() {
               <label className="text-xs font-bold text-slate-700">رقم هاتف إضافي</label>
               <input
                 type="text"
+                dir="ltr"
                 value={phone2}
                 onChange={(e) => setPhone2(e.target.value)}
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono text-right focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -283,7 +294,7 @@ export default function EditCustomerPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700">سقف الائتمان الأقصى (ر.س)</label>
+              <label className="text-xs font-bold text-slate-700">سقف الائتمان الأقصى ({currencySymbol})</label>
               <input
                 type="number"
                 step="0.01"

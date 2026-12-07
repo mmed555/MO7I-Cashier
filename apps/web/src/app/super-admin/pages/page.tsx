@@ -37,6 +37,7 @@ import {
 import Dropdown from "../../../components/Dropdown";
 import Alert from "../../../components/Alert";
 import { EmptyState } from "@/components/ui/empty-state";
+import { authFetch } from "@/lib/api";
 
 // Map string icon names to Lucide icon components
 const iconComponentMap: any = {
@@ -120,7 +121,7 @@ export default function PagesManagementPage() {
   const fetchTree = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/system-pages?tree=true");
+      const res = await authFetch("/api/system-pages?tree=true");
       if (res.ok) {
         const data = await res.json();
         setPages(data);
@@ -249,9 +250,8 @@ export default function PagesManagementPage() {
         : "/api/system-pages";
       const method = editingPage ? "PUT" : "POST";
 
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(bodyData)
       });
 
@@ -285,7 +285,7 @@ export default function PagesManagementPage() {
     }
 
     try {
-      const res = await fetch(`/api/system-pages/${id}`, {
+      const res = await authFetch(`/api/system-pages/${id}`, {
         method: "DELETE"
       });
       if (res.ok) {

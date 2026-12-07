@@ -9,6 +9,7 @@ use App\Models\FraudAlert;
 use App\Models\Role;
 use App\Models\SupervisorOverride;
 use App\Models\User;
+use App\Services\EnsureTenantDefaultsService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -139,9 +140,9 @@ class PermissionController extends Controller
      */
     public function roles(): JsonResponse
     {
-        $tenantId = app()->bound('current_tenant_id')
-            ? (int) app('current_tenant_id')
-            : (auth()->user()?->tenant_id ? (int) auth()->user()->tenant_id : null);
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
+        $tenantId = $this->resolveTenantId();
 
         $rolesQuery = Role::with('actionPermissions')->where('is_active', true);
         if ($tenantId) {
@@ -179,11 +180,25 @@ class PermissionController extends Controller
         ]);
     }
 
+    private function resolveTenantId(): ?int
+    {
+        $tenantId = app()->bound('current_tenant_id')
+            ? app('current_tenant_id')
+            : config('tenant.current_id');
+
+        if (!$tenantId && auth()->user()?->tenant_id) {
+            $tenantId = auth()->user()->tenant_id;
+        }
+
+        return $tenantId ? (int) $tenantId : null;
+    }
+
     /**
      * Create custom role
      */
     public function storeRole(Request $request): JsonResponse
     {
+        $tenantId = $this->resolveTenantId();
         $validated = $request->validate([
             'name_ar' => 'required|string|max:100',
             'name_en' => 'required|string|max:100',
@@ -192,6 +207,7 @@ class PermissionController extends Controller
         ]);
 
         $role = Role::create([
+            'tenant_id' => $tenantId,
             'name_ar' => $validated['name_ar'],
             'name_en' => $validated['name_en'],
             'description' => $validated['description'] ?? null,
@@ -210,7 +226,15 @@ class PermissionController extends Controller
      */
     public function updateRole(Request $request, int $id): JsonResponse
     {
+        $tenantId = $this->resolveTenantId();
         $role = Role::findOrFail($id);
+
+        if ($tenantId && (is_null($role->tenant_id) || (int) $role->tenant_id !== $tenantId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن تعديل أدوار النظام الأساسية.',
+            ], 403);
+        }
 
         $validated = $request->validate([
             'name_ar' => 'sometimes|required|string|max:100',
@@ -233,13 +257,21 @@ class PermissionController extends Controller
      */
     public function destroyRole(int $id): JsonResponse
     {
+        $tenantId = $this->resolveTenantId();
         $role = Role::findOrFail($id);
 
-        if (is_null($role->tenant_id) && $role->id <= 4) {
+        if (is_null($role->tenant_id) && ($tenantId || $role->id <= 4)) {
             return response()->json([
                 'success' => false,
                 'message' => 'لا يمكن حذف الأدوار الافتراضية للنظام',
             ], 422);
+        }
+
+        if ($tenantId && (int) $role->tenant_id !== $tenantId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'غير مصرح بحذف هذا الدور.',
+            ], 403);
         }
 
         $role->delete();
@@ -255,8 +287,23 @@ class PermissionController extends Controller
      */
     public function getRolePermissions(int $roleId): JsonResponse
     {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
+        $tenantId = $this->resolveTenantId();
         $role = Role::findOrFail($roleId);
-        $existing = ActionPermission::where('role_id', $roleId)->get()->keyBy('action_code');
+
+        if ($tenantId && !is_null($role->tenant_id) && (int) $role->tenant_id !== $tenantId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'غير مصرح بعرض صلاحيات هذا الدور.',
+            ], 403);
+        }
+
+        $permQuery = ActionPermission::where('role_id', $role->id);
+        if ($tenantId) {
+            $permQuery->where('tenant_id', $tenantId);
+        }
+        $existing = $permQuery->get()->keyBy('action_code');
 
         $isFullAdmin = in_array($role->name_en, ['Super Admin', 'Store Admin']);
 
@@ -291,15 +338,24 @@ class PermissionController extends Controller
     public function updateMatrix(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'role_id' => 'required|exists:roles,id',
+            'role_id' => 'required|integer',
             'permissions' => 'required|array',
             'permissions.*.action_code' => 'required|string',
             'permissions.*.is_allowed' => 'required|boolean',
             'permissions.*.requires_supervisor_override' => 'nullable|boolean',
         ]);
 
-        $roleId = $validated['role_id'];
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : null;
+        $tenantId = $this->resolveTenantId();
+        $role = Role::findOrFail((int) $validated['role_id']);
+
+        if ($tenantId && (is_null($role->tenant_id) || (int) $role->tenant_id !== $tenantId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'غير مصرح بتعديل صلاحيات هذا الدور.',
+            ], 403);
+        }
+
+        $roleId = $role->id;
 
         $defMap = collect(self::$actionDefinitions)->keyBy('code');
 
@@ -334,13 +390,22 @@ class PermissionController extends Controller
     public function togglePermission(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'role_id' => 'required|exists:roles,id',
+            'role_id' => 'required|integer',
             'action_code' => 'required|string',
             'is_allowed' => 'required|boolean',
         ]);
 
-        $roleId = $validated['role_id'];
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : null;
+        $tenantId = $this->resolveTenantId();
+        $role = Role::findOrFail((int) $validated['role_id']);
+
+        if ($tenantId && (is_null($role->tenant_id) || (int) $role->tenant_id !== $tenantId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'غير مصرح بتعديل صلاحيات هذا الدور.',
+            ], 403);
+        }
+
+        $roleId = $role->id;
         $def = collect(self::$actionDefinitions)->firstWhere('code', $validated['action_code']);
 
         $permission = ActionPermission::updateOrCreate(
@@ -430,11 +495,12 @@ class PermissionController extends Controller
             ], 422);
         }
 
+        $tenantId = $this->resolveTenantId();
         $actionCode = $validated['action_code'] ?? $validated['action_name'] ?? 'void_item_after_print';
         $def = collect(self::$actionDefinitions)->firstWhere('code', $actionCode);
         $actionName = $def['name_ar'] ?? $validated['action_name'] ?? $actionCode;
 
-        // 1. Authenticate Supervisor (Employee or User)
+        // 1. Authenticate Supervisor (Employee or User within current tenant)
         $supervisor = null;
         $supervisorType = 'employee';
 
@@ -456,6 +522,9 @@ class PermissionController extends Controller
 
         // Try Employee with PIN or Password
         $empQuery = Employee::where('status', 'active')->with('role');
+        if ($tenantId) {
+            $empQuery->where('tenant_id', $tenantId);
+        }
         if (!empty($validated['supervisor_id'])) {
             $empQuery->where('id', $validated['supervisor_id']);
         }
@@ -490,9 +559,12 @@ class PermissionController extends Controller
             }
         }
 
-        // Try User if not found in Employee
+        // Try User if not found in Employee (strictly scoped to current tenant)
         if (!$supervisor) {
             $userQuery = User::where('is_active', true);
+            if ($tenantId) {
+                $userQuery->where('tenant_id', $tenantId);
+            }
             if (!empty($validated['supervisor_id'])) {
                 $userQuery->where('id', $validated['supervisor_id']);
             }
@@ -500,8 +572,9 @@ class PermissionController extends Controller
 
             foreach ($userCandidates as $u) {
                 $matched = false;
-                $isPinMatch = password_verify((string)$validated['pin_code'], (string)$u->pin_code) || hash_equals((string)$u->pin_code, (string)$validated['pin_code']);
-                if (!empty($validated['pin_code']) && !empty($u->pin_code) && $isPinMatch) {
+                $isPinMatch = !empty($validated['pin_code']) && !empty($u->pin_code)
+                    && (password_verify((string)$validated['pin_code'], (string)$u->pin_code) || hash_equals((string)$u->pin_code, (string)$validated['pin_code']));
+                if ($isPinMatch) {
                     $matched = true;
                 } elseif (!empty($validated['password']) && !empty($u->password) && Hash::check($validated['password'], $u->password)) {
                     $matched = true;

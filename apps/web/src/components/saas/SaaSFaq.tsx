@@ -6,25 +6,27 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, MessageCircle, ArrowLeft } from "lucide-react";
 import { MotionReveal, ShimmerButton } from "./motion-primitives";
 
+const SUPPORT_WHATSAPP = (process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "").replace(/\D/g, "");
+
 export default function SaaSFaq() {
   const [openIdx, setOpenIdx] = useState<number | null>(0);
 
   const faqs = [
     {
       q: "هل يعمل البرنامج فعلاً عند انقطاع الإنترنت بالكامل؟",
-      a: "نعم 100%. تطبيق سطح المكتب (Tauri & Rust) يضم قاعدة بيانات SQLite محلية وطابور مزامنة SyncQueue. تستمر في إصدار الفواتير والطباعة وفتح درج النقدية بلا نت، وعند عودة الشبكة تُرفع كافة العمليات تلقائياً.",
+      a: "نعم 100%. تطبيق سطح المكتب يضم قاعدة بيانات محلية مشفرة وطابور مزامنة تلقائي. تستمر في إصدار الفواتير والطباعة وفتح درج النقدية دون اتصال، وعند عودة الشبكة تُرفع كافة العمليات تلقائياً.",
     },
     {
       q: "ما هي طابعات الفواتير والأجهزة المتوافقة؟",
-      a: "يعمل على Windows و macOS و Android و iOS، ويتصل مباشرة بجميع الطابعات الحرارية 80mm و 58mm الداعمة لبروتوكول ESC/POS (USB أو شبكة LAN منفذ 9100) وأدراج النقدية وقوارئ الباركود والموازين.",
+      a: "يعمل على Windows و macOS و Android و iOS، ويتصل مباشرة بجميع الطابعات الحرارية بمقاس 80 ملم و 58 ملم (عبر USB أو الشبكة المحلية) وأدراج النقدية وقوارئ الباركود والموازين.",
     },
     {
-      q: "هل النظام معتمد للفاتورة الإلكترونية ZATCA والضرائب المصرية ETA؟",
-      a: "نعم، يولّد النظام رمز QR مشفر بمعيار TLV للمرحلتين الأولى والثانية في السعودية ومتطلبات الفوترة الإلكترونية في مصر، مع احتساب الضريبة وتصدير التقارير الضريبية.",
+      q: "هل النظام معتمد للفاتورة الإلكترونية في السعودية ومصر؟",
+      a: "نعم، يولّد النظام رمز الاستجابة السريعة الضريبي المشفر للمرحلتين الأولى والثانية لهيئة الزكاة والضريبة والجمارك السعودية، ويدعم متطلبات مصلحة الضرائب المصرية مع احتساب الضريبة وتصدير التقارير الضريبية.",
     },
     {
-      q: "هل أستطيع نقل منتجاتي من ملف Excel؟",
-      a: "بالتأكيد. يتوفر قالب Excel لاستيراد آلاف الأصناف بالأسعار والمخزون والباركود بضغطة واحدة، كما يمكنك تصدير بياناتك في أي وقت.",
+      q: "هل أستطيع نقل منتجاتي من ملف إكسل (Excel)؟",
+      a: "بالتأكيد. يتوفر قالب جاهز لاستيراد آلاف الأصناف بالأسعار والمخزون والباركود بضغطة واحدة، كما يمكنك تصدير بياناتك في أي وقت.",
     },
     {
       q: "كيف أحصل على نطاق فرعي خاص بمتجري؟",
@@ -40,6 +42,9 @@ export default function SaaSFaq() {
     setOpenIdx(openIdx === idx ? null : idx);
   };
 
+  const whatsappHref =
+    SUPPORT_WHATSAPP.length >= 8 ? `https://wa.me/${SUPPORT_WHATSAPP}` : "/contact";
+
   return (
     <section id="faq" className="py-20 lg:py-24 bg-white text-slate-900">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -50,21 +55,24 @@ export default function SaaSFaq() {
               الأسئلة الشائعة
             </span>
             <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950 leading-snug">
-              هل لا زلت <span className="text-primary">متردداً؟</span>
+              هل لا زلت{" "}
+              <span className="text-primary inline-block ms-1">متردداً؟</span>
             </h2>
             <p className="text-sm text-slate-600 leading-relaxed">
-              تصفح إجابات الأسئلة المتكررة حول العمل أوفلاين والأجهزة المدعومة، أو تحدث مباشرة مع فريقنا لنساعدك في اختيار الباقة الأنسب.
+              تصفح إجابات الأسئلة المتكررة حول العمل بدون إنترنت والأجهزة المدعومة، أو تواصل مباشرة مع فريقنا لنساعدك في اختيار الباقة الأنسب.
             </p>
             <div className="pt-2 flex flex-col sm:flex-row lg:flex-col gap-3">
               <ShimmerButton
-                href="https://wa.me/201000000000"
-                target="_blank"
-                rel="noopener noreferrer"
+                href={whatsappHref}
+                target={SUPPORT_WHATSAPP.length >= 8 ? "_blank" : undefined}
+                rel={SUPPORT_WHATSAPP.length >= 8 ? "noopener noreferrer" : undefined}
                 variant="dark"
                 className="px-5 py-3 text-xs sm:text-sm"
               >
                 <MessageCircle className="w-4 h-4 text-[#22C55E]" />
-                <span>تواصل عبر الواتساب</span>
+                <span>
+                  {SUPPORT_WHATSAPP.length >= 8 ? "تواصل عبر الواتساب" : "تواصل مع فريق المبيعات"}
+                </span>
               </ShimmerButton>
               <Link
                 href="/contact"

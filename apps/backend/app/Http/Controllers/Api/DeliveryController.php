@@ -12,6 +12,7 @@ use App\Models\Safe;
 use App\Models\SalesInvoice;
 use App\Services\AccountingService;
 use App\Services\TreasuryService;
+use App\Support\CurrencyHelper;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -166,9 +167,10 @@ class DeliveryController extends Controller
         }
 
         if ((float) $agent->current_cash_balance > 0) {
+            $sym = \App\Support\CurrencyHelper::symbol($agent->tenant_id);
             return response()->json([
                 'success' => false,
-                'message' => "لا يمكن حذف المندوب لوجود عهدة نقدية غير مسواة بقيمة {$agent->current_cash_balance} ج.م",
+                'message' => "لا يمكن حذف المندوب لوجود عهدة نقدية غير مسواة بقيمة {$agent->current_cash_balance} {$sym}",
             ], 422);
         }
 
@@ -614,11 +616,12 @@ class DeliveryController extends Controller
             $safe = Safe::where('id', $validated['safe_id'])->lockForUpdate()->firstOrFail();
 
             $agentBalanceBefore = (float) $agent->current_cash_balance;
+            $currencySymbol = CurrencyHelper::symbol($safe->currency_code ?: $agent->tenant_id);
 
             if ($amount > $agentBalanceBefore) {
                 return response()->json([
                     'success' => false,
-                    'message' => "مبلغ التسوية ({$amount} ج.م) أكبر من رصيد عهدة المندوب الحالية ({$agentBalanceBefore} ج.م)",
+                    'message' => "مبلغ التسوية ({$amount} {$currencySymbol}) أكبر من رصيد عهدة المندوب الحالية ({$agentBalanceBefore} {$currencySymbol})",
                 ], 422);
             }
 
@@ -672,10 +675,11 @@ class DeliveryController extends Controller
             $this->postSettlementJournalEntry($settlement, $safe, $agent, $userId);
 
             $settlement->load(['agent', 'safe', 'receivedBy']);
+            $safeName = $safe->name_ar ?? $safe->name ?? 'الخزينة';
 
             return response()->json([
                 'success' => true,
-                'message' => "تم استلام وتوريد مبلغ ({$amount} ج.م) من المندوب ({$agent->name}) إلى خزينة ({$safe->name}) بنجاح",
+                'message' => "تم استلام وتوريد مبلغ ({$amount} {$currencySymbol}) من المندوب ({$agent->name}) إلى خزينة ({$safeName}) بنجاح",
                 'data' => $settlement,
             ], 201);
         });

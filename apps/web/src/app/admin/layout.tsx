@@ -52,6 +52,7 @@ const CASHIER_BLOCKED_PREFIXES = [
   "/admin/delivery",
   "/admin/loyalty",
   "/admin/coupons",
+  "/admin/subscription",
 ];
 
 function isCashierAllowedAdminPath(pathname: string): boolean {
@@ -358,7 +359,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <span className="inline-flex items-center gap-1.5 bg-[#ECFDF5] text-[#0F4C3A] px-3 py-1 rounded-full border border-[#BBF7D0]/70 shadow-2xs">
                 <span className="size-2 rounded-full bg-[#22C55E] animate-pulse" />
                 <Wifi className="size-3.5 text-primary" />
-                <span>سحابي متصل (Online)</span>
+                <span>سحابي متصل</span>
               </span>
 
               <span className="hidden sm:inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 px-3 py-1 rounded-full border border-amber-200/70 shadow-2xs">
@@ -375,7 +376,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               type="button"
               onClick={() => setIsNovaOpen(true)}
               className="group flex items-center gap-1.5 bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-800 hover:from-purple-800 hover:to-indigo-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-purple-700/25 hover:shadow-purple-700/35 transition-all duration-200 active:scale-95 cursor-pointer"
-              title="مساعد نوفا الذكي (Nova AI)"
+              title="مساعد نوفا الذكي"
             >
               <Sparkles className="size-4 text-amber-300 animate-pulse transition-transform group-hover:rotate-12" />
               <span>مساعد نوفا الذكي</span>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { authFetch } from "@/lib/api";
 
 export type ThemeProperties = {
   primaryColor?: string;
@@ -44,14 +45,14 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
   });
 
   useEffect(() => {
-    fetch("/api/theme/active")
-      .then((res) => res.json())
+    authFetch("/api/theme/active")
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && data.properties) {
           setTheme((prev) => ({ ...prev, ...data.properties }));
         }
       })
-      .catch((err) => console.error("Failed to fetch theme", err));
+      .catch(() => {});
   }, []);
 
   // Update specific theme properties (useful for live preview)

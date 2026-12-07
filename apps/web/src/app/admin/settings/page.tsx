@@ -8,7 +8,7 @@ import {
   Building,
   Coins,
 } from "lucide-react";
-import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { API_BASE, getAuthHeaders, getStoredUser } from "@/lib/api";
 import {
   cacheStoreCurrency,
   cacheStoreVat,
@@ -19,17 +19,22 @@ import {
 } from "@/lib/store-currency";
 
 const CURRENCY_OPTIONS = ["SAR", "EGP", "USD", "AED", "KWD", "BHD", "OMR", "QAR"];
+const PRINTER_STORAGE_KEY = "casher_pos_printer_settings";
 
 export default function StoreSettingsPage() {
   const { currencyCode, vatRate, vatMode, refresh } = useStoreCurrency();
   const [selectedCurrency, setSelectedCurrency] = useState("SAR");
   const [selectedVatRate, setSelectedVatRate] = useState(15);
   const [selectedVatMode, setSelectedVatMode] = useState<VatMode>("inclusive");
-  const [storeName, setStoreName] = useState("");
+  const [storeName, setStoreName] = useState(
+    () => ((getStoredUser()?.tenant as { name?: string } | undefined)?.name ?? ""),
+  );
   const [taxNumber, setTaxNumber] = useState("");
   const [commercialRegister, setCommercialRegister] = useState("");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
+  const [printerModel, setPrinterModel] = useState("EPSON TM-T20III");
+  const [paperSize, setPaperSize] = useState("80mm");
   const [receiptFooter, setReceiptFooter] = useState(
     "شكراً لزيارتكم - البضاعة المباعة ترد وتستبدل خلال 14 يوماً",
   );
@@ -45,13 +50,28 @@ export default function StoreSettingsPage() {
   }, [currencyCode, vatRate, vatMode]);
 
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem(PRINTER_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { printerModel?: string; paperSize?: string };
+        if (parsed.printerModel) setPrinterModel(parsed.printerModel);
+        if (parsed.paperSize) setPaperSize(parsed.paperSize);
+      }
+    } catch {
+      // ignore invalid storage payload
+    }
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     const loadProfile = async () => {
       try {
         const res = await fetch(`${API_BASE}/store/settings`, { headers: getAuthHeaders() });
         const json = await res.json();
         if (!cancelled && json?.data) {
-          setStoreName(json.data.store_name || "");
+          const cachedName =
+            (getStoredUser()?.tenant as { name?: string } | undefined)?.name ?? "";
+          setStoreName(json.data.store_name || cachedName);
           setTaxNumber(json.data.tax_number || "");
           setCommercialRegister(json.data.commercial_register || "");
           setAddress(json.data.address || "");
@@ -61,7 +81,7 @@ export default function StoreSettingsPage() {
           }
         }
       } catch {
-        // keep empty fields — never show another tenant's demo identity
+        // keep current prefilled tenant name — never show another tenant's demo identity
       } finally {
         if (!cancelled) setLoadingProfile(false);
       }
@@ -85,6 +105,15 @@ export default function StoreSettingsPage() {
     setError("");
 
     try {
+      try {
+        localStorage.setItem(
+          PRINTER_STORAGE_KEY,
+          JSON.stringify({ printerModel, paperSize }),
+        );
+      } catch {
+        // ignore storage failure
+      }
+
       const res = await fetch(`${API_BASE}/store/settings`, {
         method: "PATCH",
         headers: getAuthHeaders(),
@@ -138,11 +167,18 @@ export default function StoreSettingsPage() {
           </p>
         </div>
 
-        {saved && (
-          <span className="flex items-center gap-1.5 text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1.5 rounded-xl">
-            <CheckCircle2 className="w-4 h-4" /> تم حفظ الإعدادات بنجاح
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {loadingProfile && (
+            <span className="text-xs font-semibold text-text-muted bg-gray-100 px-3 py-1.5 rounded-xl">
+              جاري مزامنة ملف المتجر...
+            </span>
+          )}
+          {saved && (
+            <span className="flex items-center gap-1.5 text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1.5 rounded-xl">
+              <CheckCircle2 className="w-4 h-4" /> تم حفظ الإعدادات بنجاح
+            </span>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -184,7 +220,6 @@ export default function StoreSettingsPage() {
               type="text"
               value={storeName}
               onChange={(e) => setStoreName(e.target.value)}
-              disabled={loadingProfile}
               placeholder="اسم متجرك كما سيظهر في الواجهة والفواتير"
               className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
             />
@@ -192,23 +227,21 @@ export default function StoreSettingsPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-foreground mb-1">الرقم الضريبي (VAT)</label>
+              <label className="block text-xs font-bold text-foreground mb-1">الرقم الضريبي</label>
               <input
                 type="text"
                 value={taxNumber}
                 onChange={(e) => setTaxNumber(e.target.value)}
-                disabled={loadingProfile}
                 placeholder="اختياري"
                 className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-mono font-semibold outline-none focus:border-primary text-foreground"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-foreground mb-1">السجل التجاري (CR)</label>
+              <label className="block text-xs font-bold text-foreground mb-1">السجل التجاري</label>
               <input
                 type="text"
                 value={commercialRegister}
                 onChange={(e) => setCommercialRegister(e.target.value)}
-                disabled={loadingProfile}
                 placeholder="اختياري"
                 className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-mono font-semibold outline-none focus:border-primary text-foreground"
               />
@@ -221,7 +254,6 @@ export default function StoreSettingsPage() {
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              disabled={loadingProfile}
               placeholder="العنوان الظاهر على الفاتورة"
               className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
             />
@@ -233,7 +265,6 @@ export default function StoreSettingsPage() {
               type="text"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              disabled={loadingProfile}
               placeholder="05xxxxxxxx"
               className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground font-mono"
             />
@@ -247,10 +278,14 @@ export default function StoreSettingsPage() {
 
           <div>
             <label className="block text-xs font-bold text-foreground mb-1">طابعة الإيصالات الحرارية الافتراضية</label>
-            <select className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground">
-              <option>EPSON TM-T20III (Thermal 80mm)</option>
-              <option>Xprinter XP-N160I (Thermal 80mm)</option>
-              <option>Microsoft Print to PDF</option>
+            <select
+              value={printerModel}
+              onChange={(e) => setPrinterModel(e.target.value)}
+              className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+            >
+              <option value="EPSON TM-T20III">EPSON TM-T20III (حراري 80 مم)</option>
+              <option value="Xprinter XP-N160I">Xprinter XP-N160I (حراري 80 مم)</option>
+              <option value="Microsoft Print to PDF">حفظ كملف PDF للطباعة</option>
             </select>
           </div>
 
@@ -274,23 +309,27 @@ export default function StoreSettingsPage() {
                 onChange={(e) => setSelectedVatMode(e.target.value as VatMode)}
                 className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
               >
-                <option value="inclusive">شامل الضريبة (Inclusive)</option>
-                <option value="exclusive">غير شامل (Exclusive)</option>
+                <option value="inclusive">شامل الضريبة</option>
+                <option value="exclusive">غير شامل الضريبة</option>
               </select>
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-bold text-foreground mb-1">حجم ورق الإيصال</label>
-            <select className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground">
-              <option>80 مم (قياسي للكاشير)</option>
-              <option>58 مم (طابعات البلوتوث والمحمولة)</option>
-              <option>A4 (فواتير شركات)</option>
+            <select
+              value={paperSize}
+              onChange={(e) => setPaperSize(e.target.value)}
+              className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+            >
+              <option value="80mm">80 مم (قياسي للكاشير)</option>
+              <option value="58mm">58 مم (طابعات البلوتوث والمحمولة)</option>
+              <option value="A4">A4 (فواتير شركات)</option>
             </select>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-foreground mb-1">نص تذييل الفاتورة (Footer Greeting)</label>
+            <label className="block text-xs font-bold text-foreground mb-1">نص تذييل الفاتورة</label>
             <input
               type="text"
               value={receiptFooter}

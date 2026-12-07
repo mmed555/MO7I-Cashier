@@ -13,13 +13,13 @@ import {
 
 export default function SaaSTrustPartners() {
   const partners = [
-    "ZATCA الفوترة الإلكترونية",
-    "مصلحة الضرائب المصرية ETA",
-    "مدى Mada",
-    "ميزة Meeza",
-    "Paymob",
+    "هيئة الزكاة والضريبة (السعودية)",
+    "مصلحة الضرائب المصرية",
+    "شبكة مدى",
+    "بطاقات ميزة",
+    "بوابة باي موب",
     "Apple Pay",
-    "Stripe",
+    "البطاقات الائتمانية الدولية",
   ];
 
   return (
@@ -116,7 +116,7 @@ export default function SaaSTrustPartners() {
                       whileHover={{ y: -2 }}
                       className="bg-white border border-[#86EFAC] rounded-xl p-2 text-center shadow-2xs"
                     >
-                      <div className="text-[11px] font-bold text-[#0A3A2C]">Excel</div>
+                      <div className="text-[11px] font-bold text-[#0A3A2C]">ملف إكسل</div>
                       <div className="text-[10px] text-slate-500">استيراد</div>
                     </motion.div>
                     <motion.div
@@ -143,7 +143,7 @@ export default function SaaSTrustPartners() {
                 <div>
                   <h3 className="text-lg font-extrabold text-slate-950">ارفع منتجاتك واضبط الفروع</h3>
                   <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
-                    استورد منتجاتك من Excel بنقرة واحدة مع المقاسات والألوان، وأنشئ مستودعاتك وصلاحيات الموظفين.
+                    استورد منتجاتك من ملف إكسل بنقرة واحدة مع المقاسات والألوان، وأنشئ مستودعاتك وصلاحيات الموظفين.
                   </p>
                 </div>
               </SpotlightCard>
@@ -165,7 +165,7 @@ export default function SaaSTrustPartners() {
                   <div className="bg-white rounded-xl border border-slate-200 p-2.5 flex items-center justify-between text-xs">
                     <span className="inline-flex items-center gap-1.5 font-bold text-slate-800">
                       <Printer className="w-3.5 h-3.5 text-primary" />
-                      <span>طابعة 80mm</span>
+                      <span>طابعة 80 ملم</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5 text-primary font-bold">
                       <UiverseLiveDot colorClass="bg-[#22C55E]" />
@@ -180,7 +180,7 @@ export default function SaaSTrustPartners() {
                 <div>
                   <h3 className="text-lg font-extrabold text-slate-950">صل الطابعة وابدأ البيع</h3>
                   <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
-                    شغّل كاشير سطح المكتب أو الويب أو الموبايل وأصدر فواتير إلكترونية معتمدة بـ QR حتى بلا إنترنت.
+                    شغّل كاشير سطح المكتب أو الويب أو الموبايل وأصدر فواتير إلكترونية معتمدة حتى بلا إنترنت.
                   </p>
                 </div>
               </SpotlightCard>
@@ -219,7 +219,7 @@ export default function SaaSTrustPartners() {
           <div className="flex flex-wrap justify-center gap-5 text-[11px] text-slate-500 font-medium">
             <span className="inline-flex items-center gap-1">
               <Lock className="w-3.5 h-3.5 text-primary" />
-              <span>تشفير 256-bit SSL</span>
+              <span>تشفير بنكي آمن 256-bit</span>
             </span>
             <span className="inline-flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 text-primary" />

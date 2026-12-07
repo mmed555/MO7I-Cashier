@@ -47,7 +47,7 @@ class TenantProvisioningService
             $ownerPassword = (string) ($data['owner_password'] ?? $data['password'] ?? Str::random(12));
             $currency = strtoupper(substr((string) ($data['currency'] ?? 'SAR'), 0, 10));
 
-            $tenant = Tenant::create([
+            $tenantPayload = [
                 'name' => (string) $data['name'],
                 'slug' => $slug,
                 'subdomain' => $subdomain,
@@ -67,13 +67,19 @@ class TenantProvisioningService
                 'stripe_customer_id' => $data['stripe_customer_id'] ?? null,
                 'stripe_subscription_id' => $data['stripe_subscription_id'] ?? null,
                 'paymob_order_id' => $data['paymob_order_id'] ?? null,
-            ]);
+            ];
+            if (!empty($data['business_type']) && Schema::hasColumn('tenants', 'business_type')) {
+                $tenantPayload['business_type'] = (string) $data['business_type'];
+            }
+
+            $tenant = Tenant::create($tenantPayload);
 
             $owner = $this->provisionOwnerUser($tenant, $ownerName, $ownerEmail, $ownerPassword, $ownerPhone);
             $branchId = $this->provisionDefaultBranchIfSupported($tenant, $owner);
             $this->provisionDefaultWarehouse($tenant, $owner, $branchId);
             $this->provisionDefaultSafe($tenant, $owner);
             $this->provisionDefaultRoles($tenant);
+            EnsureTenantDefaultsService::ensure($tenant, $owner);
 
             return $tenant->load('plan');
         });

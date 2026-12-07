@@ -21,9 +21,11 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import { EmployeeAdvance, Employee } from "@mo7i/shared-types";
 
 export default function EmployeeAdvancesPage() {
+  const { symbol } = useStoreCurrency();
   const [advances, setAdvances] = useState<EmployeeAdvance[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [safes, setSafes] = useState<any[]>([]);
@@ -306,7 +308,7 @@ export default function EmployeeAdvancesPage() {
           <div>
             <p className="text-xs font-bold text-slate-500">إجمالي السلف المصروفة</p>
             <h3 className="text-2xl font-black text-slate-800 mt-1">
-              {totalDisbursed.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {formatArNumber(totalDisbursed, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
             </h3>
             <span className="text-[11px] text-purple-600 font-bold mt-1 inline-block">خرجت من الخزن</span>
           </div>
@@ -319,7 +321,7 @@ export default function EmployeeAdvancesPage() {
           <div>
             <p className="text-xs font-bold text-slate-500">سلف مخصومة من الرواتب</p>
             <h3 className="text-2xl font-black text-slate-800 mt-1">
-              {totalDeducted.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {formatArNumber(totalDeducted, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
             </h3>
             <span className="text-[11px] text-primary font-bold mt-1 inline-block">تمت تسويتها تلقائياً</span>
           </div>
@@ -332,7 +334,7 @@ export default function EmployeeAdvancesPage() {
           <div>
             <p className="text-xs font-bold text-slate-500">رصيد السلف القائم (معلقة)</p>
             <h3 className="text-2xl font-black text-rose-600 mt-1">
-              {outstandingBalance.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {formatArNumber(outstandingBalance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
             </h3>
             <span className="text-[11px] text-rose-600 font-bold mt-1 inline-block">بانتظار الخصم من الراتب</span>
           </div>
@@ -453,7 +455,7 @@ export default function EmployeeAdvancesPage() {
                       <div className="text-[11px] font-mono text-slate-400">{adv.employee?.code}</div>
                     </td>
                     <td className="py-3.5 px-4 font-mono font-bold text-purple-700 text-sm">
-                      {Number(adv.amount).toLocaleString("ar-EG")} ج.م
+                      {formatArNumber(adv.amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
                     </td>
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-700">
                       {adv.deduction_month}
@@ -463,7 +465,7 @@ export default function EmployeeAdvancesPage() {
                     </td>
                     <td className="py-3.5 px-4 text-slate-500 font-mono text-[11px]">
                       {adv.disbursed_at ? (
-                        <span>صرفت: {new Date(adv.disbursed_at).toLocaleDateString("ar-EG")}</span>
+                        <span>صرفت: {formatArDate(adv.disbursed_at)}</span>
                       ) : (
                         <span>طلب: {adv.request_date}</span>
                       )}
@@ -562,7 +564,7 @@ export default function EmployeeAdvancesPage() {
                   <option value="">-- اختر الموظف --</option>
                   {employees.map((emp) => (
                     <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.code}) - راتب: {emp.base_salary} ج.م
+                      {emp.name} ({emp.code}) - راتب: {formatArNumber(emp.base_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
                     </option>
                   ))}
                 </select>
@@ -579,7 +581,7 @@ export default function EmployeeAdvancesPage() {
                   <option value="">-- اختر الخزينة --</option>
                   {safes.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name_ar || s.name} (الرصيد الحالي: {Number(s.current_balance).toLocaleString("ar-EG")} ج.م)
+                      {s.name_ar || s.name} (الرصيد الحالي: {formatArNumber(s.current_balance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol})
                     </option>
                   ))}
                 </select>
@@ -587,7 +589,7 @@ export default function EmployeeAdvancesPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">مبلغ السلفة (ج.م)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">مبلغ السلفة ({symbol})</label>
                   <input
                     type="number"
                     step="0.01"
@@ -673,7 +675,7 @@ export default function EmployeeAdvancesPage() {
             <h3 className="font-bold text-sm text-slate-800">تأكيد صرف السلفة من الخزينة</h3>
             <p className="text-xs text-slate-600">
               أنت على وشك صرف سلفة بقيمة{" "}
-              <span className="font-bold font-mono text-purple-700">{disburseTarget.amount} ج.م</span>{" "}
+              <span className="font-bold font-mono text-purple-700">{formatArNumber(disburseTarget.amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}</span>{" "}
               للموظف <span className="font-bold">{disburseTarget.employee?.name}</span>.
             </p>
 
@@ -686,7 +688,7 @@ export default function EmployeeAdvancesPage() {
               >
                 {safes.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name_ar || s.name} (رصيد: {s.current_balance} ج.م)
+                    {s.name_ar || s.name} (رصيد: {formatArNumber(s.current_balance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol})
                   </option>
                 ))}
               </select>

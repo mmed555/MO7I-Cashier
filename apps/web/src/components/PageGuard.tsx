@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import { Wrench, Ban, Clock, AlertTriangle, Home, RefreshCw } from "lucide-react";
 import Link from "next/link";
+import { authFetch, getStoredToken, getStoredUser } from "@/lib/api";
 
 export interface PageStatus {
+  page_key?: string;
   is_active: boolean;
   status: "active" | "maintenance" | "disabled" | "coming_soon";
   status_message: string | null;
@@ -16,6 +18,117 @@ export interface PageStatus {
 interface PageGuardProps {
   pageKey: string;
   children: React.ReactNode;
+}
+
+const MANIFEST_CACHE_KEY = "muqtaren_manifest_cache_v1";
+const MANIFEST_TTL_MS = 60_000;
+
+let memoryManifest: { pages: PageStatus[]; fetchedAt: number } | null = null;
+let inflightManifestPromise: Promise<PageStatus[]> | null = null;
+
+const PUBLIC_FALLBACK_PAGES: Record<string, { name_ar: string; name_en: string }> = {
+  auth_login: { name_ar: "تسجيل الدخول", name_en: "Login" },
+  auth_register: { name_ar: "إنشاء حساب جديد", name_en: "Register" },
+  page_terms: { name_ar: "الشروط والأحكام", name_en: "Terms & Conditions" },
+  page_privacy: { name_ar: "سياسة الخصوصية", name_en: "Privacy Policy" },
+  page_return_policy: { name_ar: "سياسة الإرجاع والاستبدال", name_en: "Return Policy" },
+  storefront_about: { name_ar: "من نحن", name_en: "About Us" },
+  storefront_contact: { name_ar: "تواصل معنا", name_en: "Contact Us" },
+  storefront_shop: { name_ar: "المتجر", name_en: "Shop" },
+  storefront_cart: { name_ar: "سلة المشتريات", name_en: "Cart" },
+  storefront_checkout: { name_ar: "إتمام الطلب", name_en: "Checkout" },
+  storefront_wishlist: { name_ar: "المفضلة", name_en: "Wishlist" },
+  storefront_compare: { name_ar: "المقارنة", name_en: "Compare" },
+};
+
+function readCachedManifest(): PageStatus[] | null {
+  const now = Date.now();
+  if (memoryManifest && now - memoryManifest.fetchedAt < MANIFEST_TTL_MS) {
+    return memoryManifest.pages;
+  }
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(MANIFEST_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { pages?: PageStatus[]; fetchedAt?: number };
+    if (Array.isArray(parsed?.pages) && typeof parsed?.fetchedAt === "number" && now - parsed.fetchedAt < MANIFEST_TTL_MS) {
+      memoryManifest = { pages: parsed.pages, fetchedAt: parsed.fetchedAt };
+      return parsed.pages;
+    }
+  } catch {
+    // ignore cache errors
+  }
+  return null;
+}
+
+function writeCachedManifest(pages: PageStatus[]) {
+  const entry = { pages, fetchedAt: Date.now() };
+  memoryManifest = entry;
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.setItem(MANIFEST_CACHE_KEY, JSON.stringify(entry));
+    } catch {
+      // ignore storage quota
+    }
+  }
+}
+
+async function fetchManifestOnce(signal?: AbortSignal): Promise<PageStatus[]> {
+  const cached = readCachedManifest();
+  if (cached) return cached;
+
+  if (!inflightManifestPromise) {
+    inflightManifestPromise = (async () => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      try {
+        const res = await authFetch(`/api/system-pages/manifest`, {
+          signal: signal ?? controller.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const val = await res.json();
+        const pagesList: PageStatus[] = Array.isArray(val)
+          ? val
+          : Array.isArray(val?.pages)
+            ? val.pages
+            : [];
+        if (pagesList.length > 0) {
+          writeCachedManifest(pagesList);
+        }
+        return pagesList;
+      } finally {
+        clearTimeout(timeoutId);
+        inflightManifestPromise = null;
+      }
+    })();
+  }
+  return inflightManifestPromise;
+}
+
+function getFallbackPage(pageKey: string): PageStatus | null {
+  const info = PUBLIC_FALLBACK_PAGES[pageKey];
+  if (!info) return null;
+  return {
+    page_key: pageKey,
+    is_active: true,
+    status: "active",
+    status_message: null,
+    name_ar: info.name_ar,
+    name_en: info.name_en,
+  };
+}
+
+function getCachedFeatures(): { isSuperAdmin: boolean; features: Record<string, boolean> | null } {
+  const user = getStoredUser<{
+    user_type?: string;
+    tenant?: { plan?: { features_json?: Record<string, boolean> } };
+  }>();
+  if (!user) return { isSuperAdmin: false, features: null };
+  if (user.user_type === "super_admin") return { isSuperAdmin: true, features: {} };
+  if (user.tenant?.plan?.features_json) {
+    return { isSuperAdmin: false, features: user.tenant.plan.features_json };
+  }
+  return { isSuperAdmin: false, features: null };
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -34,11 +147,11 @@ function MaintenanceScreen({ name, message }: { name: string; message: string | 
 
         <div className="bg-white rounded-3xl shadow-lg border border-amber-100 p-10">
           <span className="inline-block bg-amber-100 text-amber-700 text-xs font-black px-4 py-1.5 rounded-full mb-4 tracking-wide">
-            🔧 تحت الصيانة
+            تحت الصيانة
           </span>
           <h1 className="text-2xl font-black text-gray-800 mb-3">{name}</h1>
           <p className="text-gray-500 leading-relaxed mb-6">
-            {message || "هذه الصفحة تخضع حالياً لأعمال الصيانة والتطوير. نعمل على تحسين تجربتك وسنعود قريباً!"}
+            {message || "هذه الصفحة تخضع حالياً لأعمال الصيانة والتطوير. نعمل على تحسين تجربتك وسنعود قريباً."}
           </p>
           <div className="flex gap-3 justify-center">
             <Link
@@ -74,11 +187,11 @@ function DisabledScreen({ name, message }: { name: string; message: string | nul
 
         <div className="bg-white rounded-3xl shadow-lg border border-gray-100 p-10">
           <span className="inline-block bg-red-50 text-red-600 text-xs font-black px-4 py-1.5 rounded-full mb-4 tracking-wide">
-            🚫 غير متاحة
+            غير متاحة
           </span>
           <h1 className="text-2xl font-black text-gray-800 mb-3">{name}</h1>
           <p className="text-gray-500 leading-relaxed mb-6">
-            {message || "هذه الصفحة غير متاحة حالياً. يرجى التواصل مع إدارة المتجر لمعرفة المزيد."}
+            {message || "هذه الصفحة غير متاحة حالياً. يرجى التواصل مع إدارة المنصة أو المتجر لمعرفة المزيد."}
           </p>
           <Link
             href="/"
@@ -106,22 +219,12 @@ function ComingSoonScreen({ name, message }: { name: string; message: string | n
 
         <div className="bg-white rounded-3xl shadow-xl border border-purple-100 p-10">
           <span className="inline-block bg-purple-100 text-purple-700 text-xs font-black px-4 py-1.5 rounded-full mb-4 tracking-wide">
-            ⏳ قريباً
+            قريباً
           </span>
           <h1 className="text-2xl font-black text-gray-800 mb-3">{name}</h1>
           <p className="text-gray-500 leading-relaxed mb-6">
-            {message || "نعمل على إطلاق هذه الصفحة قريباً. ترقبوا التحديث القادم!"}
+            {message || "نعمل على إطلاق هذه الصفحة قريباً. ترقبوا التحديث القادم."}
           </p>
-
-          <div className="flex justify-center gap-2 mb-6">
-            {[0, 1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="w-2 h-2 bg-purple-400 rounded-full animate-bounce"
-                style={{ animationDelay: `${i * 0.15}s` }}
-              />
-            ))}
-          </div>
 
           <Link
             href="/"
@@ -170,7 +273,7 @@ function FeatureRequiredScreen({ featureKey, name }: { featureKey: string; name:
         </div>
         <div className="bg-white rounded-3xl shadow-lg border border-amber-200 p-10">
           <span className="inline-block bg-amber-100 text-amber-800 text-xs font-black px-4 py-1.5 rounded-full mb-4 tracking-wide">
-            ⭐ ترقية الباقة مطلوبة
+            ترقية الباقة مطلوبة
           </span>
           <h1 className="text-2xl font-black text-gray-800 mb-3">{name || "ميزة حصرية"}</h1>
           <p className="text-gray-600 leading-relaxed mb-6">
@@ -178,7 +281,7 @@ function FeatureRequiredScreen({ featureKey, name }: { featureKey: string; name:
           </p>
           <div className="flex gap-3 justify-center">
             <Link
-              href="/pricing"
+              href="/admin/subscription"
               className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white px-8 py-3 rounded-xl font-bold transition-colors shadow-sm"
             >
               ترقية الباقة الآن
@@ -197,72 +300,92 @@ function FeatureRequiredScreen({ featureKey, name }: { featureKey: string; name:
   );
 }
 
+function PageLoadingSkeleton() {
+  return (
+    <div className="min-h-[50vh] max-w-6xl mx-auto px-4 py-10 space-y-6 animate-pulse" dir="rtl">
+      <div className="h-8 w-56 bg-slate-200 rounded-xl" />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="h-32 bg-slate-100 rounded-2xl border border-slate-200/70" />
+        <div className="h-32 bg-slate-100 rounded-2xl border border-slate-200/70" />
+        <div className="h-32 bg-slate-100 rounded-2xl border border-slate-200/70" />
+      </div>
+      <div className="h-48 bg-slate-100 rounded-2xl border border-slate-200/70" />
+    </div>
+  );
+}
+
 // ──────────────────────────────────────────────────────────────
 // Main PageGuard Component
 // ──────────────────────────────────────────────────────────────
 export default function PageGuard({ pageKey, children }: PageGuardProps) {
-  const [pageData, setPageData] = useState<PageStatus | null>(null);
-  const [tenantFeatures, setTenantFeatures] = useState<Record<string, boolean> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [hasAccess, setHasAccess] = useState<boolean | null>(null);
+  const isPublicFastTrack = Boolean(PUBLIC_FALLBACK_PAGES[pageKey]);
+
+  const [pageData, setPageData] = useState<PageStatus | null>(() => {
+    const cached = readCachedManifest();
+    if (cached) {
+      return cached.find((p) => p.page_key === pageKey) || getFallbackPage(pageKey);
+    }
+    return isPublicFastTrack ? getFallbackPage(pageKey) : null;
+  });
+  const [tenantFeatures, setTenantFeatures] = useState<Record<string, boolean> | null>(() => {
+    const { features } = getCachedFeatures();
+    return features;
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    if (isPublicFastTrack) return false;
+    const cached = readCachedManifest();
+    return !cached;
+  });
+  const [hasAccess, setHasAccess] = useState<boolean | null>(() => {
+    if (isPublicFastTrack) return true;
+    const cached = readCachedManifest();
+    if (!cached) return null;
+    const found = cached.find((p) => p.page_key === pageKey);
+    if (!found || !found.is_active || found.status !== "active") return false;
+    if (!found.required_feature) return true;
+    const { isSuperAdmin, features } = getCachedFeatures();
+    if (isSuperAdmin) return true;
+    if (features) return Boolean(features[found.required_feature]);
+    return null;
+  });
 
   useEffect(() => {
+    let active = true;
     const controller = new AbortController();
+    const token = getStoredToken();
 
-    // Fetch both page status manifest and current tenant active features
-    Promise.allSettled([
-      fetch(`/api/system-pages/manifest?page_key=${encodeURIComponent(pageKey)}`, {
-        signal: controller.signal,
-      }).then(async (res) => {
-        if (!res.ok) {
-          // Fallback to list query
-          const fallback = await fetch(`/api/system-pages?page_key=${encodeURIComponent(pageKey)}`, {
+    const validate = async () => {
+      try {
+        const manifestPromise = fetchManifestOnce(controller.signal).catch(async () => {
+          const fallback = await authFetch(`/api/system-pages?page_key=${encodeURIComponent(pageKey)}`, {
             signal: controller.signal,
           });
           if (!fallback.ok) throw new Error("Page not found");
-          return fallback.json();
-        }
-        return res.json();
-      }),
-      fetch(`/api/auth/me`, { signal: controller.signal }).then((res) => (res.ok ? res.json() : null)),
-    ])
-      .then(([pageResult, meResult]) => {
-        let foundPage: PageStatus | null = null;
-        if (pageResult.status === "fulfilled" && pageResult.value) {
-          const val = pageResult.value;
-          const pagesList = Array.isArray(val)
-            ? val
-            : Array.isArray(val?.pages)
-            ? val.pages
-            : null;
+          const list = await fallback.json();
+          return Array.isArray(list) ? (list as PageStatus[]) : [];
+        });
 
-          if (pagesList) {
-            foundPage = pagesList.find((p: any) => p.page_key === pageKey) || null;
-          } else if (val?.page_key === pageKey) {
-            foundPage = val;
+        const mePromise = token
+          ? authFetch(`/api/auth/me`, { signal: controller.signal })
+              .then((res) => (res.ok ? res.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null);
+
+        const [pagesList, meValue] = await Promise.all([manifestPromise, mePromise]);
+        if (!active) return;
+
+        let foundPage = pagesList.find((p) => p.page_key === pageKey) || null;
+        if (!foundPage && isPublicFastTrack) {
+          foundPage = getFallbackPage(pageKey);
+        }
+
+        let features: Record<string, boolean> = getCachedFeatures().features ?? {};
+        if (meValue) {
+          if (meValue.tenant?.plan?.features_json) {
+            features = { ...meValue.tenant.plan.features_json };
           }
-        }
-
-        // Essential core auth pages are active by default unless explicitly disabled
-        const isCoreAuthPage = pageKey === "auth_login" || pageKey === "auth_register";
-        if (!foundPage && isCoreAuthPage) {
-          foundPage = {
-            is_active: true,
-            status: "active",
-            status_message: null,
-            name_ar: pageKey === "auth_login" ? "تسجيل الدخول" : "إنشاء حساب جديد",
-            name_en: pageKey === "auth_login" ? "Login" : "Register",
-          };
-        }
-
-        let features: Record<string, boolean> = {};
-        if (meResult.status === "fulfilled" && meResult.value) {
-          const userTenant = meResult.value.tenant;
-          if (userTenant?.plan?.features_json) {
-            features = { ...userTenant.plan.features_json };
-          }
-          // If super admin user without tenant, grant full access
-          if (meResult.value.user?.user_type === "super_admin") {
+          if (meValue.user?.user_type === "super_admin") {
+            setPageData(foundPage);
             setHasAccess(true);
             setLoading(false);
             return;
@@ -272,9 +395,7 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
         setPageData(foundPage);
         setTenantFeatures(features);
 
-        // Fail-closed checks:
         if (!foundPage) {
-          // If page manifest is loaded and page does not exist → fail closed
           setHasAccess(false);
         } else if (!foundPage.is_active || foundPage.status !== "active") {
           setHasAccess(false);
@@ -283,40 +404,39 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
         } else {
           setHasAccess(true);
         }
-
         setLoading(false);
-      })
-      .catch((err) => {
-        if (err.name !== "AbortError") {
-          const isCoreAuthPage = pageKey === "auth_login" || pageKey === "auth_register";
-          if (isCoreAuthPage) {
-            setPageData({
-              is_active: true,
-              status: "active",
-              status_message: null,
-              name_ar: pageKey === "auth_login" ? "تسجيل الدخول" : "إنشاء حساب جديد",
-              name_en: pageKey === "auth_login" ? "Login" : "Register",
-            });
+      } catch (err: unknown) {
+        if (!active) return;
+        if ((err as { name?: string })?.name === "AbortError") {
+          if (isPublicFastTrack) {
+            setPageData(getFallbackPage(pageKey));
             setHasAccess(true);
-          } else {
-            setHasAccess(false);
+            setLoading(false);
           }
-          setLoading(false);
+          return;
         }
-      });
+        if (isPublicFastTrack) {
+          setPageData(getFallbackPage(pageKey));
+          setHasAccess(true);
+        } else {
+          setHasAccess(false);
+        }
+        setLoading(false);
+      }
+    };
 
-    return () => controller.abort();
-  }, [pageKey]);
+    void validate();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [pageKey, isPublicFastTrack]);
 
   if (loading) {
-    return (
-      <div className="min-h-[40vh] flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-gray-200 border-t-[#0F4C3A] rounded-full animate-spin" />
-      </div>
-    );
+    return <PageLoadingSkeleton />;
   }
 
-  // Fails closed if page does not exist or access is denied
   if (!pageData) {
     return <NotActiveScreen message="هذه الصفحة غير مسجلة في نظام إدارة الصفحات." />;
   }

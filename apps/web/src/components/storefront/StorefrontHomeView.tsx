@@ -1,46 +1,46 @@
 "use client";
 
+import Link from "next/link";
+import { Store } from "lucide-react";
 import HeroSection from "@/components/HeroSection";
 import CategorySlider from "@/components/CategorySlider";
 import PromoBanners from "@/components/PromoBanners";
 import ProductGrid from "@/components/ProductGrid";
 import DiscountBanner from "@/components/DiscountBanner";
+import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function StorefrontHomeView() {
+  const { loading, storeUnavailable } = useStorefront();
+
+  if (!loading && storeUnavailable) {
+    return (
+      <div className="container mx-auto px-4 py-20 text-center">
+        <div className="max-w-lg mx-auto bg-white rounded-3xl border border-gray-100 p-10 shadow-sm">
+          <div className="w-16 h-16 rounded-2xl bg-[#ECFDF5] text-[#0F4C3A] flex items-center justify-center mx-auto mb-5">
+            <Store size={32} />
+          </div>
+          <h1 className="text-2xl font-black text-gray-900 mb-3">المتجر غير متاح حالياً</h1>
+          <p className="text-gray-600 text-sm leading-relaxed mb-6">
+            تعذر العثور على هذا المتجر أو أن واجهة العرض غير مفعّلة في الوقت الحالي.
+          </p>
+          <Link
+            href="/"
+            className="inline-flex items-center justify-center rounded-xl bg-[#0F4C3A] px-6 py-3 text-sm font-bold text-white hover:bg-[#0D3F31] transition-colors"
+          >
+            العودة للرئيسية
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="container mx-auto px-4">
       <HeroSection />
       <CategorySlider />
       <PromoBanners />
-      <ProductGrid />
+      <ProductGrid title="أحدث المنتجات" limit={10} />
       <DiscountBanner />
-
-      {/* Flash Sales Section */}
-      <div className="mt-16">
-        <div className="bg-[#fff8e1] dark:bg-amber-950/40 rounded-2xl p-6 mb-8 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <div>
-            <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">عروض حصرية وخصومات طازجة</h3>
-            <div className="flex gap-4">
-              <div className="bg-white dark:bg-slate-900 px-3 py-1 rounded-md text-[#0F4C3A] font-bold shadow-sm">
-                <span className="block text-xl">71</span>
-                <span className="text-[10px] text-gray-500 uppercase">أيام</span>
-              </div>
-              <div className="bg-white dark:bg-slate-900 px-3 py-1 rounded-md text-[#0F4C3A] font-bold shadow-sm">
-                <span className="block text-xl">9</span>
-                <span className="text-[10px] text-gray-500 uppercase">ساعات</span>
-              </div>
-              <div className="bg-white dark:bg-slate-900 px-3 py-1 rounded-md text-[#0F4C3A] font-bold shadow-sm">
-                <span className="block text-xl">21</span>
-                <span className="text-[10px] text-gray-500 uppercase">دقيقة</span>
-              </div>
-            </div>
-          </div>
-          <button className="bg-[#0F4C3A] text-white px-6 py-2 rounded-full font-bold flex items-center gap-2 hover:bg-[#0D3F31] transition-colors shadow-sm">
-            تسوق الآن
-          </button>
-        </div>
-        <ProductGrid />
-      </div>
     </div>
   );
 }

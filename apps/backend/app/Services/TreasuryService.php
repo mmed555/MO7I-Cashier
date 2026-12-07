@@ -7,6 +7,7 @@ use App\Models\SafeTransaction;
 use App\Models\SafeTransfer;
 use App\Models\CashVoucher;
 use App\Models\Expense;
+use App\Support\CurrencyHelper;
 use Illuminate\Support\Facades\DB;
 use Exception;
 
@@ -32,10 +33,11 @@ class TreasuryService
             $safe = Safe::where('id', $safeId)->lockForUpdate()->firstOrFail();
 
             $balanceBefore = (float) $safe->current_balance;
+            $currencySymbol = CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
 
             if ($type === 'credit') {
                 if (($balanceBefore - $amount < 0) && !$safe->allow_overdraft) {
-                    throw new Exception("رصيد الخزينة الحالي ({$balanceBefore} ج.م) لا يكفي لصرف مبلغ ({$amount} ج.م).");
+                    throw new Exception("رصيد الخزينة الحالي ({$balanceBefore} {$currencySymbol}) لا يكفي لصرف مبلغ ({$amount} {$currencySymbol}).");
                 }
                 $balanceAfter = $balanceBefore - $amount;
             } else {
@@ -51,6 +53,7 @@ class TreasuryService
             $txNumber = 'TX-' . date('Ymd') . '-' . str_pad($count, 5, '0', STR_PAD_LEFT);
 
             return SafeTransaction::create([
+                'tenant_id' => $safe->tenant_id,
                 'transaction_number' => $txNumber,
                 'safe_id' => $safe->id,
                 'shift_id' => $meta['shift_id'] ?? null,
@@ -82,15 +85,17 @@ class TreasuryService
             $type = $data['type']; // 'receipt' or 'payment'
             $amount = (float) $data['amount'];
             $safeId = (int) $data['safe_id'];
+            $safe = Safe::findOrFail($safeId);
 
             // Generate voucher number
             $prefix = $type === 'receipt' ? 'CRV-' : 'CPV-';
             $count = CashVoucher::where('type', $type)->count() + 1;
             $voucherNo = $prefix . date('Ymd') . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
 
-            $wordsAr = $data['amount_in_words_ar'] ?? self::tafqeet($amount);
+            $wordsAr = $data['amount_in_words_ar'] ?? self::tafqeet($amount, $safe->currency_code ?: $safe->tenant_id);
 
             $voucher = CashVoucher::create([
+                'tenant_id' => $safe->tenant_id,
                 'voucher_number' => $voucherNo,
                 'type' => $type,
                 'safe_id' => $safeId,
@@ -144,8 +149,12 @@ class TreasuryService
     /**
      * Convert numbers to Arabic words (Tafqeet)
      */
-    public static function tafqeet(float $number): string
+    public static function tafqeet(float $number, string|int|null $tenantOrCurrency = null): string
     {
+        $currencyMeta = CurrencyHelper::meta($tenantOrCurrency);
+        $majorLabel = $currencyMeta['major_ar'];
+        $minorLabel = $currencyMeta['minor_ar'];
+
         $integerPart = (int) floor($number);
         $decimalPart = (int) round(($number - $integerPart) * 100);
 
@@ -155,7 +164,7 @@ class TreasuryService
         $hundreds = ['', 'مائة', 'مئتان', 'ثلاثمائة', 'أربعمائة', 'خمسمائة', 'ستمائة', 'سبعمائة', 'ثمانمائة', 'تسعمائة'];
 
         if ($integerPart == 0 && $decimalPart == 0) {
-            return 'فقط صفر جنيه مصري لا غير';
+            return "فقط صفر {$majorLabel} لا غير";
         }
 
         $convertGroup = function ($n) use ($ones, $tens, $hundreds) {
@@ -201,10 +210,10 @@ class TreasuryService
         }
 
         $words = implode(' و', $result);
-        $final = "فقط " . ($words ? $words . " جنيه مصري" : "");
+        $final = "فقط " . ($words ? $words . " {$majorLabel}" : "");
 
         if ($decimalPart > 0) {
-            $final .= ($words ? " و" : "فقط ") . $convertGroup($decimalPart) . " قرشاً";
+            $final .= ($words ? " و" : "فقط ") . $convertGroup($decimalPart) . " {$minorLabel}";
         }
 
         return $final . " لا غير";

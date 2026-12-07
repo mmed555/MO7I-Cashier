@@ -52,6 +52,7 @@ import {
   QrCode,
   Send,
   Coins,
+  CreditCard,
 } from "lucide-react";
 
 import {
@@ -94,14 +95,14 @@ import {
 interface NavSubItem {
   title: string;
   url: string;
-  icon: any;
+  icon: React.ComponentType<{ className?: string }>;
   badge?: string;
 }
 
 interface NavItem {
   title: string;
   url?: string;
-  icon: any;
+  icon: React.ComponentType<{ className?: string }>;
   badge?: string;
   items?: NavSubItem[];
 }
@@ -121,6 +122,16 @@ function isCashierBlockedNavUrl(url?: string): boolean {
   );
 }
 
+function getUserInitials(name?: string | null): string {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "م ت";
+  if (parts.length === 1) return parts[0].slice(0, 2);
+  return `${parts[0].charAt(0)} ${parts[1].charAt(0)}`;
+}
+
 const NAVIGATION_ITEMS: NavSection[] = [
   {
     groupTitle: "العمليات السريعة والذكاء الاصطناعي",
@@ -131,7 +142,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
         icon: LayoutDashboard,
       },
       {
-        title: "مساعد نوفا الذكي (Nova AI)",
+        title: "مساعد نوفا الذكي",
         url: "/admin/nova",
         icon: Sparkles,
       },
@@ -176,19 +187,19 @@ const NAVIGATION_ITEMS: NavSection[] = [
     groupTitle: "المبيعات والمالية",
     items: [
       {
-        title: "المبيعات ونقاط البيع (POS)",
+        title: "المبيعات ونقاط البيع",
         icon: ReceiptText,
         url: "/admin/sales",
         items: [
-          { title: "شاشة الكاشير السريع (POS)", url: "/admin/pos", icon: ShoppingCart },
-          { title: "شاشة المطبخ الذكية (KDS)", url: "/admin/kds", icon: ChefHat },
+          { title: "شاشة الكاشير السريع", url: "/admin/pos", icon: ShoppingCart },
+          { title: "شاشة المطبخ الذكية", url: "/admin/kds", icon: ChefHat },
           { title: "الخدمات الرقمية وشحن الرصيد", url: "/admin/digital-services", icon: Zap },
           { title: "سجل فواتير المبيعات", url: "/admin/sales", icon: ReceiptText },
           { title: "فاتورة مبيعات جديدة (إدارة)", url: "/admin/sales/invoices/new", icon: Plus },
           { title: "فواتير الوردية الحالية", url: "/admin/sales/shift-invoices", icon: Clock },
-          { title: "إدارة الفواتير المعلقة (Hold)", url: "/admin/sales/held-invoices", icon: Layers },
+          { title: "إدارة الفواتير المعلقة", url: "/admin/sales/held-invoices", icon: Layers },
           { title: "فواتير المرتجعات", url: "/admin/sales/returns", icon: RotateCcw },
-          { title: "شاشة فحص الأسعار (Kiosk)", url: "/admin/sales/price-checker", icon: Eye },
+          { title: "شاشة فحص الأسعار", url: "/admin/sales/price-checker", icon: Eye },
         ],
       },
       {
@@ -196,7 +207,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
         icon: Truck,
         url: "/admin/delivery",
         items: [
-          { title: "لوحة توجيه الطلبات (Dispatcher)", url: "/admin/delivery", icon: LayoutDashboard },
+          { title: "لوحة توجيه الطلبات", url: "/admin/delivery", icon: LayoutDashboard },
           { title: "سجل ودليل المناديب", url: "/admin/delivery/agents", icon: Users },
           { title: "تسويات عهد النقدية والخزائن", url: "/admin/delivery/settlements", icon: Wallet },
           { title: "بوابة السائق الميداني", url: "/delivery/driver", icon: ExternalLink },
@@ -223,7 +234,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
           { title: "حسابات الخزائن والسيولة", url: "/admin/treasury", icon: Building2 },
           { title: "سجل المصروفات النثرية", url: "/admin/treasury/expenses", icon: ReceiptText },
           { title: "أمان الأدراج وطلبات الفكة", url: "/admin/treasury/drawer-security", icon: Lock },
-          { title: "تسوية وإغلاق الوردية (Z-Report)", url: "/admin/treasury/shift-closing", icon: Clock },
+          { title: "تسوية وإغلاق الوردية", url: "/admin/treasury/shift-closing", icon: Clock },
         ],
       },
       {
@@ -231,7 +242,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
         icon: Scale,
         url: "/admin/accounting/chart-of-accounts",
         items: [
-          { title: "دليل وشجرة الحسابات (COA)", url: "/admin/accounting/chart-of-accounts", icon: FolderTree },
+          { title: "دليل وشجرة الحسابات", url: "/admin/accounting/chart-of-accounts", icon: FolderTree },
           { title: "دفتر اليومية وسجل القيود", url: "/admin/accounting/journal", icon: BookOpen },
           { title: "القوائم المالية الختامية", url: "/admin/accounting/statements", icon: Scale },
         ],
@@ -266,7 +277,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
         icon: MessageSquare,
         url: "/admin/whatsapp",
         items: [
-          { title: "جلسات الربط والـ QR", url: "/admin/whatsapp/settings", icon: QrCode },
+          { title: "جلسات الربط والرمز المربع", url: "/admin/whatsapp/settings", icon: QrCode },
           { title: "حملات البث الجماعي", url: "/admin/whatsapp/campaigns", icon: Send },
           { title: "قوالب الرسائل الجاهزة", url: "/admin/whatsapp/templates", icon: FileText },
           { title: "سجل الإرسال والإحصائيات", url: "/admin/whatsapp/logs", icon: History },
@@ -319,10 +330,10 @@ const NAVIGATION_ITEMS: NavSection[] = [
         url: "/admin/reports",
         icon: BarChart3,
         items: [
-          { title: "قائمة الأرباح والخسائر (P&L)", url: "/admin/reports/pnl", icon: Coins },
+          { title: "قائمة الأرباح والخسائر", url: "/admin/reports/pnl", icon: Coins },
           { title: "تقرير المبيعات والكاشيرية", url: "/admin/reports/sales", icon: ShoppingCart },
           { title: "تقرير المشتريات والموردين", url: "/admin/reports/purchases", icon: FileText },
-          { title: "المخزون وسرعة دوران ABC", url: "/admin/reports/inventory", icon: Package },
+          { title: "المخزون وسرعة دوران الأصناف", url: "/admin/reports/inventory", icon: Package },
           { title: "حركات الخزائن والسيولة", url: "/admin/reports/treasury", icon: Wallet },
           { title: "أعمار ديون العملاء", url: "/admin/reports/customers", icon: Users },
           { title: "أداء التوصيل والمناديب", url: "/admin/reports/couriers", icon: Truck },
@@ -332,6 +343,11 @@ const NAVIGATION_ITEMS: NavSection[] = [
         title: "الأدوار ومصفوفة الصلاحيات",
         url: "/admin/settings/roles",
         icon: ShieldCheck,
+      },
+      {
+        title: "الاشتراك والفوترة",
+        url: "/admin/subscription",
+        icon: CreditCard,
       },
       {
         title: "إعدادات النظام والفرع",
@@ -348,29 +364,44 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedBranch, setSelectedBranch] = React.useState("الفرع الرئيسي");
   const isCollapsed = state === "collapsed";
-  const [currentUser, setCurrentUser] = React.useState<any>(null);
+  const [currentUser, setCurrentUser] = React.useState<{
+    name?: string;
+    user_type?: string;
+    tenant_id?: number | string | null;
+    tenant?: { name?: string; slug?: string | null; subdomain?: string | null };
+  } | null>(null);
   const [storeName, setStoreName] = React.useState("متجري");
-
-  React.useEffect(() => {
-    try {
-      const u = localStorage.getItem("casher_user");
-      if (u) setCurrentUser(JSON.parse(u));
-    } catch {}
-  }, []);
+  const [storeSlug, setStoreSlug] = React.useState<string>("");
 
   React.useEffect(() => {
     let cancelled = false;
     const loadStoreName = async () => {
       try {
         const { API_BASE, getAuthHeaders, getStoredUser } = await import("@/lib/api");
-        const cached = getStoredUser() as { tenant?: { name?: string } } | null;
+        const cached = getStoredUser() as {
+          name?: string;
+          user_type?: string;
+          tenant_id?: number | string | null;
+          tenant?: { name?: string; slug?: string | null; subdomain?: string | null };
+        } | null;
+        if (cached && !cancelled) {
+          setCurrentUser(cached);
+        }
         if (cached?.tenant?.name && !cancelled) {
           setStoreName(cached.tenant.name);
+        }
+        const initialSlug = cached?.tenant?.slug || cached?.tenant?.subdomain || (cached?.tenant_id ? String(cached.tenant_id) : "");
+        if (initialSlug && !cancelled) {
+          setStoreSlug(initialSlug);
         }
         const res = await fetch(`${API_BASE}/store/settings`, { headers: getAuthHeaders() });
         const json = await res.json();
         if (!cancelled && json?.data?.store_name) {
           setStoreName(json.data.store_name);
+        }
+        const apiSlug = json?.data?.slug || json?.data?.subdomain;
+        if (!cancelled && apiSlug) {
+          setStoreSlug(String(apiSlug));
         }
       } catch {
         // keep fallback
@@ -653,7 +684,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="sm">
                 <Link
-                  href="/?mode=storefront&tenant=store"
+                  href={
+                    storeSlug
+                      ? `/?mode=storefront&tenant=${encodeURIComponent(storeSlug)}`
+                      : "/?mode=storefront"
+                  }
                   target="_blank"
                   className="text-slate-600 hover:text-[#0A3A2C] hover:bg-slate-100 font-bold"
                 >
@@ -670,7 +705,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <div className="size-9 rounded-xl bg-gradient-to-tr from-[#0F4C3A] to-[#22C55E] text-white flex items-center justify-center font-bold text-xs ring-1 ring-[#22C55E]/30 shadow-2xs mx-auto cursor-pointer">
-                    {currentUser?.name ? currentUser.name.slice(0, 2) : "م.ت"}
+                    {getUserInitials(currentUser?.name)}
                   </div>
                 </TooltipTrigger>
                 <TooltipContent side="left" align="center" className="bg-slate-900 text-white border-slate-800 text-xs font-bold px-2.5 py-1.5 shadow-xl rounded-lg">
@@ -682,7 +717,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="relative shrink-0">
                     <div className="size-7 rounded-lg bg-gradient-to-tr from-[#0F4C3A] to-[#22C55E] text-white flex items-center justify-center font-bold text-xs ring-1 ring-[#22C55E]/20 shadow-2xs">
-                      {currentUser?.name ? currentUser.name.slice(0, 2) : "م.ت"}
+                      {getUserInitials(currentUser?.name)}
                     </div>
                     <span className="absolute -bottom-0.5 -right-0.5 size-2 bg-[#22C55E] border-2 border-white rounded-full" />
                   </div>

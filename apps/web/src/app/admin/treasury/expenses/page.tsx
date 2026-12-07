@@ -25,8 +25,18 @@ import {
   Check
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { authFetch, getStoredUser } from "@/lib/api";
+import {
+  useStoreCurrency,
+  formatCurrency,
+  formatArDate,
+} from "@/lib/store-currency";
 
 export default function ExpensesPage() {
+  const { currencyCode, symbol } = useStoreCurrency();
+  const storedUser = getStoredUser<{ tenant?: { name?: string } }>();
+  const storeName = storedUser?.tenant?.name || "المنشأة التجارية";
+
   const [expenses, setExpenses] = useState<any[]>([]);
   const [safes, setSafes] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
@@ -72,9 +82,9 @@ export default function ExpensesPage() {
     setIsLoading(true);
     try {
       const [expRes, safeRes, catRes] = await Promise.all([
-        fetch("http://127.0.0.1:8001/api/treasury/expenses").then((r) => r.json()),
-        fetch("http://127.0.0.1:8001/api/treasury/safes").then((r) => r.json()),
-        fetch("http://127.0.0.1:8001/api/treasury/categories").then((r) => r.json()),
+        authFetch("/api/treasury/expenses").then((r) => r.json()),
+        authFetch("/api/treasury/safes").then((r) => r.json()),
+        authFetch("/api/treasury/categories").then((r) => r.json()),
       ]);
 
       if (expRes.success) {
@@ -146,15 +156,14 @@ export default function ExpensesPage() {
       return;
     }
     if (isInsufficientBalance) {
-      showToast("error", `رصيد الخزينة (${safeAvailableBalance.toLocaleString()} ج.م) لا يكفي لصرف هذا المبلغ!`);
+      showToast("error", `رصيد الخزينة (${formatCurrency(safeAvailableBalance, currencyCode)}) لا يكفي لصرف هذا المبلغ!`);
       return;
     }
 
     setSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/expenses", {
+      const res = await authFetch("/api/treasury/expenses", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           safe_id: form.safe_id,
           category_id: form.category_id,
@@ -202,9 +211,8 @@ export default function ExpensesPage() {
 
     setSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/expense-categories", {
+      const res = await authFetch("/api/treasury/expense-categories", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name_ar: newCatName.trim(),
           is_tax_deductible: newCatIsTax,
@@ -364,7 +372,7 @@ export default function ExpensesPage() {
           {isLoading ? (
             <Skeleton className="h-7 w-28 my-1" />
           ) : (
-            <p className="text-xl font-black text-rose-600">{todayTotal.toLocaleString()} ج.م</p>
+            <p className="text-xl font-black text-rose-600">{formatCurrency(todayTotal, currencyCode)}</p>
           )}
           <span className="text-[10px] text-slate-400 font-medium">سندات اليوم المسجلة</span>
         </div>
@@ -379,7 +387,7 @@ export default function ExpensesPage() {
           {isLoading ? (
             <Skeleton className="h-7 w-28 my-1" />
           ) : (
-            <p className="text-xl font-black text-slate-800">{monthTotal.toLocaleString()} ج.م</p>
+            <p className="text-xl font-black text-slate-800">{formatCurrency(monthTotal, currencyCode)}</p>
           )}
           <span className="text-[10px] text-slate-400 font-medium">إجمالي الحركات المحملة</span>
         </div>
@@ -394,7 +402,7 @@ export default function ExpensesPage() {
           {isLoading ? (
             <Skeleton className="h-7 w-24 my-1" />
           ) : (
-            <p className="text-xl font-black text-amber-700">{totalTax.toLocaleString()} ج.م</p>
+            <p className="text-xl font-black text-amber-700">{formatCurrency(totalTax, currencyCode)}</p>
           )}
           <span className="text-[10px] text-slate-400 font-medium">ضريبة مدفوعة قابلة للخصم</span>
         </div>
@@ -423,7 +431,7 @@ export default function ExpensesPage() {
               <PieChart className="w-4 h-4 text-rose-600" />
               <h3 className="text-xs font-black text-slate-800">توزيع المصروفات حسب البند (Expense Distribution)</h3>
             </div>
-            <span className="text-[11px] text-slate-400 font-bold">إجمالي النفقات: {monthTotal.toLocaleString()} ج.م</span>
+            <span className="text-[11px] text-slate-400 font-bold">إجمالي النفقات: {formatCurrency(monthTotal, currencyCode)}</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
@@ -432,7 +440,7 @@ export default function ExpensesPage() {
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-800 truncate max-w-[150px]">{cat.name}</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono font-black text-rose-600">{cat.amount.toLocaleString()} ج.م</span>
+                    <span className="font-mono font-black text-rose-600">{formatCurrency(cat.amount, currencyCode)}</span>
                     <span className="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] font-black font-mono">
                       {cat.percentage.toFixed(1)}%
                     </span>
@@ -492,6 +500,8 @@ export default function ExpensesPage() {
 
         <input
           type="date"
+          dir="ltr"
+          lang="en"
           value={selectedDate}
           onChange={(e) => setSelectedDate(e.target.value)}
           className="bg-slate-50 border border-border rounded-xl px-3 py-2 text-slate-700 focus:outline-hidden focus:border-rose-500 cursor-pointer"
@@ -559,7 +569,7 @@ export default function ExpensesPage() {
                   <tr key={exp.id} className="hover:bg-slate-50/50 transition-colors">
                     <td className="p-3.5 font-mono font-bold text-slate-800">{exp.expense_number}</td>
                     <td className="p-3.5 font-mono text-slate-500">
-                      {new Date(exp.created_at).toLocaleString("ar-EG")}
+                      {formatArDate(exp.created_at, true)}
                     </td>
                     <td className="p-3.5">
                       <span className="bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md font-bold">
@@ -568,12 +578,12 @@ export default function ExpensesPage() {
                     </td>
                     <td className="p-3.5 font-bold text-slate-700">{exp.safe?.name_ar || "-"}</td>
                     <td className="p-3.5 font-bold text-slate-900">{exp.recipient_name}</td>
-                    <td className="p-3.5 font-mono">{Number(exp.net_amount).toLocaleString()} ج.م</td>
+                    <td className="p-3.5 font-mono">{formatCurrency(exp.net_amount, currencyCode)}</td>
                     <td className="p-3.5 font-mono text-slate-400">
-                      {Number(exp.tax_amount) > 0 ? `${Number(exp.tax_amount).toLocaleString()} ج.م (${exp.tax_rate}%)` : "—"}
+                      {Number(exp.tax_amount) > 0 ? `${formatCurrency(exp.tax_amount, currencyCode)} (${exp.tax_rate}%)` : "—"}
                     </td>
                     <td className="p-3.5 font-mono font-black text-rose-600 text-sm">
-                      {Number(exp.total_amount).toLocaleString()} ج.م
+                      {formatCurrency(exp.total_amount, currencyCode)}
                     </td>
                     <td className="p-3.5">
                       {exp.receipt_image_path ? (
@@ -630,7 +640,7 @@ export default function ExpensesPage() {
                     الخزينة المنفذة للصرف <span className="text-rose-500">*</span>
                   </label>
                   <span className="text-[11px] font-bold text-[#0A3A2C]">
-                    الرصيد المتاح: {safeAvailableBalance.toLocaleString()} ج.م
+                    الرصيد المتاح: {formatCurrency(safeAvailableBalance, currencyCode)}
                   </span>
                 </div>
                 <select
@@ -641,7 +651,7 @@ export default function ExpensesPage() {
                 >
                   {safes.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name_ar} (رصيد: {Number(s.current_balance).toLocaleString()} ج.م)
+                      {s.name_ar} (رصيد: {formatCurrency(s.current_balance, currencyCode)})
                     </option>
                   ))}
                 </select>
@@ -652,7 +662,7 @@ export default function ExpensesPage() {
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-bold flex items-center gap-2 animate-in shake">
                   <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
                   <span>
-                    🚫 رصيد الخزينة المتاح ({safeAvailableBalance.toLocaleString()} ج.م) لا يكفي لصرف إجمالي هذا المصروف ({totalAmountCalc.toLocaleString()} ج.م)! يرجى تقليل المبلغ أو اختيار خزينة أخرى.
+                    🚫 رصيد الخزينة المتاح ({formatCurrency(safeAvailableBalance, currencyCode)}) لا يكفي لصرف إجمالي هذا المصروف ({formatCurrency(totalAmountCalc, currencyCode)})! يرجى تقليل المبلغ أو اختيار خزينة أخرى.
                   </span>
                 </div>
               )}
@@ -704,7 +714,7 @@ export default function ExpensesPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    المبلغ الصافي (ج.م) <span className="text-rose-500">*</span>
+                    المبلغ الصافي ({symbol}) <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="number"
@@ -743,10 +753,10 @@ export default function ExpensesPage() {
               >
                 <div>
                   <span className="text-[11px] font-bold block">إجمالي المبلغ المنصرف:</span>
-                  <span className="text-base font-black font-mono">{totalAmountCalc.toFixed(2)} ج.م</span>
+                  <span className="text-base font-black font-mono">{formatCurrency(totalAmountCalc, currencyCode)}</span>
                 </div>
                 <div className="text-left text-[11px] font-bold">
-                  <span>الضريبة: {taxAmountCalc.toFixed(2)} ج.م</span>
+                  <span>الضريبة: {formatCurrency(taxAmountCalc, currencyCode)}</span>
                 </div>
               </div>
 
@@ -938,13 +948,13 @@ export default function ExpensesPage() {
             <div className="p-6 bg-white border border-slate-200 rounded-xl my-4 text-right space-y-4 font-sans">
               <div className="border-b-2 border-slate-900 pb-3 flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-black text-slate-900">سوبر ماركت الهدى</h2>
-                  <p className="text-[11px] text-slate-500 font-bold">الفرع الرئيسي - النرجس</p>
+                  <h2 className="text-base font-black text-slate-900">{storeName}</h2>
+                  <p className="text-[11px] text-slate-500 font-bold">الفرع الرئيسي</p>
                 </div>
                 <div className="text-left font-mono">
                   <div className="text-xs font-black text-slate-900">{printExpense.expense_number}</div>
                   <div className="text-[10px] text-slate-500">
-                    {new Date(printExpense.created_at).toLocaleString("ar-EG")}
+                    {formatArDate(printExpense.created_at, true)}
                   </div>
                 </div>
               </div>
@@ -960,11 +970,11 @@ export default function ExpensesPage() {
                 <div>
                   <span className="text-xs font-bold text-slate-600 block">إجمالي المبلغ المنصرف:</span>
                   <span className="text-[10px] text-slate-400">
-                    (صافي: {Number(printExpense.net_amount).toLocaleString()} ج.م + ضريبة: {Number(printExpense.tax_amount || 0).toLocaleString()} ج.م)
+                    (صافي: {formatCurrency(printExpense.net_amount, currencyCode)} + ضريبة: {formatCurrency(printExpense.tax_amount || 0, currencyCode)})
                   </span>
                 </div>
                 <span className="text-lg font-black text-rose-600 font-mono">
-                  {Number(printExpense.total_amount).toLocaleString()} ج.م
+                  {formatCurrency(printExpense.total_amount, currencyCode)}
                 </span>
               </div>
 

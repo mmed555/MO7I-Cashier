@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -9,31 +9,24 @@ import {
   Coins,
   Truck,
   Globe,
-  Barcode,
   Calendar,
-  Scale,
   Plus,
   Trash2,
   CheckCircle2,
   ArrowRight,
   Sparkles,
-  Info,
   Boxes,
-  HelpCircle,
-  Tag,
-  ShieldAlert,
-  Percent,
   Loader2,
 } from "lucide-react";
-import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { authFetch } from "@/lib/api";
+import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 
 interface ProductUnit {
   id: string;
   name: string;
   type: "base" | "large";
   parentUnit: string;
-  factor: number; // Factor to parent or base
+  factor: number;
   barcode: string;
   isDefaultSale: boolean;
   isDefaultPurchase: boolean;
@@ -42,6 +35,12 @@ interface ProductUnit {
   salePriceSemiWholesale: number;
   salePriceWholesale: number;
   minSalePrice: number;
+}
+
+interface ApiCategory {
+  id: number;
+  name: string;
+  parent_id?: number | null;
 }
 
 function emptyBaseUnit(): ProductUnit {
@@ -70,10 +69,13 @@ export default function NewProductPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
-  // Basic Info State — empty for new tenants (no demo prefills)
+  const [apiCategories, setApiCategories] = useState<ApiCategory[]>([]);
+  const [categoryId, setCategoryId] = useState<string>("");
+
+  // Basic Info State
   const [nameAr, setNameAr] = useState("");
   const [nameEn, setNameEn] = useState("");
-  const [sku, setSku] = useState(`PRD-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [sku, setSku] = useState("");
   const [category, setCategory] = useState("");
   const [subCategory, setSubCategory] = useState("");
   const [brand, setBrand] = useState("");
@@ -83,7 +85,7 @@ export default function NewProductPage() {
   const [reorderQuantity, setReorderQuantity] = useState(0);
   const [status, setStatus] = useState<"active" | "inactive" | "archived">("active");
 
-  // Expiry / Batch (if productType is expiry or weighted_expiry)
+  // Expiry / Batch
   const [batchNumber, setBatchNumber] = useState("");
   const [productionDate, setProductionDate] = useState("");
   const [expiryDate, setExpiryDate] = useState("");
@@ -91,19 +93,39 @@ export default function NewProductPage() {
   // Multi-Units State
   const [units, setUnits] = useState<ProductUnit[]>([emptyBaseUnit()]);
 
-  // Suppliers State — empty until linked from purchasing module
+  // Suppliers State
   const [suppliers, setSuppliers] = useState<
     Array<{ name: string; isPreferred: boolean; lastPrice: number; deliveryDays: number }>
   >([]);
 
-  // E-Commerce & SEO State
+  // Storefront State
   const [showInStore, setShowInStore] = useState(true);
   const [allowOnlineOrder, setAllowOnlineOrder] = useState(true);
   const [shortDesc, setShortDesc] = useState("");
   const [slug, setSlug] = useState("");
-  const [seoTitle, setSeoTitle] = useState("");
 
-  // Add new Unit row
+  useEffect(() => {
+    let active = true;
+    authFetch("/api/product-categories")
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active) return;
+        const rows = Array.isArray(json?.data) ? (json.data as ApiCategory[]) : [];
+        setApiCategories(rows);
+      })
+      .catch(() => {
+        if (active) setApiCategories([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const topCategories = apiCategories.filter((c) => !c.parent_id);
+  const subCategories = categoryId
+    ? apiCategories.filter((c) => String(c.parent_id ?? "") === categoryId)
+    : [];
+
   const handleAddUnit = () => {
     const newId = `u_${Date.now()}`;
     const baseUnitName = units[0]?.name || "قطعة";
@@ -159,23 +181,37 @@ export default function NewProductPage() {
 
     setIsSubmitting(true);
     try {
+      const selectedCatObj = apiCategories.find((c) => String(c.id) === categoryId);
+      const resolvedCategoryName = selectedCatObj?.name || category.trim() || undefined;
       const payload = {
         name: trimmedName,
+        name_en: nameEn.trim() || undefined,
+        sku: sku.trim() || undefined,
         barcode: saleUnit?.barcode?.trim() || undefined,
-        category: category.trim() || undefined,
+        category_id: categoryId ? Number(categoryId) : undefined,
+        category: resolvedCategoryName,
+        sub_category: subCategory.trim() || undefined,
+        brand: brand.trim() || undefined,
+        product_type: productType,
         description: shortDesc.trim() || undefined,
         price: salePrice,
         selling_price: salePrice,
         purchase_price: costPrice,
+        wholesale_price: Number(saleUnit?.salePriceWholesale) || undefined,
+        half_wholesale_price: Number(saleUnit?.salePriceSemiWholesale) || undefined,
+        min_price: Number(saleUnit?.minSalePrice) || undefined,
         stock_quantity: Number(initialStock) || 0,
         min_stock_level: Number(minStockLimit) || 0,
+        reorder_quantity: Number(reorderQuantity) || 0,
         unit: saleUnit?.name?.trim() || "قطعة",
+        expiry_date: expiryDate || undefined,
+        show_in_store: showInStore,
+        is_active: status === "active",
         is_taxable: true,
       };
 
-      const res = await fetch(`${API_BASE}/products`, {
+      const res = await authFetch("/api/products", {
         method: "POST",
-        headers: getAuthHeaders(),
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => null);
@@ -213,7 +249,7 @@ export default function NewProductPage() {
               إضافة صنف جديد إلى النظام
             </h2>
             <p className="text-xs text-text-muted mt-0.5">
-              تعريف الصنف، نظام تعدد الوحدات، مصفوفة الأسعار، الموردين، وإعدادات المتجر
+              تعريف الصنف، الوحدات والباركود، مصفوفة الأسعار، وحدود المخزون
             </p>
           </div>
         </div>
@@ -252,10 +288,10 @@ export default function NewProductPage() {
       <div className="flex items-center gap-2 border-b border-border bg-white p-2 rounded-2xl shadow-sm overflow-x-auto">
         {[
           { id: "basic", name: "1. البيانات الأساسية والنوع", icon: Package },
-          { id: "units", name: "2. نظام الوحدات الذكي والباركود", icon: Layers, badge: `${units.length} وحدات` },
+          { id: "units", name: "2. الوحدات والباركود", icon: Layers, badge: `${formatArNumber(units.length)} وحدات` },
           { id: "pricing", name: "3. هيكل الأسعار والضرائب", icon: Coins },
-          { id: "suppliers", name: "4. الموردين والمخزون", icon: Truck },
-          { id: "store", name: "5. المتجر الإلكتروني والـ SEO", icon: Globe },
+          { id: "suppliers", name: "4. الموردون والمخزون", icon: Truck },
+          { id: "store", name: "5. المتجر الإلكتروني", icon: Globe },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -299,7 +335,7 @@ export default function NewProductPage() {
                 <input
                   type="text"
                   required
-                  placeholder="مثال: أرز الضحى 1 كجم فاخر"
+                  placeholder="أدخل اسم الصنف"
                   value={nameAr}
                   onChange={(e) => setNameAr(e.target.value)}
                   className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
@@ -310,7 +346,7 @@ export default function NewProductPage() {
                 <label className="block text-xs font-bold text-foreground mb-1">اسم الصنف بالإنجليزية (اختياري)</label>
                 <input
                   type="text"
-                  placeholder="e.g. Eldoha Egyptian Rice 1kg"
+                  placeholder="الاسم الإنجليزي للصنف"
                   value={nameEn}
                   onChange={(e) => setNameEn(e.target.value)}
                   className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
@@ -318,12 +354,12 @@ export default function NewProductPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">كود الصنف الداخلي (SKU) *</label>
+                <label className="block text-xs font-bold text-foreground mb-1">رمز الصنف (اختياري)</label>
                 <input
                   type="text"
-                  required
+                  placeholder="يُولّد تلقائياً عند الحفظ"
                   value={sku}
                   onChange={(e) => setSku(e.target.value)}
                   className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-mono font-bold outline-none focus:border-primary text-foreground"
@@ -331,16 +367,29 @@ export default function NewProductPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">القسم الرئيسي *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-foreground">القسم الرئيسي</label>
+                  <Link href="/admin/products/categories" className="text-[11px] font-bold text-primary hover:underline">
+                    إدارة الأقسام
+                  </Link>
+                </div>
                 <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  value={categoryId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setCategoryId(nextId);
+                    const matched = apiCategories.find((c) => String(c.id) === nextId);
+                    setCategory(matched?.name ?? "");
+                    setSubCategory("");
+                  }}
                   className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
                 >
-                  <option>البقالة والأغذية الأساسية</option>
-                  <option>الألبان والأجبان</option>
-                  <option>الزيوت والسمن</option>
-                  <option>المشروبات والعصائر</option>
+                  <option value="">غير مصنف</option>
+                  {(topCategories.length > 0 ? topCategories : apiCategories).map((cat) => (
+                    <option key={cat.id} value={String(cat.id)}>
+                      {cat.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -349,21 +398,25 @@ export default function NewProductPage() {
                 <select
                   value={subCategory}
                   onChange={(e) => setSubCategory(e.target.value)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
+                  disabled={subCategories.length === 0}
+                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground disabled:opacity-60"
                 >
-                  <option>الأرز والحبوب</option>
-                  <option>المكرونة والمعجنات</option>
-                  <option>السكر والمحليات</option>
+                  <option value="">{subCategories.length === 0 ? "لا توجد أقسام فرعية" : "اختر القسم الفرعي"}</option>
+                  {subCategories.map((sub) => (
+                    <option key={sub.id} value={sub.name}>
+                      {sub.name}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">العلامة التجارية (Brand)</label>
+                <label className="block text-xs font-bold text-foreground mb-1">العلامة التجارية</label>
                 <input
                   type="text"
-                  placeholder="مثال: الضحى / جهينة / هاينز"
+                  placeholder="اسم العلامة التجارية أو الشركة المصنعة"
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
                   className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
@@ -388,16 +441,16 @@ export default function NewProductPage() {
           {/* Product Type Selector (Right Col) */}
           <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-              <Boxes className="w-4 h-4 text-primary" /> نوع وطبيعة الصنف (Type)
+              <Boxes className="w-4 h-4 text-primary" /> نوع وطبيعة الصنف
             </h3>
 
             <div className="space-y-2.5">
               {[
                 { id: "standard", title: "منتج مخزني قياسي", desc: "يدعم الجرد والوحدات والباركود" },
                 { id: "weighted", title: "منتج موزون (ميزان)", desc: "يدعم الكيلو والجرام وكسور الوزن" },
-                { id: "expiry", title: "منتج ذو تاريخ صلاحية", desc: "يدعم أرقام التشغيلات وسياسة FIFO" },
-                { id: "weighted_expiry", title: "موزون مع صلاحية", desc: "لحوم وأجبان طازجة بالميزان والصلاحية" },
-                { id: "service", title: "خدمة غير مخزنية", desc: "توصيل / شحن / تغليف (بدون رصيد مخزن)" },
+                { id: "expiry", title: "منتج ذو تاريخ صلاحية", desc: "يدعم أرقام التشغيلات ومتابعة الصلاحية" },
+                { id: "weighted_expiry", title: "موزون مع صلاحية", desc: "منتجات طازجة بالميزان وتاريخ صلاحية" },
+                { id: "service", title: "خدمة غير مخزنية", desc: "خدمة أو رسوم بدون رصيد مخزني" },
               ].map((t) => (
                 <div
                   key={t.id}
@@ -424,14 +477,13 @@ export default function NewProductPage() {
               ))}
             </div>
 
-            {/* If Expiry is active, show Batch/Expiry inputs */}
             {(productType === "expiry" || productType === "weighted_expiry") && (
               <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3 mt-4 animate-in fade-in duration-200">
                 <span className="text-xs font-bold text-amber-800 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5" /> بيانات التشغيلة الأولى:
+                  <Calendar className="w-3.5 h-3.5" /> بيانات التشغيلة والصلاحية:
                 </span>
                 <div>
-                  <label className="text-[11px] text-text-muted block">رقم التشغيلة (Batch No.)</label>
+                  <label className="text-[11px] text-text-muted block">رقم التشغيلة</label>
                   <input
                     type="text"
                     value={batchNumber}
@@ -468,23 +520,20 @@ export default function NewProductPage() {
       {/* TAB 2: SMART MULTI-UNITS SYSTEM */}
       {activeTab === "units" && (
         <div className="space-y-6">
-          {/* Smart Stock Concept Callout */}
           <div className="bg-[#ECFDF5] border border-[#BBF7D0] rounded-2xl p-4 flex items-start gap-3">
             <div className="p-2 bg-primary text-white rounded-xl">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
               <h4 className="text-xs font-bold text-[#052E1C]">
-                فلسفة نظام الوحدات الذكي (Smart Multi-Unit Engine)
+                نظام الوحدات المتعددة
               </h4>
               <p className="text-[11px] text-[#0F4C3A] mt-1 leading-relaxed">
-                يتم تخزين رصيد المخزن الحقيقي دائماً على أصغر وحدة مرجعية فقط (<code className="font-mono font-bold bg-[#DCFCE7] px-1 py-0.5 rounded">stock_base_quantity</code>). 
-                عند بيع كرتونة، يقوم النظام تلقائياً بخصم المعامل الرياضي من رصيد القطع بدون الحاجة لإنشاء أصناف مكررة!
+                يتم احتساب رصيد المخزون دائماً بالوحدة الأساسية الصغرى. عند البيع أو الشراء بوحدة أكبر يقوم النظام بالتحويل التلقائي وفق معامل التحويل المحدد.
               </p>
             </div>
           </div>
 
-          {/* Units Table */}
           <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <div>
@@ -507,7 +556,7 @@ export default function NewProductPage() {
                   <tr>
                     <th className="py-3 px-3">اسم الوحدة</th>
                     <th className="py-3 px-3">نوع الوحدة</th>
-                    <th className="py-3 px-3">معامل التحويل (Factor)</th>
+                    <th className="py-3 px-3">معامل التحويل</th>
                     <th className="py-3 px-3">باركود الوحدة المستقل</th>
                     <th className="py-3 px-3">افتراضي للبيع</th>
                     <th className="py-3 px-3">افتراضي للشراء</th>
@@ -607,11 +656,14 @@ export default function NewProductPage() {
               </table>
             </div>
 
-            {/* Smart Calculation Formula Preview */}
             <div className="p-4 bg-gray-50 rounded-xl border border-border text-xs flex items-center justify-between">
-              <span className="text-text-muted">معادلة حساب الكرتونة الكاملة:</span>
+              <span className="text-text-muted">معادلة الوحدات المسجلة:</span>
               <span className="font-bold text-foreground font-mono">
-                1 كرتونة = 12 علبة = 120 قطعة صغرى
+                {units.length <= 1
+                  ? `الوحدة الأساسية: 1 ${units[0]?.name || "قطعة"}`
+                  : units
+                      .map((u, i) => (i === 0 ? `1 ${u.name}` : `1 ${u.name} = ${formatArNumber(u.factor)} ${units[i - 1]?.name || units[0].name}`))
+                      .join(" • ")}
               </span>
             </div>
           </div>
@@ -644,7 +696,7 @@ export default function NewProductPage() {
               <tbody className="divide-y divide-border font-medium">
                 {units.map((unit) => {
                   const margin = unit.salePriceRetail - unit.costPrice;
-                  const marginPercent = unit.costPrice > 0 ? ((margin / unit.costPrice) * 100).toFixed(1) : 0;
+                  const marginPercent = unit.costPrice > 0 ? formatArNumber((margin / unit.costPrice) * 100, { maximumFractionDigits: 1 }) : formatArNumber(0);
                   return (
                     <tr key={unit.id} className="hover:bg-gray-50/80">
                       <td className="py-3 px-3 font-bold text-foreground">{unit.name}</td>
@@ -709,7 +761,7 @@ export default function NewProductPage() {
                         />
                       </td>
                       <td className="py-3 px-3 text-primary font-bold">
-                        +{margin.toFixed(2)} ({marginPercent}%)
+                        +{formatArNumber(margin, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({marginPercent}%)
                       </td>
                     </tr>
                   );
@@ -779,7 +831,7 @@ export default function NewProductPage() {
                     <div>
                       <span className="text-xs font-bold text-foreground block">{s.name}</span>
                       <span className="text-[11px] text-text-muted">
-                        آخر سعر شراء: {s.lastPrice.toFixed(2)} {symbol} | مدة التوريد: {s.deliveryDays} أيام
+                        آخر سعر شراء: {formatArNumber(s.lastPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol} | مدة التوريد: {formatArNumber(s.deliveryDays)} أيام
                       </span>
                     </div>
                     <div>
@@ -807,17 +859,17 @@ export default function NewProductPage() {
         </div>
       )}
 
-      {/* TAB 5: E-COMMERCE & SEO */}
+      {/* TAB 5: STOREFRONT */}
       {activeTab === "store" && (
         <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-5">
           <div className="pb-3 border-b border-border">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
               <Globe className="w-4 h-4 text-primary" /> إعدادات عرض الصنف بالمتجر الإلكتروني
             </h3>
-            <p className="text-xs text-text-muted">تحكم في ظهور الصنف بالمتجر، الـ SEO، ووصف المنتج لمحركات البحث</p>
+            <p className="text-xs text-text-muted">تحكم في ظهور الصنف بالمتجر الإلكتروني ووصف المنتج للعملاء</p>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="flex items-center gap-2 p-3 rounded-xl border border-border bg-gray-50 cursor-pointer text-xs font-bold">
               <input
                 type="checkbox"
@@ -840,14 +892,14 @@ export default function NewProductPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold mb-1">رابط الصنف المخصص (Slug)</label>
+            <label className="block text-xs font-bold mb-1">اسم الرابط المخصص للصنف</label>
             <div className="flex items-center gap-2 bg-gray-50 border border-border rounded-xl px-3 py-2 text-xs font-mono">
-              <span className="text-text-muted">https://yourstore.muqtaren.com/shop/</span>
+              <span className="text-text-muted">/shop/</span>
               <input
                 type="text"
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
-                placeholder="product-slug"
+                placeholder="product-name"
                 className="flex-1 bg-transparent outline-none font-bold text-foreground"
               />
             </div>

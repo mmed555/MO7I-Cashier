@@ -198,8 +198,9 @@ export function NumberTicker({
   useEffect(() => {
     if (!inView || !ref.current) return;
     const node = ref.current;
-    const controls = animate(0, value, {
-      duration: 1.6,
+    const startValue = value > 10 ? value * 0.85 : value;
+    const controls = animate(startValue, value, {
+      duration: 0.9,
       ease: [0.16, 1, 0.3, 1],
       onUpdate(latest) {
         const formatted =

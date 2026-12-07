@@ -26,6 +26,7 @@ import {
   Percent,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency, formatArNumber, formatArDate } from "@/lib/store-currency";
 import {
   DigitalWallet,
   DigitalService,
@@ -44,6 +45,7 @@ const CATEGORIES = [
 ];
 
 export default function DigitalServicesPage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
   const [stats, setStats] = useState<DigitalWalletStats | null>(null);
   const [wallets, setWallets] = useState<DigitalWallet[]>([]);
   const [services, setServices] = useState<DigitalService[]>([]);
@@ -61,7 +63,7 @@ export default function DigitalServicesPage() {
   const [isNewWalletModalOpen, setIsNewWalletModalOpen] = useState(false);
   const [newWalletForm, setNewWalletForm] = useState({
     name: "",
-    provider_code: "fawry",
+    provider_code: "general",
     current_balance: 1000,
     account_number: "",
     alert_threshold: 500,
@@ -74,7 +76,7 @@ export default function DigitalServicesPage() {
     name: "",
     code: "",
     category: "mobile_recharge",
-    provider_name: "فودافون مصر",
+    provider_name: "مزود الخدمة",
     commission_type: "percentage" as "percentage" | "fixed",
     commission_rate: 2.5,
     customer_fee: 1.0,
@@ -274,12 +276,9 @@ export default function DigitalServicesPage() {
               <h1 className="text-xl font-black text-slate-900 dark:text-white">
                 الخدمات الرقمية والشحن ودفع الفواتير
               </h1>
-              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400 border border-sky-300 dark:border-sky-800">
-                Ticket 15
-              </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              إدارة محافظ المشغلين (فوري، أمان، محافظ كاش)، شحن الرصيد الهوائي، تحصيل الفواتير، وحساب هوامش الربح
+              إدارة محافظ المشغلين والدفع الإلكتروني، شحن الرصيد الهوائي، تحصيل الفواتير، وحساب هوامش الربح
             </p>
           </div>
         </div>
@@ -314,7 +313,7 @@ export default function DigitalServicesPage() {
             <div>
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">إجمالي أرصدة المحافظ</span>
               <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
-                {stats.total_balance.toLocaleString()} <span className="text-xs font-medium text-slate-400">ج.م</span>
+                {stats.total_balance.toLocaleString()} <span className="text-xs font-medium text-slate-400">{currencySymbol}</span>
               </h3>
               <span className="text-[11px] text-sky-600 dark:text-sky-400 font-bold mt-1 inline-block">
                 موزعة على {stats.total_wallets_count} محافظ مشغلين
@@ -329,7 +328,7 @@ export default function DigitalServicesPage() {
             <div>
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">تحصيلات اليوم الرقمية</span>
               <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
-                {stats.today_total_collected.toLocaleString()} <span className="text-xs font-medium text-slate-400">ج.م</span>
+                {stats.today_total_collected.toLocaleString()} <span className="text-xs font-medium text-slate-400">{currencySymbol}</span>
               </h3>
               <span className="text-[11px] text-primary dark:text-[#22C55E] font-bold mt-1 inline-block">
                 {stats.today_transactions_count} معاملة منفذة اليوم
@@ -344,7 +343,7 @@ export default function DigitalServicesPage() {
             <div>
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">عمولات وأرباح المتجر اليوم</span>
               <h3 className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
-                {stats.today_commission_earned.toLocaleString()} <span className="text-xs font-medium text-slate-400">ج.م</span>
+                {stats.today_commission_earned.toLocaleString()} <span className="text-xs font-medium text-slate-400">{currencySymbol}</span>
               </h3>
               <span className="text-[11px] text-slate-400 mt-1 inline-block">صافي هامش الربح المكتسب</span>
             </div>
@@ -497,19 +496,19 @@ export default function DigitalServicesPage() {
                       <div className="flex items-center justify-between">
                         <span>رصيد المحفظة المتاح:</span>
                         <span className={`font-mono font-bold ${hasBalance ? "text-primary dark:text-[#22C55E]" : "text-rose-600 dark:text-rose-400"}`}>
-                          {wallet ? parseFloat(wallet.current_balance as any).toLocaleString() : 0} ج.م
+                          {wallet ? parseFloat(wallet.current_balance as any).toLocaleString() : 0} {currencySymbol}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span>عمولة المتجر:</span>
                         <span className="font-bold text-indigo-600 dark:text-indigo-400">
-                          {service.commission_type === "percentage" ? `${service.commission_rate}%` : `${service.commission_rate} ج.م`}
-                          {parseFloat(service.customer_fee as any) > 0 && ` (+${service.customer_fee} ج.م رسوم)`}
+                          {service.commission_type === "percentage" ? `${service.commission_rate}%` : `${service.commission_rate} ${currencySymbol}`}
+                          {parseFloat(service.customer_fee as any) > 0 && ` (+${service.customer_fee} ${currencySymbol} رسوم)`}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[11px]">
                         <span>الحدود:</span>
-                        <span>{service.min_amount} - {service.max_amount} ج.م</span>
+                        <span>{service.min_amount} - {service.max_amount} {currencySymbol}</span>
                       </div>
                     </div>
                   </div>
@@ -629,13 +628,13 @@ export default function DigitalServicesPage() {
                       {tx.customer_name && <span className="block text-[10px] text-slate-400">{tx.customer_name}</span>}
                     </td>
                     <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">
-                      {tx.service_amount} ج.م
+                      {tx.service_amount} {currencySymbol}
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-800 dark:text-slate-200">
-                      {tx.customer_charged} ج.م
+                      {tx.customer_charged} {currencySymbol}
                     </td>
                     <td className="py-3 px-4 font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                      +{tx.commission_earned} ج.م
+                      +{tx.commission_earned} {currencySymbol}
                     </td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
                       {tx.wallet?.name ?? "-"}
@@ -646,7 +645,7 @@ export default function DigitalServicesPage() {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-[11px] text-slate-400 font-mono">
-                      {new Date(tx.created_at).toLocaleString("ar-EG")}
+                      {formatArDate(tx.created_at, true)}
                     </td>
                   </tr>
                 ))}
@@ -692,15 +691,15 @@ export default function DigitalServicesPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">قيمة الشحن:</span>
-                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{execSuccessData.service_amount} ج.م</span>
+                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{execSuccessData.service_amount} {currencySymbol}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">الإجمالي المحصل من العميل:</span>
-                    <span className="font-mono font-black text-primary dark:text-[#22C55E]">{execSuccessData.customer_charged} ج.م</span>
+                    <span className="font-mono font-black text-primary dark:text-[#22C55E]">{execSuccessData.customer_charged} {currencySymbol}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">عمولة المتجر المحققة:</span>
-                    <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">+{execSuccessData.commission_earned} ج.م</span>
+                    <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">+{execSuccessData.commission_earned} {currencySymbol}</span>
                   </div>
                 </div>
 
@@ -727,7 +726,7 @@ export default function DigitalServicesPage() {
                   <input
                     type="text"
                     required
-                    placeholder="مثال: 01012345678 أو رقم العداد"
+                    placeholder="مثال: 05XXXXXXXX أو رقم الاشتراك"
                     value={execForm.customer_identifier}
                     onChange={(e) => setExecForm({ ...execForm, customer_identifier: e.target.value })}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
@@ -749,7 +748,7 @@ export default function DigitalServicesPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    قيمة الشحن المطلوبة (ج.م)
+                    قيمة الشحن المطلوبة ({currencySymbol})
                   </label>
                   <input
                     type="number"
@@ -766,12 +765,12 @@ export default function DigitalServicesPage() {
                 <div className="bg-slate-50 dark:bg-slate-950/60 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
                   <div className="flex justify-between">
                     <span className="text-slate-500">رسوم الخدمة:</span>
-                    <span className="font-mono text-slate-700 dark:text-slate-300">{selectedServiceForExec.customer_fee} ج.م</span>
+                    <span className="font-mono text-slate-700 dark:text-slate-300">{selectedServiceForExec.customer_fee} {currencySymbol}</span>
                   </div>
                   <div className="flex justify-between font-bold text-slate-900 dark:text-white">
                     <span>المبلغ المطلوب تحصيله:</span>
                     <span className="font-mono text-primary dark:text-[#22C55E]">
-                      {((execForm.amount || 0) + parseFloat(selectedServiceForExec.customer_fee as any)).toFixed(2)} ج.م
+                      {((execForm.amount || 0) + parseFloat(selectedServiceForExec.customer_fee as any)).toFixed(2)} {currencySymbol}
                     </span>
                   </div>
                   <div className="flex justify-between text-[11px] text-indigo-600 dark:text-indigo-400 font-bold">
@@ -782,7 +781,7 @@ export default function DigitalServicesPage() {
                           ? ((execForm.amount || 0) * parseFloat(selectedServiceForExec.commission_rate as any)) / 100
                           : parseFloat(selectedServiceForExec.commission_rate as any)) + parseFloat(selectedServiceForExec.customer_fee as any)
                       ).toFixed(2)}{" "}
-                      ج.م
+                      {currencySymbol}
                     </span>
                   </div>
                 </div>
@@ -819,13 +818,13 @@ export default function DigitalServicesPage() {
               تغذية رصيد: {selectedWalletForTopUp.name}
             </h3>
             <p className="text-xs text-slate-500 mb-4">
-              الرصيد الحالي: {parseFloat(selectedWalletForTopUp.current_balance as any).toLocaleString()} {selectedWalletForTopUp.currency}
+              الرصيد الحالي: {formatArNumber(selectedWalletForTopUp.current_balance)} {selectedWalletForTopUp.currency || currencySymbol}
             </p>
 
             <form onSubmit={handleTopUpSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  مبلغ التغذية ({selectedWalletForTopUp.currency})
+                  مبلغ التغذية ({selectedWalletForTopUp.currency || currencySymbol})
                 </label>
                 <input
                   type="number"
@@ -874,7 +873,7 @@ export default function DigitalServicesPage() {
                 <input
                   type="text"
                   required
-                  placeholder="مثال: محفظة فوري كاشير 1"
+                  placeholder="مثال: محفظة الدفع الإلكتروني الرئيسية"
                   value={newWalletForm.name}
                   onChange={(e) => setNewWalletForm({ ...newWalletForm, name: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
@@ -888,14 +887,14 @@ export default function DigitalServicesPage() {
                     onChange={(e) => setNewWalletForm({ ...newWalletForm, provider_code: e.target.value })}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                   >
-                    <option value="fawry">فوري (Fawry)</option>
-                    <option value="aman">أمان (Aman)</option>
-                    <option value="vodafone_cash">فودافون كاش</option>
+                    <option value="general">محفظة خدمات عامة</option>
+                    <option value="telecom">مشغل اتصالات</option>
+                    <option value="sadad">سداد الفواتير</option>
+                    <option value="fawry">فوري</option>
+                    <option value="aman">أمان</option>
                     <option value="opay">OPay</option>
-                    <option value="meeza">ميزة</option>
-                    <option value="orange">أورنج كاش</option>
-                    <option value="etisalat">اتصالات كاش</option>
-                    <option value="we">وي باي (WE Pay)</option>
+                    <option value="stc_pay">STC Pay</option>
+                    <option value="wallet">محفظة إلكترونية</option>
                   </select>
                 </div>
                 <div>
@@ -913,7 +912,7 @@ export default function DigitalServicesPage() {
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">رقم الحساب / التاجر لدى المشغل</label>
                 <input
                   type="text"
-                  placeholder="مثال: FAW-12345"
+                  placeholder="مثال: POS-12345"
                   value={newWalletForm.account_number}
                   onChange={(e) => setNewWalletForm({ ...newWalletForm, account_number: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
@@ -955,7 +954,7 @@ export default function DigitalServicesPage() {
                 <input
                   type="text"
                   required
-                  placeholder="مثال: شحن رصيد اتصالات على الهواء"
+                  placeholder="مثال: شحن رصيد على الهواء"
                   value={newServiceForm.name}
                   onChange={(e) => setNewServiceForm({ ...newServiceForm, name: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
@@ -1003,7 +1002,7 @@ export default function DigitalServicesPage() {
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                   >
                     <option value="percentage">نسبة مئوية (%)</option>
-                    <option value="fixed">مبلغ ثابت (ج.م)</option>
+                    <option value="fixed">مبلغ ثابت ({currencySymbol})</option>
                   </select>
                 </div>
                 <div>

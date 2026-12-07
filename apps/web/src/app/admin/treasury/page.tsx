@@ -34,8 +34,19 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
+import { authFetch, getStoredUser } from "@/lib/api";
+import {
+  useStoreCurrency,
+  formatCurrency,
+  formatArNumber,
+  formatArDate,
+} from "@/lib/store-currency";
 
 export default function TreasuryPage() {
+  const { currencyCode, symbol } = useStoreCurrency();
+  const storedUser = getStoredUser<{ tenant?: { name?: string } }>();
+  const storeName = storedUser?.tenant?.name || "المنشأة التجارية";
+
   // Navigation Tabs: Core Treasury & Liquidity
   const [activeTab, setActiveTab] = useState<"safes" | "ledger" | "transfers" | "vouchers">("safes");
 
@@ -126,10 +137,10 @@ export default function TreasuryPage() {
     setIsLoading(true);
     try {
       const [dashRes, catRes, transRes, vouchRes] = await Promise.all([
-        fetch("http://127.0.0.1:8001/api/treasury/dashboard").then((r) => r.json()),
-        fetch("http://127.0.0.1:8001/api/treasury/categories").then((r) => r.json()),
-        fetch("http://127.0.0.1:8001/api/treasury/transfers").then((r) => r.json()),
-        fetch("http://127.0.0.1:8001/api/treasury/vouchers").then((r) => r.json()),
+        authFetch("/api/treasury/dashboard").then((r) => r.json()),
+        authFetch("/api/treasury/categories").then((r) => r.json()),
+        authFetch("/api/treasury/transfers").then((r) => r.json()),
+        authFetch("/api/treasury/vouchers").then((r) => r.json()),
       ]);
 
       if (dashRes.success) {
@@ -163,9 +174,9 @@ export default function TreasuryPage() {
   const fetchLedger = async (safeId?: string) => {
     try {
       const url = safeId
-        ? `http://127.0.0.1:8001/api/treasury/transactions?safe_id=${safeId}`
-        : `http://127.0.0.1:8001/api/treasury/transactions`;
-      const res = await fetch(url).then((r) => r.json());
+        ? `/api/treasury/transactions?safe_id=${safeId}`
+        : `/api/treasury/transactions`;
+      const res = await authFetch(url).then((r) => r.json());
       if (res.success) {
         setTransactions(res.data.data || res.data || []);
       }
@@ -193,9 +204,8 @@ export default function TreasuryPage() {
 
     setSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/vouchers", {
+      const res = await authFetch("/api/treasury/vouchers", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...voucherForm,
           type: voucherType,
@@ -237,9 +247,8 @@ export default function TreasuryPage() {
 
     setSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/transfers", {
+      const res = await authFetch("/api/treasury/transfers", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...transferForm,
           sent_amount: parseFloat(transferForm.sent_amount),
@@ -277,9 +286,8 @@ export default function TreasuryPage() {
     if (!confirm("هل أنت متأكد من مطابقة النقدية واستلام مبلغ الحوالة كاملاً في الخزينة المستلمة؟")) return;
     setSubmitting(true);
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/treasury/transfers/${transferId}/confirm`, {
+      const res = await authFetch(`/api/treasury/transfers/${transferId}/confirm`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
       });
       const data = await res.json();
       if (data.success) {
@@ -304,9 +312,8 @@ export default function TreasuryPage() {
     }
     setSubmitting(true);
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/treasury/transfers/${transferToReject.id}/reject`, {
+      const res = await authFetch(`/api/treasury/transfers/${transferToReject.id}/reject`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: rejectionReason }),
       });
       const data = await res.json();
@@ -331,9 +338,8 @@ export default function TreasuryPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/treasury/safes", {
+      const res = await authFetch("/api/treasury/safes", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...newSafeForm,
           opening_balance: parseFloat(newSafeForm.opening_balance || "0"),
@@ -460,7 +466,7 @@ export default function TreasuryPage() {
               <h3 className="text-xs font-black text-slate-900 group-hover:text-rose-600 transition-colors">
                 سجل المصروفات النثرية والتشغيلية
               </h3>
-              <p className="text-[11px] text-slate-400">إجمالي اليوم: {Number(summary.today_expenses || 0).toLocaleString()} ج.م</p>
+              <p className="text-[11px] text-slate-400">إجمالي اليوم: {formatCurrency(summary.today_expenses || 0, currencyCode)}</p>
             </div>
           </div>
           <ChevronLeft className="w-4 h-4 text-slate-400 group-hover:text-rose-600 group-hover:-translate-x-1 transition-all" />
@@ -476,7 +482,7 @@ export default function TreasuryPage() {
             </div>
             <div>
               <h3 className="text-xs font-black text-slate-900 group-hover:text-amber-700 transition-colors">
-                أمان أدراج الكاشير وطلبات الفكة (11-G)
+                أمان أدراج الكاشير وطلبات الفكة
               </h3>
               <p className="text-[11px] text-slate-400">سقوف الأمان وإخلاء النقدية والفتح اليدوي</p>
             </div>
@@ -494,7 +500,7 @@ export default function TreasuryPage() {
             </div>
             <div>
               <h3 className="text-xs font-black text-slate-900 group-hover:text-blue-700 transition-colors">
-                تسوية وإغلاق الوردية (Z-Report)
+                تسوية وإغلاق الوردية (تقرير Z)
               </h3>
               <p className="text-[11px] text-slate-400">نظام العد الأعمى لمطابقة نقدية الدرج</p>
             </div>
@@ -515,7 +521,7 @@ export default function TreasuryPage() {
           {isLoading ? (
             <Skeleton className="h-6 w-24 my-1" />
           ) : (
-            <p className="text-lg font-black text-foreground">{Number(summary.cash_in_drawers).toLocaleString()} ج.م</p>
+            <p className="text-lg font-black text-foreground">{formatCurrency(summary.cash_in_drawers, currencyCode)}</p>
           )}
           <span className="text-[10px] text-primary font-bold">الورديات النشطة</span>
         </div>
@@ -530,7 +536,7 @@ export default function TreasuryPage() {
           {isLoading ? (
             <Skeleton className="h-6 w-24 my-1" />
           ) : (
-            <p className="text-lg font-black text-purple-800">{Number(summary.cash_in_vaults).toLocaleString()} ج.م</p>
+            <p className="text-lg font-black text-purple-800">{formatCurrency(summary.cash_in_vaults, currencyCode)}</p>
           )}
           <span className="text-[10px] text-text-muted">الخزينة المركزية للإدارة</span>
         </div>
@@ -545,14 +551,14 @@ export default function TreasuryPage() {
           {isLoading ? (
             <Skeleton className="h-6 w-24 my-1" />
           ) : (
-            <p className="text-lg font-black text-blue-800">{Number(summary.bank_balances).toLocaleString()} ج.م</p>
+            <p className="text-lg font-black text-blue-800">{formatCurrency(summary.bank_balances, currencyCode)}</p>
           )}
-          <span className="text-[10px] text-text-muted">البنك الأهلي وبنك مصر</span>
+          <span className="text-[10px] text-text-muted">حسابات المصارف والبنوك</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs hover:border-amber-200 transition-all">
           <div className="flex justify-between items-center mb-1.5">
-            <span className="text-[11px] font-bold text-text-muted">المحافظ & InstaPay</span>
+            <span className="text-[11px] font-bold text-text-muted">المحافظ الرقمية والدفع</span>
             <span className="p-1.5 bg-amber-50 text-amber-600 rounded-lg">
               <Smartphone className="w-4 h-4" />
             </span>
@@ -560,7 +566,7 @@ export default function TreasuryPage() {
           {isLoading ? (
             <Skeleton className="h-6 w-24 my-1" />
           ) : (
-            <p className="text-lg font-black text-amber-800">{Number(summary.wallet_balances).toLocaleString()} ج.م</p>
+            <p className="text-lg font-black text-amber-800">{formatCurrency(summary.wallet_balances, currencyCode)}</p>
           )}
           <span className="text-[10px] text-text-muted">المدفوعات الإلكترونية</span>
         </div>
@@ -575,7 +581,7 @@ export default function TreasuryPage() {
           {isLoading ? (
             <Skeleton className="h-6 w-24 my-1" />
           ) : (
-            <p className="text-lg font-black text-indigo-800">{Number(summary.petty_cash).toLocaleString()} ج.م</p>
+            <p className="text-lg font-black text-indigo-800">{formatCurrency(summary.petty_cash, currencyCode)}</p>
           )}
           <span className="text-[10px] text-text-muted">عهد الصيانة والمشتريات</span>
         </div>
@@ -590,7 +596,7 @@ export default function TreasuryPage() {
           {isLoading ? (
             <Skeleton className="h-6 w-28 my-1" />
           ) : (
-            <p className="text-xl font-black text-primary">{Number(summary.total_liquidity).toLocaleString()} ج.م</p>
+            <p className="text-xl font-black text-primary">{formatCurrency(summary.total_liquidity, currencyCode)}</p>
           )}
           <span className="text-[10px] text-primary/80 font-black">جاهزة للعمليات</span>
         </div>
@@ -705,10 +711,10 @@ export default function TreasuryPage() {
                     </td>
                     <td className="p-3.5 text-text-muted">{safe.branch_name}</td>
                     <td className="p-3.5 font-black text-sm text-foreground">
-                      {Number(safe.current_balance).toLocaleString()} {safe.currency_code}
+                      {formatCurrency(safe.current_balance, safe.currency_code || currencyCode)}
                     </td>
                     <td className="p-3.5 text-text-muted font-mono">
-                      {Number(safe.max_balance_limit).toLocaleString()} {safe.currency_code}
+                      {formatCurrency(safe.max_balance_limit, safe.currency_code || currencyCode)}
                     </td>
                     <td className="p-3.5">
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
@@ -822,7 +828,7 @@ export default function TreasuryPage() {
                     <tr key={tx.id} className="hover:bg-gray-50/50 transition-colors">
                       <td className="p-3.5 font-mono font-bold">{tx.transaction_number}</td>
                       <td className="p-3.5 font-mono text-text-muted">
-                        {new Date(tx.created_at).toLocaleString("ar-EG")}
+                        {formatArDate(tx.created_at, true)}
                       </td>
                       <td className="p-3.5 font-bold text-foreground">{tx.safe?.name_ar || "-"}</td>
                       <td className="p-3.5">
@@ -837,11 +843,11 @@ export default function TreasuryPage() {
                         </span>
                       </td>
                       <td className={`p-3.5 font-black ${tx.type === "debit" ? "text-primary" : "text-red-600"}`}>
-                        {Number(tx.amount).toLocaleString()} ج.م
+                        {formatCurrency(tx.amount, currencyCode)}
                       </td>
-                      <td className="p-3.5 font-mono text-text-muted">{Number(tx.balance_before).toLocaleString()} ج.م</td>
+                      <td className="p-3.5 font-mono text-text-muted">{formatCurrency(tx.balance_before, currencyCode)}</td>
                       <td className="p-3.5 font-mono font-bold text-foreground">
-                        {Number(tx.balance_after).toLocaleString()} ج.م
+                        {formatCurrency(tx.balance_after, currencyCode)}
                       </td>
                       <td className="p-3.5 text-text-muted max-w-xs truncate">{tx.description}</td>
                     </tr>
@@ -916,6 +922,8 @@ export default function TreasuryPage() {
 
             <input
               type="date"
+              dir="ltr"
+              lang="en"
               value={transferDateFilter}
               onChange={(e) => setTransferDateFilter(e.target.value)}
               className="bg-gray-50 border border-border text-foreground rounded-xl text-xs px-3 py-1.5 font-bold cursor-pointer focus:outline-none focus:border-primary"
@@ -1002,10 +1010,7 @@ export default function TreasuryPage() {
                         </div>
                       </td>
                       <td className="p-3.5 font-mono text-text-muted">
-                        <div>{new Date(tr.created_at).toLocaleDateString("ar-EG")}</div>
-                        <div className="text-[10px] text-slate-400">
-                          {new Date(tr.created_at).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}
-                        </div>
+                        <div>{formatArDate(tr.created_at, true)}</div>
                       </td>
                       <td className="p-3.5 font-bold text-red-700">
                         <div className="flex items-center gap-1">
@@ -1019,11 +1024,11 @@ export default function TreasuryPage() {
                       </td>
                       <td className="p-3.5">
                         <div className="font-black text-sm text-foreground">
-                          {Number(tr.sent_amount).toLocaleString()} ج.م
+                          {formatCurrency(tr.sent_amount, currencyCode)}
                         </div>
                         {Number(tr.transfer_fee) > 0 && (
                           <div className="text-[10px] text-text-muted font-bold">
-                            + رسوم: {Number(tr.transfer_fee).toLocaleString()} ج.م
+                            + رسوم: {formatCurrency(tr.transfer_fee, currencyCode)}
                           </div>
                         )}
                       </td>
@@ -1039,7 +1044,7 @@ export default function TreasuryPage() {
                         )}
                         {tr.confirmed_at && (
                           <div className="text-[10px] text-slate-400 font-mono">
-                            {new Date(tr.confirmed_at).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}
+                            {formatArDate(tr.confirmed_at, true)}
                           </div>
                         )}
                       </td>
@@ -1194,6 +1199,8 @@ export default function TreasuryPage() {
 
             <input
               type="date"
+              dir="ltr"
+              lang="en"
               value={voucherDateFilter}
               onChange={(e) => setVoucherDateFilter(e.target.value)}
               className="bg-gray-50 border border-border text-foreground rounded-xl text-xs px-3 py-1.5 font-bold cursor-pointer focus:outline-none focus:border-primary"
@@ -1276,7 +1283,7 @@ export default function TreasuryPage() {
                         </td>
                         <td className="p-3.5 font-bold text-foreground">{v.safe?.name_ar}</td>
                         <td className={`p-3.5 font-black text-sm ${v.type === "receipt" ? "text-primary" : "text-red-600"}`}>
-                          {Number(v.amount).toLocaleString()} ج.م
+                          {formatCurrency(v.amount, currencyCode)}
                         </td>
                         <td className="p-3.5 font-bold">{v.person_name}</td>
                         <td className="p-3.5">
@@ -1354,7 +1361,7 @@ export default function TreasuryPage() {
                     >
                       {safes.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.name_ar} (الرصيد المتاح: {Number(s.current_balance).toLocaleString()} ج.م)
+                          {s.name_ar} (الرصيد المتاح: {formatCurrency(s.current_balance, currencyCode)})
                         </option>
                       ))}
                     </select>
@@ -1365,7 +1372,7 @@ export default function TreasuryPage() {
                     <div>
                       <span className="text-slate-500 block text-[10px]">الرصيد اللحظي الحالي بالخزينة:</span>
                       <span className="text-sm font-black text-slate-800 font-mono">
-                        {voucherSafeBal.toLocaleString()} ج.م
+                        {formatCurrency(voucherSafeBal, currencyCode)}
                       </span>
                     </div>
                     <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[10px] text-slate-700 font-bold">
@@ -1383,14 +1390,14 @@ export default function TreasuryPage() {
                     <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs font-bold flex items-center gap-2 animate-in shake">
                       <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
                       <span>
-                        🚫 خطأ: رصيد الخزينة الحالي لا يكفي لإتمام هذه العملية! (الرصيد المتاح: {voucherSafeBal.toLocaleString()} ج.م | المبلغ المطلوب سحبه: {voucherAmountVal.toLocaleString()} ج.م).
+                        🚫 خطأ: رصيد الخزينة الحالي لا يكفي لإتمام هذه العملية! (الرصيد المتاح: {formatCurrency(voucherSafeBal, currencyCode)} | المبلغ المطلوب سحبه: {formatCurrency(voucherAmountVal, currencyCode)}).
                       </span>
                     </div>
                   )}
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-foreground mb-1">المبلغ المطلوب (ج.م)</label>
+                      <label className="block text-xs font-bold text-foreground mb-1">المبلغ المطلوب ({symbol})</label>
                       <input
                         type="number"
                         step="0.01"
@@ -1411,7 +1418,7 @@ export default function TreasuryPage() {
                       >
                         <option value="cash">نقداً (كاش)</option>
                         <option value="bank_transfer">تحويل بنكي</option>
-                        <option value="electronic_wallet">محفظة رقمية (فودافون / إنستاباي)</option>
+                        <option value="electronic_wallet">محفظة رقمية (دفع إلكتروني)</option>
                         <option value="cheque">شيك مصرفي</option>
                       </select>
                     </div>
@@ -1521,7 +1528,7 @@ export default function TreasuryPage() {
                       <span>الرصيد المتاح بالخزينة المصدر:</span>
                     </div>
                     <div className="font-mono text-sm text-blue-800 font-black">
-                      {transferFromSafeBal.toLocaleString()} ج.م
+                      {formatCurrency(transferFromSafeBal, currencyCode)}
                     </div>
                   </div>
 
@@ -1530,7 +1537,7 @@ export default function TreasuryPage() {
                     <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs font-bold flex items-center gap-2 animate-in shake">
                       <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
                       <span>
-                        🚫 خطأ: رصيد الخزينة المصدر لا يكفي لتغطية مبلغ التحويل والرسوم! (المتاح: {transferFromSafeBal.toLocaleString()} ج.م | الإجمالي المطلوب: {transferTotalReq.toLocaleString()} ج.م).
+                        🚫 خطأ: رصيد الخزينة المصدر لا يكفي لتغطية مبلغ التحويل والرسوم! (المتاح: {formatCurrency(transferFromSafeBal, currencyCode)} | الإجمالي المطلوب: {formatCurrency(transferTotalReq, currencyCode)}).
                       </span>
                     </div>
                   )}
@@ -1546,7 +1553,7 @@ export default function TreasuryPage() {
                       >
                         {safes.map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.name_ar} (المتاح: {Number(s.current_balance).toLocaleString()} ج.م)
+                            {s.name_ar} (المتاح: {formatCurrency(s.current_balance, currencyCode)})
                           </option>
                         ))}
                       </select>
@@ -1582,14 +1589,14 @@ export default function TreasuryPage() {
                       <option value="intra_branch">تحويل داخلي (بين خزن وأدراج الفرع)</option>
                       <option value="bank_deposit">إيداع نقدي بالبنك (من خزينة لحساب بنكي)</option>
                       <option value="bank_withdrawal">سحب من البنك (من حساب بنكي لخزينة)</option>
-                      <option value="wallet_transfer">تحويل محفظة إلكترونية (إنستاباي / فودافون كاش)</option>
+                      <option value="wallet_transfer">تحويل محفظة رقمية</option>
                       <option value="inter_branch">تحويل بين الفروع</option>
                     </select>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-foreground mb-1">المبلغ المراد تحويله (ج.م)</label>
+                      <label className="block text-xs font-bold text-foreground mb-1">المبلغ المراد تحويله ({symbol})</label>
                       <input
                         type="number"
                         step="0.01"
@@ -1710,7 +1717,7 @@ export default function TreasuryPage() {
                     <option value="pos_drawer">درج كاشير (POS Drawer)</option>
                     <option value="main_safe">خزينة رئيسية (Main Safe)</option>
                     <option value="bank_account">حساب بنكي (Bank Account)</option>
-                    <option value="digital_wallet">محفظة إلكترونية (InstaPay / Wallet)</option>
+                    <option value="digital_wallet">محفظة رقمية (Digital Wallet)</option>
                     <option value="petty_cash">عهدة نثرية (Petty Cash)</option>
                   </select>
                 </div>
@@ -1721,7 +1728,7 @@ export default function TreasuryPage() {
                 <input
                   type="text"
                   required
-                  placeholder="مثال: درج كاشير 2، حساب البنك التجاري الدولي..."
+                  placeholder="مثال: درج كاشير 2، الحساب البنكي الرئيسي..."
                   value={newSafeForm.name_ar}
                   onChange={(e) => setNewSafeForm({ ...newSafeForm, name_ar: e.target.value })}
                   className="w-full p-2.5 bg-gray-50 border border-border rounded-xl text-xs font-bold text-foreground focus:outline-none focus:border-primary"
@@ -1827,19 +1834,13 @@ export default function TreasuryPage() {
               {/* Header */}
               <div className="border-b-2 border-slate-900 pb-3 flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-black text-slate-900">سوبر ماركت الهدى</h2>
-                  <p className="text-[11px] text-slate-500 font-bold">الفرع الرئيسي - النرجس</p>
+                  <h2 className="text-base font-black text-slate-900">{storeName}</h2>
+                  <p className="text-[11px] text-slate-500 font-bold">الفرع الرئيسي</p>
                 </div>
                 <div className="text-left font-mono">
                   <div className="text-xs font-black text-slate-900">{printVoucher.voucher_number}</div>
                   <div className="text-[10px] text-slate-500">
-                    {new Date(printVoucher.created_at || Date.now()).toLocaleDateString("ar-EG", {
-                      year: "numeric",
-                      month: "long",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {formatArDate(printVoucher.created_at || Date.now(), true)}
                   </div>
                 </div>
               </div>
@@ -1863,7 +1864,7 @@ export default function TreasuryPage() {
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-600">المبلغ المطلوب / المدفوع:</span>
                 <span className="text-base font-black text-slate-900 font-mono">
-                  {Number(printVoucher.amount).toLocaleString()} ج.م
+                  {formatCurrency(printVoucher.amount, currencyCode)}
                 </span>
               </div>
 
@@ -1871,7 +1872,7 @@ export default function TreasuryPage() {
               <div className="text-xs text-slate-700 bg-amber-50/70 border border-amber-200 rounded-lg p-2.5">
                 <span className="font-bold text-amber-900">فقط وقدره: </span>
                 <span className="font-bold">
-                  {printVoucher.amount_in_words_ar || `${Number(printVoucher.amount).toLocaleString()} جنيه مصري لا غير`}
+                  {printVoucher.amount_in_words_ar || `${formatCurrency(printVoucher.amount, currencyCode)} فقط لا غير`}
                 </span>
               </div>
 
@@ -1958,7 +1959,7 @@ export default function TreasuryPage() {
                 <div className="flex justify-between font-bold">
                   <span>المبلغ المراد استرجاعه:</span>
                   <span className="font-black font-mono text-sm text-red-700">
-                    {Number(transferToReject.sent_amount).toLocaleString()} ج.م
+                    {formatCurrency(transferToReject.sent_amount, currencyCode)}
                   </span>
                 </div>
                 <div className="flex justify-between text-[11px] text-text-muted">
@@ -2043,19 +2044,13 @@ export default function TreasuryPage() {
               {/* Header */}
               <div className="border-b-2 border-slate-900 pb-3 flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-black text-slate-900">سوبر ماركت الهدى</h2>
-                  <p className="text-[11px] text-slate-500 font-bold">الفرع الرئيسي - النرجس</p>
+                  <h2 className="text-base font-black text-slate-900">{storeName}</h2>
+                  <p className="text-[11px] text-slate-500 font-bold">الفرع الرئيسي</p>
                 </div>
                 <div className="text-left font-mono">
                   <div className="text-xs font-black text-slate-900">{printTransfer.transfer_number}</div>
                   <div className="text-[10px] text-slate-500">
-                    {new Date(printTransfer.created_at || Date.now()).toLocaleDateString("ar-EG", {
-                      year: "numeric",
-                      month: "long",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {formatArDate(printTransfer.created_at || Date.now(), true)}
                   </div>
                 </div>
               </div>
@@ -2071,7 +2066,7 @@ export default function TreasuryPage() {
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-600">المبلغ المحول:</span>
                 <span className="text-base font-black text-slate-900 font-mono">
-                  {Number(printTransfer.sent_amount).toLocaleString()} ج.م
+                  {formatCurrency(printTransfer.sent_amount, currencyCode)}
                 </span>
               </div>
 
@@ -2079,7 +2074,7 @@ export default function TreasuryPage() {
               <div className="text-xs text-slate-700 bg-blue-50/50 border border-blue-200 rounded-lg p-2.5">
                 <span className="font-bold text-blue-900">فقط وقدره: </span>
                 <span className="font-bold">
-                  {`${Number(printTransfer.sent_amount).toLocaleString()} جنيه مصري لا غير`}
+                  {`${formatCurrency(printTransfer.sent_amount, currencyCode)} فقط لا غير`}
                 </span>
               </div>
 

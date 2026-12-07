@@ -1,32 +1,51 @@
 "use client";
 
-import { motion, AnimatePresence } from "framer-motion";
-import { ChevronRight, ChevronLeft, ShoppingCart, ChevronsDown } from "lucide-react";
-import { useState, useEffect } from "react";
-
-const slides = [
-  {
-    id: 1,
-    title: "اطلب مقاضيك اليومية مع توصيل سريع",
-    buttonText: "تصفح المتجر",
-    image: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=800&q=80",
-  },
-  {
-    id: 2,
-    title: "أفضل الخضروات والفواكه الطازجة",
-    buttonText: "تسوق الآن",
-    image: "https://images.unsplash.com/photo-1610832958506-aa56368176cf?auto=format&fit=crop&w=800&q=80",
-  },
-  {
-    id: 3,
-    title: "منتجات عضوية 100% مضمونة",
-    buttonText: "شاهد العروض",
-    image: "https://images.unsplash.com/photo-1506617420156-8e4536971650?auto=format&fit=crop&w=800&q=80",
-  }
-];
+import Link from "next/link";
+import { ChevronRight, ChevronLeft, ShoppingCart, ChevronsDown, Store, Sparkles, PackageCheck } from "lucide-react";
+import { useState } from "react";
+import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function HeroSection() {
+  const { store, products, categories, storeHref } = useStorefront();
   const [currentSlide, setCurrentSlide] = useState(0);
+
+  const storeName = store?.name || "المتجر الإلكتروني";
+
+  const slides = [
+    {
+      id: 1,
+      badge: "تسوق مباشر من المتجر",
+      title: `مرحباً بك في ${storeName}`,
+      subtitle: "تصفح المنتجات المتوفرة وأضف طلبك للسلة بكل سهولة وبأسعار محدثة لحظياً.",
+      buttonText: "تصفح المنتجات",
+      href: storeHref("/shop"),
+      gradient: "from-[#dff0d8] via-[#eaf6e6] to-[#d4ebd0]",
+      icon: Store,
+    },
+    {
+      id: 2,
+      badge: categories.length > 0 ? `${categories.length} أقسام متاحة` : "تشكيلة متنوعة",
+      title: "توصيل سريع واستلام فوري من الفرع",
+      subtitle: "اطلب أونلاين وتابع حالة طلبك خطوة بخطوة مع خيارات دفع مرنة.",
+      buttonText: "تسوق الآن",
+      href: storeHref("/shop"),
+      gradient: "from-[#e0f2fe] via-[#eff6ff] to-[#dbeafe]",
+      icon: PackageCheck,
+    },
+    {
+      id: 3,
+      badge: products.length > 0 ? `${products.length} منتج متاح` : "جودة مضمونة",
+      title: "تجربة طلب واضحة وآمنة",
+      subtitle: "كل الأسعار والضرائب والكميات متزامنة مباشرة مع نظام المتجر.",
+      buttonText: "استكشف العروض",
+      href: storeHref("/shop"),
+      gradient: "from-[#ecfdf5] via-[#f0fdf4] to-[#dcfce7]",
+      icon: Sparkles,
+    },
+  ];
+
+  const slide = slides[currentSlide];
+  const SlideIcon = slide.icon;
 
   const nextSlide = () => {
     setCurrentSlide((prev) => (prev === slides.length - 1 ? 0 : prev + 1));
@@ -36,83 +55,108 @@ export default function HeroSection() {
     setCurrentSlide((prev) => (prev === 0 ? slides.length - 1 : prev - 1));
   };
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      nextSlide();
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [currentSlide]);
-
   return (
-    <section className="relative mt-6 mb-20 w-full">
-      {/* Main Container */}
-      <div className="relative bg-[#dff0d8] rounded-[2rem] overflow-hidden w-full h-[400px] md:h-[450px] lg:h-[500px]">
-        
-        {/* Faint Background Pattern */}
-        <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'%23000000\' fill-opacity=\'1\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")' }}></div>
-
-        {/* Navigation Arrows */}
-        <button onClick={prevSlide} className="absolute right-4 top-1/2 -translate-y-1/2 z-30 w-12 h-12 bg-white/80 hover:bg-white text-gray-800 rounded-full flex items-center justify-center shadow-md transition-all">
-          <ChevronRight size={24} />
+    <section className="relative mt-6 mb-16 w-full">
+      <div
+        className={`relative bg-gradient-to-l ${slide.gradient} rounded-[2rem] overflow-hidden w-full min-h-[340px] md:min-h-[420px] flex items-center transition-colors duration-500`}
+      >
+        <button
+          type="button"
+          onClick={prevSlide}
+          aria-label="الشريحة السابقة"
+          className="absolute right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 bg-white/85 hover:bg-white text-gray-800 rounded-full flex items-center justify-center shadow-md transition-all"
+        >
+          <ChevronRight size={20} />
         </button>
-        <button onClick={nextSlide} className="absolute left-4 top-1/2 -translate-y-1/2 z-30 w-12 h-12 bg-white/80 hover:bg-white text-gray-800 rounded-full flex items-center justify-center shadow-md transition-all">
-          <ChevronLeft size={24} />
+        <button
+          type="button"
+          onClick={nextSlide}
+          aria-label="الشريحة التالية"
+          className="absolute left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 bg-white/85 hover:bg-white text-gray-800 rounded-full flex items-center justify-center shadow-md transition-all"
+        >
+          <ChevronLeft size={20} />
         </button>
 
-        {/* Carousel Content */}
-        <div className="relative w-full h-full">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={currentSlide}
-              initial={{ opacity: 0, x: -50 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 50 }}
-              transition={{ duration: 0.5, ease: "easeInOut" }}
-              className="absolute inset-0 flex flex-col md:flex-row items-center justify-between p-8 md:p-16 lg:px-24"
-            >
-              
-              {/* Right Content (Text) */}
-              <div className="z-20 w-full md:w-1/2 text-center md:text-right">
-                <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold text-[#1a2f33] leading-tight mb-8">
-                  {slides[currentSlide].title}
-                </h1>
-                <button className="bg-[#4caf50] text-white px-8 py-3 rounded-full font-bold text-lg hover:bg-[#388e3c] transition-colors inline-flex items-center gap-2 shadow-sm">
-                  <ShoppingCart size={20} />
-                  {slides[currentSlide].buttonText}
-                </button>
+        <div className="w-full px-8 sm:px-14 lg:px-20 py-10 flex flex-col md:flex-row items-center justify-between gap-8">
+          {/* Text */}
+          <div className="z-20 w-full md:w-3/5 text-center md:text-right">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3.5 py-1 text-xs font-bold text-[#0F4C3A] mb-4 shadow-2xs">
+              <Sparkles size={13} />
+              {slide.badge}
+            </span>
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-[#1a2f33] leading-tight mb-4">
+              {slide.title}
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 mb-7 max-w-xl mx-auto md:mx-0">
+              {slide.subtitle}
+            </p>
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
+              <Link
+                href={slide.href}
+                className="bg-[#0F4C3A] text-white px-7 py-3 rounded-full font-bold text-base hover:bg-[#0D3F31] transition-colors inline-flex items-center gap-2 shadow-sm"
+              >
+                <ShoppingCart size={18} />
+                <span>{slide.buttonText}</span>
+              </Link>
+              <Link
+                href={storeHref("/about")}
+                className="bg-white/90 text-[#0F4C3A] px-6 py-3 rounded-full font-bold text-sm hover:bg-white transition-colors"
+              >
+                تعرف على المتجر
+              </Link>
+            </div>
+          </div>
+
+          {/* Visual Card (No broken external images) */}
+          <div className="z-20 w-full md:w-2/5 flex items-center justify-center">
+            <div className="w-56 h-56 sm:w-64 sm:h-64 rounded-3xl bg-white/90 backdrop-blur-sm border border-white shadow-xl flex flex-col items-center justify-center p-6 text-center">
+              {store?.logo_url ? (
+                <img
+                  src={store.logo_url}
+                  alt={storeName}
+                  className="w-24 h-24 rounded-2xl object-cover mb-4 border border-gray-100"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-2xl bg-[#ECFDF5] text-[#0F4C3A] flex items-center justify-center mb-4">
+                  <SlideIcon size={40} />
+                </div>
+              )}
+              <div className="font-black text-gray-900 text-lg truncate max-w-full">{storeName}</div>
+              <div className="text-xs text-gray-500 mt-1">
+                {products.length > 0
+                  ? `${products.length} منتج جاهز للطلب`
+                  : "تحديث فوري للمخزون والأسعار"}
               </div>
-
-              {/* Left Content (Image) */}
-              <div className="z-20 w-full md:w-1/2 h-full flex items-center justify-center mt-8 md:mt-0 relative">
-                {/* Floating Effect for Image */}
-                <motion.div 
-                  animate={{ y: [-10, 10, -10] }} 
-                  transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-                  className="w-64 h-64 md:w-80 md:h-80 lg:w-96 lg:h-96 relative"
-                >
-                  <img 
-                    src={slides[currentSlide].image} 
-                    alt={slides[currentSlide].title} 
-                    className="w-full h-full object-cover rounded-full shadow-2xl border-4 border-white"
+              <div className="flex items-center gap-1.5 mt-4">
+                {slides.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-label={`شريحة ${idx + 1}`}
+                    onClick={() => setCurrentSlide(idx)}
+                    className={`h-2 rounded-full transition-all ${
+                      idx === currentSlide ? "w-6 bg-[#0F4C3A]" : "w-2 bg-gray-300"
+                    }`}
                   />
-                </motion.div>
+                ))}
               </div>
-
-            </motion.div>
-          </AnimatePresence>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Scroll Down Curve and Animated Arrow */}
-      <div className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-[98%] z-40 flex flex-col items-center">
-        <svg width="280" height="56" viewBox="0 0 280 56" fill="none" xmlns="http://www.w3.org/2000/svg" className="block drop-shadow-sm">
-          <path d="M0 0 C 70 0, 100 56, 140 56 C 180 56, 210 0, 280 0 Z" fill="#dff0d8"/>
+      {/* Scroll Down Curve */}
+      <div className="hidden sm:flex absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-[98%] z-30 flex-col items-center">
+        <svg width="240" height="48" viewBox="0 0 280 56" fill="none" xmlns="http://www.w3.org/2000/svg" className="block">
+          <path d="M0 0 C 70 0, 100 56, 140 56 C 180 56, 210 0, 280 0 Z" fill="#e5f4e2" />
         </svg>
-        <button 
-          onClick={() => window.scrollBy({ top: 600, behavior: 'smooth' })}
-          className="absolute top-2 w-12 h-12 bg-[#4caf50] text-white rounded-full flex items-center justify-center shadow-lg animate-bounce hover:bg-[#388e3c] transition-colors cursor-pointer border-4 border-white"
+        <button
+          type="button"
+          aria-label="التمرير للأسفل"
+          onClick={() => window.scrollBy({ top: 500, behavior: "smooth" })}
+          className="absolute top-1.5 w-10 h-10 bg-[#0F4C3A] text-white rounded-full flex items-center justify-center shadow-md hover:bg-[#0D3F31] transition-colors cursor-pointer border-4 border-white"
         >
-          <ChevronsDown size={24} />
+          <ChevronsDown size={20} />
         </button>
       </div>
     </section>

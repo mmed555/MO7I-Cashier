@@ -46,7 +46,7 @@ export default function SaaSNavbar() {
               <MuqtarinLogo size={40} wordmarkVariant="light" showWordmark />
               <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#22C55E]/15 text-[#86EFAC] border border-[#22C55E]/30">
                 <UiverseLiveDot />
-                <span>POS + ERP</span>
+                <span>نقاط بيع + إدارة</span>
               </span>
             </div>
             <span className="text-[11px] text-zinc-400 font-medium hidden sm:block">

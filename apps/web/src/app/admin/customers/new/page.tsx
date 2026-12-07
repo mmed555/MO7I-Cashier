@@ -21,9 +21,11 @@ import {
   Image as ImageIcon
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 
 export default function NewCustomerPage() {
   const router = useRouter();
+  const { currencyCode, symbol: currencySymbol } = useStoreCurrency();
 
   // Form State
   const [name, setName] = useState("");
@@ -71,8 +73,8 @@ export default function NewCustomerPage() {
       return;
     }
 
-    if (nationalId && nationalId.length !== 14) {
-      setErrorMsg("الرقم القومي يجب أن يتكون من 14 رقماً بالضبط للعملاء الآجل");
+    if (currencyCode === "EGP" && nationalId && nationalId.length !== 14) {
+      setErrorMsg("الرقم القومي يجب أن يتكون من 14 رقماً بالضبط");
       return;
     }
 
@@ -96,7 +98,7 @@ export default function NewCustomerPage() {
 
       const res = await fetch(`${API_BASE}/customers`, {
         method: "POST",
-        headers: { ...getAuthHeaders(),  "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
@@ -106,7 +108,7 @@ export default function NewCustomerPage() {
       } else {
         setErrorMsg(data.message || "حدث خطأ أثناء حفظ بيانات العميل");
       }
-    } catch (err) {
+    } catch {
       setErrorMsg("تعذر الاتصال بالخادم");
     } finally {
       setIsSubmitting(false);
@@ -169,14 +171,14 @@ export default function NewCustomerPage() {
             {/* National ID */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700">
-                الرقم القومي (14 رقم - لعملاء الآجل)
+                {currencyCode === "EGP" ? "الرقم القومي (14 رقم - اختياري)" : "رقم الهوية / الإقامة (اختياري)"}
               </label>
               <input
                 type="text"
-                maxLength={14}
+                maxLength={currencyCode === "EGP" ? 14 : 30}
                 value={nationalId}
                 onChange={(e) => setNationalId(e.target.value)}
-                placeholder="29001011234567"
+                placeholder={currencyCode === "EGP" ? "14 رقماً (اختياري)" : "رقم الهوية الوطنية (اختياري)"}
                 className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
               />
             </div>
@@ -186,11 +188,12 @@ export default function NewCustomerPage() {
               <label className="text-xs font-bold text-slate-700">رقم الهاتف الأساسي (واتساب) *</label>
               <input
                 type="text"
+                dir="ltr"
                 required
                 value={phone1}
                 onChange={(e) => setPhone1(e.target.value)}
-                placeholder="01012345678"
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
+                placeholder="رقم الهاتف الأساسي"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono text-right focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -199,10 +202,11 @@ export default function NewCustomerPage() {
               <label className="text-xs font-bold text-slate-700">رقم هاتف إضافي (اختياري)</label>
               <input
                 type="text"
+                dir="ltr"
                 value={phone2}
                 onChange={(e) => setPhone2(e.target.value)}
-                placeholder="01234567890"
-                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-hidden focus:border-primary"
+                placeholder="رقم هاتف إضافي"
+                className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-xs font-mono text-right focus:outline-hidden focus:border-primary"
               />
             </div>
 
@@ -230,7 +234,7 @@ export default function NewCustomerPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {/* Opening Balance */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700">الرصيد الافتتاحي (ر.س)</label>
+              <label className="text-xs font-bold text-slate-700">الرصيد الافتتاحي ({currencySymbol})</label>
               <input
                 type="number"
                 step="0.01"
@@ -246,18 +250,18 @@ export default function NewCustomerPage() {
               <label className="text-xs font-bold text-slate-700">نوع الرصيد الافتتاحي</label>
               <select
                 value={balanceType}
-                onChange={(e) => setBalanceType(e.target.value as any)}
+                onChange={(e) => setBalanceType(e.target.value as "debit" | "credit")}
                 className="w-full bg-slate-50 border border-border rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-primary"
               >
-                <option value="debit">عليه فلوس (مدين - مديونية سابقة)</option>
-                <option value="credit">ليه فلوس (دائن - دفعة مقدمة)</option>
+                <option value="debit">مدين (مديونية مستحقة على العميل)</option>
+                <option value="credit">دائن (دفعة مقدمة لصالح العميل)</option>
               </select>
             </div>
 
             {/* Credit Limit */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700">
-                سقف الائتمان الأقصى (0 = غير محدد)
+                سقف الائتمان الأقصى ({currencySymbol}) (0 = غير محدد)
               </label>
               <input
                 type="number"

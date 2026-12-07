@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Search,
   Barcode,
@@ -43,7 +44,13 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import {
+  useStoreCurrency,
+  formatCurrency,
+  formatArDate,
+  formatArNumber,
+  getCurrencyDenominations,
+} from "@/lib/store-currency";
 
 interface Product {
   id: number;
@@ -72,8 +79,25 @@ interface CartItem {
   is_scale?: boolean;
 }
 
-export default function PosPage() {
-  const { symbol: currencySymbol, vatRate, vatMode, calcTax } = useStoreCurrency();
+function parseSuspendedItems(held: any): any[] {
+  const raw = held?.items_data ?? held?.items_payload ?? held?.items ?? [];
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "string") {
+    try {
+      const decoded = JSON.parse(raw);
+      return Array.isArray(decoded) ? decoded : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function PosPageContent() {
+  const searchParams = useSearchParams();
+  const restoreIdParam = searchParams.get("restore_id");
+  const { currencyCode, symbol: currencySymbol, vatRate, vatMode, calcTax } = useStoreCurrency();
+  const currencyDenoms = getCurrencyDenominations(currencyCode);
 
   // Products & Categories
   const [products, setProducts] = useState<Product[]>([]);
@@ -87,6 +111,7 @@ export default function PosPage() {
   const [customerName, setCustomerName] = useState("عميل نقدي");
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [invoiceType, setInvoiceType] = useState<"retail" | "wholesale" | "delivery">("retail");
+  const [manualDiscount, setManualDiscount] = useState<number>(0);
   // Customer & Loyalty State (Ticket 12)
   const [customersList, setCustomersList] = useState<any[]>([]);
   const [customerLoyalty, setCustomerLoyalty] = useState<{ points: number; discountValue: number } | null>(null);
@@ -152,6 +177,7 @@ export default function PosPage() {
 
   const [changeRequestModalOpen, setChangeRequestModalOpen] = useState(false);
   const [denominations, setDenominations] = useState<{ [key: string]: number }>({
+    "500": 0,
     "200": 0,
     "100": 0,
     "50": 0,
@@ -234,7 +260,15 @@ export default function PosPage() {
       const data = await res.json();
       if (data.status === "success" && data.data) {
         const shiftPayload = data.data.shift ?? data.data;
-        setCurrentShift(shiftPayload?.id ? shiftPayload : null);
+        setCurrentShift(
+          shiftPayload?.id
+            ? {
+                ...shiftPayload,
+                tenant_shift_number:
+                  data.data.tenant_shift_number ?? shiftPayload.tenant_shift_number,
+              }
+            : null,
+        );
       } else {
         setCurrentShift(null);
       }
@@ -249,7 +283,7 @@ export default function PosPage() {
       });
       const data = await res.json();
       if (data.status === "success") {
-        setHeldInvoices(data.data || []);
+        setHeldInvoices(Array.isArray(data.data) ? data.data : data.data?.data ?? []);
       }
     } catch (err) {}
   };
@@ -261,8 +295,9 @@ export default function PosPage() {
         headers: getAuthHeaders(),
       });
       const data = await res.json();
-      if (data.status === "success") {
-        setCustomersList(data.data.data || []);
+      const list = Array.isArray(data?.data) ? data.data : data?.data?.data ?? [];
+      if (Array.isArray(list)) {
+        setCustomersList(list);
       }
     } catch (e) {}
   };
@@ -337,31 +372,78 @@ export default function PosPage() {
     return () => clearTimeout(timer);
   }, [cart]);
 
-  // Check if restored invoice in localStorage
+  const applyRestoredPayload = (parsed: any) => {
+    const rawItems = parseSuspendedItems(parsed);
+    if (rawItems.length === 0) return false;
+    const items: CartItem[] = rawItems.map((i: any) => {
+      const qty = Number(i.quantity ?? i.qty) || 1;
+      const unitPrice = Number(i.price ?? i.unit_price) || 0;
+      return {
+        product_id: Number(i.product_id || i.id),
+        name: i.product_name || i.name || "صنف",
+        barcode: i.barcode || "",
+        unit_price: unitPrice,
+        original_price: unitPrice,
+        quantity: qty,
+        unit: i.unit || "حبة",
+        discount_amount: Number(i.discount_amount) || 0,
+        subtotal: qty * unitPrice - (Number(i.discount_amount) || 0),
+      };
+    });
+    setCart(items);
+    setCustomerName(parsed.customer_name || parsed.client_name || "عميل نقدي");
+    if (parsed.customer_id) {
+      setCustomerId(Number(parsed.customer_id));
+    }
+    return true;
+  };
+
+  // Restore suspended invoice from ?restore_id=... or localStorage
   useEffect(() => {
-    try {
-      const restored = localStorage.getItem("restored_suspended_invoice");
-      if (restored) {
-        const parsed = JSON.parse(restored);
-        if (parsed.items_data) {
-          const items: CartItem[] = parsed.items_data.map((i: any) => ({
-            product_id: i.product_id || i.id,
-            name: i.product_name || i.name,
-            barcode: i.barcode || "",
-            unit_price: Number(i.price || i.unit_price) || 0,
-            original_price: Number(i.price || i.unit_price) || 0,
-            quantity: Number(i.quantity || i.qty) || 1,
-            unit: i.unit || "حبة",
-            discount_amount: 0,
-            subtotal: Number(i.quantity || i.qty) * Number(i.price || i.unit_price),
-          }));
-          setCart(items);
-          setCustomerName(parsed.customer_name || "عميل نقدي");
-        }
-        localStorage.removeItem("restored_suspended_invoice");
+    let active = true;
+
+    const restore = async () => {
+      if (restoreIdParam) {
+        try {
+          const res = await fetch(`${API_BASE}/sales/suspended`, {
+            headers: getAuthHeaders(),
+          });
+          const data = await res.json();
+          const list = Array.isArray(data?.data) ? data.data : data?.data?.data ?? [];
+          const matched = list.find((item: any) => String(item.id) === String(restoreIdParam));
+          if (active && matched && applyRestoredPayload(matched)) {
+            await fetch(`${API_BASE}/sales/suspended/${matched.id}`, {
+              method: "DELETE",
+              headers: getAuthHeaders(),
+            }).catch(() => {});
+            await fetchHeldInvoices();
+            localStorage.removeItem("restored_suspended_invoice");
+            return;
+          }
+        } catch {}
       }
-    } catch (e) {}
-  }, []);
+
+      try {
+        const restored = localStorage.getItem("restored_suspended_invoice");
+        if (active && restored) {
+          const parsed = JSON.parse(restored);
+          if (applyRestoredPayload(parsed) && parsed?.id) {
+            await fetch(`${API_BASE}/sales/suspended/${parsed.id}`, {
+              method: "DELETE",
+              headers: getAuthHeaders(),
+            }).catch(() => {});
+            await fetchHeldInvoices();
+          }
+          localStorage.removeItem("restored_suspended_invoice");
+        }
+      } catch (e) {}
+    };
+
+    restore();
+    return () => {
+      active = false;
+    };
+  }, [restoreIdParam]);
 
   // Keyboard Shortcuts F1 - F12
   useEffect(() => {
@@ -396,6 +478,7 @@ export default function PosPage() {
         e.preventDefault();
         if (cart.length > 0 && confirm("هل تريد مسح السلة بالكامل؟")) {
           setCart([]);
+          setManualDiscount(0);
         }
       } else if (e.key === "F9") {
         e.preventDefault();
@@ -546,28 +629,44 @@ export default function PosPage() {
     }
 
     try {
+      const normalizedItems = cart.map((i) => ({
+        product_id: i.product_id,
+        product_name: i.name,
+        barcode: i.barcode,
+        price: i.unit_price,
+        quantity: i.quantity,
+        unit: i.unit,
+      }));
+      const holdNote = `تعليق كاشير سريع (${cart.length} صنف)`;
       const payload = {
+        customer_id: customerId,
         customer_name: customerName,
+        client_name: customerName,
         total_amount: totalAmount,
-        hold_reason: `تعليق كاشير سريع (${cart.length} صنف)`,
-        items_data: cart.map((i) => ({
-          product_id: i.product_id,
-          product_name: i.name,
-          barcode: i.barcode,
-          price: i.unit_price,
-          quantity: i.quantity,
-          unit: i.unit,
-        })),
+        hold_reason: holdNote,
+        reference_note: holdNote,
+        items: normalizedItems,
+        items_data: normalizedItems,
       };
 
-      await fetch(`${API_BASE}/sales/suspended`, {
+      const res = await fetch(`${API_BASE}/sales/suspended`, {
         method: "POST",
         headers: getAuthHeaders(),
         body: JSON.stringify(payload),
       });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || (data?.status && data.status !== "success")) {
+        alert(data?.message || "تعذر حفظ الفاتورة المعلقة");
+        return;
+      }
 
       setCart([]);
-      fetchHeldInvoices();
+      setManualDiscount(0);
+      setAppliedCoupon(null);
+      setCouponDiscount(0);
+      setRedeemedPoints(0);
+      setLoyaltyDiscount(0);
+      await fetchHeldInvoices();
       alert("تم تعليق الفاتورة بنجاح ويمكن استرجاعها عبر زر الفواتير المعلقة أو F9");
     } catch (e) {
       alert("تعذر حفظ الفاتورة المعلقة");
@@ -680,7 +779,7 @@ export default function PosPage() {
       const data = await res.json();
       if (data.success) {
         setChangeRequestModalOpen(false);
-        setDenominations({ "200": 0, "100": 0, "50": 0, "20": 0, "10": 0, "5": 0, "1": 0, "0.50": 0 });
+        setDenominations(Object.fromEntries(currencyDenoms.map((d) => [d.val, 0])));
         fetchDrawerStatus();
         alert("✅ تم إرسال إشعار طلب الفكة إلى المشرف بنجاح! سيتم إشعارك فور صرف التغذية.");
       } else {
@@ -694,22 +793,19 @@ export default function PosPage() {
   };
 
   // Restore Held Invoice
-  const restoreHeld = (held: any) => {
-    if (held.items_data) {
-      const items: CartItem[] = held.items_data.map((i: any) => ({
-        product_id: i.product_id,
-        name: i.product_name || i.name,
-        barcode: i.barcode || "",
-        unit_price: Number(i.price || i.unit_price) || 0,
-        original_price: Number(i.price || i.unit_price) || 0,
-        quantity: Number(i.quantity || i.qty) || 1,
-        unit: i.unit || "حبة",
-        discount_amount: 0,
-        subtotal: Number(i.quantity || i.qty) * Number(i.price || i.unit_price),
-      }));
-      setCart(items);
-      setCustomerName(held.customer_name || "عميل نقدي");
-      setHeldInvoicesModalOpen(false);
+  const restoreHeld = async (held: any) => {
+    if (!applyRestoredPayload(held)) {
+      alert("الفاتورة المعلقة لا تحتوي على أصناف صالحة للاسترجاع.");
+      return;
+    }
+    setHeldInvoicesModalOpen(false);
+    localStorage.removeItem("restored_suspended_invoice");
+    if (held?.id) {
+      await fetch(`${API_BASE}/sales/suspended/${held.id}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      }).catch(() => {});
+      await fetchHeldInvoices();
     }
   };
 
@@ -774,7 +870,13 @@ export default function PosPage() {
 
   // Calculations — VAT from store settings (inclusive extracts tax; exclusive adds tax)
   const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
-  const totalDiscount = Math.min(subtotal, (couponDiscount || 0) + (loyaltyDiscount || 0) + (promoDiscount || 0));
+  const totalDiscount = Math.min(
+    subtotal,
+    Math.max(0, manualDiscount || 0) +
+      (couponDiscount || 0) +
+      (loyaltyDiscount || 0) +
+      (promoDiscount || 0),
+  );
   const taxableBase = Math.max(0, subtotal - totalDiscount);
   const taxBreakdown = calcTax(taxableBase);
   const taxAmount = taxBreakdown.tax;
@@ -819,7 +921,7 @@ export default function PosPage() {
       });
 
       const data = await res.json();
-      if (data.status === "success") {
+      if (res.ok && data.status === "success") {
         const createdInvoice = data.data;
         const normalizedInvoice = {
           ...createdInvoice,
@@ -896,30 +998,17 @@ export default function PosPage() {
         setReceiptModalOpen(true);
         setCart([]);
         setPaidAmount("");
+        setManualDiscount(0);
         setAppliedCoupon(null);
         setCouponDiscount(0);
         setRedeemedPoints(0);
         setLoyaltyDiscount(0);
         fetchShift(); // refresh shift stats
       } else {
-        alert(data.message || "تعذر إتمام عملية البيع");
+        alert(data?.message || "تعذر إتمام عملية البيع");
       }
     } catch (err) {
-      // Fallback preview
-      setCompletedInvoice({
-        invoice_number: `INV-${Date.now().toString().slice(-6)}`,
-        created_at: new Date().toISOString(),
-        total_amount: totalAmount,
-        paid_amount: numericPaid,
-        change_amount: changeAmount,
-        payment_method: paymentMethod,
-        customer_name: customerName,
-        items: cart,
-      });
-      setPaymentModalOpen(false);
-      setReceiptModalOpen(true);
-      setCart([]);
-      setPaidAmount("");
+      alert("تعذر الاتصال بالخادم لإتمام عملية البيع. يرجى المحاولة مرة أخرى.");
     } finally {
       setIsSubmitting(false);
     }
@@ -944,14 +1033,14 @@ export default function PosPage() {
             <span>
               الوردية:{" "}
               {currentShift?.id
-                ? `#${currentShift.id} - ${currentShift.cashier?.name || currentShift.cashier_name || "الكاشير"}`
+                ? `#${currentShift.tenant_shift_number ?? currentShift.id} - ${currentShift.cashier?.name || currentShift.cashier_name || "الكاشير"}`
                 : "لا توجد وردية نشطة"}
             </span>
           </div>
 
           <div className="hidden sm:flex items-center gap-2 text-slate-500 bg-slate-50 px-3 py-1.5 rounded-xl border border-border">
             <Clock className="w-4 h-4 text-slate-400" />
-            <span>{new Date().toLocaleDateString("ar-EG", { weekday: "long", day: "numeric", month: "long" })}</span>
+            <span>{formatArDate(new Date())}</span>
           </div>
         </div>
 
@@ -1245,7 +1334,10 @@ export default function PosPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setCart([])}
+                onClick={() => {
+                  setCart([]);
+                  setManualDiscount(0);
+                }}
                 disabled={cart.length === 0}
                 className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer"
                 title="مسح السلة (F8)"
@@ -1340,28 +1432,30 @@ export default function PosPage() {
                   </div>
 
                   {/* Quantity Controller */}
-                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl shrink-0 relative z-10">
                     <button
                       type="button"
+                      aria-label={`إنقاص كمية ${item.name}`}
                       onClick={() => updateQuantity(item.product_id, -1)}
-                      className="w-6 h-6 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs transition-colors"
+                      className="w-7 h-7 shrink-0 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs transition-colors cursor-pointer select-none"
                     >
                       -
                     </button>
-                    <span className="w-9 text-center font-black text-xs font-mono text-slate-800">
+                    <span className="w-8 text-center font-black text-xs font-mono text-slate-800 select-none">
                       {item.quantity}
                     </span>
                     <button
                       type="button"
+                      aria-label={`زيادة كمية ${item.name}`}
                       onClick={() => updateQuantity(item.product_id, 1)}
-                      className="w-6 h-6 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs transition-colors"
+                      className="w-7 h-7 shrink-0 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs transition-colors cursor-pointer select-none"
                     >
                       +
                     </button>
                   </div>
 
                   {/* Total Item Price */}
-                  <div className="text-left min-w-16">
+                  <div className="text-left min-w-[4.5rem] shrink-0">
                     <span className="font-black text-xs text-[#0A3A2C] font-mono block">
                       {item.subtotal.toFixed(2)} {currencySymbol}
                     </span>
@@ -1370,8 +1464,9 @@ export default function PosPage() {
                   {/* Delete Item */}
                   <button
                     type="button"
+                    aria-label={`حذف ${item.name}`}
                     onClick={() => removeFromCart(item.product_id)}
-                    className="p-1 text-slate-300 hover:text-rose-600 transition-colors"
+                    className="p-1 text-slate-300 hover:text-rose-600 transition-colors shrink-0 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1382,8 +1477,39 @@ export default function PosPage() {
 
           {/* Cart Summary & Fast Checkout Box */}
           <div className="p-3.5 bg-slate-50 border-t border-border space-y-3">
-            {/* Coupon Code Input & Applied Coupon Badge (Ticket 12) */}
+            {/* Direct Invoice Discount & Coupon Code Input */}
             <div className="space-y-1.5">
+              <div className="flex items-center gap-2 bg-white border border-border rounded-xl px-2.5 py-1.5">
+                <Percent className="w-3.5 h-3.5 text-primary shrink-0" />
+                <label className="text-[11px] font-bold text-slate-600 whitespace-nowrap">
+                  خصم مباشر ({currencySymbol}):
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={subtotal || undefined}
+                  step="0.5"
+                  value={manualDiscount > 0 ? manualDiscount : ""}
+                  onChange={(e) => {
+                    const raw = parseFloat(e.target.value);
+                    setManualDiscount(Number.isFinite(raw) && raw > 0 ? raw : 0);
+                  }}
+                  disabled={cart.length === 0}
+                  placeholder="0.00"
+                  className="flex-1 min-w-0 bg-transparent text-xs font-mono font-bold text-slate-800 focus:outline-hidden disabled:opacity-50 text-left"
+                />
+                {manualDiscount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setManualDiscount(0)}
+                    className="text-slate-400 hover:text-rose-600 p-0.5 rounded cursor-pointer"
+                    title="مسح الخصم المباشر"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
               {appliedCoupon ? (
                 <div className="flex items-center justify-between bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] px-2.5 py-1.5 rounded-xl text-xs font-bold">
                   <div className="flex items-center gap-1.5">
@@ -1696,10 +1822,12 @@ export default function PosPage() {
                   >
                     <div>
                       <p className="font-bold text-slate-800">
-                        {h.customer_name || "عميل نقدي"} <span className="font-mono text-slate-400">#{h.id}</span>
+                        {h.customer_name || h.client_name || "عميل نقدي"}{" "}
+                        <span className="font-mono text-slate-400">#{h.id}</span>
                       </p>
                       <p className="text-[11px] text-slate-400">
-                        {h.items_data?.length || 0} صنف • {Number(h.total_amount).toFixed(2)} {currencySymbol}
+                        {parseSuspendedItems(h).length} صنف •{" "}
+                        {formatCurrency(Number(h.total_amount || 0), currencyCode)}
                       </p>
                     </div>
 
@@ -2008,16 +2136,7 @@ export default function PosPage() {
             <form onSubmit={submitChangeRequest} className="space-y-4 text-xs">
               {/* Denominations Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  { label: "200 جنيه", val: "200" },
-                  { label: "100 جنيه", val: "100" },
-                  { label: "50 جنيه", val: "50" },
-                  { label: "20 جنيه", val: "20" },
-                  { label: "10 جنيه", val: "10" },
-                  { label: "5 جنيه", val: "5" },
-                  { label: "1 جنيه", val: "1" },
-                  { label: "0.50 قرش", val: "0.50" },
-                ].map((denom) => {
+                {currencyDenoms.map((denom) => {
                   const count = denominations[denom.val] || 0;
                   const subtotal = count * parseFloat(denom.val);
                   return (
@@ -2101,5 +2220,19 @@ export default function PosPage() {
         }}
       />
     </div>
+  );
+}
+
+export default function PosPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-[calc(100vh-5rem)] flex items-center justify-center text-xs font-bold text-slate-500">
+          جاري تحميل شاشة الكاشير...
+        </div>
+      }
+    >
+      <PosPageContent />
+    </Suspense>
   );
 }

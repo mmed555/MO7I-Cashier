@@ -23,9 +23,11 @@ import {
   Check,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import { DeliveryAgent, VehicleType, DeliveryAgentStatus, Employee } from "@mo7i/shared-types";
 
 export default function DeliveryAgentsDirectoryPage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
   const [agents, setAgents] = useState<DeliveryAgent[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -406,7 +408,7 @@ export default function DeliveryAgentsDirectoryPage() {
                       )}
                     </td>
                     <td className="p-3 font-bold text-slate-800">
-                      {ag.commission_rate > 0 ? `${ag.commission_rate} ج.م` : "—"}
+                      {ag.commission_rate > 0 ? `${ag.commission_rate} ${currencySymbol}` : "—"}
                     </td>
                     <td className="p-3">
                       <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
@@ -415,7 +417,7 @@ export default function DeliveryAgentsDirectoryPage() {
                     </td>
                     <td className="p-3">
                       <span className={`font-black ${Number(ag.current_cash_balance) > 0 ? "text-rose-600" : "text-slate-500"}`}>
-                        {Number(ag.current_cash_balance).toLocaleString()} ج.م
+                        {Number(ag.current_cash_balance).toLocaleString()} {currencySymbol}
                       </span>
                     </td>
                     <td className="p-3">
@@ -481,7 +483,7 @@ export default function DeliveryAgentsDirectoryPage() {
                     required
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="01012345678"
+                    placeholder="05XXXXXXXX"
                     className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:border-indigo-500 font-mono"
                   />
                 </div>
@@ -496,9 +498,9 @@ export default function DeliveryAgentsDirectoryPage() {
                     onChange={(e) => setFormData({ ...formData, vehicle_type: e.target.value as VehicleType })}
                     className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:border-indigo-500 bg-white"
                   >
-                    <option value="motorcycle">دراجة نارية (موتوسيكل)</option>
+                    <option value="motorcycle">دراجة نارية</option>
                     <option value="car">سيارة ملاكي</option>
-                    <option value="bicycle">دراجة هوائية (عجلة)</option>
+                    <option value="bicycle">دراجة هوائية</option>
                     <option value="van">سيارة فان / بضائع</option>
                   </select>
                 </div>
@@ -559,7 +561,7 @@ export default function DeliveryAgentsDirectoryPage() {
 
               {/* Commission Rate & Notes */}
               <div>
-                <label className="block text-slate-700 font-bold mb-1">مكافأة / عمولة التوصيل لكل طلب (ج.م)</label>
+                <label className="block text-slate-700 font-bold mb-1">مكافأة / عمولة التوصيل لكل طلب ({currencySymbol})</label>
                 <input
                   type="number"
                   step="0.01"

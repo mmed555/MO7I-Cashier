@@ -151,9 +151,12 @@ class EmployeeAdvanceController extends Controller
             $advance->refresh();
             $advance->load(['employee', 'safe', 'disbursedBy']);
 
+            $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
+            $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
+
             return response()->json([
                 'success' => true,
-                'message' => "تم صرف السلفة بقيمة {$advance->amount} ج.م وخصمها من خزينة ({$safe->name}) بنجاح",
+                'message' => "تم صرف السلفة بقيمة {$advance->amount} {$sym} وخصمها من خزينة ({$safeLabel}) بنجاح",
                 'data' => $advance,
             ]);
         } catch (Exception $e) {

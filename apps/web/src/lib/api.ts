@@ -175,7 +175,11 @@ export function buildApiUrl(path: string, params?: Record<string, QueryParamValu
   const isAbsolute = path.startsWith('http://') || path.startsWith('https://');
   const base = API_BASE.replace(/\/+$/, '');
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const rawUrl = isAbsolute ? path : `${base}${normalizedPath}`;
+  let resolvedPath = normalizedPath;
+  if (!isAbsolute && base.endsWith('/api') && resolvedPath.startsWith('/api/')) {
+    resolvedPath = resolvedPath.slice(4);
+  }
+  const rawUrl = isAbsolute ? path : `${base}${resolvedPath}`;
 
   if (!params) return rawUrl;
 
@@ -189,6 +193,27 @@ export function buildApiUrl(path: string, params?: Record<string, QueryParamValu
   const query = searchParams.toString();
   if (!query) return rawUrl;
   return rawUrl.includes('?') ? `${rawUrl}&${query}` : `${rawUrl}?${query}`;
+}
+
+export const apiUrl = buildApiUrl;
+
+export async function authFetch(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
+  const authHeaders = getAuthHeaders({ omitContentType: isFormData });
+  const mergedHeaders = {
+    ...authHeaders,
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  if (isFormData && mergedHeaders['Content-Type']) {
+    delete mergedHeaders['Content-Type'];
+  }
+  return fetch(buildApiUrl(path), {
+    ...init,
+    headers: mergedHeaders,
+  });
 }
 
 function isBodyInitLike(body: unknown): body is BodyInit {

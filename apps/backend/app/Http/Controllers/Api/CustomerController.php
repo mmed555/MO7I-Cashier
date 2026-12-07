@@ -9,6 +9,7 @@ use App\Models\CustomerMonthlyPayment;
 use App\Models\LinkedCustomerLog;
 use App\Models\SalesInvoice;
 use App\Models\SalesReturnsInvoice;
+use App\Support\CurrencyHelper;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,13 +26,13 @@ class CustomerController extends Controller
 
         // Search Filter
         if ($request->filled('search')) {
-            $s = trim($request->search);
-            $query->where(function ($q) use ($s) {
-                $q->where('name', 'ilike', "%{$s}%")
-                  ->orWhere('phone_1', 'ilike', "%{$s}%")
-                  ->orWhere('phone_2', 'ilike', "%{$s}%")
-                  ->orWhere('code', 'ilike', "%{$s}%")
-                  ->orWhere('national_id', 'ilike', "%{$s}%");
+            $term = mb_strtolower(trim((string) $request->search), 'UTF-8');
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw('LOWER(COALESCE(name, \'\')) LIKE ?', ["%{$term}%"])
+                  ->orWhereRaw('LOWER(COALESCE(phone_1, \'\')) LIKE ?', ["%{$term}%"])
+                  ->orWhereRaw('LOWER(COALESCE(phone_2, \'\')) LIKE ?', ["%{$term}%"])
+                  ->orWhereRaw('LOWER(COALESCE(code, \'\')) LIKE ?', ["%{$term}%"])
+                  ->orWhereRaw('LOWER(COALESCE(national_id, \'\')) LIKE ?', ["%{$term}%"]);
             });
         }
 
@@ -198,8 +199,8 @@ class CustomerController extends Controller
         }])->findOrFail($id);
 
         // Calculate Customer Analytics
-        $totalPurchases = (float) SalesInvoice::where('customer_id', $id)->where('status', 'completed')->sum('total_amount');
-        $invoicesCount = SalesInvoice::where('customer_id', $id)->where('status', 'completed')->count();
+        $totalPurchases = (float) SalesInvoice::where('customer_id', $id)->where('status', '!=', 'voided')->sum('total_net');
+        $invoicesCount = SalesInvoice::where('customer_id', $id)->where('status', '!=', 'voided')->count();
         $totalCollections = (float) CustomerCollection::where('customer_id', $id)->sum('amount');
         $lastInvoice = SalesInvoice::where('customer_id', $id)->latest()->first();
 
@@ -233,7 +234,10 @@ class CustomerController extends Controller
             'monthly_payment_day' => 'nullable|integer|between:1,31',
             'discount_percentage' => 'nullable|numeric|min:0|max:100',
             'promo_code' => 'nullable|string|max:50',
-            'parent_id' => 'nullable|exists:customers,id',
+            'parent_id' => [
+                'nullable',
+                Rule::exists('customers', 'id')->where(fn ($query) => $query->where('tenant_id', $customer->tenant_id)),
+            ],
             'notes' => 'nullable|string',
         ]);
 
@@ -254,9 +258,10 @@ class CustomerController extends Controller
         $customer = Customer::findOrFail($id);
 
         if (abs($customer->current_balance) > 0.01) {
+            $sym = CurrencyHelper::symbol($customer->tenant_id);
             return response()->json([
                 'status' => 'error',
-                'message' => 'لا يمكن حذف عميل لديه رصيد مالي مستحق (' . number_format($customer->current_balance, 2) . ' ر.س)'
+                'message' => 'لا يمكن حذف عميل لديه رصيد مالي مستحق (' . number_format($customer->current_balance, 2) . ' ' . $sym . ')'
             ], 422);
         }
 
@@ -399,7 +404,7 @@ class CustomerController extends Controller
                 'id' => 'opening',
                 'date' => $customer->created_at->format('Y-m-d H:i'),
                 'raw_date' => $customer->created_at,
-                'doc_no' => '—',
+                'doc_no' => '-',
                 'type' => 'رصيد افتتاحي',
                 'type_key' => 'opening',
                 'description' => 'رصيد مرحل عند فتح حساب العميل',
@@ -410,28 +415,34 @@ class CustomerController extends Controller
         }
 
         // 2. Sales Invoices (Debit = increases customer debt)
-        $invoicesQuery = SalesInvoice::where('customer_id', $id)->where('status', '!=', 'voided');
+        $invoicesQuery = SalesInvoice::with('cashier:id,name')
+            ->where('customer_id', $id)
+            ->where('status', '!=', 'voided');
         if ($startDate) $invoicesQuery->where('created_at', '>=', $startDate);
         if ($endDate) $invoicesQuery->where('created_at', '<=', $endDate);
-        
+
         $invoices = $invoicesQuery->get();
         foreach ($invoices as $inv) {
             $entries->push([
                 'id' => 'inv-' . $inv->id,
                 'date' => $inv->created_at->format('Y-m-d H:i'),
                 'raw_date' => $inv->created_at,
-                'doc_no' => $inv->invoice_number,
+                'doc_no' => $inv->invoice_no,
                 'type' => 'فاتورة مبيعات',
                 'type_key' => 'invoice',
                 'description' => 'مشتريات فاتورة ' . ($inv->payment_method === 'credit' ? 'آجل' : 'كاشير'),
-                'debit' => (float) $inv->total_amount,
+                'debit' => (float) $inv->total_net,
                 'credit' => 0.00,
                 'user' => $inv->cashier ? $inv->cashier->name : 'كاشير',
             ]);
         }
 
         // 3. Sales Returns (Credit = decreases customer debt)
-        $returnsQuery = SalesReturnsInvoice::where('customer_id', $id)->where('status', '!=', 'voided');
+        $returnsQuery = SalesReturnsInvoice::with('cashier:id,name')
+            ->where(function ($q) use ($id) {
+                $q->where('customer_id', $id)
+                  ->orWhereHas('originalInvoice', fn ($sub) => $sub->where('customer_id', $id));
+            });
         if ($startDate) $returnsQuery->where('created_at', '>=', $startDate);
         if ($endDate) $returnsQuery->where('created_at', '<=', $endDate);
 
@@ -441,13 +452,13 @@ class CustomerController extends Controller
                 'id' => 'ret-' . $ret->id,
                 'date' => $ret->created_at->format('Y-m-d H:i'),
                 'raw_date' => $ret->created_at,
-                'doc_no' => $ret->return_number,
+                'doc_no' => $ret->return_no,
                 'type' => 'مرتجع مبيعات',
                 'type_key' => 'return',
-                'description' => 'مرتجع بضاعة إلى المحل',
+                'description' => 'مرتجع بضاعة إلى المحل' . ($ret->reason ? ' - ' . $ret->reason : ''),
                 'debit' => 0.00,
-                'credit' => (float) $ret->total_amount,
-                'user' => 'كاشير',
+                'credit' => (float) $ret->net_refund,
+                'user' => $ret->cashier ? $ret->cashier->name : 'كاشير',
             ]);
         }
 

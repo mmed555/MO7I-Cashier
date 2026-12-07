@@ -40,6 +40,7 @@ class OnboardingController extends Controller
             'completed' => $tenant->onboarding_completed_at !== null,
             'store_name' => $tenant->name,
             'subdomain' => $tenant->subdomain,
+            'business_type' => $tenant->business_type,
             'currency' => $currency,
             'vat_rate' => $vatRate,
             'vat_mode' => $vatMode,
@@ -68,6 +69,7 @@ class OnboardingController extends Controller
             $validated = $request->validate([
                 'store_name' => ['sometimes', 'string', 'min:2', 'max:255'],
                 'name' => ['sometimes', 'string', 'min:2', 'max:255'],
+                'business_type' => ['nullable', 'string', 'max:64'],
                 'subdomain' => [
                     'sometimes',
                     'string',
@@ -98,6 +100,10 @@ class OnboardingController extends Controller
         $storeName = $validated['store_name'] ?? $validated['name'] ?? null;
         if ($storeName !== null) {
             $tenant->name = $storeName;
+        }
+
+        if (array_key_exists('business_type', $validated)) {
+            $tenant->business_type = $validated['business_type'];
         }
 
         if (array_key_exists('subdomain', $validated)) {
@@ -152,6 +158,7 @@ class OnboardingController extends Controller
             'store_name' => $tenant->name,
             'subdomain' => $tenant->subdomain,
             'slug' => $tenant->slug,
+            'business_type' => $tenant->business_type,
             'currency' => $currency,
             'vat_rate' => $vatRate,
             'vat_mode' => $vatMode,

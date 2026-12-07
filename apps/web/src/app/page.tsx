@@ -1,10 +1,7 @@
 import { headers } from "next/headers";
 import SaaSPlatformLandingPage from "@/components/saas/SaaSPlatformLandingPage";
 import StorefrontHomeView from "@/components/storefront/StorefrontHomeView";
-import TopBar from "@/components/TopBar";
-import Header from "@/components/Header";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
+import StorefrontShell from "@/components/storefront/StorefrontShell";
 
 export default async function RootHomePage({
   searchParams,
@@ -18,16 +15,15 @@ export default async function RootHomePage({
 
   // When explicitly requesting storefront mode, or accessed via tenant subdomain/custom domain:
   if (tenantSlug || customDomain || params.mode === "storefront" || params.tenant) {
+    const resolvedSlug = params.tenant || tenantSlug || (params.mode === "storefront" ? "store" : null);
     return (
-      <div className="flex flex-col min-h-screen">
-        <TopBar />
-        <Header />
-        <Navbar />
-        <main className="flex-1">
-          <StorefrontHomeView />
-        </main>
-        <Footer />
-      </div>
+      <StorefrontShell
+        initialTenantSlug={resolvedSlug}
+        initialCustomDomain={customDomain}
+        forceStorefrontChrome
+      >
+        <StorefrontHomeView />
+      </StorefrontShell>
     );
   }
 

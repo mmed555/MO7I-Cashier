@@ -26,8 +26,10 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 
 export default function CustomerMonthlyPaymentsPage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
   const [activeTab, setActiveTab] = useState<"due_today" | "overdue" | "all_monthly">("due_today");
   const [paymentsData, setPaymentsData] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -47,6 +49,7 @@ export default function CustomerMonthlyPaymentsPage() {
   // WhatsApp Reminder Modal
   const [whatsAppTarget, setWhatsAppTarget] = useState<any | null>(null);
   const [reminderType, setReminderType] = useState<"due" | "overdue">("due");
+  const [actionError, setActionError] = useState("");
 
   const fetchPayments = async () => {
     setIsLoading(true);
@@ -85,10 +88,11 @@ export default function CustomerMonthlyPaymentsPage() {
     if (!collectTarget || !collectAmount) return;
 
     setIsSubmittingCollect(true);
+    setActionError("");
     try {
       const res = await fetch(`${API_BASE}/customers/${collectTarget.id}/collect`, {
         method: "POST",
-        headers: { ...getAuthHeaders(),  "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({
           amount: parseFloat(collectAmount),
           payment_method: collectMethod,
@@ -100,9 +104,11 @@ export default function CustomerMonthlyPaymentsPage() {
         setCollectTarget(null);
         setCollectAmount("");
         fetchPayments();
+      } else {
+        setActionError(data.message || "تعذر تسجيل التحصيل");
       }
-    } catch (err) {
-      alert("تعذر تسجيل التحصيل");
+    } catch {
+      setActionError("تعذر تسجيل التحصيل");
     } finally {
       setIsSubmittingCollect(false);
     }
@@ -114,10 +120,11 @@ export default function CustomerMonthlyPaymentsPage() {
     if (!postponeTarget || !postponeDate || !postponeReason) return;
 
     setIsSubmittingPostpone(true);
+    setActionError("");
     try {
       const res = await fetch(`${API_BASE}/customers/${postponeTarget.id}/postpone`, {
         method: "POST",
-        headers: { ...getAuthHeaders(),  "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({
           postponed_to: postponeDate,
           reason: postponeReason,
@@ -129,9 +136,11 @@ export default function CustomerMonthlyPaymentsPage() {
         setPostponeDate("");
         setPostponeReason("");
         fetchPayments();
+      } else {
+        setActionError(data.message || "تعذر تأجيل السداد");
       }
-    } catch (err) {
-      alert("تعذر تأجيل السداد");
+    } catch {
+      setActionError("تعذر تأجيل السداد");
     } finally {
       setIsSubmittingPostpone(false);
     }
@@ -140,20 +149,20 @@ export default function CustomerMonthlyPaymentsPage() {
   // Generate WhatsApp Reminder Template
   const generateReminderText = (cust: any, type: "due" | "overdue") => {
     if (!cust) return "";
-    const bal = Number(cust.current_balance).toFixed(2);
+    const bal = formatArNumber(Number(cust.current_balance));
     const day = cust.monthly_payment_day || 1;
 
     if (type === "due") {
-      return `*🔔 تذكير بموعد السداد - سوبرماركت كاشير*
+      return `*🔔 تذكير بموعد السداد*
 مرحباً عميلنا العزيز *${cust.name}*،
 نود تذكيرك بأن اليوم هو الموعد المحدد لسداد دفعتكم الشهرية.
-المديونية المستحقة حالياً: *${bal} ر.س*.
+المديونية المستحقة حالياً: *${bal} ${currencySymbol}*.
 شاكرين لتعاونك الدائم معنا!`;
     } else {
-      return `*🚨 تنبيه متأخرات سداد - سوبرماركت كاشير*
+      return `*🚨 تنبيه متأخرات سداد*
 مرحباً عميلنا العزيز *${cust.name}*،
 نود إشعاركم بأن موعد سداد دفعتكم الشهرية كان مستحقاً يوم *${day}* في الشهر ولم يتم تسجيل السداد بعد.
-المبلغ المتأخر المطلوب: *${bal} ر.س*.
+المبلغ المتأخر المطلوب: *${bal} ${currencySymbol}*.
 يرجى التكرم بالسداد في أقرب وقت لتفادي إيقاف الحساب الآجل.`;
     }
   };
@@ -215,9 +224,11 @@ export default function CustomerMonthlyPaymentsPage() {
             <Clock className="w-5 h-5" />
           </div>
           <div className="mt-2">
-            <span className="text-2xl font-black font-mono">{Number(totals.due_today_amount || 0).toFixed(2)} ر.س</span>
+            <span className="text-2xl font-black font-mono">
+              {formatArNumber(Number(totals.due_today_amount || 0))} {currencySymbol}
+            </span>
             <span className={`block text-xs mt-0.5 ${activeTab === "due_today" ? "text-amber-100" : "text-slate-500"}`}>
-              {dueTodayList.length} عملاء مطلوب سدادهم اليوم
+              {formatArNumber(dueTodayList.length)} عملاء مطلوب سدادهم اليوم
             </span>
           </div>
         </button>
@@ -239,9 +250,11 @@ export default function CustomerMonthlyPaymentsPage() {
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div className="mt-2">
-            <span className="text-2xl font-black font-mono">{Number(totals.overdue_amount || 0).toFixed(2)} ر.س</span>
+            <span className="text-2xl font-black font-mono">
+              {formatArNumber(Number(totals.overdue_amount || 0))} {currencySymbol}
+            </span>
             <span className={`block text-xs mt-0.5 ${activeTab === "overdue" ? "text-rose-100" : "text-slate-500"}`}>
-              {overdueList.length} عملاء تخطوا موعد السداد
+              {formatArNumber(overdueList.length)} عملاء تخطوا موعد السداد
             </span>
           </div>
         </button>
@@ -263,9 +276,11 @@ export default function CustomerMonthlyPaymentsPage() {
             <Calendar className="w-5 h-5" />
           </div>
           <div className="mt-2">
-            <span className="text-2xl font-black font-mono">{Number(totals.all_monthly_amount || 0).toFixed(2)} ر.س</span>
+            <span className="text-2xl font-black font-mono">
+              {formatArNumber(Number(totals.all_monthly_amount || 0))} {currencySymbol}
+            </span>
             <span className={`block text-xs mt-0.5 ${activeTab === "all_monthly" ? "text-slate-300" : "text-slate-500"}`}>
-              {allMonthlyList.length} إجمالي العملاء الآجل
+              {formatArNumber(allMonthlyList.length)} إجمالي العملاء الآجل
             </span>
           </div>
         </button>
@@ -283,7 +298,7 @@ export default function CustomerMonthlyPaymentsPage() {
                 : "كشف المطالبات الشهرية المتوقعة"}
             </span>
             <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">
-              {currentList.length} عميل
+              {formatArNumber(currentList.length)} عميل
             </span>
           </div>
         </div>
@@ -332,7 +347,7 @@ export default function CustomerMonthlyPaymentsPage() {
                       </td>
 
                       <td className="p-3.5 text-center font-mono font-black text-rose-600 text-sm">
-                        {bal.toFixed(2)} ر.س
+                        {formatArNumber(bal)} {currencySymbol}
                       </td>
 
                       <td className="p-3.5 text-center">
@@ -357,6 +372,7 @@ export default function CustomerMonthlyPaymentsPage() {
                           <button
                             type="button"
                             onClick={() => {
+                              setActionError("");
                               setCollectTarget(cust);
                               setCollectAmount(String(bal));
                             }}
@@ -383,6 +399,7 @@ export default function CustomerMonthlyPaymentsPage() {
                           <button
                             type="button"
                             onClick={() => {
+                              setActionError("");
                               setPostponeTarget(cust);
                               setPostponeDate("");
                               setPostponeReason("");
@@ -421,9 +438,15 @@ export default function CustomerMonthlyPaymentsPage() {
               </button>
             </div>
 
+            {actionError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                {actionError}
+              </div>
+            )}
+
             <form onSubmit={handleConfirmCollect} className="space-y-3.5">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">المبلغ المحصل (ر.س) *</label>
+                <label className="text-xs font-bold text-slate-700">المبلغ المحصل ({currencySymbol}) *</label>
                 <input
                   type="number"
                   step="0.01"

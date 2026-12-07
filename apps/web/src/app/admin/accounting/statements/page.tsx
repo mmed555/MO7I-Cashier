@@ -24,8 +24,11 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { authFetch } from "@/lib/api";
+import { formatCurrency, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 
 export default function FinancialStatementsPage() {
+  const { currencyCode } = useStoreCurrency();
   const [activeTab, setActiveTab] = useState<"trial_balance" | "pnl" | "balance_sheet" | "zakat_tax" | "fiscal_lock">("trial_balance");
 
   // Data states
@@ -57,10 +60,10 @@ export default function FinancialStatementsPage() {
       const queryStr = dateParams.toString() ? `?${dateParams.toString()}` : "";
 
       const [tbRes, pnlRes, bsRes, ztRes] = await Promise.all([
-        fetch(`http://127.0.0.1:8001/api/accounting/trial-balance${queryStr}`).then((r) => r.json()),
-        fetch(`http://127.0.0.1:8001/api/accounting/income-statement${queryStr}`).then((r) => r.json()),
-        fetch(`http://127.0.0.1:8001/api/accounting/balance-sheet${toDate ? `?as_of_date=${toDate}` : ""}`).then((r) => r.json()),
-        fetch(`http://127.0.0.1:8001/api/accounting/zakat-and-tax`).then((r) => r.json()),
+        authFetch(`/api/accounting/trial-balance${queryStr}`).then((r) => r.json()),
+        authFetch(`/api/accounting/income-statement${queryStr}`).then((r) => r.json()),
+        authFetch(`/api/accounting/balance-sheet${toDate ? `?as_of_date=${toDate}` : ""}`).then((r) => r.json()),
+        authFetch(`/api/accounting/zakat-and-tax`).then((r) => r.json()),
       ]);
 
       if (tbRes.success) setTrialBalance(tbRes.data);
@@ -85,13 +88,12 @@ export default function FinancialStatementsPage() {
       return;
     }
 
-    if (!confirm(`هل أنت متأكد من رغبتك في توليد وترحيل قيد الزكاة الشرعية بقيمة ${Number(zakatTax.zakat.zakat_due_amount).toLocaleString()} ج.م؟`)) return;
+    if (!confirm(`هل أنت متأكد من رغبتك في توليد وترحيل قيد الزكاة الشرعية بقيمة ${formatCurrency(zakatTax.zakat.zakat_due_amount, currencyCode)}؟`)) return;
 
     setActionLoading(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/accounting/zakat/post-entry", {
+      const res = await authFetch("/api/accounting/zakat/post-entry", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           amount: zakatTax.zakat.zakat_due_amount,
           notes: `إثبات وسداد زكاة المال لعام ${zakatTax.year} بناءً على الوعاء الزكوي المحسوب`,
@@ -118,9 +120,8 @@ export default function FinancialStatementsPage() {
 
     setActionLoading(true);
     try {
-      const res = await fetch("http://127.0.0.1:8001/api/accounting/fiscal-years/lock", {
+      const res = await authFetch("/api/accounting/fiscal-years/lock", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ lock_date: lockDate }),
       });
       const data = await res.json();
@@ -205,6 +206,8 @@ export default function FinancialStatementsPage() {
           <div className="flex items-center gap-2">
             <input
               type="date"
+              dir="ltr"
+              lang="en"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
               className="bg-slate-50 border border-slate-300 text-slate-900 font-bold font-mono rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-primary focus:bg-white transition-colors"
@@ -212,6 +215,8 @@ export default function FinancialStatementsPage() {
             <span className="text-slate-500 font-bold">إلى</span>
             <input
               type="date"
+              dir="ltr"
+              lang="en"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
               className="bg-slate-50 border border-slate-300 text-slate-900 font-bold font-mono rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-primary focus:bg-white transition-colors"
@@ -341,7 +346,7 @@ export default function FinancialStatementsPage() {
                 <span>
                   {trialBalance.is_balanced
                     ? "الميزان متزن محاسبياً بنسبة 100% ✅"
-                    : `يوجد فارق غير متزن: ${Number(trialBalance.discrepancy).toLocaleString()} ج.م ❌`}
+                    : `يوجد فارق غير متزن: ${formatCurrency(trialBalance.discrepancy, currencyCode)} ❌`}
                 </span>
               </div>
             )}
@@ -427,7 +432,7 @@ export default function FinancialStatementsPage() {
                         {/* Period Debit */}
                         <td className="p-3.5 text-left font-mono font-bold text-slate-700">
                           {Number(row.period_debit) > 0 ? (
-                            Number(row.period_debit).toLocaleString()
+                            formatArNumber(row.period_debit)
                           ) : (
                             <span className="text-slate-300 font-normal">0.00</span>
                           )}
@@ -436,7 +441,7 @@ export default function FinancialStatementsPage() {
                         {/* Period Credit */}
                         <td className="p-3.5 text-left font-mono font-bold text-slate-700">
                           {Number(row.period_credit) > 0 ? (
-                            Number(row.period_credit).toLocaleString()
+                            formatArNumber(row.period_credit)
                           ) : (
                             <span className="text-slate-300 font-normal">0.00</span>
                           )}
@@ -446,7 +451,7 @@ export default function FinancialStatementsPage() {
                         <td className="p-3.5 text-left font-mono font-extrabold text-blue-950">
                           {Number(row.ending_debit) > 0 ? (
                             <span className="bg-blue-50 text-blue-900 px-2 py-0.5 rounded border border-blue-200">
-                              {Number(row.ending_debit).toLocaleString()} ج.م
+                              {formatCurrency(row.ending_debit, currencyCode)}
                             </span>
                           ) : (
                             <span className="text-slate-300 font-normal">0.00</span>
@@ -457,7 +462,7 @@ export default function FinancialStatementsPage() {
                         <td className="p-3.5 text-left font-mono font-extrabold text-rose-950">
                           {Number(row.ending_credit) > 0 ? (
                             <span className="bg-rose-50 text-rose-900 px-2 py-0.5 rounded border border-rose-200">
-                              {Number(row.ending_credit).toLocaleString()} ج.م
+                              {formatCurrency(row.ending_credit, currencyCode)}
                             </span>
                           ) : (
                             <span className="text-slate-300 font-normal">0.00</span>
@@ -477,10 +482,10 @@ export default function FinancialStatementsPage() {
                       إجمالي ميزان المراجعة العام:
                     </td>
                     <td className="p-4 text-left text-[#22C55E] text-sm font-black">
-                      {Number(trialBalance.total_debit).toLocaleString()} ج.م
+                      {formatCurrency(trialBalance.total_debit, currencyCode)}
                     </td>
                     <td className="p-4 text-left text-[#22C55E] text-sm font-black">
-                      {Number(trialBalance.total_credit).toLocaleString()} ج.م
+                      {formatCurrency(trialBalance.total_credit, currencyCode)}
                     </td>
                   </tr>
                 </tfoot>
@@ -510,13 +515,13 @@ export default function FinancialStatementsPage() {
             <div className="p-2">
               <span className="text-slate-500 text-xs font-bold block mb-1">صافي الإيرادات والمبيعات</span>
               <span className="text-lg lg:text-xl font-black text-[#0F4C3A] font-mono">
-                {Number(incomeStmt.total_revenues).toLocaleString()} ج.م
+                {formatCurrency(incomeStmt.total_revenues, currencyCode)}
               </span>
             </div>
             <div className="p-2 border-y md:border-y-0 md:border-x border-slate-200">
               <span className="text-slate-500 text-xs font-bold block mb-1">مجمل الربح (Gross Profit)</span>
               <span className="text-lg lg:text-xl font-black text-blue-800 font-mono">
-                {Number(incomeStmt.gross_profit).toLocaleString()} ج.م
+                {formatCurrency(incomeStmt.gross_profit, currencyCode)}
               </span>
             </div>
             <div className="p-2">
@@ -526,7 +531,7 @@ export default function FinancialStatementsPage() {
                   incomeStmt.net_profit >= 0 ? "text-[#0A3A2C]" : "text-rose-700"
                 }`}
               >
-                {Number(incomeStmt.net_profit).toLocaleString()} ج.م
+                {formatCurrency(incomeStmt.net_profit, currencyCode)}
               </span>
             </div>
           </div>
@@ -535,25 +540,25 @@ export default function FinancialStatementsPage() {
           <div className="space-y-2">
             <h4 className="font-black text-xs text-indigo-950 bg-indigo-50 p-2.5 rounded-xl border border-indigo-200 flex items-center justify-between">
               <span>1. الإيرادات التشغيلية والمبيعات (Revenues)</span>
-              <span className="font-mono text-indigo-900">{Number(incomeStmt.total_revenues).toLocaleString()} ج.م</span>
+              <span className="font-mono text-indigo-900">{formatCurrency(incomeStmt.total_revenues, currencyCode)}</span>
             </h4>
             <div className="divide-y divide-slate-200 text-xs pr-4 font-semibold text-slate-800">
               <div className="py-2.5 flex justify-between">
                 <span>إجمالي مبيعات البضائع للجمهور</span>
-                <span className="font-mono font-bold">{Number(incomeStmt.gross_sales).toLocaleString()} ج.م</span>
+                <span className="font-mono font-bold">{formatCurrency(incomeStmt.gross_sales, currencyCode)}</span>
               </div>
               <div className="py-2.5 flex justify-between text-rose-700">
                 <span>(-) مردودات ومسموحات المبيعات</span>
-                <span className="font-mono font-bold">({Number(incomeStmt.sales_returns).toLocaleString()}) ج.م</span>
+                <span className="font-mono font-bold">({formatCurrency(incomeStmt.sales_returns, currencyCode)})</span>
               </div>
               <div className="py-2.5 flex justify-between font-extrabold bg-slate-100 px-3 rounded-lg text-slate-900">
                 <span>= صافي مبيعات النشاط التجاري</span>
-                <span className="font-mono text-[#0A3A2C]">{Number(incomeStmt.net_sales).toLocaleString()} ج.م</span>
+                <span className="font-mono text-[#0A3A2C]">{formatCurrency(incomeStmt.net_sales, currencyCode)}</span>
               </div>
               {Number(incomeStmt.other_income) > 0 && (
                 <div className="py-2.5 flex justify-between">
                   <span>إيرادات تشغيلية ومساحات أخرى</span>
-                  <span className="font-mono font-bold">{Number(incomeStmt.other_income).toLocaleString()} ج.م</span>
+                  <span className="font-mono font-bold">{formatCurrency(incomeStmt.other_income, currencyCode)}</span>
                 </div>
               )}
             </div>
@@ -563,16 +568,16 @@ export default function FinancialStatementsPage() {
           <div className="space-y-2">
             <h4 className="font-black text-xs text-amber-950 bg-amber-50 p-2.5 rounded-xl border border-amber-200 flex items-center justify-between">
               <span>2. تكلفة البضاعة المباعة (Cost of Goods Sold - COGS)</span>
-              <span className="font-mono text-amber-900">({Number(incomeStmt.cogs).toLocaleString()}) ج.م</span>
+              <span className="font-mono text-amber-900">({formatCurrency(incomeStmt.cogs, currencyCode)})</span>
             </h4>
             <div className="divide-y divide-slate-200 text-xs pr-4 font-semibold text-slate-800">
               <div className="py-2.5 flex justify-between">
                 <span>تكلفة شراء الأصناف المباعة (COGS)</span>
-                <span className="font-mono font-bold">{Number(incomeStmt.cogs).toLocaleString()} ج.م</span>
+                <span className="font-mono font-bold">{formatCurrency(incomeStmt.cogs, currencyCode)}</span>
               </div>
               <div className="py-2.5 flex justify-between font-extrabold bg-blue-50 px-3 rounded-lg text-blue-950">
                 <span>= مجمل الربح التجاري (Gross Margin)</span>
-                <span className="font-mono text-sm">{Number(incomeStmt.gross_profit).toLocaleString()} ج.م</span>
+                <span className="font-mono text-sm">{formatCurrency(incomeStmt.gross_profit, currencyCode)}</span>
               </div>
             </div>
           </div>
@@ -581,7 +586,7 @@ export default function FinancialStatementsPage() {
           <div className="space-y-2">
             <h4 className="font-black text-xs text-rose-950 bg-rose-50 p-2.5 rounded-xl border border-rose-200 flex items-center justify-between">
               <span>3. المصروفات التشغيلية والإدارية (Operating Expenses)</span>
-              <span className="font-mono text-rose-900">({Number(incomeStmt.total_operating_expenses).toLocaleString()}) ج.م</span>
+              <span className="font-mono text-rose-900">({formatCurrency(incomeStmt.total_operating_expenses, currencyCode)})</span>
             </h4>
             <div className="divide-y divide-slate-200 text-xs pr-4 font-semibold text-slate-800">
               {incomeStmt.expenses?.map((exp: any) => (
@@ -589,13 +594,13 @@ export default function FinancialStatementsPage() {
                   <span>
                     {exp.name_ar} <span className="text-[10px] text-slate-500 font-mono">({exp.code})</span>
                   </span>
-                  <span className="font-mono font-bold text-slate-900">{Number(exp.amount).toLocaleString()} ج.م</span>
+                  <span className="font-mono font-bold text-slate-900">{formatCurrency(exp.amount, currencyCode)}</span>
                 </div>
               ))}
               <div className="py-2.5 flex justify-between font-extrabold bg-slate-100 px-3 rounded-lg text-slate-900">
                 <span>= إجمالي المصروفات التشغيلية</span>
                 <span className="font-mono text-rose-700">
-                  {Number(incomeStmt.total_operating_expenses).toLocaleString()} ج.م
+                  {formatCurrency(incomeStmt.total_operating_expenses, currencyCode)}
                 </span>
               </div>
             </div>
@@ -616,7 +621,7 @@ export default function FinancialStatementsPage() {
               </span>
             </div>
             <div className="text-2xl font-black font-mono">
-              {Number(incomeStmt.net_profit).toLocaleString()} جنيه مصري
+              {formatCurrency(incomeStmt.net_profit, currencyCode)}
             </div>
           </div>
         </div>
@@ -645,7 +650,7 @@ export default function FinancialStatementsPage() {
               <span>
                 {balanceSheet.is_balanced
                   ? "معادلة المركز المالي متزنة: الأصول = الخصوم + حقوق الملكية ✅"
-                  : `فارق غير متزن: ${Number(balanceSheet.discrepancy).toLocaleString()} ج.م ❌`}
+                  : `فارق غير متزن: ${formatCurrency(balanceSheet.discrepancy, currencyCode)} ❌`}
               </span>
             </span>
           </div>
@@ -655,7 +660,7 @@ export default function FinancialStatementsPage() {
             <div className="space-y-4">
               <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl flex items-center justify-between text-xs font-black text-blue-950">
                 <span>الأصول (Assets)</span>
-                <span className="font-mono text-sm font-black">{Number(balanceSheet.total_assets).toLocaleString()} ج.م</span>
+                <span className="font-mono text-sm font-black">{formatCurrency(balanceSheet.total_assets, currencyCode)}</span>
               </div>
 
               <div className="border border-slate-200 rounded-xl p-3 space-y-2 text-xs divide-y divide-slate-200 font-semibold text-slate-800">
@@ -664,7 +669,7 @@ export default function FinancialStatementsPage() {
                     <span>
                       {a.name_ar} <span className="text-[10px] text-slate-500 font-mono">({a.code})</span>
                     </span>
-                    <span className="font-mono font-bold text-slate-900">{Number(a.balance).toLocaleString()} ج.م</span>
+                    <span className="font-mono font-bold text-slate-900">{formatCurrency(a.balance, currencyCode)}</span>
                   </div>
                 ))}
               </div>
@@ -674,7 +679,7 @@ export default function FinancialStatementsPage() {
             <div className="space-y-4">
               <div className="p-3.5 bg-purple-50 border border-purple-200 rounded-xl flex items-center justify-between text-xs font-black text-purple-950">
                 <span>الخصوم وحقوق الملكية (Liabilities & Equity)</span>
-                <span className="font-mono text-sm font-black">{Number(balanceSheet.total_liabilities_and_equity).toLocaleString()} ج.م</span>
+                <span className="font-mono text-sm font-black">{formatCurrency(balanceSheet.total_liabilities_and_equity, currencyCode)}</span>
               </div>
 
               <div className="border border-slate-200 rounded-xl p-3 space-y-4 text-xs font-semibold text-slate-800">
@@ -685,12 +690,12 @@ export default function FinancialStatementsPage() {
                     {balanceSheet.liabilities?.map((l: any) => (
                       <div key={l.code} className="pt-1.5 flex justify-between first:pt-0">
                         <span>{l.name_ar}</span>
-                        <span className="font-mono font-bold text-slate-900">{Number(l.balance).toLocaleString()} ج.م</span>
+                        <span className="font-mono font-bold text-slate-900">{formatCurrency(l.balance, currencyCode)}</span>
                       </div>
                     ))}
                     <div className="pt-2 flex justify-between font-extrabold text-rose-900">
                       <span>إجمالي الخصوم:</span>
-                      <span className="font-mono">{Number(balanceSheet.total_liabilities).toLocaleString()} ج.م</span>
+                      <span className="font-mono">{formatCurrency(balanceSheet.total_liabilities, currencyCode)}</span>
                     </div>
                   </div>
                 </div>
@@ -702,16 +707,16 @@ export default function FinancialStatementsPage() {
                     {balanceSheet.equity?.map((e: any) => (
                       <div key={e.code} className="pt-1.5 flex justify-between first:pt-0">
                         <span>{e.name_ar}</span>
-                        <span className="font-mono font-bold text-slate-900">{Number(e.balance).toLocaleString()} ج.م</span>
+                        <span className="font-mono font-bold text-slate-900">{formatCurrency(e.balance, currencyCode)}</span>
                       </div>
                     ))}
                     <div className="pt-1.5 flex justify-between text-[#0F4C3A] font-bold">
                       <span>(+) صافي أرباح الفترة الحالية:</span>
-                      <span className="font-mono">{Number(balanceSheet.current_period_net_profit).toLocaleString()} ج.م</span>
+                      <span className="font-mono">{formatCurrency(balanceSheet.current_period_net_profit, currencyCode)}</span>
                     </div>
                     <div className="pt-2 flex justify-between font-extrabold text-purple-900">
                       <span>إجمالي حقوق الملكية:</span>
-                      <span className="font-mono">{Number(balanceSheet.total_equity).toLocaleString()} ج.م</span>
+                      <span className="font-mono">{formatCurrency(balanceSheet.total_equity, currencyCode)}</span>
                     </div>
                   </div>
                 </div>
@@ -745,30 +750,30 @@ export default function FinancialStatementsPage() {
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs divide-y divide-slate-200 font-semibold text-slate-800">
               <div className="flex justify-between pt-1 first:pt-0">
                 <span className="text-slate-600">رأس المال المدفوع:</span>
-                <span className="font-mono font-bold text-slate-900">{Number(zakatTax.zakat.capital).toLocaleString()} ج.م</span>
+                <span className="font-mono font-bold text-slate-900">{formatCurrency(zakatTax.zakat.capital, currencyCode)}</span>
               </div>
               <div className="flex justify-between pt-2">
                 <span className="text-slate-600">الأرباح المرحلة والاحتياطيات:</span>
-                <span className="font-mono font-bold text-slate-900">{Number(zakatTax.zakat.retained_earnings).toLocaleString()} ج.م</span>
+                <span className="font-mono font-bold text-slate-900">{formatCurrency(zakatTax.zakat.retained_earnings, currencyCode)}</span>
               </div>
               <div className="flex justify-between pt-2 text-[#0F4C3A]">
                 <span>(+) صافي أرباح السنة المالية:</span>
-                <span className="font-mono font-bold">{Number(zakatTax.zakat.annual_net_profit).toLocaleString()} ج.م</span>
+                <span className="font-mono font-bold">{formatCurrency(zakatTax.zakat.annual_net_profit, currencyCode)}</span>
               </div>
               <div className="flex justify-between pt-2 text-rose-800">
                 <span>(-) الأصول الثابتة المخصومة:</span>
-                <span className="font-mono font-bold">({Number(zakatTax.zakat.deductible_fixed_assets).toLocaleString()}) ج.م</span>
+                <span className="font-mono font-bold">({formatCurrency(zakatTax.zakat.deductible_fixed_assets, currencyCode)})</span>
               </div>
               <div className="flex justify-between pt-2.5 font-black text-indigo-950 bg-indigo-50 p-2.5 rounded-lg border border-indigo-200">
                 <span>= الوعاء الزكوي الخاضع للزكاة:</span>
-                <span className="font-mono text-sm">{Number(zakatTax.zakat.zakat_base).toLocaleString()} ج.م</span>
+                <span className="font-mono text-sm">{formatCurrency(zakatTax.zakat.zakat_base, currencyCode)}</span>
               </div>
             </div>
 
             <div className="p-4 bg-purple-50 border border-purple-200 rounded-2xl flex flex-wrap items-center justify-between text-purple-950 font-black gap-3">
               <div>
                 <span className="text-xs block text-purple-800 font-bold">مقدار الزكاة الشرعية الواجبة (2.5%):</span>
-                <span className="text-xl font-mono">{Number(zakatTax.zakat.zakat_due_amount).toLocaleString()} ج.م</span>
+                <span className="text-xl font-mono">{formatCurrency(zakatTax.zakat.zakat_due_amount, currencyCode)}</span>
               </div>
 
               <button
@@ -800,22 +805,22 @@ export default function FinancialStatementsPage() {
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs divide-y divide-slate-200 font-semibold text-slate-800">
               <div className="flex justify-between pt-1 first:pt-0">
                 <span className="text-slate-600">إجمالي المبيعات الخاضعة للضريبة:</span>
-                <span className="font-mono font-bold text-slate-900">{Number(zakatTax.vat.gross_sales_taxable).toLocaleString()} ج.م</span>
+                <span className="font-mono font-bold text-slate-900">{formatCurrency(zakatTax.vat.gross_sales_taxable, currencyCode)}</span>
               </div>
               <div className="flex justify-between pt-2 text-blue-800 font-bold">
                 <span>ضريبة المخرجات المحصلة (Output VAT):</span>
-                <span className="font-mono">{Number(zakatTax.vat.output_vat_collected).toLocaleString()} ج.م</span>
+                <span className="font-mono">{formatCurrency(zakatTax.vat.output_vat_collected, currencyCode)}</span>
               </div>
               <div className="flex justify-between pt-2 text-slate-600">
                 <span>(-) ضريبة المدخلات القابلة للخصم:</span>
-                <span className="font-mono font-bold text-slate-900">({Number(zakatTax.vat.input_vat_deductible).toLocaleString()}) ج.م</span>
+                <span className="font-mono font-bold text-slate-900">({formatCurrency(zakatTax.vat.input_vat_deductible, currencyCode)})</span>
               </div>
             </div>
 
             <div className="p-4 bg-blue-50 border border-blue-200 rounded-2xl flex flex-wrap items-center justify-between text-blue-950 font-black gap-3">
               <div>
                 <span className="text-xs block text-blue-800 font-bold">صافي الضريبة المستحقة للسداد:</span>
-                <span className="text-xl font-mono">{Number(zakatTax.vat.net_vat_payable).toLocaleString()} ج.م</span>
+                <span className="text-xl font-mono">{formatCurrency(zakatTax.vat.net_vat_payable, currencyCode)}</span>
               </div>
 
               <button
@@ -850,6 +855,8 @@ export default function FinancialStatementsPage() {
               </label>
               <input
                 type="date"
+                dir="ltr"
+                lang="en"
                 required
                 value={lockDate}
                 onChange={(e) => setLockDate(e.target.value)}

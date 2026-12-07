@@ -32,6 +32,7 @@ import type {
   MaintenanceTicketStatus,
 } from "@mo7i/shared-types";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import { ThermalSlipModal } from "@/components/maintenance/thermal-slip";
 
 const STATUS_STEPS: { id: MaintenanceTicketStatus; label: string; desc: string }[] = [
@@ -49,12 +50,15 @@ export default function MaintenanceTicketDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const router = useRouter();
   const unwrappedParams = use(params);
   const ticketId = unwrappedParams.id;
+  const { symbol } = useStoreCurrency();
 
   const [ticket, setTicket] = useState<MaintenanceTicket | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [activeSlipModal, setActiveSlipModal] = useState<"intake" | "delivery" | null>(null);
 
@@ -70,79 +74,31 @@ export default function MaintenanceTicketDetailPage({
   const [partQty, setPartQty] = useState("1");
   const [partUnitCost, setPartUnitCost] = useState("0");
   const [partUnitPrice, setPartUnitPrice] = useState("0");
-  const [partWarehouseId, setPartWarehouseId] = useState("");
   const [isSubmittingPart, setIsSubmittingPart] = useState(false);
 
   const fetchTicketDetails = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const res = await fetch(`${API_BASE}/maintenance-tickets/${ticketId}`, {
         headers: getAuthHeaders(),
       });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.data) {
-          const t: MaintenanceTicket = json.data;
-          setTicket(t);
-          setDiagnosisNotes(t.diagnosis_notes || "");
-          setLaborCost(String(t.labor_cost || 0));
-          setPaidAmount(String(t.paid_amount || 0));
-          setWarrantyDays(String(t.warranty_duration_days || 30));
-        }
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.data) {
+        const t: MaintenanceTicket = json.data;
+        setTicket(t);
+        setDiagnosisNotes(t.diagnosis_notes || "");
+        setLaborCost(String(t.labor_cost || 0));
+        setPaidAmount(String(t.paid_amount || 0));
+        setWarrantyDays(String(t.warranty_duration_days || 30));
       } else {
-        throw new Error("Could not fetch ticket");
+        setTicket(null);
+        setLoadError(json?.message || "لم يتم العثور على تذكرة الصيانة المطلوبة ضمن بيانات متجرك.");
       }
     } catch (e) {
       console.error(e);
-      // Dummy ticket fallback
-      const mock: MaintenanceTicket = {
-        id: Number(ticketId) || 1,
-        tenant_id: 1,
-        ticket_number: `MT-20261123-${ticketId.padStart(4, "0")}`,
-        customer_name: "محمد عبد الرحمن",
-        customer_phone: "0551234567",
-        device_type: "smartphone",
-        brand: "Apple",
-        model: "iPhone 14 Pro",
-        serial_number: "IMEI356789123456789",
-        color: "ذهبي",
-        passcode: "1234",
-        accessories_received: ["كابل شحن", "جراب حماية"],
-        physical_condition_notes: "خدوش طفيفة بالإطار الخارجي، الشاشة سليمة",
-        reported_fault: "تفريغ شحن البطارية بسرعة وتوقف الجهاز فجأة عند 20%",
-        diagnosis_notes: "صحة البطارية 72%، تحتاج لاستبدال ببطارية أصلية",
-        status: "in_progress",
-        priority: "urgent",
-        cost_estimate: 280,
-        labor_cost: 80,
-        parts_cost: 200,
-        total_price: 280,
-        paid_amount: 100,
-        payment_status: "partial",
-        warranty_duration_days: 90,
-        technician_name: "م. كريم حسام",
-        created_at: new Date(Date.now() - 3600000 * 6).toISOString(),
-        updated_at: new Date().toISOString(),
-        partsUsed: [
-          {
-            id: 101,
-            tenant_id: 1,
-            maintenance_ticket_id: Number(ticketId) || 1,
-            part_name: "بطارية أصلية iPhone 14 Pro",
-            quantity: 1,
-            unit_cost: 120,
-            unit_price: 200,
-            subtotal_cost: 120,
-            subtotal_price: 200,
-            is_stock_deducted: false,
-          },
-        ],
-      };
-      setTicket(mock);
-      setDiagnosisNotes(mock.diagnosis_notes || "");
-      setLaborCost(String(mock.labor_cost));
-      setPaidAmount(String(mock.paid_amount));
-      setWarrantyDays(String(mock.warranty_duration_days));
+      setTicket(null);
+      setLoadError("تعذر الاتصال بالخادم لجلب بيانات تذكرة الصيانة.");
     } finally {
       setIsLoading(false);
     }
@@ -155,6 +111,7 @@ export default function MaintenanceTicketDetailPage({
   const handleUpdateStatus = async (newStatus: MaintenanceTicketStatus) => {
     if (!ticket) return;
     setIsUpdatingStatus(true);
+    setActionError(null);
     try {
       const res = await fetch(`${API_BASE}/maintenance-tickets/${ticket.id}/status`, {
         method: "POST",
@@ -167,29 +124,17 @@ export default function MaintenanceTicketDetailPage({
         }),
       });
 
-      const json = await res.json();
-      if (res.ok && json.success && json.data) {
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.data) {
         setTicket(json.data);
+        setFeedbackMsg("تم تحديث حالة التذكرة بنجاح");
+        setTimeout(() => setFeedbackMsg(null), 3000);
       } else {
-        // Local update fallback
-        setTicket({
-          ...ticket,
-          status: newStatus,
-          diagnosis_notes: diagnosisNotes,
-          labor_cost: parseFloat(laborCost) || 0,
-          paid_amount: parseFloat(paidAmount) || 0,
-          total_price: (parseFloat(laborCost) || 0) + (ticket.parts_cost || 0),
-        });
+        setActionError(json?.message || "تعذر تحديث حالة التذكرة");
       }
     } catch (e) {
       console.error(e);
-      setTicket({
-        ...ticket,
-        status: newStatus,
-        diagnosis_notes: diagnosisNotes,
-        labor_cost: parseFloat(laborCost) || 0,
-        paid_amount: parseFloat(paidAmount) || 0,
-      });
+      setActionError("تعذر الاتصال بالخادم لتحديث حالة التذكرة");
     } finally {
       setIsUpdatingStatus(false);
     }
@@ -197,6 +142,7 @@ export default function MaintenanceTicketDetailPage({
 
   const handleSaveNotesAndCost = async () => {
     if (!ticket) return;
+    setActionError(null);
     try {
       const res = await fetch(`${API_BASE}/maintenance-tickets/${ticket.id}`, {
         method: "PUT",
@@ -208,13 +154,17 @@ export default function MaintenanceTicketDetailPage({
           warranty_duration_days: parseInt(warrantyDays, 10) || 30,
         }),
       });
-      const json = await res.json();
-      if (res.ok && json.success && json.data) {
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.data) {
         setTicket(json.data);
-        alert("تم حفظ الملاحظات والتكلفة بنجاح");
+        setFeedbackMsg("تم حفظ الملاحظات والتكلفة بنجاح");
+        setTimeout(() => setFeedbackMsg(null), 3000);
+      } else {
+        setActionError(json?.message || "تعذر حفظ الملاحظات والتكلفة");
       }
     } catch (e) {
       console.error(e);
+      setActionError("تعذر الاتصال بالخادم أثناء الحفظ");
     }
   };
 
@@ -223,6 +173,7 @@ export default function MaintenanceTicketDetailPage({
     if (!ticket || !partName.trim()) return;
 
     setIsSubmittingPart(true);
+    setActionError(null);
     try {
       const res = await fetch(`${API_BASE}/maintenance-tickets/${ticket.id}/parts`, {
         method: "POST",
@@ -232,12 +183,12 @@ export default function MaintenanceTicketDetailPage({
           quantity: parseFloat(partQty) || 1,
           unit_cost: parseFloat(partUnitCost) || 0,
           unit_price: parseFloat(partUnitPrice) || 0,
-          warehouse_id: partWarehouseId ? parseInt(partWarehouseId, 10) : null,
+          warehouse_id: null,
         }),
       });
 
-      const json = await res.json();
-      if (res.ok && json.success && json.data?.ticket) {
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.data?.ticket) {
         setTicket(json.data.ticket);
         setIsAddingPart(false);
         setPartName("");
@@ -245,58 +196,37 @@ export default function MaintenanceTicketDetailPage({
         setPartUnitCost("0");
         setPartUnitPrice("0");
       } else {
-        // Local fallback
-        const newPart: MaintenancePartUsed = {
-          id: Date.now(),
-          tenant_id: ticket.tenant_id,
-          maintenance_ticket_id: ticket.id,
-          part_name: partName,
-          quantity: parseFloat(partQty) || 1,
-          unit_cost: parseFloat(partUnitCost) || 0,
-          unit_price: parseFloat(partUnitPrice) || 0,
-          subtotal_cost: (parseFloat(partQty) || 1) * (parseFloat(partUnitCost) || 0),
-          subtotal_price: (parseFloat(partQty) || 1) * (parseFloat(partUnitPrice) || 0),
-          is_stock_deducted: false,
-        };
-        const updatedParts = [...(ticket.partsUsed || ticket.parts_used || []), newPart];
-        const newPartsCost = updatedParts.reduce((acc, p) => acc + Number(p.subtotal_cost), 0);
-        const newPartsPrice = updatedParts.reduce((acc, p) => acc + Number(p.subtotal_price), 0);
-        setTicket({
-          ...ticket,
-          partsUsed: updatedParts,
-          parts_cost: newPartsCost,
-          total_price: Number(ticket.labor_cost) + newPartsPrice,
-        });
-        setIsAddingPart(false);
+        setActionError(json?.message || "تعذر إضافة قطعة الغيار");
       }
     } catch (e) {
       console.error(e);
+      setActionError("تعذر الاتصال بالخادم لإضافة قطعة الغيار");
     } finally {
       setIsSubmittingPart(false);
     }
   };
 
   const handleRemovePart = async (partId: number) => {
-    if (!ticket || !confirm("هل أنت متأكد من حذف قطعة الغيار؟")) return;
-
+    if (!ticket) return;
+    setActionError(null);
     try {
       const res = await fetch(`${API_BASE}/maintenance-tickets/${ticket.id}/parts/${partId}`, {
         method: "DELETE",
         headers: getAuthHeaders(),
       });
-      const json = await res.json();
-      if (res.ok && json.success && json.data) {
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.data) {
         setTicket(json.data);
       } else {
-        const parts = (ticket.partsUsed || ticket.parts_used || []).filter((p) => p.id !== partId);
-        setTicket({ ...ticket, partsUsed: parts });
+        setActionError(json?.message || "تعذر حذف قطعة الغيار");
       }
     } catch (e) {
       console.error(e);
+      setActionError("تعذر الاتصال بالخادم لحذف قطعة الغيار");
     }
   };
 
-  if (isLoading || !ticket) {
+  if (isLoading) {
     return (
       <div className="flex h-96 items-center justify-center p-8" dir="rtl">
         <div className="flex flex-col items-center gap-3 text-neutral-400">
@@ -307,11 +237,40 @@ export default function MaintenanceTicketDetailPage({
     );
   }
 
+  if (!ticket) {
+    return (
+      <div className="mx-auto max-w-xl p-8 text-center space-y-4" dir="rtl">
+        <AlertTriangle className="mx-auto h-10 w-10 text-amber-500" />
+        <h2 className="text-lg font-black text-neutral-900 dark:text-white">
+          {loadError || "لم يتم العثور على تذكرة الصيانة"}
+        </h2>
+        <Link
+          href="/admin/maintenance"
+          className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-white hover:bg-amber-600"
+        >
+          <ArrowRight className="h-4 w-4" />
+          العودة لقائمة الصيانة
+        </Link>
+      </div>
+    );
+  }
+
   const currentStatusIndex = STATUS_STEPS.findIndex((s) => s.id === ticket.status);
   const partsList = ticket.partsUsed || ticket.parts_used || [];
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-8" dir="rtl">
+      {feedbackMsg && (
+        <div className="rounded-xl border border-[#BBF7D0] bg-[#ECFDF5] p-3 text-xs font-bold text-[#0F4C3A]">
+          {feedbackMsg}
+        </div>
+      )}
+      {actionError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
+          {actionError}
+        </div>
+      )}
+
       {/* Top Header Card */}
       <div className="flex flex-col gap-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs md:flex-row md:items-center md:justify-between dark:border-neutral-800 dark:bg-neutral-900">
         <div className="flex items-center gap-3">
@@ -331,7 +290,7 @@ export default function MaintenanceTicketDetailPage({
               </span>
             </div>
             <p className="text-xs text-neutral-500 mt-0.5">
-              تاريخ الاستلام: {new Date(ticket.created_at).toLocaleString("ar-SA")} | الفني المسؤول: {ticket.technician_name || "غير محدد"}
+              تاريخ الاستلام: {formatArDate(ticket.created_at, true)} | الفني المسؤول: {ticket.technician_name || "غير محدد"}
             </p>
           </div>
         </div>
@@ -343,7 +302,7 @@ export default function MaintenanceTicketDetailPage({
             className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-xs font-bold text-neutral-700 shadow-xs hover:bg-neutral-50 active:scale-95 transition-all dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
           >
             <Printer className="h-3.5 w-3.5 text-amber-500" />
-            إيصال الاستلام (Intake Slip)
+            إيصال الاستلام
           </button>
 
           <button
@@ -405,14 +364,14 @@ export default function MaintenanceTicketDetailPage({
             onClick={() => handleUpdateStatus("unrepairable")}
             className="text-rose-600 hover:underline text-[11px] font-bold"
           >
-            تسجيل: تعذر الإصلاح (Unrepairable)
+            تسجيل: تعذر الإصلاح
           </button>
           <span className="text-neutral-300">|</span>
           <button
             onClick={() => handleUpdateStatus("cancelled")}
             className="text-neutral-500 hover:underline text-[11px]"
           >
-            إلغاء التذكرة (Cancelled)
+            إلغاء التذكرة
           </button>
         </div>
       </div>
@@ -548,7 +507,7 @@ export default function MaintenanceTicketDetailPage({
 
                   <div>
                     <label className="block text-[11px] font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                      سعر البيع للعميل (ر.س)
+                      سعر البيع للعميل ({symbol})
                     </label>
                     <input
                       type="number"
@@ -607,10 +566,12 @@ export default function MaintenanceTicketDetailPage({
                         <td className="py-2.5 px-3 font-semibold text-neutral-800 dark:text-neutral-200">
                           {part.part_name}
                         </td>
-                        <td className="py-2.5 px-3 font-sans">{part.quantity}</td>
-                        <td className="py-2.5 px-3 font-sans">{Number(part.unit_price).toFixed(2)} ر.س</td>
+                        <td className="py-2.5 px-3 font-sans">{formatArNumber(part.quantity)}</td>
+                        <td className="py-2.5 px-3 font-sans">
+                          {formatArNumber(Number(part.unit_price), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
+                        </td>
                         <td className="py-2.5 px-3 font-sans font-bold text-neutral-900 dark:text-white">
-                          {Number(part.subtotal_price).toFixed(2)} ر.س
+                          {formatArNumber(Number(part.subtotal_price), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
                         </td>
                         <td className="py-2.5 px-3">
                           {part.is_stock_deducted ? (
@@ -652,7 +613,7 @@ export default function MaintenanceTicketDetailPage({
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block text-[11px] font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                  أجور يد الصيانة (Labor Cost)
+                  أجور يد الصيانة ({symbol})
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -674,13 +635,15 @@ export default function MaintenanceTicketDetailPage({
 
               <div className="flex justify-between py-2 border-t border-neutral-100 dark:border-neutral-800">
                 <span className="text-neutral-500">إجمالي قطع الغيار:</span>
-                <span className="font-sans font-bold">{Number(ticket.parts_cost || 0).toFixed(2)} ر.س</span>
+                <span className="font-sans font-bold">
+                  {formatArNumber(Number(ticket.parts_cost || 0), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
+                </span>
               </div>
 
               <div className="flex justify-between py-2 border-t border-b border-neutral-200 dark:border-neutral-700 text-sm font-black">
                 <span className="text-neutral-900 dark:text-white">المبلغ الإجمالي المستحق:</span>
                 <span className="text-primary dark:text-[#22C55E] font-sans">
-                  {(parseFloat(laborCost) || 0) + (Number(ticket.parts_cost) || 0)} ر.س
+                  {formatArNumber((parseFloat(laborCost) || 0) + (Number(ticket.parts_cost) || 0), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
                 </span>
               </div>
 
@@ -701,10 +664,13 @@ export default function MaintenanceTicketDetailPage({
               <div className="flex justify-between text-xs pt-1">
                 <span className="text-neutral-500">المتبقي على العميل:</span>
                 <span className="font-sans font-bold text-rose-600">
-                  {Math.max(
-                    0,
-                    (parseFloat(laborCost) || 0) + (Number(ticket.parts_cost) || 0) - (parseFloat(paidAmount) || 0)
-                  ).toFixed(2)} ر.س
+                  {formatArNumber(
+                    Math.max(
+                      0,
+                      (parseFloat(laborCost) || 0) + (Number(ticket.parts_cost) || 0) - (parseFloat(paidAmount) || 0)
+                    ),
+                    { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+                  )} {symbol}
                 </span>
               </div>
             </div>

@@ -1,58 +1,99 @@
+"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import { Phone } from "lucide-react";
 import Dropdown from "./Dropdown";
+import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function Navbar() {
+  const router = useRouter();
+  const { categories, store, storeHref } = useStorefront();
+  const [selectedCategory, setSelectedCategory] = useState("all");
+
+  const categoryOptions = useMemo(() => {
+    const base = [{ value: "all", label: "جميع الأقسام" }];
+    const dynamic = categories
+      .filter((c) => c.name)
+      .map((c) => ({ value: c.name, label: c.name }));
+    return [...base, ...dynamic];
+  }, [categories]);
+
+  const handleCategoryChange = (value: string) => {
+    setSelectedCategory(value);
+    if (value === "all") {
+      router.push(storeHref("/shop"));
+    } else {
+      router.push(storeHref(`/shop?category=${encodeURIComponent(value)}`));
+    }
+  };
+
   return (
     <nav className="bg-white border-b border-gray-100 hidden md:block relative z-40">
-      <div className="container mx-auto px-4 flex items-center justify-between">
-        <div className="flex items-center gap-6">
+      <div className="container mx-auto px-4 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-4 lg:gap-6 min-w-0">
           {/* Categories Dropdown */}
-          <div className="w-48 border-x border-gray-100 bg-gray-50">
+          <div className="w-44 lg:w-48 border-x border-gray-100 bg-gray-50 shrink-0">
             <Dropdown
-              options={[
-                { value: "all", label: "جميع الأقسام" },
-                { value: "fruits", label: "فواكه وخضروات" },
-                { value: "meat", label: "لحوم ودواجن" },
-                { value: "dairy", label: "ألبان وأجبان" },
-                { value: "bakery", label: "مخبوزات" }
-              ]}
-              value="all"
+              options={categoryOptions}
+              value={selectedCategory}
+              onChange={handleCategoryChange}
               className="w-full"
             />
           </div>
 
           {/* Nav Links */}
-          <ul className="flex items-center gap-8 font-medium text-gray-700">
-            <li><Link href="/" className="text-[#0F4C3A]">الرئيسية</Link></li>
+          <ul className="flex items-center gap-4 lg:gap-7 font-medium text-sm text-gray-700 whitespace-nowrap">
             <li>
-              <Link href="#" className="hover:text-[#0F4C3A] transition-colors flex items-center gap-1">
+              <Link href={storeHref("/")} className="text-[#0F4C3A] font-bold whitespace-nowrap">
+                الرئيسية
+              </Link>
+            </li>
+            <li>
+              <Link href={storeHref("/shop")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
                 المتجر
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
               </Link>
             </li>
             <li>
-              <Link href="#" className="hover:text-[#0F4C3A] transition-colors flex items-center gap-1">
-                الصفحات
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+              <Link href={storeHref("/wishlist")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
+                المفضلة
               </Link>
             </li>
             <li>
-              <Link href="#" className="hover:text-[#0F4C3A] transition-colors flex items-center gap-1">
-                المدونة
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+              <Link href={storeHref("/compare")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
+                المقارنة
               </Link>
             </li>
-            <li><Link href="/contact" className="hover:text-[#0F4C3A] transition-colors">اتصل بنا</Link></li>
+            <li>
+              <Link href={storeHref("/about")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
+                من نحن
+              </Link>
+            </li>
+            <li>
+              <Link href={storeHref("/returns")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
+                سياسة الإرجاع
+              </Link>
+            </li>
+            <li>
+              <Link href={storeHref("/contact")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
+                اتصل بنا
+              </Link>
+            </li>
           </ul>
         </div>
 
-        {/* Contact Phone */}
-        <div className="flex items-center gap-2">
-          <div className="text-gray-400">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
-          </div>
-          <span className="font-bold text-lg text-gray-800">01007708764</span>
-        </div>
+        {/* Store Phone (only if configured for the tenant) */}
+        {store?.phone && (
+          <a
+            href={`tel:${store.phone}`}
+            dir="ltr"
+            className="hidden lg:flex items-center gap-2 text-gray-800 hover:text-[#0F4C3A] transition-colors shrink-0 whitespace-nowrap"
+          >
+            <Phone size={18} className="text-[#0F4C3A]" />
+            <span className="font-bold text-sm">{store.phone}</span>
+          </a>
+        )}
       </div>
     </nav>
   );

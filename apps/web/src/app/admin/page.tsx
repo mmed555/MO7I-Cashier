@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency, formatMoney } from "@/lib/store-currency";
+import { useStoreCurrency, formatCurrency, formatArNumber } from "@/lib/store-currency";
 import {
   Coins,
   ShoppingCart,
@@ -42,10 +42,37 @@ type DashboardSummary = {
   low_stock_items: DashboardLowStockItem[];
 };
 
+const DASHBOARD_TITLES: Record<string, { title: string; subtitle: string }> = {
+  supermarket: {
+    title: "لوحة قيادة السوبر ماركت",
+    subtitle: "متابعة فورية للمبيعات، النقدية، حركة الكاشيرية والمخزون الحي",
+  },
+  restaurant: {
+    title: "لوحة قيادة المطعم والكافيه",
+    subtitle: "متابعة فورية للطلبات، المطبخ، المبيعات اليومية والنقدية",
+  },
+  electronics: {
+    title: "لوحة قيادة الإلكترونيات والصيانة",
+    subtitle: "متابعة فورية للمبيعات، تذاكر الصيانة، الضمانات والنقدية",
+  },
+  clothing: {
+    title: "لوحة قيادة متجر الملابس",
+    subtitle: "متابعة فورية للمبيعات، المخزون، المقاسات وحركة النقدية",
+  },
+  pharmacy: {
+    title: "لوحة قيادة الصيدلية",
+    subtitle: "متابعة فورية للمبيعات، الصلاحيات، النواقص وحركة الخزينة",
+  },
+  general: {
+    title: "لوحة قيادة المتجر",
+    subtitle: "متابعة فورية للمبيعات، النقدية، حركة الكاشيرية والمخزون الحي",
+  },
+};
+
 function formatInvoiceTime(iso: string | undefined): string {
   if (!iso) return "—";
   try {
-    return new Intl.DateTimeFormat("ar-EG", {
+    return new Intl.DateTimeFormat("en-GB", {
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
@@ -58,6 +85,8 @@ function formatInvoiceTime(iso: string | undefined): string {
 export default function SupermarketDashboardPage() {
   const { currencyCode } = useStoreCurrency();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [businessType, setBusinessType] = useState<string>("general");
+  const [storeName, setStoreName] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -65,15 +94,25 @@ export default function SupermarketDashboardPage() {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch(`${API_BASE}/reports/dashboard-summary`, {
-        headers: getAuthHeaders(),
-      });
-      const json = await res.json();
+      const [summaryRes, settingsRes] = await Promise.all([
+        fetch(`${API_BASE}/reports/dashboard-summary`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE}/store/settings`, { headers: getAuthHeaders() }),
+      ]);
+      const json = await summaryRes.json();
       if (json.status === "success" && json.data) {
         setSummary(json.data as DashboardSummary);
       } else {
         setSummary(null);
         setLoadError("تعذّر تحميل ملخص لوحة القيادة");
+      }
+      if (settingsRes.ok) {
+        const sJson = await settingsRes.json().catch(() => null);
+        if (sJson?.data?.business_type) {
+          setBusinessType(String(sJson.data.business_type));
+        }
+        if (sJson?.data?.store_name) {
+          setStoreName(String(sJson.data.store_name));
+        }
       }
     } catch {
       setSummary(null);
@@ -92,35 +131,37 @@ export default function SupermarketDashboardPage() {
       ? summary.today_sales_total / summary.today_invoices_count
       : 0;
 
+  const headingCopy = DASHBOARD_TITLES[businessType] || DASHBOARD_TITLES.general;
+
   const stats = [
     {
       title: "إجمالي مبيعات اليوم",
-      value: isLoading ? "..." : formatMoney(summary?.today_sales_total ?? 0, currencyCode),
+      value: isLoading ? "..." : formatCurrency(summary?.today_sales_total ?? 0, currencyCode),
       subtext: "إجمالي صافي المبيعات لليوم الحالي",
       icon: Coins,
       lightColor: "bg-[#ECFDF5] text-[#0A3A2C] border-[#BBF7D0]",
     },
     {
       title: "عدد الفواتير الصادرة",
-      value: isLoading ? "..." : `${summary?.today_invoices_count ?? 0} فاتورة`,
+      value: isLoading ? "..." : `${formatArNumber(summary?.today_invoices_count ?? 0)} فاتورة`,
       subtext: isLoading
         ? "جاري التحميل..."
         : summary && summary.today_invoices_count > 0
-          ? `متوسط الفاتورة: ${formatMoney(averageInvoice, currencyCode)}`
+          ? `متوسط الفاتورة: ${formatCurrency(averageInvoice, currencyCode)}`
           : "لا توجد فواتير مبيعات اليوم حتى الآن",
       icon: ShoppingCart,
       lightColor: "bg-blue-50 text-blue-700 border-blue-200",
     },
     {
       title: "نقدية الخزينة الحالية",
-      value: isLoading ? "..." : formatMoney(summary?.treasury_balance ?? 0, currencyCode),
+      value: isLoading ? "..." : formatCurrency(summary?.treasury_balance ?? 0, currencyCode),
       subtext: "مجموع أرصدة الخزائن النشطة",
       icon: Wallet,
       lightColor: "bg-purple-50 text-purple-700 border-purple-200",
     },
     {
       title: "تنبيهات النواقص",
-      value: isLoading ? "..." : `${summary?.low_stock_count ?? 0} صنف`,
+      value: isLoading ? "..." : `${formatArNumber(summary?.low_stock_count ?? 0)} صنف`,
       subtext:
         summary && summary.low_stock_count > 0
           ? "أصناف تحت الحد الأدنى أو نافدة"
@@ -144,15 +185,16 @@ export default function SupermarketDashboardPage() {
       {/* Top Header & Actions */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div>
-          <h2 className="text-xl font-black text-foreground flex items-center gap-2">
-            لوحة قيادة السوبر ماركت
+          <h2 className="text-xl font-black text-foreground flex items-center gap-2 flex-wrap">
+            {headingCopy.title}
+            {storeName && (
+              <span className="text-sm font-bold text-slate-500">— {storeName}</span>
+            )}
             <span className="text-xs bg-primary/10 text-primary font-bold px-2.5 py-1 rounded-lg">
               اليوم
             </span>
           </h2>
-          <p className="text-xs text-text-muted mt-1">
-            متابعة فورية للمبيعات، النقدية، حركة الكاشيرية والمخزون الحي
-          </p>
+          <p className="text-xs text-text-muted mt-1">{headingCopy.subtitle}</p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
@@ -316,7 +358,7 @@ export default function SupermarketDashboardPage() {
                       <td className="py-3 px-3 text-text-muted">{formatInvoiceTime(inv.created_at)}</td>
                       <td className="py-3 px-3">{inv.cashier_name ?? "—"}</td>
                       <td className="py-3 px-3 font-bold text-foreground">
-                        {formatMoney(inv.total_amount, currencyCode)}
+                        {formatCurrency(inv.total_amount, currencyCode)}
                       </td>
                       <td className="py-3 px-3 text-center">
                         <Link
@@ -379,9 +421,9 @@ export default function SupermarketDashboardPage() {
                             : "text-amber-800 bg-amber-50"
                         }`}
                       >
-                        متبقي: {item.stock_quantity}
+                        متبقي: {formatArNumber(item.stock_quantity)}
                       </span>
-                      <p className="text-[10px] text-text-muted mt-0.5">حد الطلب: {item.min_stock_level}</p>
+                      <p className="text-[10px] text-text-muted mt-0.5">حد الطلب: {formatArNumber(item.min_stock_level)}</p>
                     </div>
                   </div>
                 ))}

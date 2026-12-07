@@ -27,116 +27,8 @@ import {
 } from "lucide-react";
 import type { MaintenanceTicket, MaintenanceTicketStats, MaintenanceTicketStatus } from "@mo7i/shared-types";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import { ThermalSlipModal } from "@/components/maintenance/thermal-slip";
-
-// Sample mock data for offline/preview
-const MOCK_TICKETS: MaintenanceTicket[] = [
-  {
-    id: 1,
-    tenant_id: 1,
-    ticket_number: "MT-20261123-0001",
-    customer_name: "م. محمد عبد الرحمن",
-    customer_phone: "0551234567",
-    device_type: "smartphone",
-    brand: "Apple",
-    model: "iPhone 14 Pro",
-    serial_number: "IMEI356789123456789",
-    color: "ذهبي",
-    reported_fault: "تفريغ شحن البطارية بسرعة وتوقف الجهاز فجأة عند 20%",
-    diagnosis_notes: "صحة البطارية 72%، تحتاج لاستبدال ببطارية أصلية مع برمجة النسبة",
-    status: "in_progress",
-    priority: "urgent",
-    cost_estimate: 280,
-    labor_cost: 80,
-    parts_cost: 200,
-    total_price: 280,
-    paid_amount: 100,
-    payment_status: "partial",
-    warranty_duration_days: 90,
-    technician_name: "المهندس كريم حسام",
-    created_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 2,
-    tenant_id: 1,
-    ticket_number: "MT-20261123-0002",
-    customer_name: "سارة عبد الله",
-    customer_phone: "0509876543",
-    device_type: "laptop",
-    brand: "Dell",
-    model: "XPS 15 9520",
-    serial_number: "DLXPS987456",
-    color: "فضي",
-    reported_fault: "حرارة مرتفعة جداً وصوت مروحة التبريد صاخب مع بطء في الأداء",
-    diagnosis_notes: "المعجون الحراري جاف تماماً وتراكم غبار كثيف على مبدد الحرارة",
-    status: "ready_for_pickup",
-    priority: "normal",
-    cost_estimate: 150,
-    labor_cost: 150,
-    parts_cost: 0,
-    total_price: 150,
-    paid_amount: 150,
-    payment_status: "paid",
-    warranty_duration_days: 30,
-    technician_name: "المهندس أحمد سمير",
-    created_at: new Date(Date.now() - 3600000 * 24).toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 3,
-    tenant_id: 1,
-    ticket_number: "MT-20261123-0003",
-    customer_name: "خالد المحمود",
-    customer_phone: "0543322110",
-    device_type: "tablet",
-    brand: "Samsung",
-    model: "Galaxy Tab S8",
-    serial_number: "SM-X700-112233",
-    color: "رمادي داكن",
-    reported_fault: "كسر في الشاشة الخارجية بالزاوية العلوية",
-    diagnosis_notes: null,
-    status: "diagnosing",
-    priority: "normal",
-    cost_estimate: 420,
-    labor_cost: 100,
-    parts_cost: 0,
-    total_price: 100,
-    paid_amount: 0,
-    payment_status: "unpaid",
-    warranty_duration_days: 60,
-    technician_name: "المهندس كريم حسام",
-    created_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 4,
-    tenant_id: 1,
-    ticket_number: "MT-20261122-0012",
-    customer_name: "عمر فاروق",
-    customer_phone: "0567788990",
-    device_type: "printer",
-    brand: "HP",
-    model: "LaserJet Pro M404dn",
-    serial_number: "VNC3K99881",
-    color: "أبيض",
-    reported_fault: "حشر ورق متكرر ولا تسحب الورق من الدرج الرئيسي",
-    diagnosis_notes: "بكرات سحب الورق تالفة ومتآكلة، تم استبدالها وتجربة 50 ورقة بنجاح",
-    status: "delivered",
-    priority: "low",
-    cost_estimate: 180,
-    labor_cost: 80,
-    parts_cost: 100,
-    total_price: 180,
-    paid_amount: 180,
-    payment_status: "paid",
-    warranty_duration_days: 60,
-    technician_name: "المهندس أحمد سمير",
-    created_at: new Date(Date.now() - 3600000 * 48).toISOString(),
-    updated_at: new Date(Date.now() - 3600000 * 12).toISOString(),
-    delivered_at: new Date(Date.now() - 3600000 * 12).toISOString(),
-  },
-];
 
 const STATUS_MAP: Record<MaintenanceTicketStatus, { label: string; color: string; border: string }> = {
   received: { label: "تم الاستلام", color: "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300", border: "border-amber-300 dark:border-amber-700" },
@@ -151,30 +43,31 @@ const STATUS_MAP: Record<MaintenanceTicketStatus, { label: string; color: string
 };
 
 export default function MaintenanceTicketsPage() {
-  const [tickets, setTickets] = useState<MaintenanceTicket[]>(MOCK_TICKETS);
+  const { symbol } = useStoreCurrency();
+  const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
   const [stats, setStats] = useState<MaintenanceTicketStats>({
-    total: 4,
+    total: 0,
     received: 0,
-    diagnosing: 1,
+    diagnosing: 0,
     quoted: 0,
     approved: 0,
-    in_progress: 1,
-    ready_for_pickup: 1,
-    delivered: 1,
+    in_progress: 0,
+    ready_for_pickup: 0,
+    delivered: 0,
     unrepairable: 0,
     cancelled: 0,
-    total_revenue: 180,
+    total_revenue: 0,
   });
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [deviceFilter, setDeviceFilter] = useState<string>("all");
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [selectedTicketForSlip, setSelectedTicketForSlip] = useState<MaintenanceTicket | null>(null);
 
   const fetchTickets = async () => {
     setIsLoading(true);
     try {
-      let url = `${API_BASE}/maintenance-tickets?`;
+      const url = `${API_BASE}/maintenance-tickets?`;
       const params = new URLSearchParams();
       if (search) params.append("search", search);
       if (statusFilter !== "all") params.append("status", statusFilter);
@@ -187,9 +80,10 @@ export default function MaintenanceTicketsPage() {
 
       if (ticketsRes.ok) {
         const json = await ticketsRes.json();
-        if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-          setTickets(json.data);
-        }
+        const rows = Array.isArray(json.data) ? json.data : Array.isArray(json.data?.data) ? json.data.data : [];
+        setTickets(rows);
+      } else {
+        setTickets([]);
       }
 
       if (statsRes.ok) {
@@ -199,7 +93,8 @@ export default function MaintenanceTicketsPage() {
         }
       }
     } catch (e) {
-      console.error("Failed to load maintenance tickets from API, using fallback data", e);
+      console.error("Failed to load maintenance tickets from API:", e);
+      setTickets([]);
     } finally {
       setIsLoading(false);
     }
@@ -316,7 +211,7 @@ export default function MaintenanceTicketsPage() {
             <Coins className="h-4 w-4 text-primary" />
           </div>
           <div className="mt-2 text-2xl font-black text-primary dark:text-[#22C55E]">
-            {Number(stats.total_revenue || 0).toFixed(0)} <span className="text-xs font-normal text-neutral-400">ر.س</span>
+            {formatArNumber(Number(stats.total_revenue || 0), { maximumFractionDigits: 0 })} <span className="text-xs font-normal text-neutral-400">{symbol}</span>
           </div>
           <p className="mt-1 text-[11px] text-neutral-400">أجور العمل وقطع الغيار</p>
         </div>
@@ -381,7 +276,14 @@ export default function MaintenanceTicketsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
-              {filteredTickets.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-neutral-400">
+                    <RefreshCw className="mx-auto h-7 w-7 animate-spin opacity-50 mb-2" />
+                    جاري تحميل تذاكر الصيانة...
+                  </td>
+                </tr>
+              ) : filteredTickets.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-neutral-400">
                     <Wrench className="mx-auto h-8 w-8 opacity-40 mb-2" />
@@ -405,7 +307,7 @@ export default function MaintenanceTicketsPage() {
                           {ticket.ticket_number}
                         </Link>
                         <p className="text-[10px] text-neutral-400 mt-0.5">
-                          {new Date(ticket.created_at).toLocaleDateString("ar-SA")}
+                          {formatArDate(ticket.created_at)}
                         </p>
                       </td>
 
@@ -450,10 +352,10 @@ export default function MaintenanceTicketsPage() {
                       {/* Total Price & Payment */}
                       <td className="py-3 px-4 font-sans">
                         <div className="font-bold text-neutral-900 dark:text-white">
-                          {Number(ticket.total_price || ticket.cost_estimate || 0).toFixed(2)} ر.س
+                          {formatArNumber(Number(ticket.total_price || ticket.cost_estimate || 0), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
                         </div>
                         <p className="text-[10px] text-primary font-semibold">
-                          مدفوع: {Number(ticket.paid_amount || 0).toFixed(2)} ر.س
+                          مدفوع: {formatArNumber(Number(ticket.paid_amount || 0), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
                         </p>
                       </td>
 

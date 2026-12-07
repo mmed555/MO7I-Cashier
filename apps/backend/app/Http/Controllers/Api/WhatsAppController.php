@@ -273,19 +273,21 @@ class WhatsAppController extends Controller
 
         $session = WhatsAppSession::where('status', 'connected')->first();
 
+        $sym = \App\Support\CurrencyHelper::symbol($invoice->tenant_id);
+
         // Render template or default format
         $body = "مرحباً {$invoice->client_name}، شكراً لتعاملك معنا!\n"
               . "تم إصدار فاتورة مبيعات برقم: #{$invoice->invoice_no}\n"
-              . "إجمالي القيمة: {$invoice->total_net} ج.م\n"
+              . "إجمالي القيمة: {$invoice->total_net} {$sym}\n"
               . "تاريخ العملية: " . Carbon::parse($invoice->created_at)->format('Y-m-d H:i') . "\n"
-              . "رابط الفاتورة الإلكترونية: https://mo7i-cashier.eg/invoices/{$invoice->invoice_no}";
+              . "رابط الفاتورة الإلكترونية: https://cashier.muqtaren.com/invoices/{$invoice->invoice_no}";
 
         $log = WhatsAppMessageLog::create([
             'session_id' => $session?->id,
             'recipient_phone' => $phone,
             'recipient_name' => $invoice->client_name,
             'message_body' => $body,
-            'media_url' => "https://mo7i-cashier.eg/invoices/{$invoice->invoice_no}.pdf",
+            'media_url' => "https://cashier.muqtaren.com/invoices/{$invoice->invoice_no}.pdf",
             'message_type' => 'invoice',
             'status' => 'sent',
             'external_message_id' => 'INV-' . strtoupper(Str::random(12)),
@@ -320,9 +322,10 @@ class WhatsAppController extends Controller
         $amount = $validated['amount_due'] ?? $customer->current_balance ?? 0;
         $dueDate = $validated['due_date'] ?? Carbon::now()->addDays(3)->format('Y-m-d');
         $session = WhatsAppSession::where('status', 'connected')->first();
+        $sym = \App\Support\CurrencyHelper::symbol($customer->tenant_id);
 
         $body = "عزيزنا العميل {$customer->name}،\n"
-              . "نود تذكيركم بموعد سداد الرصيد المستحق وقدره: {$amount} ج.م والمستحق بتاريخ: {$dueDate}.\n"
+              . "نود تذكيركم بموعد سداد الرصيد المستحق وقدره: {$amount} {$sym} والمستحق بتاريخ: {$dueDate}.\n"
               . "يرجى السداد في أقرب وقت لتفادي تعليق الحساب. شاكرين حسن تعاونكم معنا.";
 
         $log = WhatsAppMessageLog::create([

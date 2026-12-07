@@ -2,38 +2,30 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { useStoreCurrency, formatCurrency, formatArNumber } from "@/lib/store-currency";
 import Link from "next/link";
+import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
 import {
   ReceiptText,
   Search,
-  Filter,
   Eye,
   Printer,
   RotateCcw,
-  Calendar,
-  Download,
-  CheckCircle2,
   XCircle,
   Clock,
-  ArrowDownLeft,
   Plus,
   ShoppingCart,
   Layers,
   Coins,
-  TrendingUp,
   CreditCard,
-  Building2,
-  User,
-  ShieldAlert,
   FileSpreadsheet,
   X,
-  Sparkles,
   ArrowUpRight,
-  AlertCircle
+  AlertCircle,
 } from "lucide-react";
 
 interface SalesInvoiceRecord {
+  rawId: number;
   id: string;
   time: string;
   date: string;
@@ -42,7 +34,7 @@ interface SalesInvoiceRecord {
   customerPhone?: string;
   branch: string;
   warehouse: string;
-  type: "pos_quick" | "standard" | "delivery" | "takeaway";
+  type: "pos_quick" | "standard" | "delivery" | "takeaway" | "wholesale" | "quotation";
   typeName: string;
   subtotal: number;
   discount: number;
@@ -51,7 +43,7 @@ interface SalesInvoiceRecord {
   total: number;
   paid: number;
   remaining: number;
-  paymentMethod: "نقدي" | "فيزا" | "آجل" | "مختلط" | "فودافون كاش" | "إنستا باي";
+  paymentMethod: string;
   status: "completed" | "partially_returned" | "fully_returned" | "voided";
   itemsCount: number;
   items: {
@@ -63,21 +55,23 @@ interface SalesInvoiceRecord {
   }[];
 }
 
-const PAYMENT_METHOD_LABELS: Record<string, SalesInvoiceRecord["paymentMethod"]> = {
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
   cash: "نقدي",
   card: "فيزا",
   credit: "آجل",
   mixed: "مختلط",
-  vodafone_cash: "فودافون كاش",
-  instapay: "إنستا باي",
-  wallet: "فودافون كاش",
+  vodafone_cash: "محفظة إلكترونية",
+  instapay: "تحويل فوري",
+  wallet: "محفظة إلكترونية",
 };
 
 const INVOICE_TYPE_LABELS: Record<string, { type: SalesInvoiceRecord["type"]; typeName: string }> = {
   pos_quick: { type: "pos_quick", typeName: "كاشير سريع" },
-  standard: { type: "standard", typeName: "فاتورة جملة" },
+  standard: { type: "standard", typeName: "فاتورة مبيعات" },
+  wholesale: { type: "wholesale", typeName: "فاتورة جملة" },
   delivery: { type: "delivery", typeName: "توصيل منازل" },
   takeaway: { type: "takeaway", typeName: "تيك أواي" },
+  quotation: { type: "quotation", typeName: "عرض سعر" },
 };
 
 function mapSalesInvoice(row: Record<string, unknown>): SalesInvoiceRecord {
@@ -103,10 +97,11 @@ function mapSalesInvoice(row: Record<string, unknown>): SalesInvoiceRecord {
   });
 
   return {
+    rawId: Number(row.id ?? 0),
     id: String(row.invoice_no ?? row.id ?? ""),
     time,
     date,
-    cashier: String(row.cashier_name ?? "—"),
+    cashier: String((row.cashier as Record<string, unknown> | undefined)?.name ?? row.cashier_name ?? "—"),
     customer: String(row.client_name ?? "عميل نقدي"),
     customerPhone: row.client_phone ? String(row.client_phone) : undefined,
     branch: String(row.branch_name ?? "—"),
@@ -120,7 +115,7 @@ function mapSalesInvoice(row: Record<string, unknown>): SalesInvoiceRecord {
     total: Number(row.total_net ?? 0),
     paid: Number(row.paid_amount ?? 0),
     remaining: Number(row.remaining_amount ?? 0),
-    paymentMethod: PAYMENT_METHOD_LABELS[rawPayment] ?? "نقدي",
+    paymentMethod: PAYMENT_METHOD_LABELS[rawPayment] ?? rawPayment,
     status: (row.status as SalesInvoiceRecord["status"]) ?? "completed",
     itemsCount: items.length,
     items,
@@ -128,7 +123,9 @@ function mapSalesInvoice(row: Record<string, unknown>): SalesInvoiceRecord {
 }
 
 export default function SalesDirectoryPage() {
-  const { symbol: currencySymbol } = useStoreCurrency();
+  const { currencyCode } = useStoreCurrency();
+  const money = (v: number) => formatCurrency(v, currencyCode);
+
   const [invoices, setInvoices] = useState<SalesInvoiceRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -136,25 +133,22 @@ export default function SalesDirectoryPage() {
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  // Modal State for Invoice View
   const [selectedInvoice, setSelectedInvoice] = useState<SalesInvoiceRecord | null>(null);
   const [viewModalOpen, setViewModalOpen] = useState(false);
 
-  // Modal State for Void / Cancel Invoice
-  const [voidModalOpen, setVoidModalOpen] = useState(false);
-  const [voidReason, setVoidReason] = useState("");
-  const [managerPin, setManagerPin] = useState("");
+  const [voidTarget, setVoidTarget] = useState<SalesInvoiceRecord | null>(null);
+  const [statusBanner, setStatusBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const fetchInvoices = useCallback(async () => {
     setIsLoading(true);
     try {
-      let url = `${API_BASE}/sales/invoices?search=${encodeURIComponent(search)}`;
+      let url = `${API_BASE}/sales/invoices?search=${encodeURIComponent(search)}&per_page=100`;
       if (statusFilter !== "all") url += `&status=${encodeURIComponent(statusFilter)}`;
       const paymentApiMap: Record<string, string> = {
         نقدي: "cash",
         فيزا: "card",
         آجل: "credit",
-        "فودافون كاش": "vodafone_cash",
+        "محفظة إلكترونية": "wallet",
       };
       if (paymentFilter !== "all" && paymentApiMap[paymentFilter]) {
         url += `&payment_method=${paymentApiMap[paymentFilter]}`;
@@ -194,28 +188,91 @@ export default function SalesDirectoryPage() {
     return matchesSearch && matchesPayment && matchesType && matchesStatus;
   });
 
-  // KPI Calculations
-  const totalSalesRevenue = invoices.filter(i => i.status !== "voided").reduce((sum, i) => sum + i.total, 0);
-  const totalCashInDrawer = invoices.filter(i => i.status !== "voided" && i.paymentMethod === "نقدي").reduce((sum, i) => sum + i.paid, 0);
-  const totalCardSales = invoices.filter(i => i.status !== "voided" && i.paymentMethod === "فيزا").reduce((sum, i) => sum + i.paid, 0);
-  const totalCreditSales = invoices.filter(i => i.status !== "voided" && i.remaining > 0).reduce((sum, i) => sum + i.remaining, 0);
+  const totalSalesRevenue = invoices
+    .filter((i) => i.status !== "voided")
+    .reduce((sum, i) => sum + i.total, 0);
+  const totalCashInDrawer = invoices
+    .filter((i) => i.status !== "voided" && i.paymentMethod === "نقدي")
+    .reduce((sum, i) => sum + i.paid, 0);
+  const totalCardSales = invoices
+    .filter((i) => i.status !== "voided" && i.paymentMethod === "فيزا")
+    .reduce((sum, i) => sum + i.paid, 0);
+  const totalCreditSales = invoices
+    .filter((i) => i.status !== "voided" && i.remaining > 0)
+    .reduce((sum, i) => sum + i.remaining, 0);
 
-  const handleVoidInvoice = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (managerPin !== "1234" && managerPin !== "0000") {
-      alert("رمز المشرف غير صحيح! يرجى إدخال PIN الصحيح للموافقة على الإلغاء.");
-      return;
+  const handleAuthorizedVoid = async (overrideData: any) => {
+    if (!voidTarget) return;
+    try {
+      const res = await fetch(`${API_BASE}/sales/invoices/${voidTarget.rawId}/void`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          override_token: overrideData.override_token,
+          reason: overrideData.override?.reason || "بناءً على طلب المدير",
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.status === "success") {
+        setStatusBanner({
+          type: "success",
+          text: `تم إلغاء الفاتورة ${voidTarget.id} وتصفير أثرها المالي والمخزني بنجاح`,
+        });
+        setVoidTarget(null);
+        setViewModalOpen(false);
+        fetchInvoices();
+      } else {
+        setStatusBanner({
+          type: "error",
+          text: data.message || "تعذر إلغاء الفاتورة",
+        });
+      }
+    } catch {
+      setStatusBanner({
+        type: "error",
+        text: "تعذر الاتصال بالخادم لإلغاء الفاتورة",
+      });
     }
-    if (selectedInvoice) {
-      setInvoices(invoices.map(i => i.id === selectedInvoice.id ? { ...i, status: "voided" } : i));
-      alert(`تم إلغاء الفاتورة ${selectedInvoice.id} وتصفير أثرها المالي والمخزني بنجاح!`);
-      setVoidModalOpen(false);
-      setViewModalOpen(false);
-    }
+  };
+
+  const handleExportCsv = () => {
+    const header = ["رقم الفاتورة", "التاريخ", "الوقت", "العميل", "طريقة الدفع", "الإجمالي", "الحالة"];
+    const lines = filteredInvoices.map((inv) =>
+      [inv.id, inv.date, inv.time, inv.customer, inv.paymentMethod, inv.total.toFixed(2), inv.status]
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .join(",")
+    );
+    const csv = "\uFEFF" + [header.join(","), ...lines].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `sales-invoices-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-6">
+      {statusBanner && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between ${
+            statusBanner.type === "success"
+              ? "bg-[#ECFDF5] border-[#BBF7D0] text-[#0A3A2C]"
+              : "bg-rose-50 border-rose-200 text-rose-700"
+          }`}
+        >
+          <span>{statusBanner.text}</span>
+          <button
+            type="button"
+            onClick={() => setStatusBanner(null)}
+            className="text-current opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* 1. TOP HEADER & QUICK ACTIONS */}
       <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div>
@@ -224,11 +281,8 @@ export default function SalesDirectoryPage() {
               <ReceiptText className="w-5 h-5" />
             </span>
             <h2 className="text-xl font-black text-foreground">
-              سجل فواتير المبيعات ونقاط البيع (Sales Invoices)
+              سجل فواتير المبيعات ونقاط البيع
             </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
-              Module 02 - المبيعات ✅
-            </span>
           </div>
           <p className="text-xs text-text-muted mt-1">
             متابعة كافة فواتير البيع المباشر، التوصيل، الآجل، فواتير الورديات، وإعادة الطباعة
@@ -238,7 +292,7 @@ export default function SalesDirectoryPage() {
         <div className="flex items-center gap-2.5 flex-wrap">
           <Link
             href="/admin/pos"
-            className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all hover:scale-105"
+            className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all"
           >
             <ShoppingCart className="w-4 h-4" />
             <span>شاشة الكاشير السريع (F1-F12)</span>
@@ -265,7 +319,7 @@ export default function SalesDirectoryPage() {
           </div>
           <div className="text-right">
             <h4 className="text-xs font-bold text-foreground">فواتير الوردية الحالية</h4>
-            <p className="text-[10px] text-text-muted">متابعة نقدية الدرج وZ-Report</p>
+            <p className="text-[10px] text-text-muted">متابعة نقدية الدرج وتقرير الإغلاق</p>
           </div>
         </Link>
 
@@ -277,7 +331,7 @@ export default function SalesDirectoryPage() {
             <Layers className="w-5 h-5" />
           </div>
           <div className="text-right">
-            <h4 className="text-xs font-bold text-foreground">الفواتير المعلقة (Hold)</h4>
+            <h4 className="text-xs font-bold text-foreground">الفواتير المعلقة</h4>
             <p className="text-[10px] text-text-muted">استرجاع مسودات البيع F9</p>
           </div>
         </Link>
@@ -303,7 +357,7 @@ export default function SalesDirectoryPage() {
             <Eye className="w-5 h-5" />
           </div>
           <div className="text-right">
-            <h4 className="text-xs font-bold text-foreground">فاحص الأسعار (Kiosk)</h4>
+            <h4 className="text-xs font-bold text-foreground">فاحص الأسعار</h4>
             <p className="text-[10px] text-text-muted">شاشة استعلام العملاء</p>
           </div>
         </Link>
@@ -313,25 +367,21 @@ export default function SalesDirectoryPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs">
           <div className="flex items-center justify-between text-text-muted text-xs mb-1 font-bold">
-            <span>إجمالي مبيعات اليوم</span>
+            <span>إجمالي المبيعات</span>
             <ReceiptText className="w-4 h-4 text-primary" />
           </div>
-          <div className="text-xl font-black text-foreground">
-            {totalSalesRevenue.toFixed(2)} {currencySymbol}
-          </div>
+          <div className="text-xl font-black text-foreground font-mono">{money(totalSalesRevenue)}</div>
           <div className="text-[10px] text-text-muted mt-1">
-            {invoices.length} فواتير مسجلة
+            {formatArNumber(invoices.length)} فواتير مسجلة
           </div>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs">
           <div className="flex items-center justify-between text-text-muted text-xs mb-1 font-bold">
-            <span>النقدية في الدرج (Cash)</span>
+            <span>النقدية في الدرج</span>
             <Coins className="w-4 h-4 text-primary" />
           </div>
-          <div className="text-xl font-black text-[#0A3A2C]">
-            {totalCashInDrawer.toFixed(2)} {currencySymbol}
-          </div>
+          <div className="text-xl font-black text-[#0A3A2C] font-mono">{money(totalCashInDrawer)}</div>
           <div className="text-[10px] text-primary font-bold mt-1">
             جاهزة للتسوية عند إغلاق الوردية
           </div>
@@ -342,9 +392,7 @@ export default function SalesDirectoryPage() {
             <span>مدفوعات الفيزا والشبكة</span>
             <CreditCard className="w-4 h-4 text-blue-600" />
           </div>
-          <div className="text-xl font-black text-blue-700">
-            {totalCardSales.toFixed(2)} {currencySymbol}
-          </div>
+          <div className="text-xl font-black text-blue-700 font-mono">{money(totalCardSales)}</div>
           <div className="text-[10px] text-text-muted mt-1">
             حسابات بنكية وماكينات الدفع
           </div>
@@ -355,18 +403,14 @@ export default function SalesDirectoryPage() {
             <span>المبيعات الآجلة (ديون)</span>
             <AlertCircle className="w-4 h-4 text-amber-500" />
           </div>
-          <div className="text-xl font-black text-amber-600">
-            {totalCreditSales.toFixed(2)} {currencySymbol}
-          </div>
-          <div className="text-[10px] text-amber-700 mt-1">
-            مستحقة في حسابات العملاء
-          </div>
+          <div className="text-xl font-black text-amber-600 font-mono">{money(totalCreditSales)}</div>
+          <div className="text-[10px] text-amber-700 mt-1">مستحقة في حسابات العملاء</div>
         </div>
       </div>
 
       {/* 4. FILTERS & SEARCH BAR */}
       <div className="bg-white p-4 rounded-2xl border border-border shadow-sm space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="lg:col-span-2 relative">
             <Search className="w-4 h-4 text-text-muted absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -378,32 +422,41 @@ export default function SalesDirectoryPage() {
             />
           </div>
 
-          <div>
-            <select
-              value={paymentFilter}
-              onChange={(e) => setPaymentFilter(e.target.value)}
-              className="w-full bg-gray-50 border border-border rounded-xl px-3 py-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
-            >
-              <option value="all">💳 كل طرق الدفع</option>
-              <option value="نقدي">نقدي (Cash)</option>
-              <option value="فيزا">فيزا / بطاقة بنكية</option>
-              <option value="آجل">آجل (Credit)</option>
-              <option value="فودافون كاش">محفظة إلكترونية</option>
-            </select>
-          </div>
+          <select
+            value={paymentFilter}
+            onChange={(e) => setPaymentFilter(e.target.value)}
+            className="w-full bg-gray-50 border border-border rounded-xl px-3 py-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+          >
+            <option value="all">كل طرق الدفع</option>
+            <option value="نقدي">نقدي</option>
+            <option value="فيزا">فيزا / بطاقة بنكية</option>
+            <option value="آجل">آجل</option>
+            <option value="محفظة إلكترونية">محفظة إلكترونية</option>
+          </select>
 
-          <div>
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="w-full bg-gray-50 border border-border rounded-xl px-3 py-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
-            >
-              <option value="all">📑 كل أنواع الفواتير</option>
-              <option value="pos_quick">كاشير سريع (POS)</option>
-              <option value="standard">فاتورة عادية / جملة</option>
-              <option value="delivery">توصيل منازل (Delivery)</option>
-            </select>
-          </div>
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="w-full bg-gray-50 border border-border rounded-xl px-3 py-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+          >
+            <option value="all">كل أنواع الفواتير</option>
+            <option value="pos_quick">كاشير سريع</option>
+            <option value="standard">فاتورة عادية</option>
+            <option value="wholesale">فاتورة جملة</option>
+            <option value="delivery">توصيل منازل</option>
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="w-full bg-gray-50 border border-border rounded-xl px-3 py-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+          >
+            <option value="all">كل الحالات</option>
+            <option value="completed">مكتملة</option>
+            <option value="partially_returned">مرتجع جزئي</option>
+            <option value="fully_returned">مرتجع كامل</option>
+            <option value="voided">ملغاة</option>
+          </select>
         </div>
       </div>
 
@@ -411,22 +464,24 @@ export default function SalesDirectoryPage() {
       <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
         <div className="p-4 border-b border-border bg-gray-50/70 flex items-center justify-between">
           <span className="text-xs font-black text-foreground">
-            فواتير المبيعات المسجلة ({filteredInvoices.length})
+            فواتير المبيعات المسجلة ({formatArNumber(filteredInvoices.length)})
           </span>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => window.print()}
-              className="flex items-center gap-1 px-3 py-1.5 bg-white border border-border rounded-xl text-xs font-bold text-text-muted hover:text-foreground"
+              className="flex items-center gap-1 px-3 py-1.5 bg-white border border-border rounded-xl text-xs font-bold text-text-muted hover:text-foreground cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>طباعة القائمة</span>
             </button>
             <button
-              onClick={() => alert("تم تصدير فواتير المبيعات بصيغة Excel!")}
-              className="flex items-center gap-1 px-3 py-1.5 bg-white border border-border rounded-xl text-xs font-bold text-text-muted hover:text-foreground"
+              type="button"
+              onClick={handleExportCsv}
+              className="flex items-center gap-1 px-3 py-1.5 bg-white border border-border rounded-xl text-xs font-bold text-text-muted hover:text-foreground cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-primary" />
-              <span>تصدير Excel</span>
+              <span>تصدير CSV</span>
             </button>
           </div>
         </div>
@@ -461,127 +516,143 @@ export default function SalesDirectoryPage() {
                   </td>
                 </tr>
               ) : (
-              filteredInvoices.map((inv) => (
-                <tr key={inv.id} className="hover:bg-gray-50/80 transition-colors">
-                  <td className="py-3 px-4 font-mono font-bold text-primary">
-                    <button
-                      onClick={() => {
-                        setSelectedInvoice(inv);
-                        setViewModalOpen(true);
-                      }}
-                      className="hover:underline flex items-center gap-1"
-                    >
-                      <span>{inv.id}</span>
-                      <ArrowUpRight className="w-3 h-3 text-text-muted" />
-                    </button>
-                  </td>
-
-                  <td className="py-3 px-4">
-                    <span className="font-bold text-foreground block">{inv.time}</span>
-                    <span className="text-[10px] text-text-muted font-mono">{inv.date}</span>
-                  </td>
-
-                  <td className="py-3 px-4">
-                    <span className="font-bold text-foreground block">{inv.cashier}</span>
-                    <span className="text-[10px] text-text-muted">{inv.branch}</span>
-                  </td>
-
-                  <td className="py-3 px-4">
-                    <span className="font-bold text-foreground block">{inv.customer}</span>
-                    {inv.customerPhone && (
-                      <span className="text-[10px] text-text-muted font-mono">{inv.customerPhone}</span>
-                    )}
-                  </td>
-
-                  <td className="py-3 px-4">
-                    <span className="px-2 py-0.5 bg-gray-100 rounded text-[11px] font-bold text-gray-800 block w-fit">
-                      {inv.typeName}
-                    </span>
-                    <span className="text-[10px] text-text-muted mt-0.5 block">{inv.itemsCount} أصناف</span>
-                  </td>
-
-                  <td className="py-3 px-4 font-bold text-foreground">
-                    <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded-md text-[11px] border border-blue-200 block w-fit">
-                      {inv.paymentMethod}
-                    </span>
-                  </td>
-
-                  <td className="py-3 px-4">
-                    <span className="text-sm font-black text-foreground block">{inv.total.toFixed(2)} {currencySymbol}</span>
-                    {inv.remaining > 0 && (
-                      <span className="text-[10px] text-amber-600 font-bold block">متبقي آجل: {inv.remaining.toFixed(2)}</span>
-                    )}
-                  </td>
-
-                  <td className="py-3 px-4">
-                    {inv.status === "completed" && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
-                        مكتملة
-                      </span>
-                    )}
-                    {inv.status === "partially_returned" && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                        مرتجع جزئي
-                      </span>
-                    )}
-                    {inv.status === "voided" && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">
-                        ملغاة
-                      </span>
-                    )}
-                  </td>
-
-                  <td className="py-3 px-4 text-center">
-                    <div className="flex items-center justify-center gap-1">
+                filteredInvoices.map((inv) => (
+                  <tr key={inv.rawId || inv.id} className="hover:bg-gray-50/80 transition-colors">
+                    <td className="py-3 px-4 font-mono font-bold text-primary">
                       <button
-                        title="معاينة الفاتورة كاملة"
+                        type="button"
                         onClick={() => {
                           setSelectedInvoice(inv);
                           setViewModalOpen(true);
                         }}
-                        className="p-1.5 text-text-muted hover:text-primary hover:bg-gray-100 rounded-lg transition-colors"
+                        className="hover:underline flex items-center gap-1 cursor-pointer"
                       >
-                        <Eye className="w-4 h-4" />
+                        <span>{inv.id}</span>
+                        <ArrowUpRight className="w-3 h-3 text-text-muted" />
                       </button>
+                    </td>
 
-                      <button
-                        title="إعادة طباعة الإيصال الحراري"
-                        onClick={() => alert(`جاري إعادة طباعة الفاتورة ${inv.id} (نسخة مكررة)...`)}
-                        className="p-1.5 text-text-muted hover:text-primary hover:bg-[#ECFDF5] rounded-lg transition-colors"
-                      >
-                        <Printer className="w-4 h-4" />
-                      </button>
+                    <td className="py-3 px-4">
+                      <span className="font-bold text-foreground block font-mono">{inv.time || "—"}</span>
+                      <span className="text-[10px] text-text-muted font-mono">{inv.date}</span>
+                    </td>
 
-                      <Link
-                        href={`/admin/sales/returns/new?invoice_id=${inv.id}`}
-                        title="إصدار مرتجع لهذه الفاتورة"
-                        className="p-1.5 text-text-muted hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                      >
-                        <RotateCcw className="w-4 h-4" />
-                      </Link>
+                    <td className="py-3 px-4">
+                      <span className="font-bold text-foreground block">{inv.cashier}</span>
+                      <span className="text-[10px] text-text-muted">{inv.branch}</span>
+                    </td>
 
-                      <button
-                        title="إلغاء الفاتورة بالكامل (بصلاحية مدير)"
-                        onClick={() => {
-                          setSelectedInvoice(inv);
-                          setVoidModalOpen(true);
-                        }}
-                        className="p-1.5 text-text-muted hover:text-danger hover:bg-red-50 rounded-lg transition-colors"
-                      >
-                        <XCircle className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              )))}
+                    <td className="py-3 px-4">
+                      <span className="font-bold text-foreground block">{inv.customer}</span>
+                      {inv.customerPhone && (
+                        <span className="text-[10px] text-text-muted font-mono">{inv.customerPhone}</span>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-4">
+                      <span className="px-2 py-0.5 bg-gray-100 rounded text-[11px] font-bold text-gray-800 block w-fit">
+                        {inv.typeName}
+                      </span>
+                      <span className="text-[10px] text-text-muted mt-0.5 block">
+                        {formatArNumber(inv.itemsCount)} أصناف
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-4 font-bold text-foreground">
+                      <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded-md text-[11px] border border-blue-200 block w-fit">
+                        {inv.paymentMethod}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-4">
+                      <span className="text-sm font-black text-foreground block font-mono">
+                        {money(inv.total)}
+                      </span>
+                      {inv.remaining > 0 && (
+                        <span className="text-[10px] text-amber-600 font-bold block font-mono">
+                          متبقي آجل: {money(inv.remaining)}
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-4">
+                      {inv.status === "completed" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
+                          مكتملة
+                        </span>
+                      )}
+                      {inv.status === "partially_returned" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                          مرتجع جزئي
+                        </span>
+                      )}
+                      {inv.status === "fully_returned" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200">
+                          مرتجع كامل
+                        </span>
+                      )}
+                      {inv.status === "voided" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">
+                          ملغاة
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-4 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          title="معاينة الفاتورة كاملة"
+                          onClick={() => {
+                            setSelectedInvoice(inv);
+                            setViewModalOpen(true);
+                          }}
+                          className="p-1.5 text-text-muted hover:text-primary hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          title="طباعة"
+                          onClick={() => {
+                            setSelectedInvoice(inv);
+                            setViewModalOpen(true);
+                          }}
+                          className="p-1.5 text-text-muted hover:text-primary hover:bg-[#ECFDF5] rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Printer className="w-4 h-4" />
+                        </button>
+
+                        <Link
+                          href={`/admin/sales/returns/new?invoice_id=${encodeURIComponent(inv.id)}`}
+                          title="إصدار مرتجع لهذه الفاتورة"
+                          className="p-1.5 text-text-muted hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                        </Link>
+
+                        {inv.status !== "voided" && (
+                          <button
+                            type="button"
+                            title="إلغاء الفاتورة بالكامل (بصلاحية مدير)"
+                            onClick={() => setVoidTarget(inv)}
+                            className="p-1.5 text-text-muted hover:text-danger hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <XCircle className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* ====================================================
-          MODAL: VIEW INVOICE FULL DETAILS
-          ==================================================== */}
+      {/* VIEW INVOICE FULL DETAILS */}
       {viewModalOpen && selectedInvoice && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-border animate-in zoom-in-95 duration-200 text-foreground space-y-4">
@@ -594,12 +665,13 @@ export default function SalesDirectoryPage() {
                   <h3 className="text-base font-black text-foreground">
                     تفاصيل الفاتورة: {selectedInvoice.id}
                   </h3>
-                  <p className="text-xs text-text-muted">
-                    {selectedInvoice.date} • {selectedInvoice.time} • بواسطة الكاشير: {selectedInvoice.cashier}
+                  <p className="text-xs text-text-muted font-mono">
+                    {selectedInvoice.date} • {selectedInvoice.time} • بواسطة: {selectedInvoice.cashier}
                   </p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setViewModalOpen(false)}
                 className="p-2 text-text-muted hover:text-foreground rounded-xl hover:bg-gray-100"
               >
@@ -607,7 +679,6 @@ export default function SalesDirectoryPage() {
               </button>
             </div>
 
-            {/* Items Table in Modal */}
             <div className="overflow-x-auto border border-border rounded-2xl">
               <table className="w-full text-right text-xs">
                 <thead className="bg-gray-50 text-text-muted font-bold">
@@ -624,56 +695,70 @@ export default function SalesDirectoryPage() {
                     <tr key={idx} className="hover:bg-gray-50">
                       <td className="py-2.5 px-3 font-bold text-foreground">{it.name}</td>
                       <td className="py-2.5 px-3 text-text-muted">{it.unit}</td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-primary">{it.qty}</td>
-                      <td className="py-2.5 px-3 font-mono">{it.price.toFixed(2)}</td>
-                      <td className="py-2.5 px-3 font-mono font-black text-foreground">{it.total.toFixed(2)} {currencySymbol}</td>
+                      <td className="py-2.5 px-3 font-mono font-bold text-primary">
+                        {formatArNumber(it.qty)}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono">{money(it.price)}</td>
+                      <td className="py-2.5 px-3 font-mono font-black text-foreground">
+                        {money(it.total)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
 
-            {/* Financial Summary */}
             <div className="bg-gray-50 p-4 rounded-2xl border border-border space-y-2 text-xs">
               <div className="flex justify-between text-text-muted">
                 <span>المجموع الفرعي:</span>
-                <span className="font-mono">{selectedInvoice.subtotal.toFixed(2)} {currencySymbol}</span>
+                <span className="font-mono">{money(selectedInvoice.subtotal)}</span>
               </div>
               <div className="flex justify-between text-text-muted">
                 <span>الخصم المباشر:</span>
-                <span className="font-mono text-primary">-{selectedInvoice.discount.toFixed(2)} {currencySymbol}</span>
+                <span className="font-mono text-primary">
+                  {selectedInvoice.discount > 0 ? `-${money(selectedInvoice.discount)}` : money(0)}
+                </span>
+              </div>
+              <div className="flex justify-between text-text-muted">
+                <span>الضريبة:</span>
+                <span className="font-mono">{money(selectedInvoice.tax)}</span>
               </div>
               <div className="flex justify-between text-sm font-black text-foreground pt-2 border-t border-border">
                 <span>صافي الفاتورة النهائي:</span>
-                <span className="text-primary font-mono">{selectedInvoice.total.toFixed(2)} {currencySymbol}</span>
+                <span className="text-primary font-mono">{money(selectedInvoice.total)}</span>
               </div>
               <div className="flex justify-between text-xs text-text-muted pt-1">
                 <span>المدفوع ({selectedInvoice.paymentMethod}):</span>
-                <span className="font-mono font-bold text-foreground">{selectedInvoice.paid.toFixed(2)} {currencySymbol}</span>
+                <span className="font-mono font-bold text-foreground">{money(selectedInvoice.paid)}</span>
               </div>
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-border">
-              <button
-                onClick={() => {
-                  setVoidModalOpen(true);
-                }}
-                className="px-4 py-2 bg-red-50 hover:bg-red-100 text-danger text-xs font-bold rounded-xl"
-              >
-                إلغاء الفاتورة
-              </button>
+              {selectedInvoice.status !== "voided" ? (
+                <button
+                  type="button"
+                  onClick={() => setVoidTarget(selectedInvoice)}
+                  className="px-4 py-2 bg-red-50 hover:bg-red-100 text-danger text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  إلغاء الفاتورة
+                </button>
+              ) : (
+                <span className="text-xs font-bold text-rose-600">هذه الفاتورة ملغاة</span>
+              )}
 
               <div className="flex gap-2">
                 <button
-                  onClick={() => alert(`جاري طباعة إيصال الفاتورة ${selectedInvoice.id}...`)}
-                  className="flex items-center gap-1 px-4 py-2 bg-primary text-white text-xs font-bold rounded-xl shadow-md"
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex items-center gap-1 px-4 py-2 bg-primary text-white text-xs font-bold rounded-xl shadow-md cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>طباعة الإيصال</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setViewModalOpen(false)}
-                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-foreground text-xs font-bold rounded-xl"
+                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-foreground text-xs font-bold rounded-xl cursor-pointer"
                 >
                   إغلاق
                 </button>
@@ -683,72 +768,18 @@ export default function SalesDirectoryPage() {
         </div>
       )}
 
-      {/* ====================================================
-          MODAL: MANAGER VOID AUTHORIZATION (قواعد الأمان)
-          ==================================================== */}
-      {voidModalOpen && selectedInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-danger/30 text-foreground space-y-4">
-            <div className="flex items-center gap-3 text-danger pb-3 border-b border-border">
-              <div className="p-3 bg-red-100 text-danger rounded-2xl">
-                <ShieldAlert className="w-7 h-7" />
-              </div>
-              <div>
-                <h3 className="text-base font-black text-foreground">
-                  إلغاء فاتورة مبيعات معتمدة
-                </h3>
-                <span className="text-xs font-bold text-danger">موافقة المشرف مطلوبة (Supervisor Override)</span>
-              </div>
-            </div>
-
-            <form onSubmit={handleVoidInvoice} className="space-y-3 text-xs">
-              <p className="text-text-muted">
-                إلغاء الفاتورة <b className="text-foreground">{selectedInvoice.id}</b> بقيمة <b className="text-primary">{selectedInvoice.total.toFixed(2)} {currencySymbol}</b> سيقوم تلقائياً بتصفير حركتها النقدية وإرجاع المنتجات لرصيد المخزن.
-              </p>
-
-              <div>
-                <label className="block font-bold mb-1">سبب الإلغاء *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="مثال: خطأ في إدخال الأصناف / طلب الزبون"
-                  value={voidReason}
-                  onChange={(e) => setVoidReason(e.target.value)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-danger"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold mb-1">رمز موافقة المشرف (Manager PIN) *</label>
-                <input
-                  type="password"
-                  required
-                  placeholder="أدخل رمز المشرف (افتراضي: 1234)"
-                  value={managerPin}
-                  onChange={(e) => setManagerPin(e.target.value)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-mono font-bold outline-none focus:border-danger text-center"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setVoidModalOpen(false)}
-                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-text-muted font-bold rounded-xl text-xs"
-                >
-                  تراجع
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-danger hover:bg-red-700 text-white font-black rounded-xl text-xs shadow-md"
-                >
-                  تأكيد الإلغاء والتسوية
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <SupervisorOverrideModal
+        isOpen={Boolean(voidTarget)}
+        onClose={() => setVoidTarget(null)}
+        actionCode="void_invoice_after_save"
+        actionName="إلغاء فاتورة مبيعات معتمدة"
+        actionDescription={
+          voidTarget
+            ? `إلغاء الفاتورة ${voidTarget.id} بقيمة ${money(voidTarget.total)} وإرجاع المنتجات للمخزن`
+            : undefined
+        }
+        onSuccess={handleAuthorizedVoid}
+      />
     </div>
   );
 }

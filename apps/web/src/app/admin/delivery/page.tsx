@@ -28,6 +28,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
 import {
@@ -38,6 +39,7 @@ import {
 } from "@mo7i/shared-types";
 
 export default function DeliveryDispatcherPage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
   const [stats, setStats] = useState<DeliveryStats | null>(null);
   const [orders, setOrders] = useState<DeliveryOrder[]>([]);
   const [agents, setAgents] = useState<DeliveryAgent[]>([]);
@@ -602,7 +604,7 @@ export default function DeliveryDispatcherPage() {
           <div className="p-3.5 bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
             <span className="text-[11px] font-bold text-slate-500 block">نقدية بعهدة المناديب (COD)</span>
             <div className="flex items-center justify-between mt-1">
-              <span className="text-lg font-black text-rose-600">{Number(stats.total_cash_in_custody).toLocaleString()} <span className="text-[11px] font-bold">ج.م</span></span>
+              <span className="text-lg font-black text-rose-600">{Number(stats.total_cash_in_custody).toLocaleString()} <span className="text-[11px] font-bold">{currencySymbol}</span></span>
               <Wallet className="size-4 text-rose-500" />
             </div>
             <span className="text-[10px] text-slate-500 font-medium mt-1 block">مبالغ محصلة لم تورد</span>
@@ -611,7 +613,7 @@ export default function DeliveryDispatcherPage() {
           <div className="p-3.5 bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
             <span className="text-[11px] font-bold text-slate-500 block">تم توريده للخزينة اليوم</span>
             <div className="flex items-center justify-between mt-1">
-              <span className="text-lg font-black text-primary">{Number(stats.total_settled_today).toLocaleString()} <span className="text-[11px] font-bold">ج.م</span></span>
+              <span className="text-lg font-black text-primary">{Number(stats.total_settled_today).toLocaleString()} <span className="text-[11px] font-bold">{currencySymbol}</span></span>
               <Building2 className="size-4 text-[#16A34A]" />
             </div>
             <span className="text-[10px] text-[#0A3A2C] font-bold mt-1 block">تسويات نقدية مقبوضة</span>
@@ -714,7 +716,7 @@ export default function DeliveryDispatcherPage() {
                   <div className="flex items-center gap-2 text-[10px] text-slate-500 mt-0.5">
                     <span>{getVehicleBadge(ag.vehicle_type)}</span>
                     <span>•</span>
-                    <span className="font-bold text-rose-600">عهدة: {Number(ag.current_cash_balance).toLocaleString()} ج.م</span>
+                    <span className="font-bold text-rose-600">عهدة: {Number(ag.current_cash_balance).toLocaleString()} {currencySymbol}</span>
                   </div>
                 </div>
               </div>
@@ -754,7 +756,7 @@ export default function DeliveryDispatcherPage() {
                           {ord.delivery_order_number}
                         </span>
                         <span className="font-bold text-slate-700">
-                          {Number(ord.total_to_collect).toLocaleString()} ج.م
+                          {Number(ord.total_to_collect).toLocaleString()} {currencySymbol}
                         </span>
                       </div>
 
@@ -878,11 +880,11 @@ export default function DeliveryDispatcherPage() {
                         {ord.agent ? ord.agent.name : <span className="text-amber-600">غير مسند</span>}
                       </td>
                       <td className="p-3 font-bold text-slate-900">
-                        {Number(ord.total_to_collect).toLocaleString()} ج.م
-                        <span className="text-[10px] text-slate-400 block font-normal">(خدمة: {ord.delivery_fee} ج.م)</span>
+                        {Number(ord.total_to_collect).toLocaleString()} {currencySymbol}
+                        <span className="text-[10px] text-slate-400 block font-normal">(خدمة: {ord.delivery_fee} {currencySymbol})</span>
                       </td>
                       <td className="p-3 font-bold text-primary">
-                        {Number(ord.cod_collected).toLocaleString()} ج.م
+                        {Number(ord.cod_collected).toLocaleString()} {currencySymbol}
                       </td>
                       <td className="p-3">
                         {getStatusBadge(ord.status)}
@@ -952,7 +954,7 @@ export default function DeliveryDispatcherPage() {
                   <option value="">-- اختر الفاتورة من القائمة المتاحة --</option>
                   {availableInvoices.map((inv) => (
                     <option key={inv.id} value={inv.id}>
-                      {inv.invoice_no} | العميل: {inv.client_name} | الإجمالي: {inv.total_net} ج.م
+                      {inv.invoice_no} | العميل: {inv.client_name} | الإجمالي: {inv.total_net} {currencySymbol}
                     </option>
                   ))}
                 </select>
@@ -1017,7 +1019,7 @@ export default function DeliveryDispatcherPage() {
               {/* Financials: Order Amount & Delivery Fee */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">مبلغ الأوردر (ج.م)</label>
+                  <label className="block text-slate-700 font-bold mb-1">مبلغ الأوردر ({currencySymbol})</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1027,7 +1029,7 @@ export default function DeliveryDispatcherPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">تكلفة خدمة التوصيل (ج.م)</label>
+                  <label className="block text-slate-700 font-bold mb-1">تكلفة خدمة التوصيل ({currencySymbol})</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1037,7 +1039,7 @@ export default function DeliveryDispatcherPage() {
                   />
                 </div>
                 <div className="sm:col-span-2 text-right font-black text-indigo-700">
-                  إجمالي المبلغ المطلوب تحصيله عند الباب: {(Number(orderFormData.order_amount) + Number(orderFormData.delivery_fee)).toLocaleString()} ج.م
+                  إجمالي المبلغ المطلوب تحصيله عند الباب: {(Number(orderFormData.order_amount) + Number(orderFormData.delivery_fee)).toLocaleString()} {currencySymbol}
                 </div>
               </div>
 
@@ -1104,7 +1106,7 @@ export default function DeliveryDispatcherPage() {
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1 text-slate-700">
                 <div>العميل: <span className="font-bold">{targetOrderForAssign.customer_name}</span></div>
                 <div>العنوان: <span className="font-bold">{targetOrderForAssign.customer_address || "—"}</span></div>
-                <div>المبلغ المطلوب: <span className="font-black text-indigo-700">{Number(targetOrderForAssign.total_to_collect).toLocaleString()} ج.م</span></div>
+                <div>المبلغ المطلوب: <span className="font-black text-indigo-700">{Number(targetOrderForAssign.total_to_collect).toLocaleString()} {currencySymbol}</span></div>
               </div>
 
               <div>
@@ -1178,7 +1180,7 @@ export default function DeliveryDispatcherPage() {
 
               {newStatus === "delivered" && (
                 <div className="p-3 bg-[#ECFDF5] rounded-xl border border-[#BBF7D0] space-y-2">
-                  <label className="block text-[#052E1C] font-bold">المبلغ النقدي المحصل من العميل (ج.م) *</label>
+                  <label className="block text-[#052E1C] font-bold">المبلغ النقدي المحصل من العميل ({currencySymbol}) *</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1260,7 +1262,7 @@ export default function DeliveryDispatcherPage() {
                   <option value="">-- اختر المندوب --</option>
                   {agents.map((ag) => (
                     <option key={ag.id} value={ag.id}>
-                      {ag.name} | رصيد العهدة النقدية: {Number(ag.current_cash_balance).toLocaleString()} ج.م
+                      {ag.name} | رصيد العهدة النقدية: {Number(ag.current_cash_balance).toLocaleString()} {currencySymbol}
                     </option>
                   ))}
                 </select>
@@ -1278,7 +1280,7 @@ export default function DeliveryDispatcherPage() {
                   <option value="">-- اختر الخزينة --</option>
                   {safes.map((sf) => (
                     <option key={sf.id} value={sf.id}>
-                      {sf.name_ar || sf.name || sf.code} (الرصيد: {Number(sf.current_balance).toLocaleString()} ج.م)
+                      {sf.name_ar || sf.name || sf.code} (الرصيد: {Number(sf.current_balance).toLocaleString()} {currencySymbol})
                     </option>
                   ))}
                 </select>
@@ -1286,7 +1288,7 @@ export default function DeliveryDispatcherPage() {
 
               {/* Settle Amount */}
               <div>
-                <label className="block text-slate-700 font-bold mb-1">المبلغ المورد نقداً (ج.م) *</label>
+                <label className="block text-slate-700 font-bold mb-1">المبلغ المورد نقداً ({currencySymbol}) *</label>
                 <input
                   type="number"
                   step="0.01"

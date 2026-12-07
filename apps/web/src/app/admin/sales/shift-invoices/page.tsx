@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency, formatMoney } from "@/lib/store-currency";
+import { useStoreCurrency, formatCurrency, formatArDate, formatArNumber } from "@/lib/store-currency";
 import {
   Clock,
   Search,
@@ -21,9 +22,9 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   card: "فيزا",
   credit: "آجل",
   mixed: "مختلط",
-  vodafone_cash: "فودافون كاش",
-  instapay: "إنستا باي",
-  wallet: "فودافون كاش",
+  vodafone_cash: "محفظة إلكترونية",
+  instapay: "تحويل فوري",
+  wallet: "محفظة إلكترونية",
 };
 
 type ShiftSummary = {
@@ -38,6 +39,7 @@ type ShiftSummary = {
 
 type ShiftRow = {
   id: number;
+  tenant_shift_number?: number;
   shift_number: string;
   cashier_name: string;
   opened_at: string;
@@ -77,23 +79,6 @@ function mapInvoiceRow(row: Record<string, unknown>): ShiftInvoiceRow {
   };
 }
 
-function formatOpenedAt(openedAt: string | undefined): string {
-  if (!openedAt) return "—";
-  try {
-    const d = new Date(openedAt);
-    if (Number.isNaN(d.getTime())) return openedAt;
-    return d.toLocaleString("ar-EG", {
-      weekday: "long",
-      hour: "2-digit",
-      minute: "2-digit",
-      day: "numeric",
-      month: "long",
-    });
-  } catch {
-    return openedAt;
-  }
-}
-
 const EMPTY_SUMMARY: ShiftSummary = {
   invoices_count: 0,
   total_sales: 0,
@@ -105,8 +90,9 @@ const EMPTY_SUMMARY: ShiftSummary = {
 };
 
 export default function ShiftSalesInvoicesViewerPage() {
-  const { symbol: currencySymbol, currencyCode } = useStoreCurrency();
-  const money = (amount: number) => formatMoney(amount, currencyCode);
+  const router = useRouter();
+  const { currencyCode } = useStoreCurrency();
+  const money = (amount: number) => formatCurrency(amount, currencyCode);
 
   const [cashierFilter, setCashierFilter] = useState("all");
   const [paymentFilter, setPaymentFilter] = useState("all");
@@ -128,14 +114,18 @@ export default function ShiftSalesInvoicesViewerPage() {
     let shiftSummary = EMPTY_SUMMARY;
 
     try {
-      const shiftRes = await fetch(`${API_BASE}/sales/shifts/current`, {
+      const shiftRes = await fetch(`${API_BASE}/sales/shifts/current?passive=true`, {
         headers: getAuthHeaders(),
       });
       const shiftJson = await shiftRes.json();
       if (shiftJson.status === "success" && shiftJson.data) {
         const payload = shiftJson.data.shift ?? shiftJson.data;
         if (payload?.id) {
-          shiftRow = payload as ShiftRow;
+          shiftRow = {
+            ...(payload as ShiftRow),
+            tenant_shift_number:
+              shiftJson.data.tenant_shift_number ?? payload.tenant_shift_number ?? payload.id,
+          };
           shiftId = shiftRow.id;
         }
         if (shiftJson.data.summary) {
@@ -210,7 +200,7 @@ export default function ShiftSalesInvoicesViewerPage() {
     return matchesCashier && matchesPayment && matchesSearch;
   });
 
-  const shiftLabel = shift?.shift_number ?? "بدون وردية نشطة";
+  const shiftLabel = shift ? `#${shift.tenant_shift_number ?? shift.id}` : "بدون وردية نشطة";
   const isActiveShift = shift?.status === "active";
   const openingBalance = Number(shift?.opening_balance ?? 0);
 
@@ -246,8 +236,8 @@ export default function ShiftSalesInvoicesViewerPage() {
                 فواتير مبيعات الوردية ({shiftLabel})
               </h2>
               {isActiveShift ? (
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0] animate-pulse">
-                  وردية نشطة 🟢
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
+                  وردية نشطة
                 </span>
               ) : (
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
@@ -257,8 +247,8 @@ export default function ShiftSalesInvoicesViewerPage() {
             </div>
             <p className="text-xs text-text-muted mt-0.5">
               {shift
-                ? `الكاشير: ${shift.cashier_name} · فُتحت ${formatOpenedAt(shift.opened_at)}`
-                : "متابعة فواتير اليوم ومطابقة تقرير الإغلاق Z-Report"}
+                ? `الكاشير: ${shift.cashier_name} · فُتحت ${formatArDate(shift.opened_at, true)}`
+                : "متابعة فواتير اليوم ومطابقة تقرير الإغلاق"}
             </p>
           </div>
         </div>
@@ -266,16 +256,16 @@ export default function ShiftSalesInvoicesViewerPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => alert("جاري طباعة تقرير الوردية المصغر X-Report...")}
-            className="flex items-center gap-1.5 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-foreground rounded-xl text-xs font-bold transition-all"
+            onClick={() => window.print()}
+            className="flex items-center gap-1.5 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-foreground rounded-xl text-xs font-bold transition-all cursor-pointer"
           >
             <Printer className="w-4 h-4" />
             <span>طباعة تقرير X-Report</span>
           </button>
           <button
             type="button"
-            onClick={() => alert("تأكيد إغلاق الوردية وطباعة تقرير Z-Report النهائي...")}
-            className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all"
+            onClick={() => router.push("/admin/treasury/shift-closing")}
+            className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer"
           >
             <Clock className="w-4 h-4" />
             <span>إغلاق الوردية (Z-Report)</span>
@@ -290,10 +280,9 @@ export default function ShiftSalesInvoicesViewerPage() {
             <span>نقدية الدرج الفعلية</span>
             <Wallet className="w-4 h-4 text-primary" />
           </div>
-          <div className="text-xl font-black text-[#0A3A2C]">{money(summary.current_drawer_cash)}</div>
-          <div className="text-[10px] text-text-muted mt-1">
-            افتتاحي ({openingBalance.toFixed(2)} {currencySymbol}) + كاش (
-            {summary.total_cash.toFixed(2)}) - مرتجع ({summary.total_refunds.toFixed(2)})
+          <div className="text-xl font-black text-[#0A3A2C] font-mono">{money(summary.current_drawer_cash)}</div>
+          <div className="text-[10px] text-text-muted mt-1 font-mono">
+            افتتاحي ({money(openingBalance)}) + كاش ({money(summary.total_cash)}) - مرتجع ({money(summary.total_refunds)})
           </div>
         </div>
 
@@ -302,9 +291,9 @@ export default function ShiftSalesInvoicesViewerPage() {
             <span>إجمالي المبيعات بالوردية</span>
             <Coins className="w-4 h-4 text-primary" />
           </div>
-          <div className="text-xl font-black text-foreground">{money(summary.total_sales)}</div>
+          <div className="text-xl font-black text-foreground font-mono">{money(summary.total_sales)}</div>
           <div className="text-[10px] text-text-muted mt-1">
-            {summary.invoices_count} فاتورة منفذة
+            {formatArNumber(summary.invoices_count)} فاتورة منفذة
           </div>
         </div>
 
@@ -313,7 +302,7 @@ export default function ShiftSalesInvoicesViewerPage() {
             <span>مدفوعات الفيزا والشبكة</span>
             <CreditCard className="w-4 h-4 text-blue-600" />
           </div>
-          <div className="text-xl font-black text-blue-700">{money(summary.total_card)}</div>
+          <div className="text-xl font-black text-blue-700 font-mono">{money(summary.total_card)}</div>
           <div className="text-[10px] text-text-muted mt-1">محصل عبر نقاط البيع الإلكترونية</div>
         </div>
 
@@ -322,7 +311,9 @@ export default function ShiftSalesInvoicesViewerPage() {
             <span>المرتجعات النقدية</span>
             <RotateCcw className="w-4 h-4 text-red-500" />
           </div>
-          <div className="text-xl font-black text-red-600">-{money(summary.total_refunds)}</div>
+          <div className="text-xl font-black text-red-600 font-mono">
+            {summary.total_refunds > 0 ? `-${money(summary.total_refunds)}` : money(0)}
+          </div>
           <div className="text-[10px] text-red-700 mt-1">مخصومة من نقدية الدرج</div>
         </div>
       </div>
@@ -360,7 +351,7 @@ export default function ShiftSalesInvoicesViewerPage() {
             className="bg-gray-50 border border-border rounded-xl px-3 py-2 text-xs font-semibold text-foreground outline-none"
           >
             <option value="all">كل طرق الدفع</option>
-            <option value="نقدي">نقدي (Cash)</option>
+            <option value="نقدي">نقدي</option>
             <option value="فيزا">فيزا</option>
             <option value="آجل">آجل</option>
           </select>
@@ -403,13 +394,13 @@ export default function ShiftSalesInvoicesViewerPage() {
                     <td className="py-3 px-4 font-mono text-text-muted">{inv.time}</td>
                     <td className="py-3 px-4 font-bold text-foreground">{inv.cashier}</td>
                     <td className="py-3 px-4">{inv.customer}</td>
-                    <td className="py-3 px-4">{inv.items} أصناف</td>
+                    <td className="py-3 px-4">{formatArNumber(inv.items)} أصناف</td>
                     <td className="py-3 px-4">
                       <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-[11px] font-bold">
                         {inv.payment}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-black text-sm">
+                    <td className="py-3 px-4 font-black text-sm font-mono">
                       <span className={inv.total < 0 ? "text-red-600" : "text-foreground"}>
                         {money(inv.total)}
                       </span>
@@ -418,9 +409,9 @@ export default function ShiftSalesInvoicesViewerPage() {
                       <div className="flex items-center justify-center gap-1">
                         <button
                           type="button"
-                          title="إعادة طباعة (نسخة مكررة)"
-                          onClick={() => alert(`جاري طباعة الفاتورة ${inv.id} كنسخة مكررة...`)}
-                          className="p-1.5 text-text-muted hover:text-primary hover:bg-[#ECFDF5] rounded-lg"
+                          title="طباعة"
+                          onClick={() => window.print()}
+                          className="p-1.5 text-text-muted hover:text-primary hover:bg-[#ECFDF5] rounded-lg cursor-pointer"
                         >
                           <Printer className="w-4 h-4" />
                         </button>

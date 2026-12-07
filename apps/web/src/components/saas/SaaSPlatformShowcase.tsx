@@ -80,7 +80,7 @@ export default function SaaSPlatformShowcase() {
 
   const tabs = [
     { id: "desktop" as const, label: "كاشير سطح المكتب", icon: Laptop },
-    { id: "cloud" as const, label: "لوحة السحابة والـ ERP", icon: BarChart3 },
+    { id: "cloud" as const, label: "لوحة السحابة والإدارة", icon: BarChart3 },
     { id: "mobile" as const, label: "تطبيق الموبايل", icon: Smartphone },
   ];
 
@@ -104,13 +104,13 @@ export default function SaaSPlatformShowcase() {
 
               <div className="flex flex-wrap justify-center gap-2 pt-2 text-xs font-bold text-slate-600">
                 <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80">
-                  Tauri 2 &amp; Rust
+                  تطبيق سطح مكتب فائق السرعة
                 </span>
                 <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80">
-                  Next.js Cloud ERP
+                  لوحة إدارة ومخازن سحابية
                 </span>
                 <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80">
-                  Expo Mobile App
+                  تطبيق جوال للمناديب والصالة
                 </span>
               </div>
             </div>
@@ -189,7 +189,7 @@ export default function SaaSPlatformShowcase() {
                         </h3>
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0A3A2C] bg-[#ECFDF5] px-2.5 py-1 rounded-full">
                           <WifiOff className="w-3 h-3" />
-                          <span>أوفلاين 100%</span>
+                          <span>بدون إنترنت 100%</span>
                         </span>
                       </div>
 
@@ -227,10 +227,10 @@ export default function SaaSPlatformShowcase() {
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-500 border-t border-slate-100">
                         <span className="inline-flex items-center gap-1.5 font-medium">
                           <Cpu className="w-3.5 h-3.5 text-primary" />
-                          <span>استهلاك الذاكرة أقل من 50MB RAM · محرك Rust</span>
+                          <span>استهلاك خفيف للذاكرة وسرعة استجابة فورية</span>
                         </span>
-                        <span className="font-mono text-[#0A3A2C] font-bold">
-                          ESC/POS + Drawer Ready
+                        <span className="text-[#0A3A2C] font-bold">
+                          طابعات حرارية + درج النقدية
                         </span>
                       </div>
                     </div>
@@ -244,7 +244,7 @@ export default function SaaSPlatformShowcase() {
                             <span className="text-xs text-slate-500">عميل نقدي · كاشير 1</span>
                           </div>
                           <span className="text-[11px] font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg">
-                            ZATCA QR ✓
+                            فاتورة ضريبية معتمدة ✓
                           </span>
                         </div>
 
@@ -409,7 +409,7 @@ export default function SaaSPlatformShowcase() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="rounded-2xl border border-slate-200/80 p-4 space-y-2.5">
                         <div className="font-extrabold text-sm text-slate-900">
-                          شجرة حسابات وقيود P&amp;L تلقائية
+                          شجرة حسابات وتقارير أرباح وخسائر تلقائية
                         </div>
                         <p className="text-xs text-slate-600 leading-relaxed">
                           كل فاتورة بيع أو مرتجع أو مصروف تُرحّل آلياً لدفتر الأستاذ مع تقارير ضريبة القيمة المضافة وصافي الربح.
@@ -438,7 +438,7 @@ export default function SaaSPlatformShowcase() {
                   >
                     <div className="md:col-span-7 space-y-4">
                       <span className="inline-block text-xs font-bold text-[#0A3A2C] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1 rounded-full">
-                        Android &amp; iOS · Expo Native
+                        تطبيق سريع لأجهزة أندرويد وآيفون
                       </span>
                       <h3 className="text-2xl font-black text-slate-950">
                         كاشير متنقل للمندوبين وخدمة الطاولات ومتجر لعملائك
@@ -449,7 +449,7 @@ export default function SaaSPlatformShowcase() {
                       <div className="space-y-2 text-xs sm:text-sm font-semibold text-slate-700">
                         <div className="flex items-center gap-2">
                           <CheckCircle2 className="w-4 h-4 text-primary" />
-                          <span>إرسال فوري من طاولة العميل إلى شاشة المطبخ KDS</span>
+                          <span>إرسال فوري من طاولة العميل إلى شاشة تحضير المطبخ</span>
                         </div>
                         <div className="flex items-center gap-2">
                           <CheckCircle2 className="w-4 h-4 text-primary" />
@@ -485,7 +485,7 @@ export default function SaaSPlatformShowcase() {
                             </div>
                           </div>
                           <div className="w-full py-2.5 rounded-xl bg-[#22C55E] text-slate-950 font-extrabold text-xs text-center">
-                            إرسال للمطبخ KDS
+                            إرسال إلى شاشة المطبخ
                           </div>
                         </div>
                       </TiltCard3D>
@@ -516,10 +516,10 @@ export default function SaaSPlatformShowcase() {
               </span>
               <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950">
                 رقابة مالية دقيقة مع{" "}
-                <span className="text-primary">مزامنة لا تفقد فاتورة</span>
+                <span className="text-primary inline-block ms-1">مزامنة لا تفقد فاتورة</span>
               </h2>
               <p className="text-sm sm:text-base text-slate-600">
-                راقب كل وردية كاشير وعجز الدرج ومبيعات الفروع من هاتفك، بينما يعمل محرك SQLite المحلي بلا انقطاع في المتجر.
+                راقب كل وردية كاشير وعجز الدرج ومبيعات الفروع من هاتفك، بينما يعمل الحفظ المحلي بلا انقطاع في المتجر.
               </p>
             </div>
           </MotionReveal>
@@ -534,7 +534,7 @@ export default function SaaSPlatformShowcase() {
                   </div>
                   <div>
                     <div className="text-xs font-black text-slate-900">كاشير سطح المكتب</div>
-                    <div className="text-[11px] text-slate-500">SQLite محلي فوري</div>
+                    <div className="text-[11px] text-slate-500">حفظ محلي فوري وآمن</div>
                   </div>
                 </div>
 
@@ -561,7 +561,7 @@ export default function SaaSPlatformShowcase() {
                     />
                   </svg>
                   <span className="absolute bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
-                    SyncQueue التلقائي
+                    مزامنة تلقائية ذكية
                   </span>
                 </div>
 
@@ -597,7 +597,7 @@ export default function SaaSPlatformShowcase() {
                     />
                   </svg>
                   <span className="absolute bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
-                    QR &amp; تقارير حية
+                    فوترة وتقارير حية
                   </span>
                 </div>
 
@@ -606,7 +606,7 @@ export default function SaaSPlatformShowcase() {
                     <Smartphone className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="text-xs font-black text-slate-900">الموبايل و ZATCA</div>
+                    <div className="text-xs font-black text-slate-900">الموبايل والربط الضريبي</div>
                     <div className="text-[11px] text-slate-500">متابعة ومراجعة فورية</div>
                   </div>
                 </div>
@@ -621,7 +621,7 @@ export default function SaaSPlatformShowcase() {
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-900 inline-flex items-center gap-1.5">
                       <RefreshCw className="w-3.5 h-3.5 text-primary animate-spin" style={{ animationDuration: "7s" }} />
-                      <span>طابور المزامنة SyncQueue</span>
+                      <span>طابور المزامنة التلقائية</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5 text-[#0A3A2C] font-bold bg-[#DCFCE7] px-2.5 py-0.5 rounded-full">
                       <UiverseLiveDot colorClass="bg-[#22C55E]" />
@@ -631,12 +631,12 @@ export default function SaaSPlatformShowcase() {
                   <div className="space-y-2 text-xs">
                     <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 flex items-center justify-between">
                       <span className="font-semibold text-slate-700">حفظ محلي عند انقطاع الإنترنت</span>
-                      <span className="text-primary font-bold">SQLite المشفر ✓</span>
+                      <span className="text-primary font-bold">قاعدة بيانات مشفرة ✓</span>
                     </div>
                     <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 flex items-center justify-between">
                       <span className="font-semibold text-slate-700">رفع تلقائي عند عودة الشبكة</span>
-                      <span className="text-slate-600 font-mono" dir="ltr">
-                        0 pending
+                      <span className="text-slate-600 font-bold">
+                        لا توجد فواتير معلقة
                       </span>
                     </div>
                   </div>
@@ -659,7 +659,7 @@ export default function SaaSPlatformShowcase() {
                       <ShieldCheck className="w-3.5 h-3.5 text-primary" />
                       <span>إغلاق وردية الكاشير #14</span>
                     </span>
-                    <span className="text-slate-500 font-mono">Shift Z-Report</span>
+                    <span className="text-slate-500 font-bold">تقرير إقفال الوردية</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center text-xs">
                     <div className="bg-white border border-slate-200/80 rounded-xl p-2.5">
@@ -684,7 +684,7 @@ export default function SaaSPlatformShowcase() {
                 <div>
                   <h3 className="text-xl font-extrabold text-slate-950">رقابة الورديات وكشف العجز</h3>
                   <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                    صلاحيات دقيقة لكل كاشير، تتبع كل عملية فتح لدرج النقدية أو مرتجع، وتقارير إقفال وردية Z-Report فورية.
+                    صلاحيات دقيقة لكل كاشير، تتبع كل عملية فتح لدرج النقدية أو مرتجع، وتقارير إقفال وردية فورية.
                   </p>
                 </div>
               </SpotlightCard>
@@ -711,10 +711,10 @@ export default function SaaSPlatformShowcase() {
               <span>مدمج في صلب المنظومة</span>
             </span>
             <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
-              مساعد <span className="text-[#22C55E]">Nova AI</span> لإدارة أذكى وأرباح أعلى
+              المساعد الذكي <span className="text-[#22C55E]">نوفا</span> لإدارة أذكى وأرباح أعلى
             </h2>
             <p className="text-sm sm:text-base text-zinc-300 max-w-2xl mx-auto mt-3 leading-relaxed">
-              لا تكتفِ بتسجيل الفواتير. دع Nova AI يقرأ حركة مبيعاتك ومخزونك ليخبرك بما سيباع غداً وأين تتسرب أرباحك.
+              لا تكتفِ بتسجيل الفواتير. دع المساعد الذكي يقرأ حركة مبيعاتك ومخزونك ليخبرك بما سيباع غداً وأين تتسرب أرباحك.
             </p>
           </MotionReveal>
 
@@ -765,7 +765,7 @@ export default function SaaSPlatformShowcase() {
               >
                 <BorderBeam color="#ffffff" secondaryColor="rgba(255,255,255,0.2)" durationSec={4} />
                 <Sparkles className="w-8 h-8 mb-1" />
-                <span className="font-black text-sm tracking-tight">Nova AI</span>
+                <span className="font-black text-sm tracking-tight">نوفا الذكي</span>
               </motion.div>
             </div>
 
@@ -783,7 +783,7 @@ export default function SaaSPlatformShowcase() {
                 spotlightColor="rgba(52, 211, 153, 0.22)"
                 className="rounded-2xl bg-white/[0.05] border border-white/10 hover:border-[#4ADE80]/40 p-4 text-right backdrop-blur-sm transition-colors"
               >
-                <div className="text-sm font-bold text-white">تقارير P&amp;L باللغة العربية</div>
+                <div className="text-sm font-bold text-white">تقارير الأرباح والخسائر بالعربية</div>
                 <p className="text-xs text-zinc-400 mt-1">
                   اسأل عن صافي ربح الأسبوع أو مبيعات فرع معين في ثوانٍ.
                 </p>

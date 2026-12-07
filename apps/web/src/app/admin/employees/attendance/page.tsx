@@ -469,10 +469,10 @@ export default function AttendancePage() {
                     </td>
                     <td className="py-3.5 px-4 font-mono text-slate-600">{log.date}</td>
                     <td className="py-3.5 px-4 font-mono font-bold text-[#0A3A2C]">
-                      {log.clock_in ? new Date(log.clock_in).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }) : "—"}
+                      {log.clock_in ? new Date(log.clock_in).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }) : "—"}
                     </td>
                     <td className="py-3.5 px-4 font-mono font-bold text-rose-700">
-                      {log.clock_out ? new Date(log.clock_out).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }) : "—"}
+                      {log.clock_out ? new Date(log.clock_out).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }) : "—"}
                     </td>
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
                       {Number(log.work_hours) > 0 ? `${Number(log.work_hours).toFixed(1)} س` : "—"}

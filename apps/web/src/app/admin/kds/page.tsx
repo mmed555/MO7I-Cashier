@@ -32,6 +32,7 @@ import {
   Radio,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArDate } from "@/lib/store-currency";
 import {
   KitchenOrder,
   KitchenOrderItem,
@@ -642,7 +643,7 @@ export default function KitchenDisplaySystemPage() {
                     <div className="flex flex-col items-end gap-1">
                       {getWaitBadge(waitStatus, order.elapsed_minutes, order.priority)}
                       <span className="text-[10px] text-slate-400 font-mono">
-                        {new Date(order.created_at).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}
+                        {formatArDate(order.created_at, true)}
                       </span>
                     </div>
                   </div>
