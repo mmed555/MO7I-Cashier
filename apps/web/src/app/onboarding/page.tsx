@@ -21,17 +21,32 @@ import {
   getStoredToken,
   getStoredUser,
 } from "@/lib/api";
-import { defaultsForCurrency, type VatMode } from "@/lib/store-currency";
+import {
+  cacheStoreCurrency,
+  cacheStoreVat,
+  defaultsForCurrency,
+  type VatMode,
+} from "@/lib/store-currency";
 import { cn } from "@/lib/utils";
 
 type OnboardingStatus = {
   completed: boolean;
   store_name: string;
   subdomain: string;
+  business_type?: string | null;
   currency: string;
   vat_rate: number;
   vat_mode: VatMode;
 };
+
+const BUSINESS_TYPES = [
+  { value: "supermarket", label: "سوبر ماركت وبقالة" },
+  { value: "restaurant", label: "مطعم أو كافيه" },
+  { value: "electronics", label: "إلكترونيات وهواتف وصيانة" },
+  { value: "clothing", label: "ملابس وأزياء وأحذية" },
+  { value: "pharmacy", label: "صيدلية ومستلزمات طبية" },
+  { value: "general", label: "تجارة عامة وتجزئة" },
+] as const;
 
 const STEPS = [
   { id: 1, title: "المتجر", icon: Store },
@@ -50,6 +65,7 @@ export default function OnboardingPage() {
 
   const [storeName, setStoreName] = useState("");
   const [subdomain, setSubdomain] = useState("");
+  const [businessType, setBusinessType] = useState("general");
   const [currency, setCurrency] = useState("SAR");
   const [vatRate, setVatRate] = useState(15);
   const [vatMode, setVatMode] = useState<VatMode>("inclusive");
@@ -86,6 +102,7 @@ export default function OnboardingPage() {
       }
       setStoreName(data.store_name || "");
       setSubdomain(data.subdomain || "");
+      setBusinessType(data.business_type || "general");
       setCurrency(data.currency || "SAR");
       setVatRate(Number(data.vat_rate) || 15);
       setVatMode(data.vat_mode === "exclusive" ? "exclusive" : "inclusive");
@@ -123,8 +140,9 @@ export default function OnboardingPage() {
     setError(null);
     try {
       await patchOnboarding({
-        store_name: storeName,
+        store_name: storeName.trim(),
         subdomain: subdomain.trim().toLowerCase(),
+        business_type: businessType,
       });
       setStep(2);
     } catch (err) {
@@ -144,6 +162,8 @@ export default function OnboardingPage() {
         vat_rate: vatRate,
         vat_mode: vatMode,
       });
+      cacheStoreCurrency(currency);
+      cacheStoreVat(vatRate, vatMode);
       setStep(3);
     } catch (err) {
       setError(err instanceof Error ? err.message : "خطأ غير متوقع");
@@ -203,7 +223,7 @@ export default function OnboardingPage() {
       subtitle="أربع خطوات قصيرة. يمكنك تخطي إضافة المنتج والدخول للوحة مباشرة."
     >
       {/* Progress */}
-      <ol className="mb-6 grid grid-cols-4 gap-2" aria-label="خطوات الإعداد">
+      <ol className="mb-5 grid grid-cols-4 gap-2" aria-label="خطوات الإعداد">
         {STEPS.map((s) => {
           const Icon = s.icon;
           const active = step === s.id;
@@ -249,12 +269,29 @@ export default function OnboardingPage() {
                 />
               </div>
               <div>
-                <FieldLabel htmlFor="subdomain">النطاق الفرعي</FieldLabel>
+                <FieldLabel htmlFor="businessType">نوع النشاط التجاري</FieldLabel>
+                <AuthSelect
+                  id="businessType"
+                  value={businessType}
+                  onChange={(e) => setBusinessType(e.target.value)}
+                >
+                  {BUSINESS_TYPES.map((bt) => (
+                    <option key={bt.value} value={bt.value}>
+                      {bt.label}
+                    </option>
+                  ))}
+                </AuthSelect>
+              </div>
+              <div>
+                <FieldLabel htmlFor="subdomain" hint="اختياري التعديل">
+                  رابط المتجر (النطاق الفرعي)
+                </FieldLabel>
                 <div className="flex items-center gap-2">
                   <Input
                     id="subdomain"
                     required
                     value={subdomain}
+                    placeholder="alnoor-market"
                     onChange={(e) =>
                       setSubdomain(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
                     }
@@ -263,7 +300,9 @@ export default function OnboardingPage() {
                   />
                   <span className="text-xs font-bold text-slate-400 shrink-0">.muqtaren.com</span>
                 </div>
-                <p className="mt-1.5 text-[11px] text-slate-500">حروف إنجليزية وأرقام وشرطة فقط.</p>
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  اختر اسماً إنجليزياً قصيراً ومقروءاً لرابط متجرك (حروف إنجليزية وأرقام وشرطة فقط).
+                </p>
               </div>
               <Button
                 type="submit"
@@ -300,7 +339,7 @@ export default function OnboardingPage() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <FieldLabel htmlFor="vatRate">نسبة VAT %</FieldLabel>
+                  <FieldLabel htmlFor="vatRate">نسبة الضريبة %</FieldLabel>
                   <Input
                     id="vatRate"
                     type="number"
@@ -346,11 +385,11 @@ export default function OnboardingPage() {
           )}
 
           {step === 3 && (
-            <div className="space-y-4">
+            <div className="space-y-3">
               <p className="text-sm text-[#334155] leading-relaxed">
-                أنشأنا لك فرعاً ومخزناً وخزينة افتراضية مع الحساب. يمكنك تعديل الأسماء لاحقاً من لوحة التحكم.
+                أنشأنا لك البنية التشغيلية الافتراضية الجاهزة للبدء الفوري، ويمكنك تعديل أسمائها لاحقاً من الإعدادات:
               </p>
-              <ul className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+              <ul className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
                 {[
                   "فرع رئيسي جاهز للعمل",
                   "مخزن رئيسي مرتبط بالفرع",
@@ -362,12 +401,12 @@ export default function OnboardingPage() {
                   </li>
                 ))}
               </ul>
-              <div className="flex gap-2">
+              <div className="flex gap-2 pt-1">
                 <Button
                   type="button"
                   variant="secondary"
                   onClick={() => setStep(2)}
-                  className="flex-1 h-12 rounded-lg font-bold"
+                  className="flex-1 h-11 rounded-lg font-bold"
                 >
                   رجوع
                 </Button>
@@ -377,7 +416,7 @@ export default function OnboardingPage() {
                     setError(null);
                     setStep(4);
                   }}
-                  className="flex-1 h-12 rounded-lg font-black bg-[#0F4C3A] hover:bg-[#0A3A2C]"
+                  className="flex-1 h-11 rounded-lg font-black bg-[#0F4C3A] hover:bg-[#0A3A2C]"
                 >
                   متابعة
                 </Button>

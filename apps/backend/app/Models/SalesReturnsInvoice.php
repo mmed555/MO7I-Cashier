@@ -12,6 +12,38 @@ class SalesReturnsInvoice extends Model
 
     protected $guarded = [];
 
+    protected $appends = [
+        'return_number',
+        'customer_name',
+        'total_amount',
+        'return_type',
+    ];
+
+    public function getReturnNumberAttribute(): ?string
+    {
+        return $this->return_no;
+    }
+
+    public function getCustomerNameAttribute(): ?string
+    {
+        return $this->client_name;
+    }
+
+    public function getTotalAmountAttribute(): float
+    {
+        return (float) ($this->net_refund ?? 0);
+    }
+
+    public function getReturnTypeAttribute(): string
+    {
+        return $this->original_invoice_id ? 'linked' : 'free';
+    }
+
+    public function getStatusAttribute($value): string
+    {
+        return $value ?: 'completed';
+    }
+
     public function originalInvoice()
     {
         return $this->belongsTo(SalesInvoice::class, 'original_invoice_id');

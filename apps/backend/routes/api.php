@@ -92,6 +92,7 @@ Route::prefix('sales')->group(function () {
     // Returns
     Route::get('returns', [\App\Http\Controllers\Api\SalesController::class, 'listReturns']);
     Route::post('returns', [\App\Http\Controllers\Api\SalesController::class, 'storeReturn']);
+    Route::post('returns/{id}/void', [\App\Http\Controllers\Api\SalesController::class, 'voidReturn']);
     
     // Price Checker
     Route::get('price-check/{barcode?}', [\App\Http\Controllers\Api\SalesController::class, 'priceCheck']);

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense, useCallback } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   RotateCcw,
   ArrowRight,
@@ -15,15 +15,15 @@ import {
   Banknote,
   Coins,
   Package,
-  Calendar,
   ShieldAlert,
   Printer,
   Trash2,
   RefreshCw,
-  Plus,
-  HelpCircle,
-  FileText
+  FileText,
 } from "lucide-react";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency, formatCurrency, formatArDate, formatArNumber } from "@/lib/store-currency";
+import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
 
 interface ReturnItem {
   id: string;
@@ -34,7 +34,7 @@ interface ReturnItem {
   unit: string;
   original_qty: number;
   sold_price: number;
-  discount_per_unit: number; // proportional discount
+  discount_per_unit: number;
   net_price: number;
   return_qty: number;
   condition: "good" | "damaged" | "expired";
@@ -42,99 +42,115 @@ interface ReturnItem {
   subtotal: number;
 }
 
-export default function NewSalesReturnPage() {
+function NewSalesReturnContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialInvoiceId = searchParams.get("invoice_id") || "";
+  const { currencyCode, vatRate, vatMode, calcTax } = useStoreCurrency();
+  const money = (v: number) => formatCurrency(v, currencyCode);
 
-  // Mode: "linked" (with original invoice) or "free" (without invoice - requires Manager PIN)
   const [returnType, setReturnType] = useState<"linked" | "free">("linked");
-  const [invoiceSearchQuery, setInvoiceSearchQuery] = useState("");
+  const [invoiceSearchQuery, setInvoiceSearchQuery] = useState(initialInvoiceId);
   const [isSearchingInvoice, setIsSearchingInvoice] = useState(false);
   const [foundInvoice, setFoundInvoice] = useState<any>(null);
   const [invoiceSearchError, setInvoiceSearchError] = useState("");
 
-  // Free return manual product search
   const [productSearchQuery, setProductSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<any[]>([]);
 
-  // Return Items
   const [returnItems, setReturnItems] = useState<ReturnItem[]>([]);
 
-  // Refund & Settlement
   const [refundMethod, setRefundMethod] = useState<"cash" | "card" | "credit" | "voucher">("cash");
   const [customerName, setCustomerName] = useState("عميل نقدي");
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [cashierNotes, setCashierNotes] = useState("");
-  
-  // Manager PIN for Free Returns or Policy Override
-  const [managerPin, setManagerPin] = useState("");
-  const [isManagerAuthorized, setIsManagerAuthorized] = useState(false);
-  const [pinError, setPinError] = useState("");
 
-  // Submitting
+  // Supervisor Override Authorization
+  const [isManagerAuthorized, setIsManagerAuthorized] = useState(false);
+  const [overrideAuthorizerName, setOverrideAuthorizerName] = useState("");
+  const [overrideToken, setOverrideToken] = useState<string | null>(null);
+  const [overrideModalOpen, setOverrideModalOpen] = useState(false);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [successModal, setSuccessModal] = useState<any>(null);
 
-  // Search original invoice from API
-  const handleSearchInvoice = async () => {
-    if (!invoiceSearchQuery.trim()) return;
+  const handleSearchInvoice = useCallback(async (queryOverride?: string) => {
+    const q = (queryOverride ?? invoiceSearchQuery).trim();
+    if (!q) return;
     setIsSearchingInvoice(true);
     setInvoiceSearchError("");
     setFoundInvoice(null);
 
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/sales/invoices?search=${encodeURIComponent(invoiceSearchQuery.trim())}`);
+      const res = await fetch(
+        `${API_BASE}/sales/invoices?search=${encodeURIComponent(q)}`,
+        { headers: getAuthHeaders() }
+      );
       const data = await res.json();
-      if (data.status === "success" && data.data.data.length > 0) {
-        // Find exact match or first result
-        const match = data.data.data.find(
-          (inv: any) => inv.invoice_number.toLowerCase() === invoiceSearchQuery.trim().toLowerCase()
-        ) || data.data.data[0];
+      const rows = (data.data?.data ?? data.data ?? []) as any[];
+      if (data.status === "success" && rows.length > 0) {
+        const match =
+          rows.find(
+            (inv: any) =>
+              String(inv.invoice_no ?? inv.invoice_number ?? "").toLowerCase() === q.toLowerCase() ||
+              String(inv.id) === q
+          ) || rows[0];
 
-        // Fetch full invoice detail
-        const detRes = await fetch(`http://127.0.0.1:8001/api/sales/invoices/${match.id}`);
+        const detRes = await fetch(`${API_BASE}/sales/invoices/${match.id}`, {
+          headers: getAuthHeaders(),
+        });
         const detData = await detRes.json();
-        
-        if (detData.status === "success") {
+
+        if (detData.status === "success" && detData.data) {
           const inv = detData.data;
           setFoundInvoice(inv);
-          setCustomerName(inv.customer_name || "عميل نقدي");
-          setCustomerId(inv.customer_id);
+          setCustomerName(inv.client_name || inv.customer_name || "عميل نقدي");
+          setCustomerId(inv.customer_id ?? null);
 
-          // Populate return items selectable list
           const items: ReturnItem[] = (inv.items || []).map((item: any) => {
             const soldPrice = Number(item.unit_price) || 0;
-            const discountPerUnit = (Number(item.discount_amount) || 0) / (Number(item.quantity) || 1);
-            const netPrice = soldPrice - discountPerUnit;
+            const qty = Number(item.quantity) || 1;
+            const discountPerUnit = (Number(item.discount_amount) || 0) / qty;
+            const netPrice = Math.max(0, soldPrice - discountPerUnit);
             return {
               id: `item-${item.id}`,
               original_item_id: item.id,
               product_id: item.product_id,
               product_name: item.product_name || item.product?.name || "صنف غير معروف",
               barcode: item.barcode || item.product?.barcode || "—",
-              unit: item.unit || "حبة",
-              original_qty: Number(item.quantity) || 1,
+              unit: item.unit_name || item.unit || "قطعة",
+              original_qty: qty,
               sold_price: soldPrice,
               discount_per_unit: discountPerUnit,
               net_price: netPrice,
-              return_qty: 0, // initially 0, user increases
+              return_qty: 0,
               condition: "good",
               reason: "رغبة العميل",
               subtotal: 0,
             };
           });
           setReturnItems(items);
+        } else {
+          setInvoiceSearchError("تعذر جلب تفاصيل الفاتورة المحددة");
         }
       } else {
         setInvoiceSearchError("لم يتم العثور على فاتورة مطابقة بهذا الرقم");
       }
-    } catch (err) {
+    } catch {
       setInvoiceSearchError("تعذر الاتصال بالخادم للبحث عن الفاتورة");
     } finally {
       setIsSearchingInvoice(false);
     }
-  };
+  }, [invoiceSearchQuery]);
 
-  // Search product for free return
+  useEffect(() => {
+    if (initialInvoiceId) {
+      setInvoiceSearchQuery(initialInvoiceId);
+      handleSearchInvoice(initialInvoiceId);
+    }
+  }, [initialInvoiceId, handleSearchInvoice]);
+
   const handleSearchProducts = async (q: string) => {
     setProductSearchQuery(q);
     if (!q.trim()) {
@@ -142,10 +158,14 @@ export default function NewSalesReturnPage() {
       return;
     }
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/products?search=${encodeURIComponent(q)}&per_page=5`);
+      const res = await fetch(
+        `${API_BASE}/products?search=${encodeURIComponent(q)}&per_page=8`,
+        { headers: getAuthHeaders() }
+      );
       const data = await res.json();
-      if (data.status === "success") {
-        setSearchResults(data.data.data || []);
+      const rows = data?.data?.data ?? data?.data ?? [];
+      if (Array.isArray(rows)) {
+        setSearchResults(rows);
       }
     } catch (err) {
       console.error(err);
@@ -157,15 +177,15 @@ export default function NewSalesReturnPage() {
     if (existing) {
       updateItemQty(existing.id, existing.return_qty + 1);
     } else {
-      const price = Number(p.sale_price) || Number(p.price) || 0;
-      setReturnItems([
-        ...returnItems,
+      const price = Number(p.sale_price ?? p.selling_price ?? p.price ?? 0);
+      setReturnItems((prev) => [
+        ...prev,
         {
           id: `free-${Date.now()}-${p.id}`,
           product_id: p.id,
           product_name: p.name,
           barcode: p.barcode || "—",
-          unit: p.unit || "حبة",
+          unit: p.unit || "قطعة",
           original_qty: 999,
           sold_price: price,
           discount_per_unit: 0,
@@ -181,7 +201,6 @@ export default function NewSalesReturnPage() {
     setSearchResults([]);
   };
 
-  // Update item quantity
   const updateItemQty = (id: string, qty: number) => {
     setReturnItems((prev) =>
       prev.map((item) => {
@@ -198,51 +217,40 @@ export default function NewSalesReturnPage() {
     );
   };
 
-  // Update item condition
   const updateItemCondition = (id: string, condition: "good" | "damaged" | "expired") => {
     setReturnItems((prev) =>
       prev.map((item) => (item.id === id ? { ...item, condition } : item))
     );
   };
 
-  // Update item reason
   const updateItemReason = (id: string, reason: string) => {
     setReturnItems((prev) =>
       prev.map((item) => (item.id === id ? { ...item, reason } : item))
     );
   };
 
-  // Delete item (for free return)
   const removeItem = (id: string) => {
     setReturnItems((prev) => prev.filter((item) => item.id !== id));
   };
 
-  // Summary calculations
   const activeReturnItems = returnItems.filter((item) => item.return_qty > 0);
   const totalItemsCount = activeReturnItems.reduce((sum, item) => sum + item.return_qty, 0);
   const totalRefundAmount = activeReturnItems.reduce((sum, item) => sum + item.subtotal, 0);
-  const totalTaxRefund = totalRefundAmount * 0.15 / 1.15; // 15% inclusive VAT estimate
-  const netRefundBeforeTax = totalRefundAmount - totalTaxRefund;
+  const taxBreakdown = calcTax(totalRefundAmount);
+  const totalTaxRefund = taxBreakdown.tax;
+  const netRefundBeforeTax = taxBreakdown.net;
 
-  // Verify PIN
-  const handleVerifyPin = () => {
-    if (managerPin === "1234" || managerPin === "0000" || managerPin === "8888") {
-      setIsManagerAuthorized(true);
-      setPinError("");
-    } else {
-      setPinError("رمز المرور غير صحيح. يرجى طلب موافقة المدير.");
-    }
-  };
+  const requiresSupervisorOverride = returnType === "free" || totalRefundAmount > 500;
 
-  // Submit Return Invoice
   const handleSubmitReturn = async () => {
+    setSubmitError("");
     if (activeReturnItems.length === 0) {
-      alert("يرجى تحديد كمية صنف واحد على الأقل للمرتجع");
+      setSubmitError("يرجى تحديد كمية صنف واحد على الأقل للمرتجع");
       return;
     }
 
-    if (returnType === "free" && !isManagerAuthorized) {
-      alert("المرتجع الحر يتطلب إدخال رمز اعتماد المدير أولاً");
+    if (requiresSupervisorOverride && !isManagerAuthorized) {
+      setOverrideModalOpen(true);
       return;
     }
 
@@ -251,18 +259,24 @@ export default function NewSalesReturnPage() {
       const payload = {
         return_type: returnType,
         original_invoice_id: foundInvoice?.id || null,
+        original_invoice_no: foundInvoice?.invoice_no || foundInvoice?.invoice_number || null,
         customer_id: customerId,
         customer_name: customerName,
-        refund_method: refundMethod,
+        client_name: customerName,
+        refund_method: refundMethod === "credit" ? "client_credit" : refundMethod,
         cashier_notes: cashierNotes,
+        reason: cashierNotes || activeReturnItems[0]?.reason || "إرجاع بضاعة",
         total_amount: totalRefundAmount,
         tax_amount: totalTaxRefund,
+        override_token: overrideToken,
         items: activeReturnItems.map((item) => ({
           original_item_id: item.original_item_id,
+          invoice_item_id: item.original_item_id,
           product_id: item.product_id,
           product_name: item.product_name,
           barcode: item.barcode,
           unit: item.unit,
+          unit_name: item.unit,
           unit_price: item.sold_price,
           discount_amount: item.discount_per_unit * item.return_qty,
           net_price: item.net_price,
@@ -273,31 +287,25 @@ export default function NewSalesReturnPage() {
         })),
       };
 
-      const res = await fetch("http://127.0.0.1:8001/api/sales/returns", {
+      const res = await fetch(`${API_BASE}/sales/returns`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify(payload),
       });
 
       const data = await res.json();
-      if (data.status === "success") {
+      if (res.ok && data.status === "success") {
         setSuccessModal({
-          return_number: data.data?.return_number || `RET-${Date.now().toString().slice(-6)}`,
-          total_refund: totalRefundAmount,
+          return_number: data.data?.return_no || data.data?.return_number || `#${data.data?.id}`,
+          total_refund: Number(data.data?.net_refund ?? data.data?.total_amount ?? totalRefundAmount),
           method: refundMethod,
-          date: new Date().toLocaleString("ar-EG"),
+          date: formatArDate(data.data?.created_at || new Date(), true),
         });
       } else {
-        alert(data.message || "حدث خطأ أثناء معالجة فاتورة المرتجع");
+        setSubmitError(data.message || "حدث خطأ أثناء معالجة فاتورة المرتجع");
       }
-    } catch (err) {
-      // Fallback preview
-      setSuccessModal({
-        return_number: `RET-${Date.now().toString().slice(-6)}`,
-        total_refund: totalRefundAmount,
-        method: refundMethod,
-        date: new Date().toLocaleString("ar-EG"),
-      });
+    } catch {
+      setSubmitError("تعذر الاتصال بالخادم لتسجيل فاتورة المرتجع. يرجى المحاولة مرة أخرى.");
     } finally {
       setIsSubmitting(false);
     }
@@ -326,15 +334,15 @@ export default function NewSalesReturnPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Mode switch */}
           <div className="flex items-center bg-slate-100 p-1 rounded-xl">
             <button
+              type="button"
               onClick={() => {
                 setReturnType("linked");
                 setReturnItems([]);
                 setFoundInvoice(null);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 returnType === "linked"
                   ? "bg-white text-rose-700 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -343,12 +351,13 @@ export default function NewSalesReturnPage() {
               مرتجع بفاتورة أصلية
             </button>
             <button
+              type="button"
               onClick={() => {
                 setReturnType("free");
                 setReturnItems([]);
                 setFoundInvoice(null);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 returnType === "free"
                   ? "bg-white text-rose-700 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -362,9 +371,7 @@ export default function NewSalesReturnPage() {
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left / Middle: Search & Items (Col 2) */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Step 1: Search Original Invoice or Search Products */}
           {returnType === "linked" ? (
             <div className="bg-white p-5 rounded-2xl border border-border shadow-xs space-y-4">
               <div className="flex items-center justify-between">
@@ -372,7 +379,7 @@ export default function NewSalesReturnPage() {
                   <ReceiptText className="w-4 h-4 text-primary" />
                   البحث عن الفاتورة الأصلية
                 </h3>
-                <span className="text-xs text-slate-400">ادخل رقم الفاتورة أو امسح الباركود</span>
+                <span className="text-xs text-slate-400">أدخل رقم الفاتورة أو اسم العميل</span>
               </div>
 
               <div className="flex gap-2">
@@ -382,8 +389,8 @@ export default function NewSalesReturnPage() {
                     value={invoiceSearchQuery}
                     onChange={(e) => setInvoiceSearchQuery(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && handleSearchInvoice()}
-                    placeholder="رقم الفاتورة (مثال: INV-2026-0001)..."
-                    className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-sm focus:outline-hidden focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
+                    placeholder="رقم الفاتورة (مثال: INV-20260417-XXXX)..."
+                    className="w-full bg-slate-50 border border-border rounded-xl px-4 py-2.5 text-sm focus:outline-hidden focus:border-rose-500 focus:ring-1 focus:ring-rose-500 font-mono"
                   />
                   {isSearchingInvoice && (
                     <RefreshCw className="w-4 h-4 text-slate-400 animate-spin absolute left-3 top-3" />
@@ -391,7 +398,7 @@ export default function NewSalesReturnPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={handleSearchInvoice}
+                  onClick={() => handleSearchInvoice()}
                   disabled={isSearchingInvoice || !invoiceSearchQuery.trim()}
                   className="bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 transition-colors cursor-pointer"
                 >
@@ -412,37 +419,44 @@ export default function NewSalesReturnPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCFCE7] pb-3">
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="w-5 h-5 text-primary" />
-                      <span className="font-bold text-sm text-slate-800">
-                        فاتورة رقم: {foundInvoice.invoice_number}
+                      <span className="font-bold text-sm text-slate-800 font-mono">
+                        فاتورة رقم: {foundInvoice.invoice_no || foundInvoice.invoice_number}
                       </span>
                     </div>
-                    <span className="text-xs bg-white text-[#0A3A2C] px-2.5 py-1 rounded-full border border-[#BBF7D0] font-medium">
-                      تاريخ: {new Date(foundInvoice.created_at || Date.now()).toLocaleDateString("ar-EG")}
+                    <span className="text-xs bg-white text-[#0A3A2C] px-2.5 py-1 rounded-full border border-[#BBF7D0] font-medium font-mono">
+                      تاريخ: {formatArDate(foundInvoice.created_at || new Date())}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                     <div>
                       <span className="text-slate-500 block">العميل:</span>
-                      <span className="font-bold text-slate-800">{foundInvoice.customer_name || "عميل نقدي"}</span>
+                      <span className="font-bold text-slate-800">
+                        {foundInvoice.client_name || foundInvoice.customer_name || "عميل نقدي"}
+                      </span>
                     </div>
                     <div>
                       <span className="text-slate-500 block">إجمالي الفاتورة:</span>
-                      <span className="font-bold text-slate-800">{Number(foundInvoice.total_amount).toFixed(2)} ر.س</span>
+                      <span className="font-bold text-slate-800 font-mono">
+                        {money(Number(foundInvoice.total_net ?? foundInvoice.total_amount ?? 0))}
+                      </span>
                     </div>
                     <div>
                       <span className="text-slate-500 block">طريقة الدفع:</span>
-                      <span className="font-bold text-slate-800">{foundInvoice.payment_method || "نقدي"}</span>
+                      <span className="font-bold text-slate-800">
+                        {foundInvoice.payment_method || "نقدي"}
+                      </span>
                     </div>
                     <div>
                       <span className="text-slate-500 block">الكاشير:</span>
-                      <span className="font-bold text-slate-800">{foundInvoice.cashier?.name || "كاشير 1"}</span>
+                      <span className="font-bold text-slate-800">
+                        {foundInvoice.cashier?.name || foundInvoice.cashier_name || "—"}
+                      </span>
                     </div>
                   </div>
                 </div>
               )}
             </div>
           ) : (
-            /* Free Return Product Search */
             <div className="bg-white p-5 rounded-2xl border border-border shadow-xs space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
@@ -450,7 +464,7 @@ export default function NewSalesReturnPage() {
                   إضافة أصناف المرتجع الحر
                 </h3>
                 <span className="text-xs bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold">
-                  يتطلب اعتماد المدير
+                  يتطلب اعتماد المشرف
                 </span>
               </div>
 
@@ -460,6 +474,12 @@ export default function NewSalesReturnPage() {
                   type="text"
                   value={productSearchQuery}
                   onChange={(e) => handleSearchProducts(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && searchResults.length > 0) {
+                      e.preventDefault();
+                      addFreeProduct(searchResults[0]);
+                    }
+                  }}
                   placeholder="ابحث باسم الصنف أو امسح الباركود..."
                   className="w-full bg-slate-50 border border-border rounded-xl pr-10 pl-4 py-2.5 text-sm focus:outline-hidden focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
                 />
@@ -471,14 +491,14 @@ export default function NewSalesReturnPage() {
                         key={p.id}
                         type="button"
                         onClick={() => addFreeProduct(p)}
-                        className="w-full text-right p-3 hover:bg-slate-50 border-b border-border last:border-0 flex items-center justify-between text-xs transition-colors"
+                        className="w-full text-right p-3 hover:bg-slate-50 border-b border-border last:border-0 flex items-center justify-between text-xs transition-colors cursor-pointer"
                       >
                         <div>
                           <p className="font-bold text-slate-800">{p.name}</p>
-                          <p className="text-slate-400">{p.barcode || "بدون باركود"}</p>
+                          <p className="text-slate-400 font-mono">{p.barcode || "بدون باركود"}</p>
                         </div>
-                        <span className="font-bold text-primary">
-                          {(Number(p.sale_price) || Number(p.price) || 0).toFixed(2)} ر.س
+                        <span className="font-bold text-primary font-mono">
+                          {money(Number(p.sale_price ?? p.selling_price ?? p.price ?? 0))}
                         </span>
                       </button>
                     ))}
@@ -488,14 +508,14 @@ export default function NewSalesReturnPage() {
             </div>
           )}
 
-          {/* Step 2: Return Items Table */}
+          {/* Return Items Table */}
           <div className="bg-white rounded-2xl border border-border shadow-xs overflow-hidden">
             <div className="p-4 border-b border-border flex items-center justify-between bg-slate-50/50">
               <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
                 <Package className="w-4 h-4 text-slate-600" />
                 الأصناف المراد إرجاعها
                 <span className="text-xs bg-rose-50 text-rose-700 font-bold px-2 py-0.5 rounded-full border border-rose-100">
-                  {activeReturnItems.length} صنف محدد
+                  {formatArNumber(activeReturnItems.length)} صنف محدد
                 </span>
               </h3>
               <span className="text-xs text-slate-400">حدد الكمية وحالة الصنف وسبب الإرجاع</span>
@@ -540,15 +560,15 @@ export default function NewSalesReturnPage() {
                             <p className="font-bold text-slate-800">{item.product_name}</p>
                             <span className="text-[11px] font-mono text-slate-400">{item.barcode}</span>
                           </td>
-                          <td className="p-3 text-center font-bold text-slate-600">
-                            {returnType === "linked" ? `${item.original_qty} ${item.unit}` : "—"}
+                          <td className="p-3 text-center font-bold text-slate-600 font-mono">
+                            {returnType === "linked" ? `${formatArNumber(item.original_qty)} ${item.unit}` : "—"}
                           </td>
                           <td className="p-3 text-center">
                             <div className="flex items-center justify-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => updateItemQty(item.id, item.return_qty - 1)}
-                                className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors"
+                                className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
                               >
                                 -
                               </button>
@@ -558,22 +578,22 @@ export default function NewSalesReturnPage() {
                                 max={item.original_qty}
                                 value={item.return_qty}
                                 onChange={(e) => updateItemQty(item.id, parseFloat(e.target.value) || 0)}
-                                className="w-12 text-center border border-border rounded-md py-1 font-bold text-xs focus:outline-hidden focus:border-rose-500"
+                                className="w-12 text-center border border-border rounded-md py-1 font-bold text-xs font-mono focus:outline-hidden focus:border-rose-500"
                               />
                               <button
                                 type="button"
                                 onClick={() => updateItemQty(item.id, item.return_qty + 1)}
-                                className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors"
+                                className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
                               >
                                 +
                               </button>
                             </div>
                           </td>
                           <td className="p-3 text-center">
-                            <div className="font-bold text-slate-800">{item.net_price.toFixed(2)} ر.س</div>
+                            <div className="font-bold text-slate-800 font-mono">{money(item.net_price)}</div>
                             {item.discount_per_unit > 0 && (
-                              <div className="text-[10px] text-amber-600">
-                                خصم: {item.discount_per_unit.toFixed(2)} ر.س
+                              <div className="text-[10px] text-amber-600 font-mono">
+                                خصم: {money(item.discount_per_unit)}
                               </div>
                             )}
                           </td>
@@ -597,15 +617,15 @@ export default function NewSalesReturnPage() {
                               className="w-full bg-slate-50 border border-border rounded-lg px-2 py-1 text-xs focus:outline-hidden focus:border-rose-500"
                             />
                           </td>
-                          <td className="p-3 text-center font-bold text-rose-600">
-                            {item.subtotal > 0 ? `${item.subtotal.toFixed(2)} ر.س` : "—"}
+                          <td className="p-3 text-center font-bold text-rose-600 font-mono">
+                            {item.subtotal > 0 ? money(item.subtotal) : "—"}
                           </td>
                           {returnType === "free" && (
                             <td className="p-3 text-center">
                               <button
                                 type="button"
                                 onClick={() => removeItem(item.id)}
-                                className="p-1 text-slate-400 hover:text-rose-600 transition-colors"
+                                className="p-1 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -621,16 +641,14 @@ export default function NewSalesReturnPage() {
           </div>
         </div>
 
-        {/* Right Column: Refund Summary & Manager Auth */}
+        {/* Right Column: Refund Summary & Supervisor Auth */}
         <div className="space-y-6">
-          {/* Refund Settlement Card */}
           <div className="bg-white p-5 rounded-2xl border border-border shadow-xs space-y-5">
             <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2 border-b border-border pb-3">
               <Banknote className="w-4 h-4 text-primary" />
               طريقة رد المبلغ وتسوية المرتجع
             </h3>
 
-            {/* Customer Info */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-600">اسم العميل المستلم</label>
               <div className="relative">
@@ -644,7 +662,6 @@ export default function NewSalesReturnPage() {
               </div>
             </div>
 
-            {/* Refund Method Radios */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-600">طريقة رد المبلغ</label>
               <div className="grid grid-cols-2 gap-2">
@@ -652,7 +669,7 @@ export default function NewSalesReturnPage() {
                   { id: "cash", label: "نقداً من الخزينة", icon: Banknote },
                   { id: "card", label: "إرجاع للبطاقة", icon: CreditCard },
                   { id: "credit", label: "رصيد في حساب العميل", icon: Coins },
-                  { id: "voucher", label: "كوبون / قسيمة شراء", icon: FileText },
+                  { id: "voucher", label: "قسيمة شراء", icon: FileText },
                 ].map((m) => {
                   const Icon = m.icon;
                   const isSelected = refundMethod === m.id;
@@ -675,7 +692,6 @@ export default function NewSalesReturnPage() {
               </div>
             </div>
 
-            {/* Notes */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-600">ملاحظات الكاشير / الإدارة</label>
               <textarea
@@ -687,66 +703,63 @@ export default function NewSalesReturnPage() {
               />
             </div>
 
-            {/* Manager PIN Authorization (If required) */}
-            {(returnType === "free" || totalRefundAmount > 500) && (
+            {requiresSupervisorOverride && (
               <div className="p-4 bg-amber-50/80 border border-amber-200 rounded-xl space-y-3">
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 text-amber-600" />
                   <span className="text-xs font-bold text-amber-900">
-                    اعتماد المدير مطلوب ({returnType === "free" ? "مرتجع حر" : "مبلغ يتجاوز 500 ر.س"})
+                    اعتماد المشرف مطلوب ({returnType === "free" ? "مرتجع حر" : `مبلغ يتجاوز ${money(500)}`})
                   </span>
                 </div>
                 {isManagerAuthorized ? (
                   <div className="flex items-center gap-2 text-xs font-bold text-[#0A3A2C] bg-[#DCFCE7]/60 p-2 rounded-lg">
                     <CheckCircle2 className="w-4 h-4 text-primary" />
-                    تم اعتماد العملية بنجاح (رمز المدير: مقبول)
+                    تم اعتماد العملية ({overrideAuthorizerName || "المشرف"})
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    <div className="flex gap-2">
-                      <input
-                        type="password"
-                        value={managerPin}
-                        onChange={(e) => setManagerPin(e.target.value)}
-                        placeholder="رمز PIN للمدير..."
-                        className="flex-1 bg-white border border-amber-300 rounded-lg px-3 py-1.5 text-xs text-center tracking-widest font-mono focus:outline-hidden focus:border-amber-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleVerifyPin}
-                        className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        اعتماد
-                      </button>
-                    </div>
-                    {pinError && <p className="text-[11px] text-rose-600 font-bold">{pinError}</p>}
-                    <p className="text-[10px] text-amber-700">رمز الاختبار الافتراضي: 1234 أو 0000</p>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOverrideModalOpen(true)}
+                    className="w-full bg-amber-600 hover:bg-amber-700 text-white py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    تفويض المشرف الآن (PIN / كلمة المرور)
+                  </button>
                 )}
               </div>
             )}
 
-            {/* Financial Summary */}
             <div className="bg-slate-50 p-4 rounded-xl space-y-2 text-xs border border-border">
               <div className="flex justify-between text-slate-600">
                 <span>إجمالي الأصناف المرتجعة:</span>
-                <span className="font-bold text-slate-800">{totalItemsCount} قطعة</span>
+                <span className="font-bold text-slate-800 font-mono">
+                  {formatArNumber(totalItemsCount)} قطعة
+                </span>
               </div>
               <div className="flex justify-between text-slate-600">
                 <span>صافي قيمة البضاعة:</span>
-                <span className="font-bold text-slate-800">{netRefundBeforeTax.toFixed(2)} ر.س</span>
+                <span className="font-bold text-slate-800 font-mono">{money(netRefundBeforeTax)}</span>
               </div>
               <div className="flex justify-between text-slate-600">
-                <span>ضريبة القيمة المضافة (15%):</span>
-                <span className="font-bold text-slate-800">{totalTaxRefund.toFixed(2)} ر.س</span>
+                <span>
+                  ضريبة القيمة المضافة ({formatArNumber(vatRate)}% {vatMode === "inclusive" ? "شامل" : "غير شامل"}):
+                </span>
+                <span className="font-bold text-slate-800 font-mono">{money(totalTaxRefund)}</span>
               </div>
               <div className="border-t border-border pt-2 flex justify-between items-center text-sm font-bold">
                 <span className="text-slate-800">إجمالي المبلغ المسترد:</span>
-                <span className="text-lg text-rose-600 font-black">{totalRefundAmount.toFixed(2)} ر.س</span>
+                <span className="text-lg text-rose-600 font-black font-mono">
+                  {money(totalRefundAmount)}
+                </span>
               </div>
             </div>
 
-            {/* Submit Button */}
+            {submitError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs font-bold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {submitError}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleSubmitReturn}
@@ -787,8 +800,8 @@ export default function NewSalesReturnPage() {
             <div className="bg-slate-50 p-4 rounded-2xl border border-border text-xs space-y-2 text-right">
               <div className="flex justify-between">
                 <span className="text-slate-500">المبلغ المسترد:</span>
-                <span className="font-bold text-rose-600 text-sm">
-                  {Number(successModal.total_refund).toFixed(2)} ر.س
+                <span className="font-bold text-rose-600 text-sm font-mono">
+                  {money(Number(successModal.total_refund || 0))}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -798,12 +811,14 @@ export default function NewSalesReturnPage() {
                     ? "نقداً من الخزينة"
                     : successModal.method === "card"
                     ? "إرجاع للبطاقة"
+                    : successModal.method === "voucher"
+                    ? "قسيمة شراء"
                     : "رصيد دائن"}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">التاريخ والوقت:</span>
-                <span className="font-medium text-slate-700">{successModal.date}</span>
+                <span className="font-medium text-slate-700 font-mono">{successModal.date}</span>
               </div>
               <div className="flex justify-between text-[#0A3A2C] font-bold border-t border-border pt-2">
                 <span>تحديث المخزن:</span>
@@ -831,6 +846,38 @@ export default function NewSalesReturnPage() {
           </div>
         </div>
       )}
+
+      <SupervisorOverrideModal
+        isOpen={overrideModalOpen}
+        onClose={() => setOverrideModalOpen(false)}
+        actionCode="process_sales_return"
+        actionName="اعتماد مرتجع مبيعات"
+        actionDescription={
+          returnType === "free"
+            ? "تفويض تنفيذ مرتجع حر بدون فاتورة أصلية"
+            : `تفويض مرتجع مبيعات بمبلغ ${money(totalRefundAmount)}`
+        }
+        metadata={{ return_type: returnType, total_refund: totalRefundAmount }}
+        onSuccess={(data) => {
+          setIsManagerAuthorized(true);
+          setOverrideToken(data.override_token);
+          setOverrideAuthorizerName(data.override?.supervisor_name || "المشرف");
+        }}
+      />
     </div>
+  );
+}
+
+export default function NewSalesReturnPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-8 text-center text-xs font-bold text-slate-500">
+          جاري تحميل شاشة المرتجعات...
+        </div>
+      }
+    >
+      <NewSalesReturnContent />
+    </Suspense>
   );
 }

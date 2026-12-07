@@ -1,99 +1,96 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   RotateCcw,
   Plus,
   Search,
-  Filter,
   Eye,
   Printer,
   Ban,
-  Calendar,
   TrendingDown,
   ReceiptText,
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
-  Clock,
-  User,
-  Package,
-  X
+  X,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency, formatCurrency, formatArDate, formatArNumber } from "@/lib/store-currency";
+import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
 
 export default function SalesReturnsListPage() {
+  const { currencyCode } = useStoreCurrency();
+  const money = (v: number) => formatCurrency(v, currencyCode);
+
   const [returns, setReturns] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedReturn, setSelectedReturn] = useState<any | null>(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
 
-  // Manager PIN Modal for Voiding Return
+  // Supervisor Override Modal for Voiding Return
   const [voidReturnTarget, setVoidReturnTarget] = useState<any | null>(null);
-  const [managerPin, setManagerPin] = useState("");
-  const [pinError, setPinError] = useState("");
-  const [isVoiding, setIsVoiding] = useState(false);
+  const [voidError, setVoidError] = useState("");
 
-  // Fetch returns list from API
-  const fetchReturns = async () => {
+  const fetchReturns = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/sales/returns?search=${encodeURIComponent(searchQuery)}`);
+      const res = await fetch(
+        `${API_BASE}/sales/returns?search=${encodeURIComponent(searchQuery)}`,
+        { headers: getAuthHeaders() }
+      );
       const data = await res.json();
       if (data.status === "success") {
-        setReturns(data.data.data || []);
+        setReturns(data.data?.data ?? data.data ?? []);
       }
     } catch (err) {
       console.error(err);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [searchQuery]);
 
   useEffect(() => {
     fetchReturns();
-  }, [searchQuery]);
+  }, [fetchReturns]);
 
-  // Handle Void Return with PIN
-  const handleConfirmVoid = async () => {
-    if (managerPin !== "1234" && managerPin !== "0000" && managerPin !== "8888") {
-      setPinError("رمز المرور للمدير غير صحيح");
-      return;
-    }
-
+  const handleAuthorizedVoid = async (overrideData: any) => {
     if (!voidReturnTarget) return;
-
-    setIsVoiding(true);
+    setVoidError("");
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/sales/returns/${voidReturnTarget.id}/void`, {
+      const res = await fetch(`${API_BASE}/sales/returns/${voidReturnTarget.id}/void`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: managerPin, reason: "إلغاء مرتجع بواسطة الإدارة" }),
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          override_token: overrideData.override_token,
+          reason: overrideData.override?.reason || "إلغاء مرتجع بواسطة الإدارة",
+        }),
       });
       const data = await res.json();
-      if (data.status === "success") {
+      if (res.ok && data.status === "success") {
         setVoidReturnTarget(null);
-        setManagerPin("");
         fetchReturns();
       } else {
-        setPinError(data.message || "تعذر إلغاء المرتجع");
+        setVoidError(data.message || "تعذر إلغاء المرتجع");
       }
-    } catch (err) {
-      setPinError("تعذر الاتصال بالخادم");
-    } finally {
-      setIsVoiding(false);
+    } catch {
+      setVoidError("تعذر الاتصال بالخادم");
     }
   };
 
-  // KPIs
   const totalReturnsCount = returns.length;
   const totalReturnsAmount = returns
     .filter((r) => r.status !== "voided")
-    .reduce((sum, r) => sum + (Number(r.total_amount) || 0), 0);
-  const freeReturnsCount = returns.filter((r) => r.return_type === "free" && r.status !== "voided").length;
-  const linkedReturnsCount = returns.filter((r) => r.return_type === "linked" && r.status !== "voided").length;
+    .reduce((sum, r) => sum + Number(r.net_refund ?? r.total_amount ?? 0), 0);
+  const freeReturnsCount = returns.filter(
+    (r) => !r.original_invoice_id && r.return_type !== "linked" && r.status !== "voided"
+  ).length;
+  const linkedReturnsCount = returns.filter(
+    (r) => (Boolean(r.original_invoice_id) || r.return_type === "linked") && r.status !== "voided"
+  ).length;
 
   return (
     <div className="space-y-6 pb-12">
@@ -113,6 +110,7 @@ export default function SalesReturnsListPage() {
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={fetchReturns}
             className="p-2.5 bg-slate-50 hover:bg-slate-100 border border-border rounded-xl text-slate-600 transition-colors cursor-pointer"
             title="تحديث البيانات"
@@ -129,6 +127,13 @@ export default function SalesReturnsListPage() {
         </div>
       </div>
 
+      {voidError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs font-bold flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          {voidError}
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
@@ -140,7 +145,9 @@ export default function SalesReturnsListPage() {
             {isLoading ? (
               <Skeleton className="h-6 w-24 mt-1" />
             ) : (
-              <span className="text-xl font-black text-rose-600">{totalReturnsAmount.toFixed(2)} ر.س</span>
+              <span className="text-xl font-black text-rose-600 font-mono">
+                {money(totalReturnsAmount)}
+              </span>
             )}
           </div>
         </div>
@@ -154,7 +161,9 @@ export default function SalesReturnsListPage() {
             {isLoading ? (
               <Skeleton className="h-6 w-20 mt-1" />
             ) : (
-              <span className="text-xl font-black text-slate-800">{totalReturnsCount} فاتورة</span>
+              <span className="text-xl font-black text-slate-800">
+                {formatArNumber(totalReturnsCount)} فاتورة
+              </span>
             )}
           </div>
         </div>
@@ -168,7 +177,9 @@ export default function SalesReturnsListPage() {
             {isLoading ? (
               <Skeleton className="h-6 w-16 mt-1" />
             ) : (
-              <span className="text-xl font-black text-blue-700">{linkedReturnsCount}</span>
+              <span className="text-xl font-black text-blue-700 font-mono">
+                {formatArNumber(linkedReturnsCount)}
+              </span>
             )}
           </div>
         </div>
@@ -182,7 +193,9 @@ export default function SalesReturnsListPage() {
             {isLoading ? (
               <Skeleton className="h-6 w-16 mt-1" />
             ) : (
-              <span className="text-xl font-black text-amber-700">{freeReturnsCount}</span>
+              <span className="text-xl font-black text-amber-700 font-mono">
+                {formatArNumber(freeReturnsCount)}
+              </span>
             )}
           </div>
         </div>
@@ -190,7 +203,6 @@ export default function SalesReturnsListPage() {
 
       {/* Filter and Table Card */}
       <div className="bg-white rounded-2xl border border-border shadow-xs overflow-hidden">
-        {/* Search Bar */}
         <div className="p-4 border-b border-border flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-50/50">
           <div className="relative w-full sm:w-80">
             <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
@@ -203,11 +215,10 @@ export default function SalesReturnsListPage() {
             />
           </div>
           <span className="text-xs text-slate-500">
-            عرض {returns.length} فاتورة مرتجع
+            عرض {formatArNumber(returns.length)} فاتورة مرتجع
           </span>
         </div>
 
-        {/* Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-right text-xs">
             <thead className="bg-slate-50 text-slate-500 font-bold border-b border-border">
@@ -227,30 +238,14 @@ export default function SalesReturnsListPage() {
               {isLoading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i} className="border-b border-slate-100 last:border-b-0">
-                    <td className="p-3.5">
-                      <Skeleton className="h-4 w-20" />
-                    </td>
-                    <td className="p-3.5">
-                      <Skeleton className="h-5 w-16 rounded-full" />
-                    </td>
-                    <td className="p-3.5">
-                      <Skeleton className="h-4 w-20" />
-                    </td>
-                    <td className="p-3.5">
-                      <Skeleton className="h-4 w-28" />
-                    </td>
-                    <td className="p-3.5">
-                      <Skeleton className="h-4 w-24" />
-                    </td>
-                    <td className="p-3.5">
-                      <Skeleton className="h-4 w-16" />
-                    </td>
-                    <td className="p-3.5 text-center">
-                      <Skeleton className="h-4 w-20 mx-auto" />
-                    </td>
-                    <td className="p-3.5 text-center">
-                      <Skeleton className="h-5 w-14 rounded-full mx-auto" />
-                    </td>
+                    <td className="p-3.5"><Skeleton className="h-4 w-20" /></td>
+                    <td className="p-3.5"><Skeleton className="h-5 w-16 rounded-full" /></td>
+                    <td className="p-3.5"><Skeleton className="h-4 w-20" /></td>
+                    <td className="p-3.5"><Skeleton className="h-4 w-28" /></td>
+                    <td className="p-3.5"><Skeleton className="h-4 w-24" /></td>
+                    <td className="p-3.5"><Skeleton className="h-4 w-16" /></td>
+                    <td className="p-3.5 text-center"><Skeleton className="h-4 w-20 mx-auto" /></td>
+                    <td className="p-3.5 text-center"><Skeleton className="h-5 w-14 rounded-full mx-auto" /></td>
                     <td className="p-3.5 text-center">
                       <div className="flex items-center justify-center gap-1.5">
                         <Skeleton className="size-8 rounded-lg" />
@@ -269,6 +264,16 @@ export default function SalesReturnsListPage() {
               ) : (
                 returns.map((ret) => {
                   const isVoided = ret.status === "voided";
+                  const isLinked = Boolean(ret.original_invoice_id) || ret.return_type === "linked";
+                  const returnNo = ret.return_no || ret.return_number || `#${ret.id}`;
+                  const origNo =
+                    ret.original_invoice?.invoice_no ||
+                    ret.original_invoice?.invoice_number ||
+                    ret.original_invoice_no ||
+                    "—";
+                  const customer = ret.client_name || ret.customer_name || "عميل نقدي";
+                  const amount = Number(ret.net_refund ?? ret.total_amount ?? 0);
+
                   return (
                     <tr
                       key={ret.id}
@@ -276,11 +281,9 @@ export default function SalesReturnsListPage() {
                         isVoided ? "opacity-60 bg-slate-50/40 line-through" : ""
                       }`}
                     >
-                      <td className="p-3.5 font-mono font-bold text-slate-800">
-                        {ret.return_number}
-                      </td>
+                      <td className="p-3.5 font-mono font-bold text-slate-800">{returnNo}</td>
                       <td className="p-3.5">
-                        {ret.return_type === "linked" ? (
+                        {isLinked ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-100">
                             بفاتورة
                           </span>
@@ -290,14 +293,10 @@ export default function SalesReturnsListPage() {
                           </span>
                         )}
                       </td>
-                      <td className="p-3.5 font-mono text-slate-600">
-                        {ret.original_invoice ? ret.original_invoice.invoice_number : "—"}
-                      </td>
-                      <td className="p-3.5 font-medium text-slate-800">
-                        {ret.customer_name || "عميل نقدي"}
-                      </td>
-                      <td className="p-3.5 text-slate-500">
-                        {new Date(ret.created_at).toLocaleString("ar-EG")}
+                      <td className="p-3.5 font-mono text-slate-600">{origNo}</td>
+                      <td className="p-3.5 font-medium text-slate-800">{customer}</td>
+                      <td className="p-3.5 text-slate-500 font-mono">
+                        {formatArDate(ret.created_at, true)}
                       </td>
                       <td className="p-3.5">
                         <span className="text-slate-700 font-medium">
@@ -305,11 +304,13 @@ export default function SalesReturnsListPage() {
                             ? "نقدي"
                             : ret.refund_method === "card"
                             ? "بطاقة"
+                            : ret.refund_method === "voucher"
+                            ? "قسيمة شراء"
                             : "رصيد دائن"}
                         </span>
                       </td>
                       <td className="p-3.5 text-center font-bold text-rose-600 font-mono">
-                        {Number(ret.total_amount).toFixed(2)} ر.س
+                        {money(amount)}
                       </td>
                       <td className="p-3.5 text-center">
                         {isVoided ? (
@@ -339,9 +340,8 @@ export default function SalesReturnsListPage() {
                             <button
                               type="button"
                               onClick={() => {
+                                setVoidError("");
                                 setVoidReturnTarget(ret);
-                                setManagerPin("");
-                                setPinError("");
                               }}
                               className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                               title="إلغاء المرتجع (مدير)"
@@ -371,10 +371,10 @@ export default function SalesReturnsListPage() {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-800 text-sm">
-                    تفاصيل فاتورة المرتجع #{selectedReturn.return_number}
+                    تفاصيل فاتورة المرتجع #{selectedReturn.return_no || selectedReturn.return_number}
                   </h3>
-                  <span className="text-[11px] text-slate-400">
-                    {new Date(selectedReturn.created_at).toLocaleString("ar-EG")}
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    {formatArDate(selectedReturn.created_at, true)}
                   </span>
                 </div>
               </div>
@@ -387,17 +387,20 @@ export default function SalesReturnsListPage() {
               </button>
             </div>
 
-            {/* Info Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3.5 rounded-xl border border-border text-xs">
               <div>
                 <span className="text-slate-400 block">نوع المرتجع:</span>
                 <span className="font-bold text-slate-800">
-                  {selectedReturn.return_type === "linked" ? "مرتبط بفاتورة أصل" : "مرتجع حر"}
+                  {selectedReturn.original_invoice_id || selectedReturn.return_type === "linked"
+                    ? "مرتبط بفاتورة أصل"
+                    : "مرتجع حر"}
                 </span>
               </div>
               <div>
                 <span className="text-slate-400 block">العميل:</span>
-                <span className="font-bold text-slate-800">{selectedReturn.customer_name || "نقدي"}</span>
+                <span className="font-bold text-slate-800">
+                  {selectedReturn.client_name || selectedReturn.customer_name || "نقدي"}
+                </span>
               </div>
               <div>
                 <span className="text-slate-400 block">طريقة الرد:</span>
@@ -405,11 +408,10 @@ export default function SalesReturnsListPage() {
               </div>
               <div>
                 <span className="text-slate-400 block">الكاشير:</span>
-                <span className="font-bold text-slate-800">{selectedReturn.cashier?.name || "كاشير"}</span>
+                <span className="font-bold text-slate-800">{selectedReturn.cashier?.name || "—"}</span>
               </div>
             </div>
 
-            {/* Items */}
             <div>
               <h4 className="text-xs font-bold text-slate-700 mb-2">الأصناف المرتجعة</h4>
               <div className="border border-border rounded-xl overflow-hidden">
@@ -428,20 +430,26 @@ export default function SalesReturnsListPage() {
                     {(selectedReturn.items || []).map((item: any) => (
                       <tr key={item.id}>
                         <td className="p-2.5 font-bold text-slate-800">{item.product_name}</td>
-                        <td className="p-2.5 text-center">{item.quantity} {item.unit}</td>
-                        <td className="p-2.5 text-center">{Number(item.net_price).toFixed(2)} ر.س</td>
+                        <td className="p-2.5 text-center font-mono">
+                          {formatArNumber(item.quantity)} {item.unit_name || item.unit || "قطعة"}
+                        </td>
+                        <td className="p-2.5 text-center font-mono">
+                          {money(Number(item.unit_price ?? item.net_price ?? 0))}
+                        </td>
                         <td className="p-2.5 text-center">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            item.condition === "good"
-                              ? "bg-[#ECFDF5] text-[#0A3A2C]"
-                              : "bg-rose-50 text-rose-700"
-                          }`}>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              item.condition === "good"
+                                ? "bg-[#ECFDF5] text-[#0A3A2C]"
+                                : "bg-rose-50 text-rose-700"
+                            }`}
+                          >
                             {item.condition === "good" ? "سليم" : "تالف"}
                           </span>
                         </td>
-                        <td className="p-2.5 text-slate-600">{item.reason || "—"}</td>
-                        <td className="p-2.5 text-center font-bold text-rose-600">
-                          {Number(item.subtotal).toFixed(2)} ر.س
+                        <td className="p-2.5 text-slate-600">{item.reason || selectedReturn.reason || "—"}</td>
+                        <td className="p-2.5 text-center font-bold text-rose-600 font-mono">
+                          {money(Number(item.refund_amount ?? item.subtotal ?? 0))}
                         </td>
                       </tr>
                     ))}
@@ -450,11 +458,10 @@ export default function SalesReturnsListPage() {
               </div>
             </div>
 
-            {/* Summary */}
             <div className="flex justify-between items-center p-3 bg-rose-50/60 border border-rose-100 rounded-xl text-xs">
               <span className="font-bold text-rose-900">إجمالي المبلغ المسترد:</span>
-              <span className="font-black text-rose-700 text-base">
-                {Number(selectedReturn.total_amount).toFixed(2)} ر.س
+              <span className="font-black text-rose-700 text-base font-mono">
+                {money(Number(selectedReturn.net_refund ?? selectedReturn.total_amount ?? 0))}
               </span>
             </div>
 
@@ -462,7 +469,7 @@ export default function SalesReturnsListPage() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2"
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
                 طباعة
@@ -470,7 +477,7 @@ export default function SalesReturnsListPage() {
               <button
                 type="button"
                 onClick={() => setIsViewModalOpen(false)}
-                className="bg-slate-800 hover:bg-slate-900 text-white px-5 py-2 rounded-xl text-xs font-bold"
+                className="bg-slate-800 hover:bg-slate-900 text-white px-5 py-2 rounded-xl text-xs font-bold cursor-pointer"
               >
                 إغلاق
               </button>
@@ -479,56 +486,18 @@ export default function SalesReturnsListPage() {
         </div>
       )}
 
-      {/* Manager Void PIN Modal */}
-      {voidReturnTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-border shadow-2xl space-y-4">
-            <div className="w-12 h-12 bg-rose-50 text-rose-600 border border-rose-100 rounded-2xl flex items-center justify-center mx-auto">
-              <Ban className="w-6 h-6" />
-            </div>
-
-            <div className="text-center">
-              <h3 className="font-bold text-slate-800 text-base">إلغاء فاتورة مرتجع</h3>
-              <p className="text-xs text-slate-500 mt-1">
-                المرتجع رقم <span className="font-mono font-bold text-slate-700">{voidReturnTarget.return_number}</span>
-              </p>
-              <p className="text-[11px] text-amber-600 mt-1">
-                سيتم عكس حركة الخزينة وتعديل أرصدة الأصناف
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-700 block">رمز PIN للمدير</label>
-              <input
-                type="password"
-                value={managerPin}
-                onChange={(e) => setManagerPin(e.target.value)}
-                placeholder="****"
-                className="w-full bg-slate-50 border border-border rounded-xl py-2 text-center text-lg tracking-widest font-mono focus:outline-hidden focus:border-rose-500"
-              />
-              {pinError && <p className="text-xs text-rose-600 font-bold text-center">{pinError}</p>}
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setVoidReturnTarget(null)}
-                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-xs transition-colors cursor-pointer"
-              >
-                تراجع
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmVoid}
-                disabled={isVoiding || !managerPin}
-                className="flex-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white py-2.5 rounded-xl font-bold text-xs transition-colors flex items-center justify-center gap-1 cursor-pointer"
-              >
-                {isVoiding ? "جاري الإلغاء..." : "تأكيد الإلغاء"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <SupervisorOverrideModal
+        isOpen={Boolean(voidReturnTarget)}
+        onClose={() => setVoidReturnTarget(null)}
+        actionCode="void_sales_return"
+        actionName="إلغاء فاتورة مرتجع"
+        actionDescription={
+          voidReturnTarget
+            ? `سيتم إلغاء المرتجع ${voidReturnTarget.return_no || voidReturnTarget.return_number} وعكس أرصدة الأصناف`
+            : undefined
+        }
+        onSuccess={handleAuthorizedVoid}
+      />
     </div>
   );
 }

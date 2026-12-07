@@ -1,80 +1,116 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Clock,
   Play,
   Trash2,
-  Printer,
   Search,
   RefreshCw,
-  User,
-  Package,
-  ArrowRight,
   Barcode,
   Coins,
-  AlertCircle,
   Eye,
-  X
+  X,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency, formatCurrency, formatArDate, formatArNumber } from "@/lib/store-currency";
+
+function parseHeldItems(inv: any): any[] {
+  const raw = inv?.items_data ?? inv?.items_payload ?? [];
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "string") {
+    try {
+      const decoded = JSON.parse(raw);
+      return Array.isArray(decoded) ? decoded : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
 
 export default function HeldInvoicesPage() {
   const router = useRouter();
+  const { currencyCode } = useStoreCurrency();
   const [heldInvoices, setHeldInvoices] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedInvoice, setSelectedInvoice] = useState<any | null>(null);
 
-  const fetchHeldInvoices = async () => {
+  const fetchHeldInvoices = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch(`http://127.0.0.1:8001/api/sales/suspended`);
+      const res = await fetch(`${API_BASE}/sales/suspended`, {
+        headers: getAuthHeaders(),
+      });
       const data = await res.json();
       if (data.status === "success") {
-        setHeldInvoices(data.data || []);
+        setHeldInvoices(Array.isArray(data.data) ? data.data : data.data?.data ?? []);
       }
     } catch (err) {
       console.error(err);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchHeldInvoices();
-  }, []);
+  }, [fetchHeldInvoices]);
 
   const handleDeleteHeld = async (id: number) => {
     if (!confirm("هل أنت متأكد من حذف هذه الفاتورة المعلقة نهائياً؟")) return;
     try {
-      await fetch(`http://127.0.0.1:8001/api/sales/suspended/${id}`, { method: "DELETE" });
-      setHeldInvoices((prev) => prev.filter((item) => item.id !== id));
-    } catch (err) {
+      const res = await fetch(`${API_BASE}/sales/suspended/${id}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        setHeldInvoices((prev) => prev.filter((item) => item.id !== id));
+      } else {
+        alert("تعذر حذف الفاتورة المعلقة");
+      }
+    } catch {
       alert("تعذر حذف الفاتورة المعلقة");
     }
   };
 
   const handleRestoreToPos = (invoice: any) => {
-    // Save to localStorage or pass query to POS screen
     try {
-      localStorage.setItem("restored_suspended_invoice", JSON.stringify(invoice));
-    } catch (e) {}
-    router.push(`/pos?restore_id=${invoice.id}`);
+      const items = parseHeldItems(invoice);
+      localStorage.setItem(
+        "restored_suspended_invoice",
+        JSON.stringify({
+          ...invoice,
+          items_data: items,
+          customer_name: invoice.customer_name || invoice.client_name || "عميل نقدي",
+        })
+      );
+    } catch {}
+    router.push(`/admin/pos?restore_id=${invoice.id}`);
   };
 
   const filteredInvoices = heldInvoices.filter((inv) => {
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const customerName = String(inv.customer_name ?? inv.client_name ?? "").toLowerCase();
+    const holdReason = String(inv.hold_reason ?? inv.reference_note ?? "").toLowerCase();
+    const refNo = String(inv.hold_ref_number ?? "").toLowerCase();
     return (
-      (inv.customer_name && inv.customer_name.toLowerCase().includes(q)) ||
-      (inv.hold_reason && inv.hold_reason.toLowerCase().includes(q)) ||
+      customerName.includes(q) ||
+      holdReason.includes(q) ||
+      refNo.includes(q) ||
       String(inv.id).includes(q)
     );
   });
 
-  const totalHeldAmount = heldInvoices.reduce((sum, item) => sum + (Number(item.total_amount) || 0), 0);
+  const totalHeldAmount = heldInvoices.reduce(
+    (sum, item) => sum + (Number(item.total_amount) || 0),
+    0
+  );
 
   return (
     <div className="space-y-6 pb-12">
@@ -85,7 +121,7 @@ export default function HeldInvoicesPage() {
             <Clock className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-800">إدارة الفواتير المعلقة (Held Invoices)</h1>
+            <h1 className="text-xl font-bold text-slate-800">إدارة الفواتير المعلقة</h1>
             <p className="text-xs text-slate-500 mt-0.5">
               متابعة واسترجاع الفواتير المؤجلة والمحفوظة مؤقتاً أثناء عمل الكاشير
             </p>
@@ -94,6 +130,7 @@ export default function HeldInvoicesPage() {
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={fetchHeldInvoices}
             className="p-2.5 bg-slate-50 hover:bg-slate-100 border border-border rounded-xl text-slate-600 transition-colors cursor-pointer"
             title="تحديث البيانات"
@@ -101,7 +138,7 @@ export default function HeldInvoicesPage() {
             <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin text-amber-600" : ""}`} />
           </button>
           <Link
-            href="/pos"
+            href="/admin/pos"
             className="bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 shadow-xs transition-colors"
           >
             <Play className="w-4 h-4" />
@@ -118,7 +155,9 @@ export default function HeldInvoicesPage() {
           </div>
           <div>
             <span className="text-xs font-bold text-slate-400 block">عدد الفواتير المعلقة</span>
-            <span className="text-xl font-black text-amber-600">{heldInvoices.length} فاتورة</span>
+            <span className="text-xl font-black text-amber-600">
+              {formatArNumber(heldInvoices.length)} فاتورة
+            </span>
           </div>
         </div>
 
@@ -128,7 +167,9 @@ export default function HeldInvoicesPage() {
           </div>
           <div>
             <span className="text-xs font-bold text-slate-400 block">إجمالي قيمة الفواتير المعلقة</span>
-            <span className="text-xl font-black text-[#0A3A2C]">{totalHeldAmount.toFixed(2)} ر.س</span>
+            <span className="text-xl font-black text-[#0A3A2C] font-mono">
+              {formatCurrency(totalHeldAmount, currencyCode)}
+            </span>
           </div>
         </div>
 
@@ -138,14 +179,15 @@ export default function HeldInvoicesPage() {
           </div>
           <div>
             <span className="text-xs font-bold text-slate-400 block">اختصار الكاشير السريع</span>
-            <span className="text-xs font-bold text-blue-700">اضغط F9 في شاشة البيع للحفظ/الاسترجاع</span>
+            <span className="text-xs font-bold text-blue-700">
+              اضغط F9 في شاشة البيع للحفظ/الاسترجاع
+            </span>
           </div>
         </div>
       </div>
 
       {/* Held Invoices Cards Grid */}
       <div className="space-y-4">
-        {/* Search */}
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center justify-between gap-4">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
@@ -162,14 +204,10 @@ export default function HeldInvoicesPage() {
           </span>
         </div>
 
-        {/* Invoices List / Grid */}
         {isLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {Array.from({ length: 6 }).map((_, i) => (
-              <div
-                key={i}
-                className="bg-white rounded-2xl border border-border p-5 space-y-4"
-              >
+              <div key={i} className="bg-white rounded-2xl border border-border p-5 space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <div className="flex items-center gap-2">
                     <Skeleton className="size-8 rounded-lg" />
@@ -205,8 +243,10 @@ export default function HeldInvoicesPage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredInvoices.map((inv) => {
-              const items = inv.items_data || [];
-              const itemsCount = items.length;
+              const items = parseHeldItems(inv);
+              const itemsCount = items.length || Number(inv.items_count) || 0;
+              const customerLabel = inv.customer_name || inv.client_name || "عميل بدون اسم";
+              const holdReason = inv.hold_reason || inv.reference_note;
 
               return (
                 <div
@@ -214,21 +254,15 @@ export default function HeldInvoicesPage() {
                   className="bg-white rounded-2xl border border-border hover:border-amber-400 hover:shadow-md transition-all p-5 flex flex-col justify-between space-y-4"
                 >
                   <div className="space-y-3">
-                    {/* Header */}
                     <div className="flex items-center justify-between border-b border-border pb-3">
                       <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center font-bold text-xs">
+                        <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center font-bold text-xs font-mono">
                           #{inv.id}
                         </div>
                         <div>
-                          <p className="font-bold text-xs text-slate-800">
-                            {inv.customer_name || "عميل بدون اسم"}
-                          </p>
+                          <p className="font-bold text-xs text-slate-800">{customerLabel}</p>
                           <span className="text-[10px] text-slate-400 font-mono">
-                            {new Date(inv.created_at).toLocaleTimeString("ar-EG", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
+                            {formatArDate(inv.created_at, true)}
                           </span>
                         </div>
                       </div>
@@ -238,30 +272,29 @@ export default function HeldInvoicesPage() {
                       </span>
                     </div>
 
-                    {/* Reason */}
-                    {inv.hold_reason && (
+                    {holdReason && (
                       <div className="text-xs bg-slate-50 p-2.5 rounded-xl text-slate-600 border border-border">
                         <span className="font-bold text-slate-500 block text-[10px]">سبب التعليق:</span>
-                        {inv.hold_reason}
+                        {holdReason}
                       </div>
                     )}
 
-                    {/* Items Sample */}
                     <div className="space-y-1 text-xs">
                       <div className="flex justify-between text-slate-500 text-[11px]">
                         <span>عدد الأصناف:</span>
-                        <span className="font-bold text-slate-700">{itemsCount} صنف</span>
+                        <span className="font-bold text-slate-700 font-mono">
+                          {formatArNumber(itemsCount)} صنف
+                        </span>
                       </div>
                       <div className="flex justify-between text-slate-500 text-[11px]">
                         <span>إجمالي القيمة:</span>
-                        <span className="font-bold text-primary text-sm">
-                          {Number(inv.total_amount).toFixed(2)} ر.س
+                        <span className="font-bold text-primary text-sm font-mono">
+                          {formatCurrency(Number(inv.total_amount) || 0, currencyCode)}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  {/* Actions */}
                   <div className="flex items-center gap-2 pt-2 border-t border-border">
                     <button
                       type="button"
@@ -317,15 +350,17 @@ export default function HeldInvoicesPage() {
 
             <div className="text-xs space-y-2">
               <p>
-                <strong className="text-slate-500">العميل:</strong> {selectedInvoice.customer_name || "نقدي"}
+                <strong className="text-slate-500">العميل:</strong>{" "}
+                {selectedInvoice.customer_name || selectedInvoice.client_name || "نقدي"}
               </p>
               <p>
                 <strong className="text-slate-500">وقت التعليق:</strong>{" "}
-                {new Date(selectedInvoice.created_at).toLocaleString("ar-EG")}
+                <span className="font-mono">{formatArDate(selectedInvoice.created_at, true)}</span>
               </p>
-              {selectedInvoice.hold_reason && (
+              {(selectedInvoice.hold_reason || selectedInvoice.reference_note) && (
                 <p>
-                  <strong className="text-slate-500">سبب التعليق:</strong> {selectedInvoice.hold_reason}
+                  <strong className="text-slate-500">سبب التعليق:</strong>{" "}
+                  {selectedInvoice.hold_reason || selectedInvoice.reference_note}
                 </p>
               )}
             </div>
@@ -341,24 +376,32 @@ export default function HeldInvoicesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {(selectedInvoice.items_data || []).map((item: any, idx: number) => (
-                    <tr key={idx}>
-                      <td className="p-2 font-medium text-slate-800">{item.product_name || item.name}</td>
-                      <td className="p-2 text-center">{item.quantity || item.qty}</td>
-                      <td className="p-2 text-center">{Number(item.price || item.unit_price).toFixed(2)}</td>
-                      <td className="p-2 text-center font-bold text-primary">
-                        {Number((item.quantity || item.qty) * (item.price || item.unit_price)).toFixed(2)} ر.س
-                      </td>
-                    </tr>
-                  ))}
+                  {parseHeldItems(selectedInvoice).map((item: any, idx: number) => {
+                    const qty = Number(item.quantity ?? item.qty ?? 0);
+                    const price = Number(item.price ?? item.unit_price ?? 0);
+                    return (
+                      <tr key={idx}>
+                        <td className="p-2 font-medium text-slate-800">
+                          {item.product_name || item.name}
+                        </td>
+                        <td className="p-2 text-center font-mono">{formatArNumber(qty)}</td>
+                        <td className="p-2 text-center font-mono">
+                          {formatCurrency(price, currencyCode)}
+                        </td>
+                        <td className="p-2 text-center font-bold text-primary font-mono">
+                          {formatCurrency(qty * price, currencyCode)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             <div className="flex justify-between items-center bg-slate-50 p-3 rounded-xl border border-border text-xs">
               <span className="font-bold text-slate-600">الإجمالي الكلي:</span>
-              <span className="font-black text-[#0A3A2C] text-base">
-                {Number(selectedInvoice.total_amount).toFixed(2)} ر.س
+              <span className="font-black text-[#0A3A2C] text-base font-mono">
+                {formatCurrency(Number(selectedInvoice.total_amount) || 0, currencyCode)}
               </span>
             </div>
 
@@ -366,7 +409,7 @@ export default function HeldInvoicesPage() {
               <button
                 type="button"
                 onClick={() => handleRestoreToPos(selectedInvoice)}
-                className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2"
+                className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
                 استرجاع للـ POS الآن
@@ -374,7 +417,7 @@ export default function HeldInvoicesPage() {
               <button
                 type="button"
                 onClick={() => setSelectedInvoice(null)}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-xl font-bold text-xs"
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-xl font-bold text-xs cursor-pointer"
               >
                 إغلاق
               </button>
