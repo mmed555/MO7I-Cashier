@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArNumber } from "@/lib/store-currency";
+import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
 import {
   Warehouse,
@@ -13,15 +15,26 @@ import {
   ShieldAlert,
   AlertTriangle,
   CheckCircle2,
-  XCircle,
   Phone,
   MapPin,
   User,
   Eye,
-  Edit2,
   X,
+  AlertCircle,
 } from "lucide-react";
 import type { Warehouse as WarehouseType } from "@/lib/domain-types";
+
+type StockModalItem = {
+  id: number;
+  quantity: number | string;
+  reserved_quantity?: number | string;
+  product?: {
+    id: number;
+    name: string;
+    barcode?: string | null;
+    unit?: string | null;
+  };
+};
 
 export default function WarehousesPage() {
   const [warehouses, setWarehouses] = useState<WarehouseType[]>([]);
@@ -30,15 +43,18 @@ export default function WarehousesPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedWarehouseForStock, setSelectedWarehouseForStock] = useState<WarehouseType | null>(null);
+  const [stockItems, setStockItems] = useState<StockModalItem[]>([]);
+  const [stockLoading, setStockLoading] = useState(false);
   const [safetyAlertMessage, setSafetyAlertMessage] = useState<string | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Form states for creating a new warehouse
   const [formData, setFormData] = useState({
     name: "",
     code: "",
     address: "",
     phone: "",
-    keeper_name: "",
     notes: "",
   });
 
@@ -66,6 +82,27 @@ export default function WarehousesPage() {
     fetchWarehouses();
   }, [fetchWarehouses]);
 
+  const handleOpenStockModal = async (wh: WarehouseType) => {
+    setSelectedWarehouseForStock(wh);
+    setStockItems([]);
+    setStockLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/inventory/warehouses/${wh.id}/stock`, {
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.status === "success" && Array.isArray(json.data)) {
+        setStockItems(json.data);
+      } else {
+        setStockItems([]);
+      }
+    } catch {
+      setStockItems([]);
+    } finally {
+      setStockLoading(false);
+    }
+  };
+
   const filteredWarehouses = warehouses.filter((wh) => {
     const matchesSearch =
       wh.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -76,48 +113,86 @@ export default function WarehousesPage() {
     return matchesSearch && matchesStatus;
   });
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name) return;
+    if (!formData.name.trim()) return;
+    setCreateError(null);
+    setIsSubmitting(true);
 
-    const newWarehouse: WarehouseType = {
-      id: Date.now(),
-      code: formData.code || `WH-00${warehouses.length + 1}`,
-      name: formData.name,
-      address: formData.address,
-      phone: formData.phone,
-      status: "active",
-      total_stock: 0,
-      inventory_count: 0,
-      keeper: formData.keeper_name
-        ? { id: Date.now() + 1, name: formData.keeper_name, email: "staff@muqtarin.example" }
-        : null,
-      notes: formData.notes,
-    };
+    try {
+      const res = await fetch(`${API_BASE}/inventory/warehouses`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          name: formData.name.trim(),
+          code: formData.code.trim() || undefined,
+          address: formData.address.trim() || undefined,
+          phone: formData.phone.trim() || undefined,
+          notes: formData.notes.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error") {
+        throw new Error(json?.message || "تعذر إنشاء المستودع");
+      }
 
-    setWarehouses([newWarehouse, ...warehouses]);
-    setIsCreateOpen(false);
-    setFormData({ name: "", code: "", address: "", phone: "", keeper_name: "", notes: "" });
+      setIsCreateOpen(false);
+      setFormData({ name: "", code: "", address: "", phone: "", notes: "" });
+      setFeedbackMsg(json?.message || "تم إنشاء المستودع بنجاح");
+      await fetchWarehouses();
+      setTimeout(() => setFeedbackMsg(null), 4000);
+    } catch (err: any) {
+      setCreateError(err?.message || "حدث خطأ أثناء حفظ المستودع");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // Enforce safety rule: Cannot suspend or archive warehouse with positive stock
-  const handleStatusToggle = (wh: WarehouseType, targetStatus: "active" | "suspended" | "archived") => {
-    if ((targetStatus === "suspended" || targetStatus === "archived") && (wh.total_stock ?? 0) > 0) {
+  const handleStatusToggle = async (wh: WarehouseType, targetStatus: "active" | "suspended" | "archived") => {
+    if ((targetStatus === "suspended" || targetStatus === "archived") && Number(wh.total_stock ?? 0) > 0) {
       setSafetyAlertMessage(
         `قاعدة أمان المخازن: لا يمكن تحويل المخزن (${wh.name}) إلى حالة "${
           targetStatus === "suspended" ? "موقوف" : "مؤرشف"
-        }" لوجود رصيد بضاعة فعلي (${wh.total_stock} وحدة). يرجى تحويل أو تسوية الرصيد أولاً.`
+        }" لوجود رصيد بضاعة فعلي (${formatArNumber(wh.total_stock ?? 0)} وحدة). يرجى تحويل أو تسوية الرصيد أولاً.`,
       );
       return;
     }
 
-    setWarehouses(
-      warehouses.map((item) => (item.id === wh.id ? { ...item, status: targetStatus } : item))
-    );
+    try {
+      const res = await fetch(`${API_BASE}/inventory/warehouses/${wh.id}`, {
+        method: "PUT",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ status: targetStatus }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error") {
+        setSafetyAlertMessage(json?.message || "تعذر تحديث حالة المستودع");
+        return;
+      }
+      setSafetyAlertMessage(null);
+      setFeedbackMsg(json?.message || "تم تحديث حالة المستودع بنجاح");
+      await fetchWarehouses();
+      setTimeout(() => setFeedbackMsg(null), 4000);
+    } catch {
+      setSafetyAlertMessage("حدث خطأ أثناء تحديث حالة المستودع");
+    }
   };
 
   return (
     <div className="space-y-6">
+      {feedbackMsg && (
+        <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-xs font-bold flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
+            <span>{feedbackMsg}</span>
+          </div>
+          <button onClick={() => setFeedbackMsg(null)} className="text-[#0A3A2C]">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Header with Navigation Breadcrumb */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div>
@@ -146,7 +221,10 @@ export default function WarehousesPage() {
             <span>لوحة المؤشرات</span>
           </Link>
           <button
-            onClick={() => setIsCreateOpen(true)}
+            onClick={() => {
+              setCreateError(null);
+              setIsCreateOpen(true);
+            }}
             className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
           >
             <PlusCircle className="w-4 h-4" />
@@ -155,13 +233,13 @@ export default function WarehousesPage() {
         </div>
       </div>
 
-      {/* Safety Alert Modal */}
+      {/* Safety Alert Banner */}
       {safetyAlertMessage && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-2xl flex items-start justify-between gap-3 shadow-sm animate-in fade-in duration-200">
           <div className="flex items-start gap-3">
             <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <h4 className="text-xs font-black text-amber-900">تنبيه حماية سلامة المخزون (Inventory Safety Rule)</h4>
+              <h4 className="text-xs font-black text-amber-900">تنبيه حماية سلامة المخزون</h4>
               <p className="text-xs text-amber-800 mt-1 leading-relaxed">{safetyAlertMessage}</p>
             </div>
           </div>
@@ -179,7 +257,7 @@ export default function WarehousesPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-text-muted font-medium">إجمالي المستودعات</p>
-            <p className="text-2xl font-black text-foreground mt-1">{warehouses.length}</p>
+            <p className="text-2xl font-black text-foreground mt-1">{formatArNumber(warehouses.length)}</p>
             <span className="text-[11px] text-primary font-semibold">مواقع تخزين معتمدة</span>
           </div>
           <div className="p-3 bg-primary/10 text-primary rounded-xl">
@@ -191,7 +269,7 @@ export default function WarehousesPage() {
           <div>
             <p className="text-xs text-text-muted font-medium">المستودعات النشطة</p>
             <p className="text-2xl font-black text-primary mt-1">
-              {warehouses.filter((w) => w.status === "active").length}
+              {formatArNumber(warehouses.filter((w) => w.status === "active").length)}
             </p>
             <span className="text-[11px] text-text-muted">متاحة للصرف والاستلام</span>
           </div>
@@ -204,7 +282,7 @@ export default function WarehousesPage() {
           <div>
             <p className="text-xs text-text-muted font-medium">إجمالي رصيد البضائع</p>
             <p className="text-2xl font-black text-foreground mt-1">
-              {warehouses.reduce((acc, curr) => acc + (curr.total_stock ?? 0), 0).toLocaleString()}
+              {formatArNumber(warehouses.reduce((acc, curr) => acc + Number(curr.total_stock ?? 0), 0))}
             </p>
             <span className="text-[11px] text-text-muted">قطعة موزعة بالمخازن</span>
           </div>
@@ -217,7 +295,7 @@ export default function WarehousesPage() {
           <div>
             <p className="text-xs text-text-muted font-medium">المخازن الموقوفة / المؤرشفة</p>
             <p className="text-2xl font-black text-amber-600 mt-1">
-              {warehouses.filter((w) => w.status !== "active").length}
+              {formatArNumber(warehouses.filter((w) => w.status !== "active").length)}
             </p>
             <span className="text-[11px] text-amber-600 font-semibold">رصيد بضائع صفري محمي</span>
           </div>
@@ -268,7 +346,13 @@ export default function WarehousesPage() {
       {/* Warehouses Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {isLoading ? (
-          <div className="col-span-full py-12 text-center text-text-muted font-bold">جاري تحميل المستودعات...</div>
+          Array.from({ length: 3 }).map((_, idx) => (
+            <div key={idx} className="bg-white rounded-2xl border border-border p-5 space-y-3">
+              <Skeleton className="h-10 w-3/4" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-8 w-full" />
+            </div>
+          ))
         ) : filteredWarehouses.length === 0 ? (
           <div className="col-span-full py-12 text-center text-text-muted">
             <Warehouse className="w-10 h-10 text-border mx-auto mb-2" />
@@ -328,7 +412,7 @@ export default function WarehousesPage() {
                 <div className="flex items-center justify-between border-t border-border/50 pt-2">
                   <span className="text-text-muted">رصيد الأصناف المسجل:</span>
                   <span className="font-black text-primary text-sm">
-                    {(wh.total_stock ?? 0).toLocaleString()} قطعة ({wh.inventory_count ?? 0} صنف)
+                    {formatArNumber(wh.total_stock ?? 0)} قطعة ({formatArNumber(wh.inventory_count ?? 0)} صنف)
                   </span>
                 </div>
               </div>
@@ -343,7 +427,7 @@ export default function WarehousesPage() {
             {/* Actions Bar */}
             <div className="flex items-center justify-between pt-3 border-t border-border gap-2">
               <button
-                onClick={() => setSelectedWarehouseForStock(wh)}
+                onClick={() => handleOpenStockModal(wh)}
                 className="flex items-center gap-1.5 text-xs font-bold text-primary hover:text-primary/80 bg-primary/5 hover:bg-primary/10 px-3 py-1.5 rounded-lg transition-all"
               >
                 <Eye className="w-3.5 h-3.5" />
@@ -400,6 +484,13 @@ export default function WarehousesPage() {
               </button>
             </div>
 
+            {createError && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{createError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleCreateSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -407,7 +498,7 @@ export default function WarehousesPage() {
                   <input
                     type="text"
                     required
-                    placeholder="مثال: مخزن فرع المعادي"
+                    placeholder="مثال: المخزن الفرعي"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
@@ -417,7 +508,7 @@ export default function WarehousesPage() {
                   <label className="block text-xs font-bold text-foreground mb-1">كود المستودع</label>
                   <input
                     type="text"
-                    placeholder="مثال: WH-005"
+                    placeholder="مثال: WH-002 (تلقائي عند الترك فارغاً)"
                     value={formData.code}
                     onChange={(e) => setFormData({ ...formData, code: e.target.value })}
                     className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
@@ -426,44 +517,32 @@ export default function WarehousesPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">العنوان والموقع الجغرافي</label>
+                <label className="block text-xs font-bold text-foreground mb-1">العنوان والموقع</label>
                 <input
                   type="text"
-                  placeholder="المحافظة، الحي، اسم الشارع..."
+                  placeholder="المدينة، الحي، العنوان..."
                   value={formData.address}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">هاتف المستودع</label>
-                  <input
-                    type="text"
-                    placeholder="+20 100 000 0000"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">أمين العهدة المسؤول</label>
-                  <input
-                    type="text"
-                    placeholder="اسم أمين المخزن"
-                    value={formData.keeper_name}
-                    onChange={(e) => setFormData({ ...formData, keeper_name: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-bold text-foreground mb-1">هاتف المستودع</label>
+                <input
+                  type="text"
+                  placeholder="رقم هاتف التواصل"
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1">ملاحظات تشغيلية</label>
                 <textarea
                   rows={3}
-                  placeholder="ملاحظات حول سعة المخزن، متطلبات التبريد، شروط الدخول..."
+                  placeholder="ملاحظات حول سعة المخزن أو شروط التخزين..."
                   value={formData.notes}
                   onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
@@ -480,9 +559,10 @@ export default function WarehousesPage() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-primary text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
+                  disabled={isSubmitting}
+                  className="bg-primary text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:bg-primary/90 transition-all disabled:opacity-60"
                 >
-                  حفظ المستودع
+                  {isSubmitting ? "جاري الحفظ..." : "حفظ المستودع"}
                 </button>
               </div>
             </form>
@@ -525,20 +605,46 @@ export default function WarehousesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {[
-                    { name: "أرز مصري ممتاز 5 كجم", barcode: "6221001", qty: 450, reserved: 50 },
-                    { name: "زيت عباد الشمس 1.5 لتر", barcode: "6221002", qty: 320, reserved: 20 },
-                    { name: "سكر أبيض ناعم 1 كجم", barcode: "6221003", qty: 500, reserved: 0 },
-                    { name: "شاي أسود فاخر 250 جم", barcode: "6221004", qty: 150, reserved: 0 },
-                  ].map((item, idx) => (
-                    <tr key={idx} className="hover:bg-gray-50/50">
-                      <td className="py-2.5 px-3 font-bold text-foreground">{item.name}</td>
-                      <td className="py-2.5 px-3 font-mono text-text-muted">{item.barcode}</td>
-                      <td className="py-2.5 px-3 font-black text-foreground">{item.qty} وحدة</td>
-                      <td className="py-2.5 px-3 text-amber-600 font-bold">{item.reserved} وحدة</td>
-                      <td className="py-2.5 px-3 text-primary font-black">{item.qty - item.reserved} وحدة</td>
+                  {stockLoading ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 px-3">
+                        <Skeleton className="h-8 w-full mb-2" />
+                        <Skeleton className="h-8 w-full" />
+                      </td>
                     </tr>
-                  ))}
+                  ) : stockItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-10 text-center text-text-muted font-semibold">
+                        لا توجد أرصدة مسجلة في هذا المستودع حتى الآن.
+                      </td>
+                    </tr>
+                  ) : (
+                    stockItems.map((item) => {
+                      const qty = Number(item.quantity ?? 0);
+                      const reserved = Number(item.reserved_quantity ?? 0);
+                      const available = Math.max(0, qty - reserved);
+                      const unit = item.product?.unit || "وحدة";
+                      return (
+                        <tr key={item.id} className="hover:bg-gray-50/50">
+                          <td className="py-2.5 px-3 font-bold text-foreground">
+                            {item.product?.name || "صنف"}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-text-muted">
+                            {item.product?.barcode || "—"}
+                          </td>
+                          <td className="py-2.5 px-3 font-black text-foreground">
+                            {formatArNumber(qty)} {unit}
+                          </td>
+                          <td className="py-2.5 px-3 text-amber-600 font-bold">
+                            {formatArNumber(reserved)} {unit}
+                          </td>
+                          <td className="py-2.5 px-3 text-primary font-black">
+                            {formatArNumber(available)} {unit}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>

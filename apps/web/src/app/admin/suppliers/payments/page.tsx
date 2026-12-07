@@ -1,25 +1,26 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { API_BASE, authFetch, getAuthHeaders } from "@/lib/api";
+import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   Wallet,
   Plus,
   Search,
-  Building2,
-  Calendar,
-  CheckCircle2,
   Printer,
   X,
-  CreditCard,
-  Eye,
   FileCheck2,
   Coins,
-  AlertCircle,
 } from "lucide-react";
-import type { SupplierPayment, SupplierPaymentMethod } from "@/lib/domain-types";
+import type { Supplier, SupplierPayment, SupplierPaymentMethod } from "@/lib/domain-types";
+
+interface SafeOption {
+  id: number;
+  name?: string;
+  name_ar?: string;
+  current_balance: number;
+}
 
 function normalizePayment(raw: SupplierPayment): SupplierPayment {
   const safe = raw.safe as
@@ -35,6 +36,8 @@ function normalizePayment(raw: SupplierPayment): SupplierPayment {
 export default function SupplierPaymentsPage() {
   const { symbol: currencySymbol } = useStoreCurrency();
   const [payments, setPayments] = useState<SupplierPayment[]>([]);
+  const [suppliersList, setSuppliersList] = useState<Supplier[]>([]);
+  const [safesList, setSafesList] = useState<SafeOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<string>("all");
@@ -42,12 +45,14 @@ export default function SupplierPaymentsPage() {
   const [receiptPayment, setReceiptPayment] = useState<SupplierPayment | null>(null);
 
   // Form State
-  const [formSupplierId, setFormSupplierId] = useState("1");
-  const [formSafeId, setFormSafeId] = useState("1");
-  const [formAmount, setFormAmount] = useState("5000");
+  const [formSupplierId, setFormSupplierId] = useState("");
+  const [formSafeId, setFormSafeId] = useState("");
+  const [formAmount, setFormAmount] = useState("");
   const [formMethod, setFormMethod] = useState<SupplierPaymentMethod>("cash");
   const [formRefNumber, setFormRefNumber] = useState("");
   const [formNotes, setFormNotes] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const fetchPayments = useCallback(async () => {
     setIsLoading(true);
@@ -69,14 +74,55 @@ export default function SupplierPaymentsPage() {
     }
   }, [search, methodFilter]);
 
+  const fetchFormLookups = useCallback(async () => {
+    try {
+      const [supRes, safesRes] = await Promise.all([
+        authFetch("/api/suppliers"),
+        authFetch("/api/treasury/safes"),
+      ]);
+      const supJson = await supRes.json();
+      const safesJson = await safesRes.json();
+
+      const sups: Supplier[] = supJson.status === "success" && Array.isArray(supJson.data) ? supJson.data : [];
+      const safes: SafeOption[] = safesJson.status === "success" && Array.isArray(safesJson.data)
+        ? safesJson.data
+        : Array.isArray(safesJson.data?.data)
+        ? safesJson.data.data
+        : [];
+
+      setSuppliersList(sups);
+      setSafesList(safes);
+
+      const urlSupplierId =
+        typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("supplier_id") : null;
+      if (urlSupplierId && sups.some((s) => String(s.id) === urlSupplierId)) {
+        setFormSupplierId(urlSupplierId);
+      } else if (sups.length > 0) {
+        setFormSupplierId((prev) => prev || String(sups[0].id));
+      }
+
+      if (safes.length > 0) {
+        setFormSafeId((prev) => prev || String(safes[0].id));
+      }
+    } catch (err) {
+      console.error("Error loading suppliers/safes:", err);
+    }
+  }, []);
+
   useEffect(() => {
     fetchPayments();
   }, [fetchPayments]);
 
+  useEffect(() => {
+    fetchFormLookups();
+  }, [fetchFormLookups]);
+
+  const selectedSupplier = suppliersList.find((s) => String(s.id) === formSupplierId);
+
   const filtered = payments.filter((p) => {
     const matchesSearch =
       p.payment_number.toLowerCase().includes(search.toLowerCase()) ||
-      p.supplier?.name.toLowerCase().includes(search.toLowerCase()) ||
+      (p.supplier?.name ?? "").toLowerCase().includes(search.toLowerCase()) ||
       (p.reference_number && p.reference_number.toLowerCase().includes(search.toLowerCase()));
 
     const matchesMethod = methodFilter === "all" || p.payment_method === methodFilter;
@@ -84,42 +130,50 @@ export default function SupplierPaymentsPage() {
     return matchesSearch && matchesMethod;
   });
 
-  const totalDisbursed = payments.reduce((sum, p) => sum + p.amount, 0);
+  const totalDisbursed = payments.reduce((sum, p) => sum + Number(p.amount), 0);
 
-  const handleDisburse = (e: React.FormEvent) => {
+  const handleDisburse = async (e: React.FormEvent) => {
     e.preventDefault();
     const amountNum = Number(formAmount) || 0;
+    if (!formSupplierId || !formSafeId || amountNum <= 0) {
+      setSubmitError("يرجى اختيار المورد والخزينة وإدخال مبلغ صحيح.");
+      return;
+    }
 
-    const newPayment: SupplierPayment = {
-      id: Date.now(),
-      payment_number: `SPAY-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-0004`,
-      supplier_id: Number(formSupplierId),
-      safe_id: Number(formSafeId),
-      amount: amountNum,
-      payment_method: formMethod,
-      payment_date: new Date().toISOString().split("T")[0],
-      reference_number: formRefNumber,
-      notes: formNotes,
-      supplier: {
-        id: Number(formSupplierId),
-        code: "SUP-001",
-        name: "شركة المراعي لمنتجات الألبان",
-        opening_balance: 15000,
-        balance_type: "credit",
-        current_balance: 19730,
-        status: "active",
-      },
-      safe: {
-        id: Number(formSafeId),
-        name: formSafeId === "1" ? "الخزينة الرئيسية" : "حساب بنك مصر التجاري",
-        current_balance: 40000,
-      },
-      creator: { id: 1, name: "مسؤول الخزينة" },
-    };
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      const today = new Date().toISOString().split("T")[0];
+      const res = await authFetch("/api/purchases/payments", {
+        method: "POST",
+        body: JSON.stringify({
+          supplier_id: Number(formSupplierId),
+          safe_id: Number(formSafeId),
+          amount: amountNum,
+          payment_method: formMethod,
+          payment_date: today,
+          reference_number: formRefNumber.trim() || null,
+          notes: formNotes.trim() || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.status !== "success") {
+        setSubmitError(json.message || "تعذر تسجيل سند الصرف. تأكد من كفاية رصيد الخزينة.");
+        return;
+      }
 
-    setPayments([newPayment, ...payments]);
-    setIsDisburseModalOpen(false);
-    setReceiptPayment(newPayment);
+      const created = normalizePayment(json.data as SupplierPayment);
+      setIsDisburseModalOpen(false);
+      setFormAmount("");
+      setFormRefNumber("");
+      setFormNotes("");
+      setReceiptPayment(created);
+      await Promise.all([fetchPayments(), fetchFormLookups()]);
+    } catch {
+      setSubmitError("حدث خطأ في الاتصال بالخادم أثناء صرف الدفعة.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -144,7 +198,10 @@ export default function SupplierPaymentsPage() {
         </div>
 
         <button
-          onClick={() => setIsDisburseModalOpen(true)}
+          onClick={() => {
+            setSubmitError(null);
+            setIsDisburseModalOpen(true);
+          }}
           className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all"
         >
           <Plus className="w-4 h-4" />
@@ -158,7 +215,7 @@ export default function SupplierPaymentsPage() {
           <div>
             <span className="text-xs font-bold text-text-muted block mb-1">إجمالي المدفوعات المنصرفة</span>
             <div className="text-2xl font-black text-primary">
-              {totalDisbursed.toLocaleString("ar-EG")} <span className="text-xs font-normal">ج.م</span>
+              {formatArNumber(totalDisbursed)} <span className="text-xs font-normal">{currencySymbol}</span>
             </div>
             <span className="text-[11px] text-text-muted block mt-1">عبر كافة الخزائن والحسابات</span>
           </div>
@@ -171,7 +228,7 @@ export default function SupplierPaymentsPage() {
           <div>
             <span className="text-xs font-bold text-text-muted block mb-1">عدد سندات الصرف</span>
             <div className="text-2xl font-black text-foreground">
-              {payments.length} <span className="text-xs font-normal">سند</span>
+              {formatArNumber(payments.length)} <span className="text-xs font-normal">سند</span>
             </div>
             <span className="text-[11px] text-primary font-bold block mt-1">موثقة ومرحلة بالدفاتر</span>
           </div>
@@ -183,8 +240,10 @@ export default function SupplierPaymentsPage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <span className="text-xs font-bold text-text-muted block mb-1">الخزائن النشطة للسداد</span>
-            <div className="text-2xl font-black text-foreground">2 خزائن / حسابات</div>
-            <span className="text-[11px] text-text-muted block mt-1">الخزينة الرئيسية + بنك مصر</span>
+            <div className="text-2xl font-black text-foreground">
+              {formatArNumber(safesList.length)} <span className="text-xs font-normal">خزائن / حسابات</span>
+            </div>
+            <span className="text-[11px] text-text-muted block mt-1">متاحة لصرف دفعات الموردين</span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-accent text-foreground flex items-center justify-center">
             <Wallet className="w-6 h-6 text-primary" />
@@ -219,7 +278,7 @@ export default function SupplierPaymentsPage() {
         </div>
 
         <div className="text-xs text-text-muted font-bold">
-          <span>المعروض: {filtered.length} سند صرف</span>
+          <span>المعروض: {formatArNumber(filtered.length)} سند صرف</span>
         </div>
       </div>
 
@@ -243,7 +302,7 @@ export default function SupplierPaymentsPage() {
             <tbody className="divide-y divide-border">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-text-muted font-bold">
+                  <td colSpan={9} className="py-12 text-center text-text-muted font-bold">
                     جاري تحميل المدفوعات...
                   </td>
                 </tr>
@@ -251,7 +310,7 @@ export default function SupplierPaymentsPage() {
                 filtered.map((pay) => (
                   <tr key={pay.id} className="hover:bg-accent/20 transition-colors">
                     <td className="py-3.5 px-4 font-black text-foreground">{pay.payment_number}</td>
-                    <td className="py-3.5 px-4 text-text-muted font-mono">{pay.payment_date}</td>
+                    <td className="py-3.5 px-4 text-text-muted font-mono">{formatArDate(pay.payment_date)}</td>
                     <td className="py-3.5 px-4 font-bold text-foreground">
                       <Link href={`/admin/suppliers/${pay.supplier_id}`} className="hover:text-primary">
                         {pay.supplier?.name}
@@ -259,7 +318,7 @@ export default function SupplierPaymentsPage() {
                     </td>
                     <td className="py-3.5 px-4 text-primary font-bold">{pay.safe?.name}</td>
                     <td className="py-3.5 px-4 font-black text-sm text-foreground">
-                      {pay.amount.toLocaleString("ar-EG")} ج.م
+                      {formatArNumber(Number(pay.amount))} {currencySymbol}
                     </td>
                     <td className="py-3.5 px-4">
                       {pay.payment_method === "cash" && (
@@ -275,6 +334,11 @@ export default function SupplierPaymentsPage() {
                       {pay.payment_method === "check" && (
                         <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/10 text-amber-600">
                           شيك بنكي
+                        </span>
+                      )}
+                      {pay.payment_method === "card" && (
+                        <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700">
+                          بطاقة دفع
                         </span>
                       )}
                     </td>
@@ -330,16 +394,29 @@ export default function SupplierPaymentsPage() {
             </div>
 
             <form onSubmit={handleDisburse} className="p-6 overflow-y-auto space-y-4 text-xs">
+              {submitError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 font-bold">
+                  {submitError}
+                </div>
+              )}
+
               <div>
                 <label className="font-bold text-foreground block mb-1">المورد المصروف له *</label>
                 <select
                   value={formSupplierId}
                   onChange={(e) => setFormSupplierId(e.target.value)}
+                  required
                   className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
                 >
-                  <option value="1">شركة المراعي لمنتجات الألبان (المديونية: 24,730 ج.م)</option>
-                  <option value="2">مجموعة الأهرام للمواد الغذائية (المديونية: 0.00 ج.م)</option>
-                  <option value="3">شركة النور للزيوت والسلع (المديونية: 22,600 ج.م)</option>
+                  {suppliersList.length === 0 ? (
+                    <option value="">لا يوجد موردون مسجلون</option>
+                  ) : (
+                    suppliersList.map((sup) => (
+                      <option key={sup.id} value={String(sup.id)}>
+                        {sup.name} (الرصيد: {formatArNumber(Number(sup.current_balance))} {currencySymbol})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -349,10 +426,18 @@ export default function SupplierPaymentsPage() {
                   <select
                     value={formSafeId}
                     onChange={(e) => setFormSafeId(e.target.value)}
+                    required
                     className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-primary"
                   >
-                    <option value="1">الخزينة الرئيسية (رصيد: 45,000 ج.م)</option>
-                    <option value="2">حساب بنك مصر التجاري (رصيد: 180,000 ج.م)</option>
+                    {safesList.length === 0 ? (
+                      <option value="">لا توجد خزائن متاحة</option>
+                    ) : (
+                      safesList.map((safe) => (
+                        <option key={safe.id} value={String(safe.id)}>
+                          {safe.name_ar || safe.name} (رصيد: {formatArNumber(Number(safe.current_balance))} {currencySymbol})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
@@ -360,7 +445,7 @@ export default function SupplierPaymentsPage() {
                   <label className="font-bold text-foreground block mb-1">طريقة الصرف *</label>
                   <select
                     value={formMethod}
-                    onChange={(e) => setFormMethod(e.target.value as any)}
+                    onChange={(e) => setFormMethod(e.target.value as SupplierPaymentMethod)}
                     className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-primary"
                   >
                     <option value="cash">نقداً من الخزينة</option>
@@ -373,14 +458,16 @@ export default function SupplierPaymentsPage() {
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="font-bold text-foreground">المبلغ المنصرف (ج.م) *</label>
-                  <button
-                    type="button"
-                    onClick={() => setFormAmount("24730")}
-                    className="text-[11px] text-primary font-bold hover:underline"
-                  >
-                    سداد كامل المديونية (24,730 ج.م)
-                  </button>
+                  <label className="font-bold text-foreground">المبلغ المنصرف ({currencySymbol}) *</label>
+                  {selectedSupplier && Number(selectedSupplier.current_balance) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setFormAmount(String(Number(selectedSupplier.current_balance)))}
+                      className="text-[11px] text-primary font-bold hover:underline"
+                    >
+                      سداد كامل المديونية ({formatArNumber(Number(selectedSupplier.current_balance))} {currencySymbol})
+                    </button>
+                  )}
                 </div>
                 <input
                   type="number"
@@ -389,6 +476,7 @@ export default function SupplierPaymentsPage() {
                   required
                   value={formAmount}
                   onChange={(e) => setFormAmount(e.target.value)}
+                  placeholder="0.00"
                   className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-base font-black text-primary focus:outline-none focus:border-primary"
                 />
               </div>
@@ -399,7 +487,7 @@ export default function SupplierPaymentsPage() {
                   type="text"
                   value={formRefNumber}
                   onChange={(e) => setFormRefNumber(e.target.value)}
-                  placeholder="مثال: CHK-9901 أو إشعار تحويل رقم..."
+                  placeholder="مثال: CHK-9901 أو رقم التحويل..."
                   className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-primary"
                 />
               </div>
@@ -425,9 +513,10 @@ export default function SupplierPaymentsPage() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-primary text-white px-5 py-2 rounded-xl font-bold hover:bg-[#0A3A2C]"
+                  disabled={isSubmitting || suppliersList.length === 0 || safesList.length === 0}
+                  className="bg-primary text-white px-5 py-2 rounded-xl font-bold hover:bg-[#0A3A2C] disabled:opacity-60"
                 >
-                  تأكيد وصرف السند
+                  {isSubmitting ? "جاري الصرف..." : "تأكيد وصرف السند"}
                 </button>
               </div>
             </form>
@@ -456,7 +545,7 @@ export default function SupplierPaymentsPage() {
                 <h2 className="text-lg font-black text-foreground">سند صرف نقدية لمورد</h2>
                 <div className="text-text-muted font-mono">{receiptPayment.payment_number}</div>
                 <div className="text-[11px] text-text-muted">
-                  بتاريخ: {receiptPayment.payment_date}
+                  بتاريخ: {formatArDate(receiptPayment.payment_date)}
                 </div>
               </div>
 
@@ -469,7 +558,7 @@ export default function SupplierPaymentsPage() {
                 <div className="flex justify-between border-b border-border/50 pb-2">
                   <span className="text-text-muted">مبلغ وقدره /</span>
                   <span className="font-black text-base text-primary">
-                    {receiptPayment.amount.toLocaleString("ar-EG")} ج.م
+                    {formatArNumber(Number(receiptPayment.amount))} {currencySymbol}
                   </span>
                 </div>
                 <div className="flex justify-between border-b border-border/50 pb-2">
@@ -483,6 +572,8 @@ export default function SupplierPaymentsPage() {
                       ? "نقداً من الخزينة"
                       : receiptPayment.payment_method === "bank_transfer"
                       ? "تحويل بنكي"
+                      : receiptPayment.payment_method === "card"
+                      ? "بطاقة دفع"
                       : "شيك بنكي"}
                   </span>
                 </div>
@@ -501,7 +592,7 @@ export default function SupplierPaymentsPage() {
                 <div className="flex justify-between pt-1">
                   <span className="text-text-muted">المتبقي في حساب المورد /</span>
                   <span className="font-bold text-rose-600">
-                    {receiptPayment.supplier?.current_balance?.toLocaleString("ar-EG") ?? "0.00"} ج.م
+                    {formatArNumber(Number(receiptPayment.supplier?.current_balance ?? 0))} {currencySymbol}
                   </span>
                 </div>
               </div>

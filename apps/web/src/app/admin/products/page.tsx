@@ -1,22 +1,18 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { authFetch } from "@/lib/api";
+import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Package,
   Search,
   Plus,
-  Filter,
   Barcode,
   Edit2,
   Trash2,
-  CheckCircle2,
   AlertCircle,
-  ArrowUpDown,
-  Download,
-  Upload,
   X,
   Sparkles,
   FolderTree,
@@ -26,7 +22,6 @@ import {
   Layers,
   ArrowUpRight,
   TrendingUp,
-  Tag,
   Scale,
   ShieldAlert,
   Globe,
@@ -37,11 +32,7 @@ import {
   FileSpreadsheet,
   RefreshCw,
   Clock,
-  Building2,
   SlidersHorizontal,
-  ChevronDown,
-  Info,
-  ShoppingCart
 } from "lucide-react";
 
 export interface ProductUnit {
@@ -83,15 +74,13 @@ export interface FullProduct {
   subCategory: string;
   brand: string;
   productType: "standard" | "weighted" | "expiry" | "weighted_expiry" | "service";
-  stockBaseQuantity: number; // The absolute stock in smallest unit (Section 3 & 8)
+  stockBaseQuantity: number;
   baseUnit: string;
   minStockLimit: number;
   reorderQuantity: number;
   initialStock: number;
   status: "active" | "inactive" | "archived";
-  hasMovements: boolean; // For Rule 1 (Cannot delete if has movements)
-  
-  // Pricing
+  hasMovements: boolean;
   costPrice: number;
   retailPrice: number;
   semiWholesalePrice: number;
@@ -99,27 +88,17 @@ export interface FullProduct {
   minSalePrice: number;
   taxRate: number;
   allowBelowMinPrice: boolean;
-  
-  // Smart Units Breakdown
   units: ProductUnit[];
-  smartStockDisplay: string; // e.g. "13 كرتونة، 0 علبة، 5 قطعة"
-  
-  // Suppliers
+  smartStockDisplay: string;
   suppliers: ProductSupplier[];
-  
-  // Expiry / Batch
   batchNumber?: string;
   productionDate?: string;
   expiryDate?: string;
-  
-  // E-commerce
   showInStore: boolean;
   allowDelivery: boolean;
   allowPickup: boolean;
   shortDesc: string;
   slug: string;
-  
-  // Audit
   createdAt: string;
   updatedAt: string;
 }
@@ -137,7 +116,7 @@ function mapApiProduct(raw: Record<string, unknown>): FullProduct {
     id,
     name: String(raw.name ?? ""),
     nameEn: String(raw.name_en ?? raw.english_name ?? ""),
-    sku: String(raw.sku ?? raw.code ?? `PRD-${id}`),
+    sku: String(raw.sku ?? raw.code ?? `PRD-${String(id).padStart(4, "0")}`),
     barcode,
     category,
     subCategory: String(raw.sub_category ?? ""),
@@ -145,16 +124,20 @@ function mapApiProduct(raw: Record<string, unknown>): FullProduct {
     productType: (raw.product_type as FullProduct["productType"]) ?? "standard",
     stockBaseQuantity: stock,
     baseUnit: unit,
-    minStockLimit: Number(raw.min_stock ?? raw.reorder_level ?? 0),
+    minStockLimit: Number(raw.min_stock ?? raw.min_stock_level ?? raw.reorder_level ?? 0),
     reorderQuantity: Number(raw.reorder_quantity ?? 0),
     initialStock: stock,
-    status: raw.status === "inactive" || raw.is_active === false ? "inactive" : "active",
+    status: raw.status === "archived"
+      ? "archived"
+      : raw.status === "inactive" || raw.is_active === false
+      ? "inactive"
+      : "active",
     hasMovements: Boolean(raw.has_movements),
     costPrice: cost,
     retailPrice: price,
-    semiWholesalePrice: Number(raw.semi_wholesale_price ?? price),
+    semiWholesalePrice: Number(raw.half_wholesale_price ?? raw.semi_wholesale_price ?? price),
     wholesalePrice: Number(raw.wholesale_price ?? price),
-    minSalePrice: Number(raw.min_sale_price ?? price),
+    minSalePrice: Number(raw.min_price ?? raw.min_sale_price ?? price),
     taxRate: Number(raw.tax_rate ?? 0),
     allowBelowMinPrice: false,
     units: [
@@ -169,12 +152,12 @@ function mapApiProduct(raw: Record<string, unknown>): FullProduct {
         isDefaultPurchase: true,
         costPrice: cost,
         salePriceRetail: price,
-        salePriceSemiWholesale: price,
-        salePriceWholesale: price,
-        minSalePrice: price,
+        salePriceSemiWholesale: Number(raw.half_wholesale_price ?? raw.semi_wholesale_price ?? price),
+        salePriceWholesale: Number(raw.wholesale_price ?? price),
+        minSalePrice: Number(raw.min_price ?? raw.min_sale_price ?? price),
       },
     ],
-    smartStockDisplay: `${stock} ${unit}`,
+    smartStockDisplay: `${formatArNumber(stock)} ${unit}`,
     suppliers: [],
     showInStore: raw.show_in_store !== false,
     allowDelivery: true,
@@ -187,11 +170,13 @@ function mapApiProduct(raw: Record<string, unknown>): FullProduct {
 }
 
 export default function ProductsDirectoryPage() {
+  const router = useRouter();
   const { symbol: currencySymbol } = useStoreCurrency();
   const [products, setProducts] = useState<FullProduct[]>([]);
+  const [apiCategories, setApiCategories] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  
-  // 6-Dimension Search & Filtering State (Section 11)
+  const [actionBanner, setActionBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "standard" | "weighted" | "expiry" | "weighted_expiry" | "service">("all");
@@ -201,7 +186,6 @@ export default function ProductsDirectoryPage() {
   const [brandFilter, setBrandFilter] = useState("all");
   const [storefrontFilter, setStorefrontFilter] = useState<"all" | "online" | "offline">("all");
 
-  // Modals & Drawers State
   const [selectedProduct, setSelectedProduct] = useState<FullProduct | null>(null);
   const [unitsModalOpen, setUnitsModalOpen] = useState(false);
   const [suppliersModalOpen, setSuppliersModalOpen] = useState(false);
@@ -212,16 +196,23 @@ export default function ProductsDirectoryPage() {
   const fetchProducts = useCallback(async () => {
     setIsLoading(true);
     try {
-      let url = `${API_BASE}/products?search=${encodeURIComponent(searchQuery)}`;
-      if (categoryFilter !== "all") url += `&category=${encodeURIComponent(categoryFilter)}`;
-
-      const res = await fetch(url, { headers: getAuthHeaders() });
-      const data = await res.json();
+      const [prodRes, catRes] = await Promise.all([
+        authFetch("/api/products?per_page=500"),
+        authFetch("/api/product-categories").catch(() => null),
+      ]);
+      const data = await prodRes.json();
       if (data.status === "success") {
         const rows = (data.data?.data ?? data.data ?? []) as Record<string, unknown>[];
         setProducts(rows.map(mapApiProduct));
       } else {
         setProducts([]);
+      }
+      if (catRes) {
+        const catJson = await catRes.json().catch(() => null);
+        const catRows = (catJson?.data ?? []) as Array<{ name?: string }>;
+        if (Array.isArray(catRows)) {
+          setApiCategories(catRows.map((c) => String(c.name ?? "").trim()).filter(Boolean));
+        }
       }
     } catch (err) {
       console.error("Error fetching products:", err);
@@ -229,34 +220,27 @@ export default function ProductsDirectoryPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [searchQuery, categoryFilter]);
+  }, []);
 
   useEffect(() => {
     fetchProducts();
   }, [fetchProducts]);
 
-  // Filter Logic
   const filteredProducts = products.filter((p) => {
-    // 1. Text Search: Name, SKU, Barcode, English Name
+    const q = searchQuery.trim().toLowerCase();
     const matchesSearch =
-      searchQuery === "" ||
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.nameEn.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.barcode.includes(searchQuery) ||
-      p.brand.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.units.some(u => u.barcode.includes(searchQuery));
+      q === "" ||
+      p.name.toLowerCase().includes(q) ||
+      p.nameEn.toLowerCase().includes(q) ||
+      p.sku.toLowerCase().includes(q) ||
+      p.barcode.toLowerCase().includes(q) ||
+      p.brand.toLowerCase().includes(q) ||
+      p.units.some((u) => u.barcode.toLowerCase().includes(q));
 
-    // 2. Category
     const matchesCategory = categoryFilter === "all" || p.category === categoryFilter;
-
-    // 3. Type
     const matchesType = typeFilter === "all" || p.productType === typeFilter;
-
-    // 4. Status
     const matchesStatus = statusFilter === "all" || p.status === statusFilter;
 
-    // 5. Stock Level
     let matchesStock = true;
     if (p.productType !== "service") {
       if (stockLevelFilter === "available") matchesStock = p.stockBaseQuantity > p.minStockLimit;
@@ -264,13 +248,8 @@ export default function ProductsDirectoryPage() {
       if (stockLevelFilter === "out") matchesStock = p.stockBaseQuantity <= 0;
     }
 
-    // 6. Supplier
-    const matchesSupplier = supplierFilter === "all" || p.suppliers.some(s => s.name === supplierFilter);
-
-    // 7. Brand
+    const matchesSupplier = supplierFilter === "all" || p.suppliers.some((s) => s.name === supplierFilter);
     const matchesBrand = brandFilter === "all" || p.brand === brandFilter;
-
-    // 8. Storefront
     const matchesStorefront =
       storefrontFilter === "all" ||
       (storefrontFilter === "online" && p.showInStore) ||
@@ -279,43 +258,115 @@ export default function ProductsDirectoryPage() {
     return matchesSearch && matchesCategory && matchesType && matchesStatus && matchesStock && matchesSupplier && matchesBrand && matchesStorefront;
   });
 
-  // Extract distinct lists for filter dropdowns
-  const categoriesList = Array.from(new Set(products.map(p => p.category)));
-  const brandsList = Array.from(new Set(products.map(p => p.brand).filter(Boolean)));
-  const suppliersList = Array.from(new Set(products.flatMap(p => p.suppliers.map(s => s.name))));
+  const categoriesList = Array.from(new Set([...apiCategories, ...products.map((p) => p.category).filter(Boolean)]));
+  const brandsList = Array.from(new Set(products.map((p) => p.brand).filter(Boolean)));
+  const suppliersList = Array.from(new Set(products.flatMap((p) => p.suppliers.map((s) => s.name))));
 
-  // Inventory KPI calculations
   const totalItemsCount = products.length;
-  const lowStockCount = products.filter(p => p.productType !== "service" && p.stockBaseQuantity <= p.minStockLimit && p.stockBaseQuantity > 0).length;
-  const outOfStockCount = products.filter(p => p.productType !== "service" && p.stockBaseQuantity <= 0).length;
-  const totalInventoryCostValue = products.reduce((acc, p) => p.productType !== "service" ? acc + (p.stockBaseQuantity * p.costPrice) : acc, 0);
-  const totalInventoryRetailValue = products.reduce((acc, p) => p.productType !== "service" ? acc + (p.stockBaseQuantity * p.retailPrice) : acc, 0);
+  const lowStockCount = products.filter((p) => p.productType !== "service" && p.stockBaseQuantity <= p.minStockLimit && p.stockBaseQuantity > 0).length;
+  const outOfStockCount = products.filter((p) => p.productType !== "service" && p.stockBaseQuantity <= 0).length;
+  const totalInventoryCostValue = products.reduce((acc, p) => (p.productType !== "service" ? acc + p.stockBaseQuantity * p.costPrice : acc), 0);
+  const totalInventoryRetailValue = products.reduce((acc, p) => (p.productType !== "service" ? acc + p.stockBaseQuantity * p.retailPrice : acc), 0);
 
-  // Security Rule 1 Check: Attempting to delete a product
-  const handleDeleteAttempt = (product: FullProduct) => {
+  const handleDeleteAttempt = async (product: FullProduct) => {
     setSelectedProduct(product);
     if (product.hasMovements) {
-      // Cannot delete if it has previous transactions! (Rule 1)
       setDeleteSecurityModalOpen(true);
-    } else {
-      if (confirm(`هل أنت متأكد من حذف الصنف "${product.name}" نهائياً من النظام؟`)) {
-        setProducts(products.filter(p => p.id !== product.id));
+      return;
+    }
+    if (!confirm(`هل أنت متأكد من حذف الصنف "${product.name}" نهائياً من النظام؟`)) {
+      return;
+    }
+    try {
+      const res = await authFetch(`/api/products/${product.id}`, { method: "DELETE" });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (res.status === 409 || res.status === 422) {
+          setDeleteSecurityModalOpen(true);
+          return;
+        }
+        throw new Error(json?.message || "تعذر حذف الصنف");
       }
+      setProducts((prev) => prev.filter((p) => p.id !== product.id));
+      setActionBanner({ type: "success", text: `تم حذف الصنف "${product.name}" بنجاح.` });
+    } catch (err) {
+      setActionBanner({ type: "error", text: err instanceof Error ? err.message : "تعذر حذف الصنف." });
     }
   };
 
-  const handleDeactivateInstead = (productId: number) => {
-    setProducts(products.map(p => p.id === productId ? { ...p, status: "inactive" } : p));
-    setDeleteSecurityModalOpen(false);
+  const handleDeactivateInstead = async (productId: number) => {
+    try {
+      const res = await authFetch(`/api/products/${productId}`, {
+        method: "PUT",
+        body: JSON.stringify({ is_active: false }),
+      });
+      if (!res.ok) throw new Error("تعذر إيقاف الصنف");
+      setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, status: "inactive" } : p)));
+      setDeleteSecurityModalOpen(false);
+      setActionBanner({ type: "success", text: "تم إيقاف الصنف مؤقتاً." });
+    } catch (err) {
+      setActionBanner({ type: "error", text: err instanceof Error ? err.message : "تعذر تحديث الصنف." });
+    }
   };
 
-  const handleArchiveInstead = (productId: number) => {
-    setProducts(products.map(p => p.id === productId ? { ...p, status: "archived" } : p));
-    setDeleteSecurityModalOpen(false);
+  const handleArchiveInstead = async (productId: number) => {
+    try {
+      const res = await authFetch(`/api/products/${productId}`, {
+        method: "PUT",
+        body: JSON.stringify({ is_active: false }),
+      });
+      if (!res.ok) throw new Error("تعذر أرشفة الصنف");
+      setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, status: "archived" } : p)));
+      setDeleteSecurityModalOpen(false);
+      setActionBanner({ type: "success", text: "تم أرشفة الصنف بنجاح." });
+    } catch (err) {
+      setActionBanner({ type: "error", text: err instanceof Error ? err.message : "تعذر تحديث الصنف." });
+    }
+  };
+
+  const handleExportCsv = () => {
+    const header = "الكود,الباركود,اسم الصنف,القسم,الرصيد,الوحدة,سعر التكلفة,سعر البيع\n";
+    const rows = filteredProducts
+      .map((p) =>
+        [
+          p.sku,
+          p.barcode,
+          `"${p.name.replace(/"/g, '""')}"`,
+          `"${p.category.replace(/"/g, '""')}"`,
+          p.stockBaseQuantity,
+          `"${p.baseUnit.replace(/"/g, '""')}"`,
+          p.costPrice,
+          p.retailPrice,
+        ].join(","),
+      )
+      .join("\n");
+    const blob = new Blob(["\uFEFF" + header + rows], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "products-catalog.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+    setActionBanner({ type: "success", text: `تم تصدير ${formatArNumber(filteredProducts.length)} صنفًا إلى ملف CSV بنجاح.` });
   };
 
   return (
     <div className="space-y-6">
+      {actionBanner && (
+        <div
+          className={`rounded-2xl border px-4 py-3 text-xs font-bold flex items-center justify-between ${
+            actionBanner.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-red-50 border-red-200 text-red-800"
+          }`}
+        >
+          <span>{actionBanner.text}</span>
+          <button type="button" onClick={() => setActionBanner(null)} className="hover:underline">
+            إغلاق
+          </button>
+        </div>
+      )}
+
       {/* 1. TOP HEADER & QUICK STATS */}
       <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div>
@@ -326,12 +377,9 @@ export default function ProductsDirectoryPage() {
             <h2 className="text-xl font-black text-foreground">
               دليل وإدارة كتالوج الأصناف والمنتجات
             </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
-              Module 01 - معتمد ✅
-            </span>
           </div>
           <p className="text-xs text-text-muted mt-1">
-            إدارة المخزون الذكي (stock_base_quantity)، شجرة الوحدات، مصفوفة التسعير، الموردين، ومطابقة قواعد الأمان
+            إدارة المخزون بالوحدة الأساسية، الوحدات والباركود، مصفوفة التسعير، وتنبيهات حد الطلب
           </p>
         </div>
 
@@ -341,7 +389,7 @@ export default function ProductsDirectoryPage() {
             className="flex items-center gap-1.5 bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 px-4 py-2.5 rounded-xl text-xs font-bold transition-all"
           >
             <AlertCircle className="w-4 h-4 text-amber-600 animate-pulse" />
-            <span>كشف النواقص ({lowStockCount + outOfStockCount})</span>
+            <span>كشف النواقص ({formatArNumber(lowStockCount + outOfStockCount)})</span>
           </button>
 
           <Link
@@ -403,8 +451,8 @@ export default function ProductsDirectoryPage() {
             <Calendar className="w-5 h-5" />
           </div>
           <div className="text-right">
-            <h4 className="text-xs font-bold text-foreground">متابعة الصلاحيات (FIFO)</h4>
-            <p className="text-[10px] text-text-muted">أرقام التشغيلات والتواريخ</p>
+            <h4 className="text-xs font-bold text-foreground">متابعة الصلاحيات</h4>
+            <p className="text-[10px] text-text-muted">تواريخ الانتهاء والتنبيهات</p>
           </div>
         </Link>
       </div>
@@ -416,10 +464,10 @@ export default function ProductsDirectoryPage() {
             <span>إجمالي الأصناف المسجلة</span>
             <Boxes className="w-4 h-4 text-primary" />
           </div>
-          <div className="text-xl font-black text-foreground">{totalItemsCount} صنف</div>
+          <div className="text-xl font-black text-foreground">{formatArNumber(totalItemsCount)} صنف</div>
           <div className="text-[10px] text-text-muted mt-1 flex items-center gap-1">
-            <span>{products.filter(p => p.status === "active").length} نشط</span> • 
-            <span>{products.filter(p => p.showInStore).length} بالمتجر</span>
+            <span>{formatArNumber(products.filter((p) => p.status === "active").length)} نشط</span> •
+            <span>{formatArNumber(products.filter((p) => p.showInStore).length)} بالمتجر</span>
           </div>
         </div>
 
@@ -429,10 +477,10 @@ export default function ProductsDirectoryPage() {
             <Coins className="w-4 h-4 text-primary" />
           </div>
           <div className="text-xl font-black text-[#0A3A2C]">
-            {totalInventoryCostValue.toLocaleString("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} {currencySymbol}
+            {formatArNumber(totalInventoryCostValue, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} {currencySymbol}
           </div>
           <div className="text-[10px] text-text-muted mt-1">
-            رأس المال المجمد في المخازن
+            رأس المال المتاح بالمخازن
           </div>
         </div>
 
@@ -442,10 +490,10 @@ export default function ProductsDirectoryPage() {
             <TrendingUp className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-xl font-black text-blue-700">
-            {totalInventoryRetailValue.toLocaleString("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} {currencySymbol}
+            {formatArNumber(totalInventoryRetailValue, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} {currencySymbol}
           </div>
           <div className="text-[10px] text-primary font-bold mt-1">
-            ربح متوقع: +{(totalInventoryRetailValue - totalInventoryCostValue).toLocaleString("ar-EG", { maximumFractionDigits: 0 })} {currencySymbol}
+            ربح متوقع: +{formatArNumber(totalInventoryRetailValue - totalInventoryCostValue, { maximumFractionDigits: 0 })} {currencySymbol}
           </div>
         </div>
 
@@ -454,9 +502,9 @@ export default function ProductsDirectoryPage() {
             <span>نواقص حد الطلب</span>
             <AlertCircle className="w-4 h-4 text-amber-500" />
           </div>
-          <div className="text-xl font-black text-amber-600">{lowStockCount} أصناف</div>
+          <div className="text-xl font-black text-amber-600">{formatArNumber(lowStockCount)} أصناف</div>
           <div className="text-[10px] text-amber-700 mt-1">
-            تحتاج لإصدار أمر توريد فوري
+            تحتاج لإعادة التوريد
           </div>
         </div>
 
@@ -465,9 +513,9 @@ export default function ProductsDirectoryPage() {
             <span>أصناف نفذ رصيدها</span>
             <X className="w-4 h-4 text-red-500" />
           </div>
-          <div className="text-xl font-black text-red-600">{outOfStockCount} صنف</div>
+          <div className="text-xl font-black text-red-600">{formatArNumber(outOfStockCount)} صنف</div>
           <div className="text-[10px] text-red-700 mt-1">
-            رصيد المخزن 0 (متوقفة عن البيع)
+            رصيد المخزن 0
           </div>
         </div>
       </div>
@@ -480,7 +528,7 @@ export default function ProductsDirectoryPage() {
             <Search className="w-4 h-4 text-text-muted absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              placeholder="بحث بالاسم، الباركود، كود SKU، العلامة التجارية، أو باركود أي وحدة..."
+              placeholder="بحث بالاسم، الباركود، رمز الصنف، العلامة التجارية، أو باركود أي وحدة..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full bg-gray-50 border border-border rounded-xl pr-10 pl-3 py-2.5 text-xs font-semibold outline-none focus:border-primary focus:bg-white transition-all text-foreground"
@@ -503,7 +551,7 @@ export default function ProductsDirectoryPage() {
             </select>
           </div>
 
-          {/* Product Type Filter (5 Types from Section 2) */}
+          {/* Product Type Filter */}
           <div>
             <select
               value={typeFilter}
@@ -513,7 +561,7 @@ export default function ProductsDirectoryPage() {
               <option value="all">📦 جميع أنواع الأصناف</option>
               <option value="standard">📦 منتج مخزني قياسي</option>
               <option value="weighted">⚖️ منتج موزون (ميزان)</option>
-              <option value="expiry">📅 منتج ذو صلاحية (FIFO)</option>
+              <option value="expiry">📅 منتج ذو صلاحية</option>
               <option value="weighted_expiry">⚖️📅 موزون ذو صلاحية</option>
               <option value="service">🛠️ خدمة (بدون مخزون)</option>
             </select>
@@ -618,7 +666,7 @@ export default function ProductsDirectoryPage() {
       <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
         <div className="p-4 border-b border-border bg-gray-50/70 flex items-center justify-between">
           <span className="text-xs font-black text-foreground">
-            قائمة الأصناف المعروضة ({filteredProducts.length} من أصل {products.length})
+            قائمة الأصناف المعروضة ({formatArNumber(filteredProducts.length)} من أصل {formatArNumber(products.length)})
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -629,11 +677,12 @@ export default function ProductsDirectoryPage() {
               <span>طباعة القائمة</span>
             </button>
             <button
-              onClick={() => alert("تم تصدير كشف المنتجات بصيغة Excel بنجاح!")}
+              type="button"
+              onClick={handleExportCsv}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-border hover:bg-gray-100 text-text-muted hover:text-foreground rounded-xl text-xs font-bold transition-all"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-primary" />
-              <span>تصدير إكسل</span>
+              <span>تصدير CSV</span>
             </button>
           </div>
         </div>
@@ -644,7 +693,7 @@ export default function ProductsDirectoryPage() {
               <tr>
                 <th className="py-3.5 px-4">الصنف والباركود</th>
                 <th className="py-3.5 px-4">النوع والقسم</th>
-                <th className="py-3.5 px-4">الرصيد الذكي (stock_base)</th>
+                <th className="py-3.5 px-4">الرصيد المتاح</th>
                 <th className="py-3.5 px-4">الوحدات والتحويلات</th>
                 <th className="py-3.5 px-4">هيكل التسعير (قطاعي/جملة/تكلفة)</th>
                 <th className="py-3.5 px-4">المورد المفضل</th>
@@ -941,7 +990,7 @@ export default function ProductsDirectoryPage() {
                     هيكل الوحدات الذكية: {selectedProduct.name}
                   </h3>
                   <p className="text-xs text-text-muted">
-                    الوحدة الأساسية المرجعية: <span className="font-bold text-primary">{selectedProduct.baseUnit}</span> (stock_base_quantity = {selectedProduct.stockBaseQuantity})
+                    الوحدة الأساسية المرجعية: <span className="font-bold text-primary">{selectedProduct.baseUnit}</span> (الرصيد الحالي: {formatArNumber(selectedProduct.stockBaseQuantity)})
                   </p>
                 </div>
               </div>
@@ -1236,13 +1285,14 @@ export default function ProductsDirectoryPage() {
                   إغلاق
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
-                    alert("تم إنشاء مسودة أمر شراء مباشر لجميع النواقص بنجاح!");
                     setReorderSheetModalOpen(false);
+                    router.push("/admin/purchases/new");
                   }}
                   className="px-5 py-2 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-xl shadow-md shadow-primary/20"
                 >
-                  إنشاء أمر شراء مباشر (PO)
+                  إنشاء أمر شراء مباشر
                 </button>
               </div>
             </div>
@@ -1286,12 +1336,12 @@ export default function ProductsDirectoryPage() {
                   <span className="font-bold text-foreground">{selectedProduct.brand || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-text-muted block">كود SKU:</span>
+                  <span className="text-[10px] text-text-muted block">رمز الصنف:</span>
                   <span className="font-mono font-bold text-foreground">{selectedProduct.sku}</span>
                 </div>
                 <div>
                   <span className="text-[10px] text-text-muted block">الباركود الرئيسي:</span>
-                  <span className="font-mono text-foreground">{selectedProduct.barcode}</span>
+                  <span className="font-mono text-foreground">{selectedProduct.barcode || "—"}</span>
                 </div>
               </div>
 
@@ -1301,40 +1351,32 @@ export default function ProductsDirectoryPage() {
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="bg-white p-2 rounded-xl border border-[#DCFCE7]">
                     <span className="text-[10px] text-text-muted block">تكلفة</span>
-                    <span className="font-bold text-foreground">{selectedProduct.costPrice.toFixed(2)}</span>
+                    <span className="font-bold text-foreground">{formatArNumber(selectedProduct.costPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                   </div>
                   <div className="bg-white p-2 rounded-xl border border-[#DCFCE7]">
                     <span className="text-[10px] text-text-muted block">قطاعي</span>
-                    <span className="font-black text-primary">{selectedProduct.retailPrice.toFixed(2)}</span>
+                    <span className="font-black text-primary">{formatArNumber(selectedProduct.retailPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                   </div>
                   <div className="bg-white p-2 rounded-xl border border-[#DCFCE7]">
                     <span className="text-[10px] text-text-muted block">جملة</span>
-                    <span className="font-bold text-foreground">{selectedProduct.wholesalePrice.toFixed(2)}</span>
+                    <span className="font-bold text-foreground">{formatArNumber(selectedProduct.wholesalePrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}</span>
                   </div>
                 </div>
               </div>
 
-              {/* Activity Log (Section 13) */}
+              {/* Activity Log */}
               <div className="space-y-2">
                 <span className="text-xs font-bold text-foreground flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-text-muted" /> سجل النشاط والتدقيق (Audit Log):
+                  <Clock className="w-3.5 h-3.5 text-text-muted" /> سجل النشاط:
                 </span>
                 <div className="bg-gray-50 p-3 rounded-2xl border border-border text-[11px] space-y-2">
                   <div className="flex justify-between text-text-muted">
                     <span>تاريخ الإنشاء:</span>
-                    <span className="font-mono">{selectedProduct.createdAt}</span>
+                    <span className="font-mono">{selectedProduct.createdAt || "—"}</span>
                   </div>
                   <div className="flex justify-between text-text-muted">
-                    <span>آخر تعديل على الأسعار:</span>
-                    <span className="font-mono">{selectedProduct.updatedAt}</span>
-                  </div>
-                  <div className="flex justify-between text-text-muted">
-                    <span>بواسطة المستخدم:</span>
-                    <span className="font-bold text-foreground">مدير النظام (Admin)</span>
-                  </div>
-                  <div className="flex justify-between text-text-muted">
-                    <span>عنوان IP:</span>
-                    <span className="font-mono">192.168.1.105</span>
+                    <span>آخر تعديل على البيانات:</span>
+                    <span className="font-mono">{selectedProduct.updatedAt || "—"}</span>
                   </div>
                 </div>
               </div>

@@ -23,9 +23,11 @@ import {
   Check,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import { PayrollRecord, Employee } from "@mo7i/shared-types";
 
 export default function PayrollPage() {
+  const { symbol } = useStoreCurrency();
   const [payrolls, setPayrolls] = useState<PayrollRecord[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [safes, setSafes] = useState<any[]>([]);
@@ -318,7 +320,7 @@ export default function PayrollPage() {
           <div>
             <p className="text-xs font-bold text-slate-500">صافي مسير الرواتب</p>
             <h3 className="text-2xl font-black text-slate-800 mt-1">
-              {totalNet.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {formatArNumber(totalNet, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
             </h3>
             <span className="text-[11px] text-primary font-bold mt-1 inline-block">
               بعد خصم السلف والجزاءات
@@ -333,7 +335,7 @@ export default function PayrollPage() {
           <div>
             <p className="text-xs font-bold text-slate-500">سلف مخصومة هذا الشهر</p>
             <h3 className="text-2xl font-black text-purple-700 mt-1">
-              {totalAdvances.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {formatArNumber(totalAdvances, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
             </h3>
             <span className="text-[11px] text-purple-600 font-bold mt-1 inline-block">تم استقطاعها آلياً</span>
           </div>
@@ -346,10 +348,10 @@ export default function PayrollPage() {
           <div>
             <p className="text-xs font-bold text-slate-500">غرامات وجزاءات التأخير</p>
             <h3 className="text-2xl font-black text-rose-600 mt-1">
-              {totalPenalties.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {formatArNumber(totalPenalties, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
             </h3>
             <span className="text-[11px] text-primary font-bold mt-1 inline-block">
-              + {totalOvertime.toLocaleString("ar-EG")} ج.م إضافي
+              + {formatArNumber(totalOvertime, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol} إضافي
             </span>
           </div>
           <div className="p-3 bg-rose-50 text-rose-600 rounded-xl">
@@ -392,7 +394,7 @@ export default function PayrollPage() {
           className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700"
         >
           <option value="all">كل حالات المسير</option>
-          <option value="draft">مسودة (Draft)</option>
+          <option value="draft">مسودة</option>
           <option value="approved">معتمد للصرف</option>
           <option value="paid">تم الصرف</option>
         </select>
@@ -436,19 +438,19 @@ export default function PayrollPage() {
                       <div className="text-[11px] font-mono text-slate-400">{rec.employee?.code}</div>
                     </td>
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-700">
-                      {Number(rec.base_salary).toLocaleString("ar-EG")}
+                      {formatArNumber(rec.base_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="py-3.5 px-4 font-mono text-[#0A3A2C]">
-                      +{(Number(rec.allowances) + Number(rec.overtime_amount)).toLocaleString("ar-EG")}
+                      +{formatArNumber(Number(rec.allowances) + Number(rec.overtime_amount), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="py-3.5 px-4 font-mono text-rose-600">
-                      -{Number(rec.late_penalties).toLocaleString("ar-EG")}
+                      -{formatArNumber(rec.late_penalties, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="py-3.5 px-4 font-mono font-bold text-purple-700">
-                      -{Number(rec.advances_deducted).toLocaleString("ar-EG")}
+                      -{formatArNumber(rec.advances_deducted, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="py-3.5 px-4 font-mono font-black text-slate-900 text-sm">
-                      {Number(rec.net_salary).toLocaleString("ar-EG")} ج.م
+                      {formatArNumber(rec.net_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
                     </td>
                     <td className="py-3.5 px-4">
                       <span
@@ -572,15 +574,15 @@ export default function PayrollPage() {
             <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 text-xs space-y-1.5">
               <p>الموظف: <span className="font-bold text-slate-900">{payoutTarget.employee?.name}</span></p>
               <p>رقم المسير: <span className="font-mono font-bold text-slate-700">{payoutTarget.payroll_number}</span></p>
-              <p>الراتب الأساسي: <span className="font-mono">{payoutTarget.base_salary} ج.م</span></p>
+              <p>الراتب الأساسي: <span className="font-mono">{formatArNumber(payoutTarget.base_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}</span></p>
               {Number(payoutTarget.advances_deducted) > 0 && (
                 <p className="text-purple-700 font-bold">
-                  السلف المخصومة: -{payoutTarget.advances_deducted} ج.م (سيتم إغلاقها تلقائياً)
+                  السلف المخصومة: -{formatArNumber(payoutTarget.advances_deducted, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol} (سيتم إغلاقها تلقائياً)
                 </p>
               )}
               <div className="pt-2 border-t border-slate-200 flex items-center justify-between font-bold text-sm text-[#0F4C3A]">
                 <span>الصافي المطلوب صرفه:</span>
-                <span className="font-mono text-base">{payoutTarget.net_salary} ج.م</span>
+                <span className="font-mono text-base">{formatArNumber(payoutTarget.net_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}</span>
               </div>
             </div>
 
@@ -596,7 +598,7 @@ export default function PayrollPage() {
                   <option value="">-- اختر الخزينة --</option>
                   {safes.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name_ar || s.name} (رصيد: {Number(s.current_balance).toLocaleString("ar-EG")} ج.م)
+                      {s.name_ar || s.name} (رصيد: {formatArNumber(s.current_balance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol})
                     </option>
                   ))}
                 </select>

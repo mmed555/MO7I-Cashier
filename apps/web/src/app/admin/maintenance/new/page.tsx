@@ -21,6 +21,7 @@ import {
   Hash,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 import { ThermalSlipModal } from "@/components/maintenance/thermal-slip";
 import type { MaintenanceTicket, MaintenanceDeviceType, MaintenancePriority } from "@mo7i/shared-types";
 
@@ -47,6 +48,7 @@ const CONDITION_TAGS = [
 
 export default function NewMaintenanceTicketPage() {
   const router = useRouter();
+  const { symbol } = useStoreCurrency();
 
   // Form State
   const [customerName, setCustomerName] = useState("");
@@ -143,42 +145,7 @@ export default function NewMaintenanceTicketPage() {
       }
     } catch (e: any) {
       console.error(e);
-      // Fallback ticket creation for offline/dev demonstration if backend API isn't running
-      const dummyTicket: MaintenanceTicket = {
-        id: Date.now(),
-        tenant_id: 1,
-        ticket_number: `MT-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-0099`,
-        customer_name: customerName,
-        customer_phone: customerPhone,
-        customer_email: customerEmail,
-        device_type: deviceType,
-        brand,
-        model,
-        serial_number: serialNumber || null,
-        color: color || null,
-        passcode: passcode || null,
-        accessories_received: accessories,
-        physical_condition_notes: conditionNotes,
-        reported_fault: reportedFault,
-        status: "received",
-        priority,
-        cost_estimate: parseFloat(costEstimate) || 0,
-        labor_cost: parseFloat(laborCost) || 0,
-        parts_cost: 0,
-        total_price: parseFloat(laborCost) || 0,
-        paid_amount: parseFloat(paidAmount) || 0,
-        payment_status: parseFloat(paidAmount) > 0 ? "partial" : "unpaid",
-        warranty_duration_days: parseInt(warrantyDays, 10) || 30,
-        technician_name: technicianName,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-
-      if (printImmediately) {
-        setCreatedTicket(dummyTicket);
-      } else {
-        router.push("/admin/maintenance");
-      }
+      setErrorMsg(e?.message || "تعذر الاتصال بالخادم لتسجيل تذكرة الصيانة");
     } finally {
       setIsSubmitting(false);
     }
@@ -451,7 +418,7 @@ export default function NewMaintenanceTicketPage() {
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <div>
               <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                التكلفة التقديرية المتوقعة (ر.س)
+                التكلفة التقديرية المتوقعة ({symbol})
               </label>
               <input
                 type="number"
@@ -466,7 +433,7 @@ export default function NewMaintenanceTicketPage() {
 
             <div>
               <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                الدفعة المقدمة المدفوعة (ر.س)
+                الدفعة المقدمة المدفوعة ({symbol})
               </label>
               <input
                 type="number"
@@ -566,7 +533,7 @@ export default function NewMaintenanceTicketPage() {
           className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-amber-600 active:scale-95 transition-all"
         >
           <Printer className="h-4 w-4" />
-          <span>حفظ وطباعة إيصال الاستلام الحراري (Thermal Slip)</span>
+          <span>حفظ وطباعة إيصال الاستلام الحراري</span>
         </button>
       </div>
 

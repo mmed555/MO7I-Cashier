@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { authFetch } from "@/lib/api";
+import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import {
   Building2,
   Phone,
@@ -13,120 +15,127 @@ import {
   CheckCircle2,
   Wallet,
   ReceiptText,
-  RotateCcw,
   Printer,
   ChevronRight,
   Plus,
-  ArrowRight,
-  Calendar,
   ShieldCheck,
 } from "lucide-react";
 import type { Supplier } from "@/lib/domain-types";
 
 interface LedgerEntry {
-  id: string;
+  id?: string;
+  reference_id?: number;
   date: string;
-  type: "opening_balance" | "purchase_invoice" | "supplier_payment" | "purchase_return";
+  type: "opening_balance" | "purchase_invoice" | "invoice_payment" | "supplier_payment" | "purchase_return";
   document_number: string;
   description: string;
-  credit: number; // له / دائن (يزيد التزام المحل)
-  debit: number; // عليه / مدين (يسدد أو يقلل الالتزام)
-  balance: number; // الرصيد التراكمي
+  credit: number;
+  debit: number;
+  balance: number;
+}
+
+interface SupplierDetail extends Supplier {
+  purchase_invoices?: Array<{
+    id: number;
+    invoice_number: string;
+    invoice_date: string;
+    total_amount: number;
+    paid_amount: number;
+    status?: string;
+  }>;
+  payments?: Array<{
+    id: number;
+    payment_number: string;
+    payment_date: string;
+    amount: number;
+    payment_method: string;
+    safe?: { name?: string; name_ar?: string } | null;
+  }>;
 }
 
 export default function SupplierProfilePage() {
   const params = useParams();
-  const [activeTab, setActiveTab] = useState<"statement" | "invoices" | "payments" | "returns">("statement");
+  const { symbol: currencySymbol } = useStoreCurrency();
+  const supplierId = String(params?.id || "");
+  const [activeTab, setActiveTab] = useState<"statement" | "invoices" | "payments">("statement");
+  const [supplier, setSupplier] = useState<SupplierDetail | null>(null);
+  const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
+  const [closingBalance, setClosingBalance] = useState<number>(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const supplier: Supplier = {
-    id: Number(params.id) || 1,
-    code: "SUP-001",
-    name: "شركة المراعي لمنتجات الألبان",
-    phone: "+20 100 234 5678",
-    address: "المنطقة الصناعية، العبور، القاهرة",
-    tax_number: "200-345-981",
-    opening_balance: 15000,
-    balance_type: "credit",
-    current_balance: 24730,
-    notes: "مورد رئيسي لجميع منتجات الألبان والأجبان والعصائر. شروط السداد: آجل 30 يوم من تاريخ الفاتورة.",
-    status: "active",
-    invoices_count: 8,
-    payments_count: 5,
-    returns_count: 1,
-  };
+  const loadSupplierData = useCallback(async () => {
+    if (!supplierId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [detailRes, stmtRes] = await Promise.all([
+        authFetch(`/api/suppliers/${supplierId}`),
+        authFetch(`/api/suppliers/${supplierId}/statement`),
+      ]);
+      if (!detailRes.ok) {
+        setError("تعذر العثور على بيانات هذا المورد.");
+        return;
+      }
+      const detailJson = await detailRes.json();
+      const stmtJson = stmtRes.ok ? await stmtRes.json() : null;
 
-  const ledgerEntries: LedgerEntry[] = [
-    {
-      id: "1",
-      date: "2026-11-01",
-      type: "opening_balance",
-      document_number: "OB-SUP-001",
-      description: "رصيد افتتاحي مرحل (دائن - مستحق للمورد)",
-      credit: 15000.0,
-      debit: 0.0,
-      balance: 15000.0,
-    },
-    {
-      id: "2",
-      date: "2026-11-08",
-      type: "purchase_invoice",
-      document_number: "PINV-20261108-0001",
-      description: "فاتورة شراء ألبان وأجبان أسبوعية",
-      credit: 18500.0,
-      debit: 0.0,
-      balance: 33500.0,
-    },
-    {
-      id: "3",
-      date: "2026-11-08",
-      type: "supplier_payment",
-      document_number: "PAY-PINV-20261108",
-      description: "دفعة مسددة فورية مع الفاتورة من الخزينة الرئيسية",
-      credit: 0.0,
-      debit: 10000.0,
-      balance: 23500.0,
-    },
-    {
-      id: "4",
-      date: "2026-11-15",
-      type: "supplier_payment",
-      document_number: "SPAY-20261115-0001",
-      description: "سند صرف دفعة نقدية إضافية بشيك بنكي",
-      credit: 0.0,
-      debit: 5000.0,
-      balance: 18500.0,
-    },
-    {
-      id: "5",
-      date: "2026-11-23",
-      type: "purchase_invoice",
-      document_number: "PINV-20261123-0001",
-      description: "فاتورة شراء واردة - فرع النرجس",
-      credit: 21170.0,
-      debit: 0.0,
-      balance: 39670.0,
-    },
-    {
-      id: "6",
-      date: "2026-11-23",
-      type: "supplier_payment",
-      document_number: "PAY-PINV-20261123",
-      description: "دفعة نقدية مسددة فورية مع فاتورة الاستلام",
-      credit: 0.0,
-      debit: 10000.0,
-      balance: 29670.0,
-    },
-    {
-      id: "7",
-      date: "2026-11-23",
-      type: "purchase_return",
-      document_number: "PRET-20261123-0001",
-      description: "مرتجع بضاعة معيبة (6 كراتين حليب) إضافة للحساب",
-      credit: 0.0,
-      debit: 1440.0,
-      balance: 28230.0,
-    },
-  ];
+      const supData: SupplierDetail | null = detailJson?.data ?? null;
+      setSupplier(supData);
+
+      if (stmtJson?.status === "success" && stmtJson.data) {
+        const entries = Array.isArray(stmtJson.data.entries) ? (stmtJson.data.entries as LedgerEntry[]) : [];
+        setLedgerEntries(entries);
+        setClosingBalance(Number(stmtJson.data.closing_balance ?? supData?.current_balance ?? 0));
+      } else {
+        setLedgerEntries([]);
+        setClosingBalance(Number(supData?.current_balance ?? 0));
+      }
+    } catch {
+      setError("حدث خطأ أثناء تحميل كشف حساب المورد.");
+    } finally {
+      setLoading(false);
+    }
+  }, [supplierId]);
+
+  useEffect(() => {
+    loadSupplierData();
+  }, [loadSupplierData]);
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <div className="h-24 bg-white rounded-2xl border border-border animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="h-44 bg-white rounded-2xl border border-border animate-pulse" />
+          <div className="h-44 bg-white rounded-2xl border border-border animate-pulse" />
+          <div className="h-44 bg-white rounded-2xl border border-border animate-pulse" />
+        </div>
+        <div className="h-64 bg-white rounded-2xl border border-border animate-pulse" />
+      </div>
+    );
+  }
+
+  if (error || !supplier) {
+    return (
+      <div className="bg-white p-8 rounded-2xl border border-border text-center space-y-3">
+        <AlertCircle className="w-10 h-10 text-rose-500 mx-auto" />
+        <h2 className="text-base font-black text-foreground">{error || "المورد غير موجود"}</h2>
+        <Link
+          href="/admin/suppliers"
+          className="inline-flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-xl text-xs font-bold"
+        >
+          العودة إلى دليل الموردين
+        </Link>
+      </div>
+    );
+  }
+
+  const currentBal = Number(supplier.current_balance ?? closingBalance ?? 0);
+  const openingBal = Number(supplier.opening_balance ?? 0);
+  const invoicesCount = supplier.invoices_count ?? supplier.purchase_invoices?.length ?? 0;
+  const paymentsCount = supplier.payments_count ?? supplier.payments?.length ?? 0;
+  const returnsCount = supplier.returns_count ?? 0;
 
   return (
     <div className="space-y-6">
@@ -144,7 +153,10 @@ export default function SupplierProfilePage() {
             <Building2 className="w-5 h-5 text-primary" />
             <span>الملف المالي وكشف الحساب: {supplier.name}</span>
           </h1>
-          <p className="text-xs text-text-muted mt-1">كود المورد: {supplier.code} • الرقم الضريبي: {supplier.tax_number}</p>
+          <p className="text-xs text-text-muted mt-1">
+            كود المورد: {supplier.code}
+            {supplier.tax_number ? ` • الرقم الضريبي: ${supplier.tax_number}` : ""}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -183,15 +195,15 @@ export default function SupplierProfilePage() {
           <div className="space-y-2 text-xs">
             <div className="flex items-center gap-2 text-text-muted">
               <Phone className="w-3.5 h-3.5 text-primary" />
-              <span className="font-bold text-foreground">{supplier.phone}</span>
+              <span className="font-bold text-foreground">{supplier.phone || "غير مسجل"}</span>
             </div>
             <div className="flex items-center gap-2 text-text-muted">
               <MapPin className="w-3.5 h-3.5 text-primary" />
-              <span>{supplier.address}</span>
+              <span>{supplier.address || "لا يوجد عنوان مسجل"}</span>
             </div>
             <div className="flex items-center gap-2 text-text-muted">
               <FileText className="w-3.5 h-3.5 text-primary" />
-              <span>ملف ضريبي: {supplier.tax_number}</span>
+              <span>ملف ضريبي: {supplier.tax_number || "غير مسجل"}</span>
             </div>
             {supplier.notes && (
               <p className="text-[11px] text-text-muted pt-2 border-t border-border">{supplier.notes}</p>
@@ -203,31 +215,31 @@ export default function SupplierProfilePage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex flex-col justify-between">
           <div>
             <span className="text-xs font-bold text-text-muted block mb-1">الرصيد القائم الحالي</span>
-            {supplier.current_balance > 0 ? (
+            {currentBal > 0 ? (
               <div>
                 <div className="text-3xl font-black text-rose-600">
-                  {supplier.current_balance.toLocaleString("ar-EG")}{" "}
-                  <span className="text-xs font-normal">ج.م</span>
+                  {formatArNumber(currentBal)}{" "}
+                  <span className="text-xs font-normal">{currencySymbol}</span>
                 </div>
                 <span className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/10 text-rose-600 border border-rose-500/20">
                   <AlertCircle className="w-3.5 h-3.5" />
-                  عليا له (مستحق السداد للمورد)
+                  رصيد دائن (مستحق السداد للمورد)
                 </span>
               </div>
-            ) : supplier.current_balance < 0 ? (
+            ) : currentBal < 0 ? (
               <div>
                 <div className="text-3xl font-black text-primary">
-                  {Math.abs(supplier.current_balance).toLocaleString("ar-EG")}{" "}
-                  <span className="text-xs font-normal">ج.م</span>
+                  {formatArNumber(Math.abs(currentBal))}{" "}
+                  <span className="text-xs font-normal">{currencySymbol}</span>
                 </div>
                 <span className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full text-xs font-bold bg-[#22C55E]/10 text-primary border border-[#22C55E]/20">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  ليا عنده (دفعة مقدمة مسجلة)
+                  رصيد مدين (دفعة مقدمة لصالح المنشأة)
                 </span>
               </div>
             ) : (
               <div>
-                <div className="text-3xl font-black text-slate-700">0.00 ج.م</div>
+                <div className="text-3xl font-black text-slate-700">0.00 {currencySymbol}</div>
                 <span className="text-xs text-text-muted block mt-2">الحساب مسوى بالكامل</span>
               </div>
             )}
@@ -236,7 +248,7 @@ export default function SupplierProfilePage() {
           <div className="text-xs text-text-muted pt-3 border-t border-border mt-3">
             الرصيد الافتتاحي:{" "}
             <span className="font-bold text-foreground">
-              {supplier.opening_balance.toLocaleString("ar-EG")} ج.م
+              {formatArNumber(openingBal)} {currencySymbol}
             </span>
           </div>
         </div>
@@ -250,20 +262,20 @@ export default function SupplierProfilePage() {
           <div className="grid grid-cols-3 gap-2 text-center text-xs">
             <div className="bg-accent/40 p-2.5 rounded-xl border border-border">
               <span className="text-text-muted block text-[11px] mb-1">الفواتير</span>
-              <span className="font-black text-base text-foreground">{supplier.invoices_count}</span>
+              <span className="font-black text-base text-foreground">{formatArNumber(invoicesCount)}</span>
             </div>
             <div className="bg-accent/40 p-2.5 rounded-xl border border-border">
               <span className="text-text-muted block text-[11px] mb-1">سندات الصرف</span>
-              <span className="font-black text-base text-primary">{supplier.payments_count}</span>
+              <span className="font-black text-base text-primary">{formatArNumber(paymentsCount)}</span>
             </div>
             <div className="bg-accent/40 p-2.5 rounded-xl border border-border">
               <span className="text-text-muted block text-[11px] mb-1">المرتجعات</span>
-              <span className="font-black text-base text-rose-600">{supplier.returns_count}</span>
+              <span className="font-black text-base text-rose-600">{formatArNumber(returnsCount)}</span>
             </div>
           </div>
           <div className="text-[11px] text-text-muted flex items-center gap-1.5 pt-1">
             <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-            <span>حساب موثق وملتزم بجدول السداد</span>
+            <span>حساب موثق ومتزامن مع الدفاتر المحاسبية</span>
           </div>
         </div>
       </div>
@@ -288,7 +300,7 @@ export default function SupplierProfilePage() {
               : "bg-white text-text-muted border border-border hover:bg-accent"
           }`}
         >
-          فواتير المشتريات ({supplier.invoices_count})
+          فواتير المشتريات ({formatArNumber(invoicesCount)})
         </button>
         <button
           onClick={() => setActiveTab("payments")}
@@ -298,7 +310,7 @@ export default function SupplierProfilePage() {
               : "bg-white text-text-muted border border-border hover:bg-accent"
           }`}
         >
-          سندات الصرف النقدية ({supplier.payments_count})
+          سندات الصرف النقدية ({formatArNumber(paymentsCount)})
         </button>
       </div>
 
@@ -308,14 +320,12 @@ export default function SupplierProfilePage() {
           <div className="p-4 bg-accent/30 border-b border-border flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ReceiptText className="w-4 h-4 text-primary" />
-              <h3 className="font-black text-xs text-foreground">
-                كشف حركة الحساب اليومي والتراكمي (Chronological Statement)
-              </h3>
+              <h3 className="font-black text-xs text-foreground">كشف حركة الحساب اليومي والتراكمي</h3>
             </div>
             <span className="text-xs font-bold text-text-muted">
               الرصيد الختامي:{" "}
-              <span className="font-black text-rose-600">
-                {supplier.current_balance.toLocaleString("ar-EG")} ج.م
+              <span className={`font-black ${closingBalance > 0 ? "text-rose-600" : "text-primary"}`}>
+                {formatArNumber(closingBalance)} {currencySymbol}
               </span>
             </span>
           </div>
@@ -334,46 +344,54 @@ export default function SupplierProfilePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {ledgerEntries.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-accent/20 transition-colors">
-                    <td className="py-3 px-4 text-text-muted font-mono">{entry.date}</td>
-                    <td className="py-3 px-4">
-                      {entry.type === "opening_balance" && (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                          رصيد افتتاحي
-                        </span>
-                      )}
-                      {entry.type === "purchase_invoice" && (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-primary/10 text-primary">
-                          فاتورة شراء
-                        </span>
-                      )}
-                      {entry.type === "supplier_payment" && (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#22C55E]/10 text-primary">
-                          سند صرف دفعة
-                        </span>
-                      )}
-                      {entry.type === "purchase_return" && (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-600">
-                          مرتجع شراء
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 font-mono font-bold text-foreground">
-                      {entry.document_number}
-                    </td>
-                    <td className="py-3 px-4 text-foreground font-medium">{entry.description}</td>
-                    <td className="py-3 px-4 font-bold text-rose-600">
-                      {entry.credit > 0 ? `${entry.credit.toLocaleString("ar-EG")} ج.م` : "-"}
-                    </td>
-                    <td className="py-3 px-4 font-bold text-primary">
-                      {entry.debit > 0 ? `${entry.debit.toLocaleString("ar-EG")} ج.م` : "-"}
-                    </td>
-                    <td className="py-3 px-4 font-black text-foreground">
-                      {entry.balance.toLocaleString("ar-EG")} ج.م
+                {ledgerEntries.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-text-muted font-bold">
+                      لا توجد حركات مسجلة في كشف حساب هذا المورد بعد.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  ledgerEntries.map((entry, idx) => (
+                    <tr key={entry.id ?? `${entry.type}-${entry.document_number}-${idx}`} className="hover:bg-accent/20 transition-colors">
+                      <td className="py-3 px-4 text-text-muted font-mono">{formatArDate(entry.date)}</td>
+                      <td className="py-3 px-4">
+                        {entry.type === "opening_balance" && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                            رصيد افتتاحي
+                          </span>
+                        )}
+                        {entry.type === "purchase_invoice" && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-primary/10 text-primary">
+                            فاتورة شراء
+                          </span>
+                        )}
+                        {(entry.type === "supplier_payment" || entry.type === "invoice_payment") && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#22C55E]/10 text-primary">
+                            سند صرف دفعة
+                          </span>
+                        )}
+                        {entry.type === "purchase_return" && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-600">
+                            مرتجع شراء
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-mono font-bold text-foreground">
+                        {entry.document_number}
+                      </td>
+                      <td className="py-3 px-4 text-foreground font-medium">{entry.description}</td>
+                      <td className="py-3 px-4 font-bold text-rose-600">
+                        {Number(entry.credit) > 0 ? `${formatArNumber(Number(entry.credit))} ${currencySymbol}` : "-"}
+                      </td>
+                      <td className="py-3 px-4 font-bold text-primary">
+                        {Number(entry.debit) > 0 ? `${formatArNumber(Number(entry.debit))} ${currencySymbol}` : "-"}
+                      </td>
+                      <td className="py-3 px-4 font-black text-foreground">
+                        {formatArNumber(Number(entry.balance))} {currencySymbol}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -382,33 +400,85 @@ export default function SupplierProfilePage() {
 
       {/* Tab Content: Invoices */}
       {activeTab === "invoices" && (
-        <div className="bg-white p-6 rounded-2xl border border-border shadow-sm text-xs text-text-muted text-center space-y-2">
-          <ReceiptText className="w-8 h-8 text-primary mx-auto mb-1" />
-          <p className="font-bold text-foreground">فواتير الشراء المسجلة للمورد</p>
-          <p>تم إدراج جميع الفواتير الواردة بالتفصيل داخل كشف الحساب التراكمي الشامل أعلاه.</p>
-          <Link
-            href="/admin/purchases/invoices"
-            className="inline-flex items-center gap-1 text-primary font-bold hover:underline mt-2"
-          >
-            <span>الانتقال لسجل فواتير المشتريات العام</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </Link>
+        <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
+          {supplier.purchase_invoices && supplier.purchase_invoices.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs">
+                <thead className="bg-accent/50 text-text-muted font-bold border-b border-border">
+                  <tr>
+                    <th className="py-3 px-4">رقم الفاتورة</th>
+                    <th className="py-3 px-4">التاريخ</th>
+                    <th className="py-3 px-4">الإجمالي</th>
+                    <th className="py-3 px-4">المدفوع</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {supplier.purchase_invoices.map((inv) => (
+                    <tr key={inv.id} className="hover:bg-accent/20">
+                      <td className="py-3 px-4 font-mono font-bold text-primary">{inv.invoice_number}</td>
+                      <td className="py-3 px-4 text-text-muted">{formatArDate(inv.invoice_date)}</td>
+                      <td className="py-3 px-4 font-black">{formatArNumber(Number(inv.total_amount))} {currencySymbol}</td>
+                      <td className="py-3 px-4 font-bold text-primary">{formatArNumber(Number(inv.paid_amount))} {currencySymbol}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="p-6 text-xs text-text-muted text-center space-y-2">
+              <ReceiptText className="w-8 h-8 text-primary mx-auto mb-1" />
+              <p className="font-bold text-foreground">لا توجد فواتير شراء مسجلة لهذا المورد بعد</p>
+              <Link
+                href="/admin/purchases/invoices"
+                className="inline-flex items-center gap-1 text-primary font-bold hover:underline mt-2"
+              >
+                <span>الانتقال لسجل فواتير المشتريات العام</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
       {/* Tab Content: Payments */}
       {activeTab === "payments" && (
-        <div className="bg-white p-6 rounded-2xl border border-border shadow-sm text-xs text-text-muted text-center space-y-2">
-          <Wallet className="w-8 h-8 text-primary mx-auto mb-1" />
-          <p className="font-bold text-foreground">سندات الصرف والمدفوعات</p>
-          <p>يمكنك استخراج وطباعة أي سند صرف نقدي من شاشة سندات الصرف المخصصة.</p>
-          <Link
-            href={`/admin/suppliers/payments?supplier_id=${supplier.id}`}
-            className="inline-flex items-center gap-1 text-primary font-bold hover:underline mt-2"
-          >
-            <span>الانتقال لشاشة صرف دفعات الموردين</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </Link>
+        <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
+          {supplier.payments && supplier.payments.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs">
+                <thead className="bg-accent/50 text-text-muted font-bold border-b border-border">
+                  <tr>
+                    <th className="py-3 px-4">رقم السند</th>
+                    <th className="py-3 px-4">التاريخ</th>
+                    <th className="py-3 px-4">الخزينة</th>
+                    <th className="py-3 px-4">المبلغ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {supplier.payments.map((pay) => (
+                    <tr key={pay.id} className="hover:bg-accent/20">
+                      <td className="py-3 px-4 font-mono font-bold text-primary">{pay.payment_number}</td>
+                      <td className="py-3 px-4 text-text-muted">{formatArDate(pay.payment_date)}</td>
+                      <td className="py-3 px-4 font-bold">{pay.safe?.name_ar || pay.safe?.name || "-"}</td>
+                      <td className="py-3 px-4 font-black text-primary">{formatArNumber(Number(pay.amount))} {currencySymbol}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="p-6 text-xs text-text-muted text-center space-y-2">
+              <Wallet className="w-8 h-8 text-primary mx-auto mb-1" />
+              <p className="font-bold text-foreground">لا توجد سندات صرف مسجلة لهذا المورد بعد</p>
+              <Link
+                href={`/admin/suppliers/payments?supplier_id=${supplier.id}`}
+                className="inline-flex items-center gap-1 text-primary font-bold hover:underline mt-2"
+              >
+                <span>الانتقال لشاشة صرف دفعات الموردين</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </div>

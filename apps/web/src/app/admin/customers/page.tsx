@@ -31,8 +31,10 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 
 export default function CustomersDirectoryPage() {
+  const { currencyCode, symbol: currencySymbol } = useStoreCurrency();
   const [customers, setCustomers] = useState<any[]>([]);
   const [kpis, setKpis] = useState<any>({
     total_customers: 0,
@@ -56,6 +58,7 @@ export default function CustomersDirectoryPage() {
   const [collectNotes, setCollectNotes] = useState("");
   const [isSubmittingCollect, setIsSubmittingCollect] = useState(false);
   const [collectSuccessMsg, setCollectSuccessMsg] = useState("");
+  const [collectErrorMsg, setCollectErrorMsg] = useState("");
 
   const fetchCustomers = async () => {
     setIsLoading(true);
@@ -89,11 +92,12 @@ export default function CustomersDirectoryPage() {
 
     setIsSubmittingCollect(true);
     setCollectSuccessMsg("");
+    setCollectErrorMsg("");
 
     try {
       const res = await fetch(`${API_BASE}/customers/${collectTarget.id}/collect`, {
         method: "POST",
-        headers: { ...getAuthHeaders(),  "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({
           amount: parseFloat(collectAmount),
           payment_method: collectMethod,
@@ -111,10 +115,10 @@ export default function CustomersDirectoryPage() {
           fetchCustomers();
         }, 1500);
       } else {
-        alert(data.message || "تعذر تسجيل التحصيل");
+        setCollectErrorMsg(data.message || "تعذر تسجيل التحصيل");
       }
-    } catch (err) {
-      alert("تعذر الاتصال بالخادم");
+    } catch {
+      setCollectErrorMsg("تعذر الاتصال بالخادم");
     } finally {
       setIsSubmittingCollect(false);
     }
@@ -174,12 +178,12 @@ export default function CustomersDirectoryPage() {
             {isLoading ? (
               <Skeleton className="h-6 w-20 mt-1" />
             ) : (
-              <span className="text-xl font-black text-slate-800">{kpis.total_customers} عميل</span>
+              <span className="text-xl font-black text-slate-800">{formatArNumber(kpis.total_customers)} عميل</span>
             )}
           </div>
         </div>
 
-        {/* Total Debit (عليه فلوس) */}
+        {/* Total Debit */}
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
             <TrendingDown className="w-6 h-6" />
@@ -190,13 +194,13 @@ export default function CustomersDirectoryPage() {
               <Skeleton className="h-6 w-24 mt-1" />
             ) : (
               <span className="text-xl font-black text-rose-600">
-                {Number(kpis.total_debit).toFixed(2)} ر.س
+                {formatArNumber(Number(kpis.total_debit))} {currencySymbol}
               </span>
             )}
           </div>
         </div>
 
-        {/* Total Credit (ليه فلوس - مقدم) */}
+        {/* Total Credit */}
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-[#ECFDF5] text-primary flex items-center justify-center shrink-0">
             <TrendingUp className="w-6 h-6" />
@@ -207,7 +211,7 @@ export default function CustomersDirectoryPage() {
               <Skeleton className="h-6 w-24 mt-1" />
             ) : (
               <span className="text-xl font-black text-[#0A3A2C]">
-                {Number(kpis.total_credit).toFixed(2)} ر.س
+                {formatArNumber(Number(kpis.total_credit))} {currencySymbol}
               </span>
             )}
           </div>
@@ -224,9 +228,9 @@ export default function CustomersDirectoryPage() {
               <Skeleton className="h-6 w-28 mt-1" />
             ) : (
               <div className="flex items-center gap-2">
-                <span className="text-xl font-black text-amber-700">{kpis.due_today_count} اليوم</span>
+                <span className="text-xl font-black text-amber-700">{formatArNumber(kpis.due_today_count)} اليوم</span>
                 <span className="text-xs text-rose-600 font-bold bg-rose-50 px-2 py-0.5 rounded-md border border-rose-100">
-                  {kpis.overdue_count} متأخر
+                  {formatArNumber(kpis.overdue_count)} متأخر
                 </span>
               </div>
             )}
@@ -245,7 +249,11 @@ export default function CustomersDirectoryPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ابحث بالاسم، رقم الهاتف، الكود، أو الرقم القومي..."
+              placeholder={
+                currencyCode === "EGP"
+                  ? "ابحث بالاسم، رقم الهاتف، الكود، أو الرقم القومي..."
+                  : "ابحث بالاسم، رقم الهاتف، الكود، أو رقم الهوية..."
+              }
               className="w-full bg-white border border-border rounded-xl pr-10 pl-4 py-2 text-xs font-medium focus:outline-hidden focus:border-primary"
             />
           </div>
@@ -408,10 +416,10 @@ export default function CustomersDirectoryPage() {
                           }`}
                         >
                           {bal > 0
-                            ? `${bal.toFixed(2)} ر.س (عليه)`
+                            ? `${formatArNumber(bal)} ${currencySymbol} (مدين)`
                             : bal < 0
-                            ? `${Math.abs(bal).toFixed(2)} ر.س (له)`
-                            : "0.00 ر.س (متزن)"}
+                            ? `${formatArNumber(Math.abs(bal))} ${currencySymbol} (دائن)`
+                            : `0.00 ${currencySymbol} (متزن)`}
                         </span>
                       </td>
 
@@ -419,7 +427,9 @@ export default function CustomersDirectoryPage() {
                       <td className="p-3.5 text-center">
                         {limit > 0 ? (
                           <div className="space-y-0.5">
-                            <span className="font-bold text-slate-700 font-mono">{limit.toFixed(2)} ر.س</span>
+                            <span className="font-bold text-slate-700 font-mono">
+                              {formatArNumber(limit)} {currencySymbol}
+                            </span>
                             {isOverLimit && (
                               <span className="block text-[10px] text-rose-600 font-bold">تجاوز الحد 🚫</span>
                             )}
@@ -466,7 +476,7 @@ export default function CustomersDirectoryPage() {
                           {c.discount_percentage > 0 && (
                             <span className="text-purple-700 block">خصم {c.discount_percentage}%</span>
                           )}
-                          <span className="text-primary font-mono">{c.loyalty_points || 0} نقطة</span>
+                          <span className="text-primary font-mono">{formatArNumber(c.loyalty_points || 0)} نقطة</span>
                         </div>
                       </td>
 
@@ -481,6 +491,7 @@ export default function CustomersDirectoryPage() {
                               setCollectAmount(bal > 0 ? String(bal) : "");
                               setCollectNotes("");
                               setCollectSuccessMsg("");
+                              setCollectErrorMsg("");
                             }}
                             className="bg-[#ECFDF5] hover:bg-[#DCFCE7] text-[#0F4C3A] border border-[#BBF7D0] px-2.5 py-1 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
                             title="تحصيل وتنزيل من الحساب"
@@ -544,9 +555,15 @@ export default function CustomersDirectoryPage() {
             <div className="bg-slate-50 p-3.5 rounded-2xl border border-border flex justify-between items-center text-xs">
               <span className="text-slate-600 font-bold">الرصيد المستحق حالياً:</span>
               <span className="font-black text-rose-600 text-base font-mono">
-                {Number(collectTarget.current_balance).toFixed(2)} ر.س
+                {formatArNumber(Number(collectTarget.current_balance))} {currencySymbol}
               </span>
             </div>
+
+            {collectErrorMsg && (
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold">
+                {collectErrorMsg}
+              </div>
+            )}
 
             {collectSuccessMsg ? (
               <div className="p-4 bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] rounded-2xl text-xs font-bold text-center flex items-center justify-center gap-2">
@@ -557,7 +574,7 @@ export default function CustomersDirectoryPage() {
               <form onSubmit={handleConfirmCollect} className="space-y-3.5">
                 {/* Amount */}
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">المبلغ المحصل (ر.س) *</label>
+                  <label className="text-xs font-bold text-slate-700">المبلغ المحصل ({currencySymbol}) *</label>
                   <input
                     type="number"
                     step="0.01"

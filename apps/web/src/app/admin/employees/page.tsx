@@ -28,14 +28,14 @@ import {
   IdCard,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import { Employee, CreateEmployeeDto } from "@mo7i/shared-types";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Info } from "lucide-react";
 
 export default function EmployeesDirectoryPage() {
-  const { symbol: currencySymbol } = useStoreCurrency();
+  const { currencyCode, symbol: currencySymbol } = useStoreCurrency();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -64,22 +64,28 @@ export default function EmployeesDirectoryPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState("");
-
+  const [errorMsg, setErrorMsg] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchEmployees = async () => {
     setIsLoading(true);
+    setErrorMsg("");
     try {
       let url = `${API_BASE}/employees?search=${encodeURIComponent(searchQuery)}`;
       if (statusFilter !== "all") url += `&status=${statusFilter}`;
-      if (departmentFilter !== "all") url += `&department=${departmentFilter}`;
+      if (departmentFilter !== "all") url += `&department=${encodeURIComponent(departmentFilter)}`;
 
       const res = await fetch(url, { headers: getAuthHeaders() });
       const data = await res.json();
-      if (data.success && data.data) {
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || "تعذر تحميل دليل الموظفين");
+      }
+      if (data.data) {
         setEmployees(data.data.data || data.data || []);
       }
-    } catch (err) {
-      console.error("Error fetching employees:", err);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "حدث خطأ أثناء تحميل بيانات الموظفين");
     } finally {
       setIsLoading(false);
     }
@@ -139,8 +145,8 @@ export default function EmployeesDirectoryPage() {
       setFormError("يرجى إدخال اسم الموظف كاملاً");
       return;
     }
-    if (formData.national_id && formData.national_id.length !== 14) {
-      setFormError("الرقم القومي يجب أن يتكون من 14 رقماً بالضبط");
+    if (currencyCode === "EGP" && formData.national_id && formData.national_id.length !== 14) {
+      setFormError("الرقم القومي يجب أن يتكون من 14 رقماً");
       return;
     }
     if (formData.pin_code && (formData.pin_code.length < 4 || formData.pin_code.length > 6)) {
@@ -172,7 +178,6 @@ export default function EmployeesDirectoryPage() {
       setFeedbackMsg(editingEmployee ? "تم تحديث بيانات الموظف بنجاح" : "تمت إضافة الموظف الجديد بنجاح");
       setIsModalOpen(false);
 
-      // Optimistic UI update so KPIs/list refresh immediately without a full reload.
       if (editingEmployee && resData.data) {
         setEmployees((prev) =>
           prev.map((emp) => (emp.id === editingEmployee.id ? { ...emp, ...resData.data } : emp)),
@@ -192,24 +197,31 @@ export default function EmployeesDirectoryPage() {
     }
   };
 
-  const handleDeleteEmployee = async (id: number, name: string) => {
-    if (!confirm(`هل أنت متأكد من رغبتك في حذف الموظف (${name})؟`)) return;
+  const handleDeleteEmployee = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    setErrorMsg("");
 
     try {
-      const res = await fetch(`${API_BASE}/employees/${id}`, {
+      const res = await fetch(`${API_BASE}/employees/${deleteTarget.id}`, {
         method: "DELETE",
         headers: getAuthHeaders(),
       });
       const resData = await res.json();
       if (res.ok && resData.success) {
-        setFeedbackMsg(`تم حذف الموظف (${name}) بنجاح`);
-        fetchEmployees();
+        setFeedbackMsg(`تم حذف الموظف (${deleteTarget.name}) بنجاح`);
+        setDeleteTarget(null);
+        await fetchEmployees();
         setTimeout(() => setFeedbackMsg(""), 4000);
       } else {
-        alert(resData.message || "تعذر حذف الموظف");
+        setErrorMsg(resData.message || "تعذر حذف الموظف");
+        setDeleteTarget(null);
       }
-    } catch (err) {
-      alert("حدث خطأ أثناء محاولة الحذف");
+    } catch {
+      setErrorMsg("حدث خطأ أثناء محاولة الحذف");
+      setDeleteTarget(null);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -221,7 +233,7 @@ export default function EmployeesDirectoryPage() {
 
   return (
     <div className="space-y-6" dir="rtl">
-      {/* Feedback Banner */}
+      {/* Feedback & Error Banners */}
       {feedbackMsg && (
         <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-sm font-bold flex items-center justify-between animate-in fade-in duration-200">
           <div className="flex items-center gap-2">
@@ -229,6 +241,18 @@ export default function EmployeesDirectoryPage() {
             <span>{feedbackMsg}</span>
           </div>
           <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C] hover:text-[#052E1C]">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-bold flex items-center justify-between animate-in fade-in duration-200">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button onClick={() => setErrorMsg("")} className="hover:opacity-70">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -305,7 +329,7 @@ export default function EmployeesDirectoryPage() {
           <div>
             <p className="text-xs font-bold text-slate-500">إجمالي الرواتب الأساسية</p>
             <h3 className="text-2xl font-black text-slate-800 mt-1">
-              {totalBaseSalaries.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">{currencySymbol}</span>
+              {formatArNumber(totalBaseSalaries)} <span className="text-xs font-bold text-slate-500">{currencySymbol}</span>
             </h3>
             <span className="text-[11px] text-slate-500 font-medium mt-1 inline-block">شهرياً قبل البدلات والاستقطاعات</span>
           </div>
@@ -323,7 +347,7 @@ export default function EmployeesDirectoryPage() {
             <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="بحث بالاسم، الكود، الهاتف، أو الرقم القومي..."
+              placeholder={currencyCode === "EGP" ? "بحث بالاسم، الكود، الهاتف، أو الرقم القومي..." : "بحث بالاسم، الكود، الهاتف، أو رقم الهوية..."}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
@@ -383,7 +407,7 @@ export default function EmployeesDirectoryPage() {
                   <th className="py-3.5 px-4">الاسم والوظيفة</th>
                   <th className="py-3.5 px-4">القسم</th>
                   <th className="py-3.5 px-4">رقم الهاتف</th>
-                  <th className="py-3.5 px-4">الرقم القومي</th>
+                  <th className="py-3.5 px-4">{currencyCode === "EGP" ? "الرقم القومي" : "رقم الهوية / الإقامة"}</th>
                   <th className="py-3.5 px-4">الراتب الأساسي</th>
                   <th className="py-3.5 px-4">الحالة</th>
                   <th className="py-3.5 px-4 text-center">إجراءات</th>
@@ -411,7 +435,7 @@ export default function EmployeesDirectoryPage() {
                   <th className="py-3.5 px-4">الاسم والوظيفة</th>
                   <th className="py-3.5 px-4">القسم</th>
                   <th className="py-3.5 px-4">رقم الهاتف</th>
-                  <th className="py-3.5 px-4">الرقم القومي</th>
+                  <th className="py-3.5 px-4">{currencyCode === "EGP" ? "الرقم القومي" : "رقم الهوية / الإقامة"}</th>
                   <th className="py-3.5 px-4">الراتب الأساسي</th>
                   <th className="py-3.5 px-4">الحالة</th>
                   <th className="py-3.5 px-4 text-center">إجراءات</th>
@@ -431,10 +455,10 @@ export default function EmployeesDirectoryPage() {
                         {emp.department || "العام"}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-slate-600">{emp.phone || "—"}</td>
-                    <td className="py-3.5 px-4 font-mono text-slate-600">{emp.national_id || "—"}</td>
+                    <td className="py-3.5 px-4 font-mono text-slate-600" dir="ltr">{emp.phone || "—"}</td>
+                    <td className="py-3.5 px-4 font-mono text-slate-600" dir="ltr">{emp.national_id || "—"}</td>
                     <td className="py-3.5 px-4 font-mono font-bold text-[#0A3A2C]">
-                      {Number(emp.base_salary).toLocaleString("ar-EG")} {currencySymbol}
+                      {formatArNumber(Number(emp.base_salary))} {currencySymbol}
                     </td>
                     <td className="py-3.5 px-4">
                       <span
@@ -470,7 +494,7 @@ export default function EmployeesDirectoryPage() {
                           <Edit className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => handleDeleteEmployee(emp.id, emp.name)}
+                          onClick={() => setDeleteTarget({ id: emp.id, name: emp.name })}
                           className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
                           title="حذف"
                         >
@@ -576,14 +600,14 @@ export default function EmployeesDirectoryPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    الرقم القومي (14 رقماً)
+                    {currencyCode === "EGP" ? "الرقم القومي (14 رقماً)" : "رقم الهوية / الإقامة"}
                   </label>
                   <input
                     type="text"
-                    maxLength={14}
+                    maxLength={currencyCode === "EGP" ? 14 : 30}
                     value={formData.national_id}
                     onChange={(e) => setFormData({ ...formData, national_id: e.target.value })}
-                    placeholder="29801011234567"
+                    placeholder={currencyCode === "EGP" ? "29801011234567" : "10xxxxxxxx"}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
@@ -592,10 +616,11 @@ export default function EmployeesDirectoryPage() {
                   <label className="block text-xs font-bold text-slate-700 mb-1">رقم الهاتف</label>
                   <input
                     type="text"
+                    dir="ltr"
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="01012345678"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                    placeholder={currencyCode === "EGP" ? "01012345678" : "0500000000"}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono text-right focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
                 </div>
 
@@ -624,7 +649,7 @@ export default function EmployeesDirectoryPage() {
                     className="w-full px-3 py-2 rounded-lg border border-amber-300 text-xs font-mono tracking-widest focus:ring-2 focus:ring-amber-500/30"
                   />
                   <p className="text-[10px] text-amber-800 mt-1">
-                    اختياري — يُخزَّن لتجهيل الدخول السريع على نقطة البيع لاحقاً (غير مفعّل على شاشة الكاشير اليوم)
+                    اختياري — يُخزَّن لتسجيل الدخول السريع على نقطة البيع لاحقاً (غير مفعّل على شاشة الكاشير اليوم)
                   </p>
                 </div>
 
@@ -674,6 +699,34 @@ export default function EmployeesDirectoryPage() {
         </div>
       )}
 
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+            <h3 className="font-bold text-base text-slate-900">تأكيد حذف الموظف</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              هل أنت متأكد من حذف الموظف <span className="font-bold text-slate-900">{deleteTarget.name}</span>؟ لا يمكن التراجع عن هذه العملية.
+            </p>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleDeleteEmployee}
+                className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 disabled:opacity-60"
+              >
+                {isDeleting ? "جاري الحذف..." : "تأكيد الحذف"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

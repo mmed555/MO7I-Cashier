@@ -2,10 +2,11 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
+import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
 import {
   AlertTriangle,
-  Boxes,
   PlusCircle,
   Search,
   Filter,
@@ -13,53 +14,103 @@ import {
   Trash2,
   Coins,
   Calendar,
-  XCircle,
   Eye,
   X,
   FileText,
-  Clock,
-  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
-import type { DamagedGoods } from "@/lib/domain-types";
+import type { DamagedGoods, Warehouse } from "@/lib/domain-types";
 
+type ProductOption = {
+  id: number;
+  name: string;
+  barcode?: string | null;
+  unit?: string | null;
+  price?: number | string | null;
+  purchase_price?: number | string | null;
+};
 
 export default function WastePage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
   const [wasteItems, setWasteItems] = useState<DamagedGoods[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [products, setProducts] = useState<ProductOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [reasonFilter, setReasonFilter] = useState<string>("all");
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<DamagedGoods | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   // Form State
   const [formData, setFormData] = useState({
-    warehouse_id: "1",
-    product_id: "101",
+    warehouse_id: "",
+    product_id: "",
     quantity: "1",
-    cost_value: "28",
+    cost_value: "",
     reason: "damaged" as "damaged" | "expired" | "lost" | "other",
     notes: "",
   });
 
+  const fetchReferenceData = useCallback(async () => {
+    try {
+      const [whRes, prodRes] = await Promise.all([
+        fetch(`${API_BASE}/inventory/warehouses`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE}/products`, { headers: getAuthHeaders() }),
+      ]);
+      const whJson = await whRes.json().catch(() => null);
+      const prodJson = await prodRes.json().catch(() => null);
+
+      const whList = whJson?.status === "success" && Array.isArray(whJson.data) ? (whJson.data as Warehouse[]) : [];
+      setWarehouses(whList);
+
+      const prodRows = prodJson?.data?.data || prodJson?.data || [];
+      const prodList = Array.isArray(prodRows) ? (prodRows as ProductOption[]) : [];
+      setProducts(prodList);
+
+      setFormData((prev) => ({
+        ...prev,
+        warehouse_id: prev.warehouse_id || (whList[0] ? String(whList[0].id) : ""),
+        product_id: prev.product_id || (prodList[0] ? String(prodList[0].id) : ""),
+        cost_value:
+          prev.cost_value ||
+          (prodList[0] ? String(Number(prodList[0].purchase_price ?? prodList[0].price ?? 0)) : ""),
+      }));
+    } catch {
+      // ignore reference load errors
+    }
+  }, []);
+
   const fetchWasteItems = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg(null);
     try {
       let url = `${API_BASE}/inventory/waste`;
       if (reasonFilter !== "all") url += `?reason=${reasonFilter}`;
       const res = await fetch(url, { headers: getAuthHeaders() });
       const data = await res.json();
+      if (!res.ok || data?.status === "error") {
+        throw new Error(data?.message || "تعذر تحميل سجلات الهالك والتالف");
+      }
       if (data.status === "success" && Array.isArray(data.data)) {
         setWasteItems(data.data as DamagedGoods[]);
       } else {
         setWasteItems([]);
       }
-    } catch (err) {
-      console.error("Error fetching damaged goods:", err);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "تعذر الاتصال بالخادم");
       setWasteItems([]);
     } finally {
       setIsLoading(false);
     }
   }, [reasonFilter]);
+
+  useEffect(() => {
+    fetchReferenceData();
+  }, [fetchReferenceData]);
 
   useEffect(() => {
     fetchWasteItems();
@@ -68,69 +119,75 @@ export default function WastePage() {
   const filteredItems = wasteItems.filter((item) => {
     const matchesSearch =
       item.tracking_number.toLowerCase().includes(search.toLowerCase()) ||
-      item.product?.name.toLowerCase().includes(search.toLowerCase()) ||
-      item.warehouse?.name.toLowerCase().includes(search.toLowerCase());
+      (item.product?.name || "").toLowerCase().includes(search.toLowerCase()) ||
+      (item.warehouse?.name || "").toLowerCase().includes(search.toLowerCase());
 
     const matchesReason = reasonFilter === "all" || item.reason === reasonFilter;
     return matchesSearch && matchesReason;
   });
 
-  const totalFinancialLoss = wasteItems.reduce((acc, curr) => acc + curr.total_cost, 0);
-  const totalUnitsLost = wasteItems.reduce((acc, curr) => acc + curr.quantity, 0);
+  const totalFinancialLoss = wasteItems.reduce((acc, curr) => acc + Number(curr.total_cost || 0), 0);
+  const totalUnitsLost = wasteItems.reduce((acc, curr) => acc + Number(curr.quantity || 0), 0);
 
-  const handleRecordSubmit = (e: React.FormEvent) => {
+  const handleProductChange = (productId: string) => {
+    const matched = products.find((p) => String(p.id) === productId);
+    const defaultCost = matched ? Number(matched.purchase_price ?? matched.price ?? 0) : 0;
+    setFormData((prev) => ({
+      ...prev,
+      product_id: productId,
+      cost_value: defaultCost > 0 ? String(defaultCost) : prev.cost_value,
+    }));
+  };
+
+  const handleRecordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
 
-    const whMap: Record<string, { code: string; name: string }> = {
-      "1": { code: "WH-001", name: "المخزن الرئيسي (النرجس)" },
-      "2": { code: "WH-002", name: "مستودع التبريد المركزي" },
-      "3": { code: "WH-003", name: "مستودع العبور اللوجستي" },
-    };
+    if (!formData.warehouse_id || !formData.product_id) {
+      setModalError("يرجى اختيار المستودع والصنف المتضرر");
+      return;
+    }
 
-    const prodMap: Record<string, { name: string; barcode: string; unit: string; price: number }> = {
-      "101": { name: "زيت عباد الشمس 1.5 لتر", barcode: "6221002", unit: "زجاجة", price: 65 },
-      "102": { name: "زبادي طبيعي جهينة 100 جم", barcode: "6221102", unit: "كوب", price: 18 },
-      "103": { name: "دجاج مجمد الوطنية 1 كجم", barcode: "6221201", unit: "كيس", price: 110 },
-      "104": { name: "أرز مصري ممتاز 5 كجم", barcode: "6221001", unit: "شيكارة", price: 35 },
-    };
+    const qty = parseFloat(formData.quantity);
+    const cost = parseFloat(formData.cost_value || "0");
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setModalError("يرجى إدخال كمية تالفة صحيحة أكبر من الصفر");
+      return;
+    }
 
-    const qty = parseFloat(formData.quantity) || 1;
-    const cost = parseFloat(formData.cost_value) || 20;
+    setIsSubmitting(true);
+    try {
+      const res = await fetch(`${API_BASE}/inventory/waste`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          warehouse_id: Number(formData.warehouse_id),
+          product_id: Number(formData.product_id),
+          quantity: qty,
+          cost_value: Number.isFinite(cost) && cost >= 0 ? cost : 0,
+          reason: formData.reason,
+          notes: formData.notes.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error") {
+        throw new Error(json?.message || "تعذر تسجيل محضر الهالك");
+      }
 
-    const newItem: DamagedGoods = {
-      id: Date.now(),
-      tracking_number: `DMG-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-00${
-        wasteItems.length + 1
-      }`,
-      warehouse_id: parseInt(formData.warehouse_id),
-      product_id: parseInt(formData.product_id),
-      quantity: qty,
-      cost_value: cost,
-      total_cost: qty * cost,
-      reason: formData.reason,
-      disposal_status: "disposed",
-      notes: formData.notes,
-      warehouse: { id: parseInt(formData.warehouse_id), status: "active", ...whMap[formData.warehouse_id] },
-      product: {
-        id: parseInt(formData.product_id),
-        purchase_price: cost,
-        ...prodMap[formData.product_id],
-      },
-      recorder: { id: 99, name: "أمين المخزن الحالي" },
-      created_at: "الآن",
-      disposed_at: "الآن",
-    };
-
-    setWasteItems([newItem, ...wasteItems]);
-    setIsRecordOpen(false);
-    setFormData({
-      warehouse_id: "1",
-      product_id: "101",
-      quantity: "1",
-      cost_value: "28",
-      reason: "damaged",
-      notes: "",
-    });
+      setIsRecordOpen(false);
+      setFormData((prev) => ({
+        ...prev,
+        quantity: "1",
+        notes: "",
+      }));
+      setFeedbackMsg(json?.message || "تم تسجيل البضاعة التالفة وخصم الكمية من المخزن بنجاح");
+      await fetchWasteItems();
+      setTimeout(() => setFeedbackMsg(null), 4000);
+    } catch (err: any) {
+      setModalError(err?.message || "حدث خطأ أثناء تسجيل الهالك");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -163,7 +220,10 @@ export default function WastePage() {
             <span>المؤشرات</span>
           </Link>
           <button
-            onClick={() => setIsRecordOpen(true)}
+            onClick={() => {
+              setModalError(null);
+              setIsRecordOpen(true);
+            }}
             className="flex items-center gap-2 bg-red-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-red-600/20 hover:bg-red-700 transition-all"
           >
             <PlusCircle className="w-4 h-4" />
@@ -172,14 +232,40 @@ export default function WastePage() {
         </div>
       </div>
 
+      {/* Banners */}
+      {feedbackMsg && (
+        <div className="bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between">
+          <span>{feedbackMsg}</span>
+          <button type="button" onClick={() => setFeedbackMsg(null)} className="hover:opacity-70">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button type="button" onClick={() => setErrorMsg(null)} className="hover:opacity-70">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-text-muted font-medium">إجمالي الخسارة المالية</p>
-            <p className="text-2xl font-black text-red-600 mt-1">
-              {totalFinancialLoss.toLocaleString()} ج.م
-            </p>
+            <div className="text-2xl font-black text-red-600 mt-1">
+              {isLoading ? (
+                <Skeleton className="h-7 w-24" />
+              ) : (
+                `${formatArNumber(totalFinancialLoss)} ${currencySymbol}`
+              )}
+            </div>
             <span className="text-[11px] text-text-muted">تكلفة البضاعة المهدورة</span>
           </div>
           <div className="p-3 bg-red-50 text-red-600 rounded-xl">
@@ -190,7 +276,9 @@ export default function WastePage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-text-muted font-medium">إجمالي الكميات الهالكة</p>
-            <p className="text-2xl font-black text-foreground mt-1">{totalUnitsLost} وحدة</p>
+            <div className="text-2xl font-black text-foreground mt-1">
+              {isLoading ? <Skeleton className="h-7 w-20" /> : `${formatArNumber(totalUnitsLost)} وحدة`}
+            </div>
             <span className="text-[11px] text-text-muted">تم استبعادها من المخازن</span>
           </div>
           <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
@@ -201,9 +289,13 @@ export default function WastePage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-text-muted font-medium">منتهي الصلاحية</p>
-            <p className="text-2xl font-black text-purple-600 mt-1">
-              {wasteItems.filter((w) => w.reason === "expired").length} حالات
-            </p>
+            <div className="text-2xl font-black text-purple-600 mt-1">
+              {isLoading ? (
+                <Skeleton className="h-7 w-16" />
+              ) : (
+                `${formatArNumber(wasteItems.filter((w) => w.reason === "expired").length)} حالات`
+              )}
+            </div>
             <span className="text-[11px] text-purple-600 font-semibold">بسبب انقضاء التاريخ</span>
           </div>
           <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
@@ -214,9 +306,13 @@ export default function WastePage() {
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-text-muted font-medium">كسر وتلف ميكانيكي</p>
-            <p className="text-2xl font-black text-blue-600 mt-1">
-              {wasteItems.filter((w) => w.reason === "damaged").length} حالات
-            </p>
+            <div className="text-2xl font-black text-blue-600 mt-1">
+              {isLoading ? (
+                <Skeleton className="h-7 w-16" />
+              ) : (
+                `${formatArNumber(wasteItems.filter((w) => w.reason === "damaged").length)} حالات`
+              )}
+            </div>
             <span className="text-[11px] text-blue-600 font-semibold">حوادث نقل وتخزين</span>
           </div>
           <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
@@ -282,83 +378,94 @@ export default function WastePage() {
             </thead>
             <tbody className="divide-y divide-border">
               {isLoading ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-text-muted font-bold">
-                    جاري تحميل سجلات الهالك والتالف...
-                  </td>
-                </tr>
+                Array.from({ length: 5 }).map((_, i) => (
+                  <tr key={i}>
+                    <td colSpan={9} className="py-3 px-4">
+                      <Skeleton className="h-5 w-full rounded-md" />
+                    </td>
+                  </tr>
+                ))
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-text-muted">
+                  <td colSpan={9} className="py-12 text-center text-text-muted">
                     <AlertTriangle className="w-10 h-10 text-border mx-auto mb-2" />
                     <p className="font-bold">لا توجد سجلات هالك أو تالف مسجلة</p>
                   </td>
                 </tr>
               ) : (
-              filteredItems.map((item) => (
-                <tr key={item.id} className="hover:bg-gray-50/60 transition-colors">
-                  <td className="py-3 px-4 font-mono font-bold text-foreground">
-                    {item.tracking_number}
-                    <span className="block text-[10px] text-text-muted">{item.created_at}</span>
-                  </td>
-                  <td className="py-3 px-4">
-                    <span className="font-bold text-foreground">{item.warehouse?.name}</span>
-                  </td>
-                  <td className="py-3 px-4">
-                    <span className="font-bold text-foreground">{item.product?.name}</span>
-                    <span className="block text-[10px] text-text-muted font-mono">{item.product?.barcode}</span>
-                  </td>
-                  <td className="py-3 px-4 text-center font-black text-red-600">
-                    {item.quantity} {item.product?.unit}
-                  </td>
-                  <td className="py-3 px-4 text-text-muted">{item.cost_value} ج.م</td>
-                  <td className="py-3 px-4 font-black text-red-600 text-sm">
-                    {item.total_cost.toLocaleString()} ج.م
-                  </td>
-                  <td className="py-3 px-4">
-                    <span
-                      className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                        item.reason === "expired"
-                          ? "bg-purple-50 text-purple-700 border border-purple-200"
+                filteredItems.map((item) => (
+                  <tr key={item.id} className="hover:bg-gray-50/60 transition-colors">
+                    <td className="py-3 px-4 font-mono font-bold text-foreground">
+                      {item.tracking_number}
+                      <span className="block text-[10px] text-text-muted font-sans">
+                        {formatArDate(item.created_at)}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="font-bold text-foreground">{item.warehouse?.name || "—"}</span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="font-bold text-foreground">{item.product?.name || "—"}</span>
+                      <span className="block text-[10px] text-text-muted font-mono">
+                        {item.product?.barcode || "—"}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-center font-black text-red-600">
+                      {formatArNumber(item.quantity)} {item.product?.unit || "وحدة"}
+                    </td>
+                    <td className="py-3 px-4 text-text-muted">
+                      {formatArNumber(item.cost_value)} {currencySymbol}
+                    </td>
+                    <td className="py-3 px-4 font-black text-red-600 text-sm">
+                      {formatArNumber(item.total_cost)} {currencySymbol}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                          item.reason === "expired"
+                            ? "bg-purple-50 text-purple-700 border border-purple-200"
+                            : item.reason === "damaged"
+                            ? "bg-red-50 text-red-700 border border-red-200"
+                            : "bg-amber-50 text-amber-700 border border-amber-200"
+                        }`}
+                      >
+                        {item.reason === "expired"
+                          ? "منتهي الصلاحية"
                           : item.reason === "damaged"
-                          ? "bg-red-50 text-red-700 border border-red-200"
-                          : "bg-amber-50 text-amber-700 border border-amber-200"
-                      }`}
-                    >
-                      {item.reason === "expired"
-                        ? "منتهي الصلاحية"
-                        : item.reason === "damaged"
-                        ? "تالف / مكسور"
-                        : "مفقود"}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4">
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                        item.disposal_status === "disposed"
-                          ? "bg-[#ECFDF5] text-[#0A3A2C]"
+                          ? "تالف / مكسور"
+                          : item.reason === "lost"
+                          ? "مفقود"
+                          : "أسباب أخرى"}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                          item.disposal_status === "disposed"
+                            ? "bg-[#ECFDF5] text-[#0A3A2C]"
+                            : item.disposal_status === "written_off"
+                            ? "bg-gray-100 text-gray-700"
+                            : "bg-amber-50 text-amber-700"
+                        }`}
+                      >
+                        {item.disposal_status === "disposed"
+                          ? "تم الإعدام"
                           : item.disposal_status === "written_off"
-                          ? "bg-gray-100 text-gray-700"
-                          : "bg-amber-50 text-amber-700"
-                      }`}
-                    >
-                      {item.disposal_status === "disposed"
-                        ? "تم الإعدام"
-                        : item.disposal_status === "written_off"
-                        ? "شطب دفتري"
-                        : "قيد المراجعة"}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-center">
-                    <button
-                      onClick={() => setSelectedItem(item)}
-                      className="p-1.5 hover:bg-gray-100 rounded-lg text-text-muted hover:text-foreground transition-all"
-                    >
-                      <Eye className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              )))}
+                          ? "شطب دفتري"
+                          : "قيد المراجعة"}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      <button
+                        onClick={() => setSelectedItem(item)}
+                        className="p-1.5 hover:bg-gray-100 rounded-lg text-text-muted hover:text-foreground transition-all"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -374,7 +481,10 @@ export default function WastePage() {
                 <span>إثبات بضاعة تالفة أو منتهية الصلاحية</span>
               </h3>
               <button
-                onClick={() => setIsRecordOpen(false)}
+                onClick={() => {
+                  setIsRecordOpen(false);
+                  setModalError(null);
+                }}
                 className="text-text-muted hover:text-foreground p-1"
               >
                 <X className="w-4 h-4" />
@@ -382,31 +492,51 @@ export default function WastePage() {
             </div>
 
             <form onSubmit={handleRecordSubmit} className="space-y-4">
+              {modalError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-foreground mb-1">المستودع *</label>
                   <select
+                    required
                     value={formData.warehouse_id}
                     onChange={(e) => setFormData({ ...formData, warehouse_id: e.target.value })}
                     className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
                   >
-                    <option value="1">WH-001 | المخزن الرئيسي (النرجس)</option>
-                    <option value="2">WH-002 | مستودع التبريد المركزي</option>
-                    <option value="3">WH-003 | مستودع العبور اللوجستي</option>
+                    {warehouses.length === 0 ? (
+                      <option value="">لا توجد مستودعات مسجلة</option>
+                    ) : (
+                      warehouses.map((wh) => (
+                        <option key={wh.id} value={String(wh.id)}>
+                          {wh.code} | {wh.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-foreground mb-1">الصنف المتضرر *</label>
                   <select
+                    required
                     value={formData.product_id}
-                    onChange={(e) => setFormData({ ...formData, product_id: e.target.value })}
+                    onChange={(e) => handleProductChange(e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
                   >
-                    <option value="101">زيت عباد الشمس 1.5 لتر</option>
-                    <option value="102">زبادي طبيعي جهينة 100 جم</option>
-                    <option value="103">دجاج مجمد الوطنية 1 كجم</option>
-                    <option value="104">أرز مصري ممتاز 5 كجم</option>
+                    {products.length === 0 ? (
+                      <option value="">لا توجد أصناف متاحة</option>
+                    ) : (
+                      products.map((p) => (
+                        <option key={p.id} value={String(p.id)}>
+                          {p.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>
@@ -416,7 +546,8 @@ export default function WastePage() {
                   <label className="block text-xs font-bold text-foreground mb-1">الكمية التالفة *</label>
                   <input
                     type="number"
-                    min="1"
+                    min="0.01"
+                    step="any"
                     required
                     value={formData.quantity}
                     onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
@@ -429,7 +560,7 @@ export default function WastePage() {
                   <input
                     type="number"
                     min="0"
-                    step="0.5"
+                    step="0.01"
                     required
                     value={formData.cost_value}
                     onChange={(e) => setFormData({ ...formData, cost_value: e.target.value })}
@@ -455,8 +586,8 @@ export default function WastePage() {
               <div className="bg-red-50 p-3 rounded-xl border border-red-200 flex items-center justify-between text-xs">
                 <span className="text-red-800 font-medium">الخسارة المالية الإجمالية المقدرة:</span>
                 <span className="font-black text-sm text-red-600">
-                  {((parseFloat(formData.quantity) || 0) * (parseFloat(formData.cost_value) || 0)).toLocaleString()}{" "}
-                  ج.م
+                  {formatArNumber((parseFloat(formData.quantity) || 0) * (parseFloat(formData.cost_value) || 0))}{" "}
+                  {currencySymbol}
                 </span>
               </div>
 
@@ -474,16 +605,20 @@ export default function WastePage() {
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
                 <button
                   type="button"
-                  onClick={() => setIsRecordOpen(false)}
+                  onClick={() => {
+                    setIsRecordOpen(false);
+                    setModalError(null);
+                  }}
                   className="px-4 py-2 text-xs font-bold text-text-muted hover:text-foreground"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="bg-red-600 text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md shadow-red-600/20 hover:bg-red-700 transition-all"
+                  disabled={isSubmitting || warehouses.length === 0 || products.length === 0}
+                  className="bg-red-600 text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md shadow-red-600/20 hover:bg-red-700 transition-all disabled:opacity-50"
                 >
-                  تسجيل وخصم من المخزن
+                  {isSubmitting ? "جاري التسجيل..." : "تسجيل وخصم من المخزن"}
                 </button>
               </div>
             </form>
@@ -512,21 +647,23 @@ export default function WastePage() {
               <div className="bg-gray-50 p-3 rounded-xl border border-border/50 space-y-1.5">
                 <div className="flex justify-between">
                   <span className="text-text-muted">المستودع:</span>
-                  <span className="font-bold text-foreground">{selectedItem.warehouse?.name}</span>
+                  <span className="font-bold text-foreground">{selectedItem.warehouse?.name || "—"}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-text-muted">الصنف:</span>
-                  <span className="font-bold text-foreground">{selectedItem.product?.name}</span>
+                  <span className="font-bold text-foreground">{selectedItem.product?.name || "—"}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-text-muted">الكمية التالفة:</span>
                   <span className="font-black text-red-600">
-                    {selectedItem.quantity} {selectedItem.product?.unit}
+                    {formatArNumber(selectedItem.quantity)} {selectedItem.product?.unit || "وحدة"}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-text-muted">إجمالي التكلفة:</span>
-                  <span className="font-black text-red-600">{selectedItem.total_cost} ج.م</span>
+                  <span className="font-black text-red-600">
+                    {formatArNumber(selectedItem.total_cost)} {currencySymbol}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-text-muted">المسؤول عن التسجيل:</span>

@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useRef } from "react";
-import { Printer, X, QrCode, Shield, Phone, Wrench, Smartphone, Calendar, User } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Printer, X } from "lucide-react";
 import type { MaintenanceTicket } from "@mo7i/shared-types";
+import { API_BASE, getAuthHeaders, getStoredUser } from "@/lib/api";
+import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 
 interface ThermalSlipProps {
   ticket: MaintenanceTicket;
@@ -10,16 +12,50 @@ interface ThermalSlipProps {
   slipType?: "intake" | "delivery";
 }
 
+interface StoreMeta {
+  name: string;
+  phone: string;
+  taxNumber: string;
+}
+
 export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: ThermalSlipProps) {
   const printAreaRef = useRef<HTMLDivElement>(null);
+  const { symbol } = useStoreCurrency();
+  const [storeMeta, setStoreMeta] = useState<StoreMeta>(() => {
+    const user = getStoredUser<{ tenant?: { name?: string; phone?: string; tax_number?: string } }>();
+    return {
+      name: user?.tenant?.name || "مركز الصيانة",
+      phone: user?.tenant?.phone || "",
+      taxNumber: user?.tenant?.tax_number || "",
+    };
+  });
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE}/store/settings`, { headers: getAuthHeaders() })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json?.data) return;
+        setStoreMeta((prev) => ({
+          name: json.data.store_name || json.data.name || prev.name,
+          phone: json.data.phone || json.data.store_phone || prev.phone,
+          taxNumber: json.data.tax_number || prev.taxNumber,
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handlePrint = () => {
     window.print();
   };
 
-  const trackingUrl = typeof window !== "undefined"
-    ? `${window.location.origin}/track/${ticket.ticket_number}`
-    : `https://casher.app/track/${ticket.ticket_number}`;
+  const trackingUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/track/${ticket.ticket_number}`
+      : `/track/${ticket.ticket_number}`;
 
   const qrSvgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(trackingUrl)}`;
 
@@ -53,9 +89,15 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
           >
             {/* Store Branding Header */}
             <div className="text-center pb-2 border-b border-dashed border-neutral-300">
-              <h2 className="text-lg font-black tracking-wide">MUQTARIN-Cashier & Tech</h2>
-              <p className="text-xs text-neutral-600">مركز الصيانة والدعم الفني المعتمد</p>
-              <p className="text-[11px] text-neutral-500 font-sans mt-0.5">هاتف: 0501112233 | الرقم الضريبي: 300987654300003</p>
+              <h2 className="text-lg font-black tracking-wide">{storeMeta.name}</h2>
+              <p className="text-xs text-neutral-600">قسم الصيانة وخدمة العملاء</p>
+              {(storeMeta.phone || storeMeta.taxNumber) && (
+                <p className="text-[11px] text-neutral-500 font-sans mt-0.5">
+                  {storeMeta.phone ? `هاتف: ${storeMeta.phone}` : ""}
+                  {storeMeta.phone && storeMeta.taxNumber ? " | " : ""}
+                  {storeMeta.taxNumber ? `الرقم الضريبي: ${storeMeta.taxNumber}` : ""}
+                </p>
+              )}
               <div className="mt-1.5 inline-block rounded-sm bg-neutral-900 px-2.5 py-0.5 text-[11px] font-bold text-white print:bg-black">
                 {slipType === "intake" ? "إيصال استلام جهاز (أصل العميل)" : "إيصال تسليم وضمان الصيانة"}
               </div>
@@ -65,7 +107,7 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
             <div className="my-2.5 text-center">
               <p className="text-sm font-black font-sans tracking-widest">{ticket.ticket_number}</p>
               <p className="text-[10px] text-neutral-500 font-sans mt-0.5">
-                تاريخ الاستلام: {new Date(ticket.created_at).toLocaleString("ar-SA", { dateStyle: "short", timeStyle: "short" })}
+                تاريخ الاستلام: {formatArDate(ticket.created_at, true)}
               </p>
             </div>
 
@@ -139,12 +181,18 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
                 <>
                   <div className="flex justify-between">
                     <span className="text-neutral-500">التكلفة المبدئية التقديرية:</span>
-                    <span className="font-bold">{ticket.cost_estimate > 0 ? `${Number(ticket.cost_estimate).toFixed(2)} ر.س` : "تحدد بعد الفحص"}</span>
+                    <span className="font-bold">
+                      {Number(ticket.cost_estimate || 0) > 0
+                        ? `${formatArNumber(Number(ticket.cost_estimate), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${symbol}`
+                        : "تحدد بعد الفحص"}
+                    </span>
                   </div>
                   {Number(ticket.paid_amount) > 0 && (
                     <div className="flex justify-between text-[#0A3A2C] font-bold">
                       <span>الدفعة المقدمة المدفوعة:</span>
-                      <span>{Number(ticket.paid_amount).toFixed(2)} ر.س</span>
+                      <span>
+                        {formatArNumber(Number(ticket.paid_amount), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
+                      </span>
                     </div>
                   )}
                 </>
@@ -152,26 +200,34 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
                 <>
                   <div className="flex justify-between">
                     <span className="text-neutral-500">أجور اليد والعمل:</span>
-                    <span>{Number(ticket.labor_cost).toFixed(2)} ر.س</span>
+                    <span>
+                      {formatArNumber(Number(ticket.labor_cost || 0), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-neutral-500">قطع الغيار المستخدمة:</span>
-                    <span>{Number(ticket.parts_cost).toFixed(2)} ر.س</span>
+                    <span>
+                      {formatArNumber(Number(ticket.parts_cost || 0), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
+                    </span>
                   </div>
                   <div className="flex justify-between font-black text-xs pt-1 border-t border-neutral-200">
                     <span>المبلغ الإجمالي النهائي:</span>
-                    <span>{Number(ticket.total_price).toFixed(2)} ر.س</span>
+                    <span>
+                      {formatArNumber(Number(ticket.total_price || 0), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
+                    </span>
                   </div>
                   <div className="flex justify-between text-[#0A3A2C] font-bold">
                     <span>المدفوع:</span>
-                    <span>{Number(ticket.paid_amount).toFixed(2)} ر.س</span>
+                    <span>
+                      {formatArNumber(Number(ticket.paid_amount || 0), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
+                    </span>
                   </div>
                 </>
               )}
               {ticket.warranty_duration_days > 0 && (
                 <div className="flex justify-between font-bold text-blue-700 pt-0.5">
                   <span>مدة الضمان على الصيانة:</span>
-                  <span>{ticket.warranty_duration_days} يوم</span>
+                  <span>{formatArNumber(ticket.warranty_duration_days)} يوم</span>
                 </div>
               )}
             </div>

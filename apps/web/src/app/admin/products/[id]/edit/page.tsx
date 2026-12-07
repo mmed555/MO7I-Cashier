@@ -1,30 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { authFetch } from "@/lib/api";
+import { useStoreCurrency } from "@/lib/store-currency";
 import {
   Package,
   Layers,
   Coins,
   Truck,
   Globe,
-  Barcode,
-  Calendar,
-  Scale,
   Plus,
   Trash2,
   CheckCircle2,
   ArrowRight,
   Sparkles,
-  Info,
   Boxes,
-  HelpCircle,
-  Tag,
-  ShieldAlert,
-  Percent,
-  Clock,
-  History
+  History,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 
 interface ProductUnit {
@@ -38,35 +33,43 @@ interface ProductUnit {
   isDefaultPurchase: boolean;
   costPrice: number;
   salePriceRetail: number;
-  salePriceSemiWholesale: number;
-  salePriceWholesale: number;
-  minSalePrice: number;
+  salePriceSemiWholesale: string;
+  salePriceWholesale: string;
+  minSalePrice: string;
+}
+
+interface CategoryItem {
+  id: number;
+  name: string;
+  parent_id: number | null;
 }
 
 export default function EditProductPage() {
   const params = useParams();
   const router = useRouter();
+  const productId = String(params.id ?? "");
+  const { symbol } = useStoreCurrency();
+
   const [activeTab, setActiveTab] = useState<"basic" | "units" | "pricing" | "suppliers" | "store">("basic");
+  const [loading, setLoading] = useState(true);
+  const [notFoundError, setNotFoundError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
 
-  // Basic Info State
-  const [nameAr, setNameAr] = useState("أرز الضحى 1 كجم فاخر");
-  const [nameEn, setNameEn] = useState("Eldoha Egyptian Rice 1kg");
-  const [sku, setSku] = useState("PRD-1042");
-  const [category, setCategory] = useState("البقالة والأغذية الأساسية");
-  const [subCategory, setSubCategory] = useState("الأرز والحبوب");
-  const [brand, setBrand] = useState("شركة الضحى");
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [nameAr, setNameAr] = useState("");
+  const [sku, setSku] = useState("");
+  const [categoryId, setCategoryId] = useState<string>("");
+  const [categoryName, setCategoryName] = useState("");
+  const [subCategory, setSubCategory] = useState("");
+  const [brand, setBrand] = useState("");
   const [productType, setProductType] = useState<"standard" | "weighted" | "expiry" | "weighted_expiry" | "service">("standard");
-  const [initialStock, setInitialStock] = useState(500);
-  const [minStockLimit, setMinStockLimit] = useState(200);
-  const [reorderQuantity, setReorderQuantity] = useState(600);
-  const [status, setStatus] = useState<"active" | "inactive" | "archived">("active");
+  const [stockQuantity, setStockQuantity] = useState(0);
+  const [minStockLimit, setMinStockLimit] = useState(0);
+  const [expiryDate, setExpiryDate] = useState("");
+  const [isScaleItem, setIsScaleItem] = useState(false);
 
-  // Expiry / Batch (if productType is expiry or weighted_expiry)
-  const [batchNumber, setBatchNumber] = useState("BATCH-2026-A");
-  const [productionDate, setProductionDate] = useState("2026-06-01");
-  const [expiryDate, setExpiryDate] = useState("2027-06-01");
-
-  // Multi-Units State
   const [units, setUnits] = useState<ProductUnit[]>([
     {
       id: "u1",
@@ -74,61 +77,103 @@ export default function EditProductPage() {
       type: "base",
       parentUnit: "مرجعية أساسية",
       factor: 1,
-      barcode: "622114400123",
+      barcode: "",
       isDefaultSale: true,
-      isDefaultPurchase: false,
-      costPrice: 28.00,
-      salePriceRetail: 34.50,
-      salePriceSemiWholesale: 32.00,
-      salePriceWholesale: 30.00,
-      minSalePrice: 29.00,
-    },
-    {
-      id: "u2",
-      name: "علبة (10 قطع)",
-      type: "large",
-      parentUnit: "قطعة",
-      factor: 10,
-      barcode: "622114400124",
-      isDefaultSale: false,
-      isDefaultPurchase: false,
-      costPrice: 275.00,
-      salePriceRetail: 340.00,
-      salePriceSemiWholesale: 315.00,
-      salePriceWholesale: 295.00,
-      minSalePrice: 285.00,
-    },
-    {
-      id: "u3",
-      name: "كرتونة (12 علبة / 120 قطعة)",
-      type: "large",
-      parentUnit: "علبة",
-      factor: 12,
-      barcode: "622114400125",
-      isDefaultSale: false,
       isDefaultPurchase: true,
-      costPrice: 3200.00,
-      salePriceRetail: 3950.00,
-      salePriceSemiWholesale: 3700.00,
-      salePriceWholesale: 3500.00,
-      minSalePrice: 3350.00,
+      costPrice: 0,
+      salePriceRetail: 0,
+      salePriceSemiWholesale: "",
+      salePriceWholesale: "",
+      minSalePrice: "",
     },
   ]);
 
-  // Suppliers State
-  const [suppliers, setSuppliers] = useState([
-    { name: "شركة الضحى للصناعات الغذائية", isPreferred: true, lastPrice: 28.00, deliveryDays: 2 },
-    { name: "مؤسسة الأهرام للتجارة والتوزيع", isPreferred: false, lastPrice: 28.50, deliveryDays: 4 },
-  ]);
-
-  // E-Commerce & SEO State
   const [showInStore, setShowInStore] = useState(true);
-  const [allowOnlineOrder, setAllowOnlineOrder] = useState(true);
-  const [allowDelivery, setAllowDelivery] = useState(true);
-  const [allowPickup, setAllowPickup] = useState(true);
-  const [shortDesc, setShortDesc] = useState("أرز مصري فاخر عالي الجودة ناصع البياض مغسول ومعبأ آلياً");
-  const [slug, setSlug] = useState("eldoha-egyptian-rice-1kg");
-  const [seoTitle, setSeoTitle] = useState("أرز الضحى 1 كجم - سوبر ماركت كاشير");
+  const [shortDesc, setShortDesc] = useState("");
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setNotFoundError("");
+    try {
+      const [prodRes, catRes] = await Promise.all([
+        authFetch(`/api/products/${productId}`),
+        authFetch("/api/product-categories"),
+      ]);
+
+      const catJson = await catRes.json().catch(() => null);
+      const cats: CategoryItem[] = Array.isArray(catJson?.data) ? catJson.data : [];
+      setCategories(cats);
+
+      if (!prodRes.ok) {
+        setNotFoundError("تعذر العثور على الصنف المطلوب في نطاق متجرك.");
+        return;
+      }
+
+      const prodJson = await prodRes.json().catch(() => null);
+      const p = prodJson?.data as Record<string, unknown> | undefined;
+      if (!p) {
+        setNotFoundError("بيانات الصنف غير متوفرة.");
+        return;
+      }
+
+      const retail = Number(p.selling_price ?? p.sale_price ?? p.price ?? 0);
+      const cost = Number(p.purchase_price ?? 0);
+      const unitName = String(p.unit || "قطعة");
+      const barcode = String(p.barcode ?? "");
+
+      setNameAr(String(p.name ?? ""));
+      setSku(String(p.sku ?? `PRD-${String(p.id ?? productId).padStart(4, "0")}`));
+      setCategoryId(p.category_id ? String(p.category_id) : "");
+      setCategoryName(String(p.category ?? ""));
+      setBrand(String(p.brand ?? ""));
+      setStockQuantity(Number(p.stock_quantity ?? 0));
+      setMinStockLimit(Number(p.min_stock_level ?? 0));
+      setExpiryDate(p.expiry_date ? String(p.expiry_date).slice(0, 10) : "");
+      setIsScaleItem(Boolean(p.is_scale_item));
+      setShortDesc(String(p.description ?? ""));
+
+      if (p.is_scale_item && p.expiry_date) {
+        setProductType("weighted_expiry");
+      } else if (p.is_scale_item) {
+        setProductType("weighted");
+      } else if (p.expiry_date) {
+        setProductType("expiry");
+      } else {
+        setProductType("standard");
+      }
+
+      setUnits([
+        {
+          id: "u1",
+          name: unitName,
+          type: "base",
+          parentUnit: "مرجعية أساسية",
+          factor: 1,
+          barcode,
+          isDefaultSale: true,
+          isDefaultPurchase: true,
+          costPrice: cost,
+          salePriceRetail: retail,
+          salePriceSemiWholesale: p.half_wholesale_price != null ? String(p.half_wholesale_price) : "",
+          salePriceWholesale: p.wholesale_price != null ? String(p.wholesale_price) : "",
+          minSalePrice: p.min_price != null ? String(p.min_price) : "",
+        },
+      ]);
+    } catch {
+      setNotFoundError("تعذر تحميل بيانات الصنف من الخادم.");
+    } finally {
+      setLoading(false);
+    }
+  }, [productId]);
+
+  useEffect(() => {
+    if (productId) loadData();
+  }, [productId, loadData]);
+
+  const rootCategories = categories.filter((c) => !c.parent_id);
+  const subCategories = categoryId
+    ? categories.filter((c) => String(c.parent_id ?? "") === categoryId)
+    : [];
 
   const handleAddUnit = () => {
     const newId = `u_${Date.now()}`;
@@ -137,18 +182,18 @@ export default function EditProductPage() {
       ...units,
       {
         id: newId,
-        name: "باكت",
+        name: "علبة",
         type: "large",
         parentUnit: baseUnitName,
-        factor: 6,
-        barcode: Math.floor(100000000000 + Math.random() * 900000000000).toString(),
+        factor: 1,
+        barcode: "",
         isDefaultSale: false,
         isDefaultPurchase: false,
-        costPrice: 160.00,
-        salePriceRetail: 200.00,
-        salePriceSemiWholesale: 185.00,
-        salePriceWholesale: 175.00,
-        minSalePrice: 170.00,
+        costPrice: 0,
+        salePriceRetail: 0,
+        salePriceSemiWholesale: "",
+        salePriceWholesale: "",
+        minSalePrice: "",
       },
     ]);
   };
@@ -158,15 +203,97 @@ export default function EditProductPage() {
     setUnits(units.filter((u) => u.id !== id));
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    alert("تم حفظ وتحديث بيانات الصنف وجميع الوحدات والأسعار بنجاح!");
-    router.push("/admin/products");
+    setErrorMsg("");
+    setSuccessMsg("");
+
+    if (!nameAr.trim()) {
+      setErrorMsg("اسم الصنف مطلوب.");
+      setActiveTab("basic");
+      return;
+    }
+
+    const baseUnit =
+      units.find((u) => u.isDefaultSale) ??
+      units.find((u) => u.type === "base") ??
+      units[0];
+
+    const retailPrice = Number(baseUnit?.salePriceRetail) || 0;
+    const costPrice = Number(baseUnit?.costPrice) || 0;
+
+    setIsSaving(true);
+    try {
+      const selectedCat = categories.find((c) => String(c.id) === (subCategory || categoryId));
+      const payload = {
+        name: nameAr.trim(),
+        sku: sku.trim() || undefined,
+        barcode: baseUnit?.barcode?.trim() || null,
+        category_id: selectedCat ? selectedCat.id : categoryId ? Number(categoryId) : null,
+        category: selectedCat ? selectedCat.name : categoryName || null,
+        brand: brand.trim() || null,
+        description: shortDesc.trim() || null,
+        price: retailPrice,
+        selling_price: retailPrice,
+        sale_price: retailPrice,
+        purchase_price: costPrice,
+        wholesale_price: baseUnit?.salePriceWholesale !== "" ? Number(baseUnit.salePriceWholesale) : null,
+        half_wholesale_price: baseUnit?.salePriceSemiWholesale !== "" ? Number(baseUnit.salePriceSemiWholesale) : null,
+        min_price: baseUnit?.minSalePrice !== "" ? Number(baseUnit.minSalePrice) : null,
+        stock_quantity: Number(stockQuantity) || 0,
+        min_stock_level: Number(minStockLimit) || 0,
+        unit: baseUnit?.name?.trim() || "قطعة",
+        expiry_date: expiryDate || null,
+        is_scale_item: productType === "weighted" || productType === "weighted_expiry" || isScaleItem,
+      };
+
+      const res = await authFetch(`/api/products/${productId}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.status === "error") {
+        throw new Error(data?.message || "تعذر حفظ تعديلات الصنف.");
+      }
+
+      setSuccessMsg(data?.message || "تم حفظ التعديلات بنجاح.");
+      setTimeout(() => {
+        router.push("/admin/products");
+      }, 600);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "تعذر حفظ تعديلات الصنف.");
+    } finally {
+      setIsSaving(false);
+    }
   };
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <div className="bg-white p-6 rounded-2xl border border-border animate-pulse h-24" />
+        <div className="bg-white p-6 rounded-2xl border border-border animate-pulse h-80" />
+      </div>
+    );
+  }
+
+  if (notFoundError) {
+    return (
+      <div className="bg-white rounded-2xl border border-red-200 p-8 text-center space-y-4">
+        <AlertCircle className="w-10 h-10 text-red-500 mx-auto" />
+        <h2 className="text-lg font-black text-foreground">{notFoundError}</h2>
+        <Link
+          href="/admin/products"
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-xl text-xs font-bold"
+        >
+          <ArrowRight className="w-4 h-4" />
+          <span>العودة إلى قائمة الأصناف</span>
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div className="flex items-center gap-3">
           <Link
@@ -180,48 +307,59 @@ export default function EditProductPage() {
               تعديل بيانات الصنف: {nameAr}
             </h2>
             <p className="text-xs text-text-muted mt-0.5">
-              تحديث البيانات الأساسية، نظام الوحدات، الأسعار، الموردين، وإعدادات المتجر الإلكتروني
+              تحديث البيانات الأساسية، الأسعار، الباركود، وحدود المخزون
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
           <Link
-            href={`/admin/products/${params.id || "1"}/movement`}
+            href={`/admin/products/${productId}/movement`}
             className="flex items-center gap-1.5 px-4 py-2.5 bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold rounded-xl text-xs transition-colors"
           >
             <History className="w-4 h-4" />
             <span>عرض حركة الصنف</span>
           </Link>
           <button
+            type="button"
             onClick={handleSave}
-            className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105"
+            disabled={isSaving}
+            className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 transition-all disabled:opacity-60"
           >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>حفظ التعديلات</span>
+            {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+            <span>{isSaving ? "جاري الحفظ..." : "حفظ التعديلات"}</span>
           </button>
         </div>
       </div>
 
-      {/* Tabs Navigation */}
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800">
+          {errorMsg}
+        </div>
+      )}
+      {successMsg && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-800">
+          {successMsg}
+        </div>
+      )}
+
       <div className="flex items-center gap-2 border-b border-border bg-white p-2 rounded-2xl shadow-sm overflow-x-auto">
         {[
           { id: "basic", name: "1. البيانات الأساسية والنوع", icon: Package },
-          { id: "units", name: "2. نظام الوحدات الذكي والباركود", icon: Layers, badge: `${units.length} وحدات` },
-          { id: "pricing", name: "3. هيكل الأسعار والضرائب", icon: Coins },
-          { id: "suppliers", name: "4. الموردين والمخزون", icon: Truck },
-          { id: "store", name: "5. المتجر الإلكتروني والـ SEO", icon: Globe },
+          { id: "units", name: "2. الوحدات والباركود", icon: Layers, badge: `${units.length}` },
+          { id: "pricing", name: "3. هيكل الأسعار", icon: Coins },
+          { id: "suppliers", name: "4. الرصيد وحدود المخزون", icon: Truck },
+          { id: "store", name: "5. العرض بالمتجر الإلكتروني", icon: Globe },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              type="button"
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-                isActive
-                  ? "bg-primary text-white shadow-sm"
-                  : "text-text-muted hover:bg-gray-100 hover:text-foreground"
+                isActive ? "bg-primary text-white shadow-sm" : "text-text-muted hover:bg-gray-100 hover:text-foreground"
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -240,17 +378,16 @@ export default function EditProductPage() {
         })}
       </div>
 
-      {/* TAB 1: BASIC INFO */}
       {activeTab === "basic" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 bg-white rounded-2xl border border-border shadow-sm p-6 space-y-5">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-              <Package className="w-4 h-4 text-primary" /> تفاصيل وهوية الصنف (Section 01)
+              <Package className="w-4 h-4 text-primary" /> تفاصيل وهوية الصنف
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">اسم الصنف الكامل (عربي) *</label>
+                <label className="block text-xs font-bold text-foreground mb-1">اسم الصنف الكامل *</label>
                 <input
                   type="text"
                   required
@@ -261,41 +398,36 @@ export default function EditProductPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">اسم الصنف بالإنجليزية (اختياري)</label>
+                <label className="block text-xs font-bold text-foreground mb-1">كود الصنف الداخلي</label>
                 <input
                   type="text"
-                  value={nameEn}
-                  onChange={(e) => setNameEn(e.target.value)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">كود الصنف الداخلي (SKU) *</label>
-                <input
-                  type="text"
-                  required
                   value={sku}
                   onChange={(e) => setSku(e.target.value)}
                   className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-mono font-bold outline-none focus:border-primary text-foreground"
                 />
               </div>
+            </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">القسم الرئيسي *</label>
+                <label className="block text-xs font-bold text-foreground mb-1">القسم الرئيسي</label>
                 <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  value={categoryId}
+                  onChange={(e) => {
+                    const idVal = e.target.value;
+                    setCategoryId(idVal);
+                    setSubCategory("");
+                    const found = categories.find((c) => String(c.id) === idVal);
+                    if (found) setCategoryName(found.name);
+                  }}
                   className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
                 >
-                  <option>البقالة والأغذية الأساسية</option>
-                  <option>الألبان والأجبان</option>
-                  <option>الزيوت والسمن</option>
-                  <option>المعلبات والصلصات</option>
-                  <option>المشروبات والعصائر</option>
-                  <option>الخدمات والرسوم</option>
+                  <option value="">{categoryName ? categoryName : "بدون قسم"}</option>
+                  {rootCategories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -304,62 +436,63 @@ export default function EditProductPage() {
                 <select
                   value={subCategory}
                   onChange={(e) => setSubCategory(e.target.value)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
+                  disabled={subCategories.length === 0}
+                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground disabled:opacity-60"
                 >
-                  <option>الأرز والحبوب</option>
-                  <option>المكرونة والمعجنات</option>
-                  <option>السكر والمحليات</option>
+                  <option value="">بدون قسم فرعي</option>
+                  {subCategories.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {sub.name}
+                    </option>
+                  ))}
                 </select>
               </div>
-            </div>
 
-            <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">العلامة التجارية (Brand)</label>
+                <label className="block text-xs font-bold text-foreground mb-1">العلامة التجارية</label>
                 <input
                   type="text"
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
+                  placeholder="مثال: اسم العلامة التجارية"
                   className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
                 />
               </div>
-
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">حالة الصنف</label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as any)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
-                >
-                  <option value="active">نشط ومتاح للبيع والشراء</option>
-                  <option value="inactive">موقوف مؤقتاً</option>
-                  <option value="archived">مؤرشف</option>
-                </select>
-              </div>
             </div>
+
+            {(productType === "expiry" || productType === "weighted_expiry" || expiryDate) && (
+              <div>
+                <label className="block text-xs font-bold text-foreground mb-1">تاريخ انتهاء الصلاحية</label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  lang="en"
+                  value={expiryDate}
+                  onChange={(e) => setExpiryDate(e.target.value)}
+                  className="w-full sm:w-64 bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
+                />
+              </div>
+            )}
           </div>
 
-          {/* Product Type Selector */}
           <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-              <Boxes className="w-4 h-4 text-primary" /> نوع وطبيعة الصنف (Section 02)
+              <Boxes className="w-4 h-4 text-primary" /> نوع وطبيعة الصنف
             </h3>
 
             <div className="space-y-2.5">
               {[
                 { id: "standard", title: "منتج مخزني قياسي", desc: "يدعم الجرد والوحدات والباركود" },
                 { id: "weighted", title: "منتج موزون (ميزان)", desc: "يدعم الكيلو والجرام وكسور الوزن" },
-                { id: "expiry", title: "منتج ذو تاريخ صلاحية", desc: "يدعم أرقام التشغيلات وسياسة FIFO" },
-                { id: "weighted_expiry", title: "موزون مع صلاحية", desc: "لحوم وأجبان طازجة بالميزان والصلاحية" },
-                { id: "service", title: "خدمة غير مخزنية", desc: "توصيل / شحن / تغليف (بدون رصيد مخزن)" },
+                { id: "expiry", title: "منتج ذو تاريخ صلاحية", desc: "يدعم تتبع تواريخ انتهاء الصلاحية" },
+                { id: "weighted_expiry", title: "موزون مع صلاحية", desc: "أصناف طازجة بالميزان والصلاحية" },
+                { id: "service", title: "خدمة غير مخزنية", desc: "توصيل أو خدمة بدون رصيد مخزن" },
               ].map((t) => (
                 <div
                   key={t.id}
-                  onClick={() => setProductType(t.id as any)}
+                  onClick={() => setProductType(t.id as typeof productType)}
                   className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                    productType === t.id
-                      ? "bg-primary/10 border-primary shadow-xs"
-                      : "bg-gray-50 border-border hover:bg-gray-100"
+                    productType === t.id ? "bg-primary/10 border-primary shadow-xs" : "bg-gray-50 border-border hover:bg-gray-100"
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -369,7 +502,7 @@ export default function EditProductPage() {
                     <input
                       type="radio"
                       checked={productType === t.id}
-                      onChange={() => setProductType(t.id as any)}
+                      onChange={() => setProductType(t.id as typeof productType)}
                       className="w-4 h-4 text-primary"
                     />
                   </div>
@@ -381,7 +514,6 @@ export default function EditProductPage() {
         </div>
       )}
 
-      {/* TAB 2: SMART MULTI-UNITS SYSTEM */}
       {activeTab === "units" && (
         <div className="space-y-6">
           <div className="bg-[#ECFDF5] border border-[#BBF7D0] rounded-2xl p-4 flex items-start gap-3">
@@ -389,12 +521,9 @@ export default function EditProductPage() {
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-[#052E1C]">
-                فلسفة نظام الوحدات الذكي (Smart Multi-Unit Engine)
-              </h4>
+              <h4 className="text-xs font-bold text-[#052E1C]">وحدة الصنف الأساسية والباركود</h4>
               <p className="text-[11px] text-[#0F4C3A] mt-1 leading-relaxed">
-                يتم حفظ الرصيد دائماً على أصغر وحدة مرجعية فقط (<code className="font-mono font-bold bg-[#DCFCE7] px-1 py-0.5 rounded">stock_base_quantity</code>). 
-                عند بيع كرتونة، يقوم النظام تلقائياً بخصم المعامل الرياضي من رصيد القطع بدون الحاجة لتكرار الصنف!
+                يُحفظ رصيد المخزن على الوحدة الأساسية للصنف مع إمكانية ربط الباركود ووحدات قياس إضافية.
               </p>
             </div>
           </div>
@@ -402,8 +531,8 @@ export default function EditProductPage() {
           <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <div>
-                <h3 className="text-sm font-bold text-foreground">شجرة وحدات الصنف والتحويلات</h3>
-                <p className="text-xs text-text-muted">أضف الوحدات الكبرى (علبة، كرتونة، باكت) وحدد معامل التحويل والباركود المستقل</p>
+                <h3 className="text-sm font-bold text-foreground">وحدات الصنف والباركود</h3>
+                <p className="text-xs text-text-muted">تعديل اسم الوحدة الأساسية والباركود</p>
               </div>
               <button
                 type="button"
@@ -411,7 +540,7 @@ export default function EditProductPage() {
                 className="flex items-center gap-1.5 bg-primary/10 hover:bg-primary/20 text-primary px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
               >
                 <Plus className="w-4 h-4" />
-                <span>إضافة وحدة كبرى جديدة</span>
+                <span>إضافة وحدة كبرى</span>
               </button>
             </div>
 
@@ -421,11 +550,9 @@ export default function EditProductPage() {
                   <tr>
                     <th className="py-3 px-3">اسم الوحدة</th>
                     <th className="py-3 px-3">النوع</th>
-                    <th className="py-3 px-3">الوحدة الأب</th>
                     <th className="py-3 px-3">معامل التحويل</th>
                     <th className="py-3 px-3">باركود الوحدة</th>
                     <th className="py-3 px-3 text-center">افتراضي بيع</th>
-                    <th className="py-3 px-3 text-center">افتراضي شراء</th>
                     <th className="py-3 px-3 text-center">حذف</th>
                   </tr>
                 </thead>
@@ -446,28 +573,11 @@ export default function EditProductPage() {
                       </td>
                       <td className="py-3 px-3 text-text-muted">
                         {unit.type === "base" ? (
-                          <span className="px-2 py-0.5 bg-[#DCFCE7] text-[#0F4C3A] rounded font-bold text-[10px]">صغرى مرجعية</span>
+                          <span className="px-2 py-0.5 bg-[#DCFCE7] text-[#0F4C3A] rounded font-bold text-[10px]">
+                            أساسية
+                          </span>
                         ) : (
                           <span className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded font-bold text-[10px]">كبرى</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3">
-                        {unit.type === "base" ? (
-                          <span className="text-text-muted text-[11px]">—</span>
-                        ) : (
-                          <select
-                            value={unit.parentUnit}
-                            onChange={(e) => {
-                              const updated = [...units];
-                              updated[idx].parentUnit = e.target.value;
-                              setUnits(updated);
-                            }}
-                            className="bg-white border border-border rounded-lg p-1.5 text-xs"
-                          >
-                            {units.slice(0, idx).map((u) => (
-                              <option key={u.id} value={u.name}>{u.name}</option>
-                            ))}
-                          </select>
                         )}
                       </td>
                       <td className="py-3 px-3">
@@ -507,17 +617,6 @@ export default function EditProductPage() {
                         />
                       </td>
                       <td className="py-3 px-3 text-center">
-                        <input
-                          type="radio"
-                          name="default_purchase"
-                          checked={unit.isDefaultPurchase}
-                          onChange={() => {
-                            setUnits(units.map((u, i) => ({ ...u, isDefaultPurchase: i === idx })));
-                          }}
-                          className="w-4 h-4 text-primary"
-                        />
-                      </td>
-                      <td className="py-3 px-3 text-center">
                         {unit.type !== "base" && (
                           <button
                             type="button"
@@ -537,11 +636,10 @@ export default function EditProductPage() {
         </div>
       )}
 
-      {/* TAB 3: PRICING MATRIX */}
       {activeTab === "pricing" && (
         <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-5">
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-            <Coins className="w-4 h-4 text-primary" /> مصفوفة التسعير لكل وحدة (Section 04)
+            <Coins className="w-4 h-4 text-primary" /> هيكل الأسعار ({symbol})
           </h3>
 
           <div className="overflow-x-auto border border-border rounded-2xl">
@@ -550,17 +648,17 @@ export default function EditProductPage() {
                 <tr>
                   <th className="py-3 px-3">الوحدة</th>
                   <th className="py-3 px-3">سعر الشراء (التكلفة)</th>
-                  <th className="py-3 px-3">سعر قطاعي</th>
-                  <th className="py-3 px-3">سعر نصف جملة</th>
-                  <th className="py-3 px-3">سعر جملة</th>
-                  <th className="py-3 px-3">أقل سعر بيع</th>
-                  <th className="py-3 px-3">هامش الربح %</th>
+                  <th className="py-3 px-3">سعر البيع قطاعي</th>
+                  <th className="py-3 px-3">نصف جملة (اختياري)</th>
+                  <th className="py-3 px-3">جملة (اختياري)</th>
+                  <th className="py-3 px-3">أقل سعر مسموح (اختياري)</th>
+                  <th className="py-3 px-3">هامش الربح</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {units.map((unit, idx) => {
                   const profit = unit.salePriceRetail - unit.costPrice;
-                  const profitPercent = unit.costPrice > 0 ? ((profit / unit.costPrice) * 100).toFixed(0) : 0;
+                  const profitPercent = unit.costPrice > 0 ? ((profit / unit.costPrice) * 100).toFixed(0) : "0";
                   return (
                     <tr key={unit.id} className="hover:bg-gray-50">
                       <td className="py-3 px-3 font-bold text-foreground">{unit.name}</td>
@@ -594,10 +692,11 @@ export default function EditProductPage() {
                         <input
                           type="number"
                           step="0.01"
+                          placeholder="—"
                           value={unit.salePriceSemiWholesale}
                           onChange={(e) => {
                             const updated = [...units];
-                            updated[idx].salePriceSemiWholesale = parseFloat(e.target.value) || 0;
+                            updated[idx].salePriceSemiWholesale = e.target.value;
                             setUnits(updated);
                           }}
                           className="w-24 bg-white border border-border rounded-lg p-2 text-xs font-mono"
@@ -607,10 +706,11 @@ export default function EditProductPage() {
                         <input
                           type="number"
                           step="0.01"
+                          placeholder="—"
                           value={unit.salePriceWholesale}
                           onChange={(e) => {
                             const updated = [...units];
-                            updated[idx].salePriceWholesale = parseFloat(e.target.value) || 0;
+                            updated[idx].salePriceWholesale = e.target.value;
                             setUnits(updated);
                           }}
                           className="w-24 bg-white border border-border rounded-lg p-2 text-xs font-mono"
@@ -620,17 +720,18 @@ export default function EditProductPage() {
                         <input
                           type="number"
                           step="0.01"
+                          placeholder="—"
                           value={unit.minSalePrice}
                           onChange={(e) => {
                             const updated = [...units];
-                            updated[idx].minSalePrice = parseFloat(e.target.value) || 0;
+                            updated[idx].minSalePrice = e.target.value;
                             setUnits(updated);
                           }}
                           className="w-24 bg-white border border-border rounded-lg p-2 text-xs font-mono text-red-600 font-bold"
                         />
                       </td>
                       <td className="py-3 px-3 font-bold text-primary">
-                        +{profit.toFixed(2)} ({profitPercent}%)
+                        +{profit.toFixed(2)} {symbol} ({profitPercent}%)
                       </td>
                     </tr>
                   );
@@ -641,129 +742,60 @@ export default function EditProductPage() {
         </div>
       )}
 
-      {/* TAB 4: SUPPLIERS & STOCK */}
       {activeTab === "suppliers" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-              <Truck className="w-4 h-4 text-primary" /> قائمة الموردين المرتبطين (Section 05)
-            </h3>
-            <div className="space-y-3">
-              {suppliers.map((sup, idx) => (
-                <div key={idx} className="p-3 bg-gray-50 border border-border rounded-xl flex items-center justify-between">
-                  <div>
-                    <h5 className="text-xs font-bold text-foreground">{sup.name}</h5>
-                    <p className="text-[10px] text-text-muted mt-0.5">
-                      آخر سعر شراء: {sup.lastPrice.toFixed(2)} ج.م • مدة التوريد: {sup.deliveryDays} أيام
-                    </p>
-                  </div>
-                  {sup.isPreferred && (
-                    <span className="text-[10px] bg-[#DCFCE7] text-[#0F4C3A] px-2 py-0.5 rounded-full font-bold">
-                      المورد المفضل ⭐
-                    </span>
-                  )}
-                </div>
-              ))}
+        <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
+          <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
+            <Boxes className="w-4 h-4 text-primary" /> الرصيد الحالي وحدود التنبيه
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">الرصيد الحالي في المخزن</label>
+              <input
+                type="number"
+                step="0.01"
+                value={stockQuantity}
+                onChange={(e) => setStockQuantity(parseFloat(e.target.value) || 0)}
+                className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-bold"
+              />
             </div>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-              <Boxes className="w-4 h-4 text-primary" /> حدود ومستويات المخزون (Section 01 & 08)
-            </h3>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">الحد الأدنى للتنبيه بالمخزون</label>
-                <input
-                  type="number"
-                  value={minStockLimit}
-                  onChange={(e) => setMinStockLimit(parseInt(e.target.value) || 0)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">كمية إعادة الطلب المقترحة</label>
-                <input
-                  type="number"
-                  value={reorderQuantity}
-                  onChange={(e) => setReorderQuantity(parseInt(e.target.value) || 0)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-bold"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">الحد الأدنى للتنبيه بالنواقص</label>
+              <input
+                type="number"
+                step="0.01"
+                value={minStockLimit}
+                onChange={(e) => setMinStockLimit(parseFloat(e.target.value) || 0)}
+                className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-bold"
+              />
             </div>
           </div>
         </div>
       )}
 
-      {/* TAB 5: STOREFRONT & SEO */}
       {activeTab === "store" && (
         <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-5">
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-            <Globe className="w-4 h-4 text-primary" /> المتجر الإلكتروني ومحركات البحث SEO (Section 10)
+            <Globe className="w-4 h-4 text-primary" /> إعدادات عرض الصنف بالمتجر الإلكتروني
           </h3>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <label className="flex items-center gap-2 p-3 bg-gray-50 border border-border rounded-xl cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showInStore}
-                onChange={(e) => setShowInStore(e.target.checked)}
-                className="w-4 h-4 text-primary rounded"
-              />
-              <span className="text-xs font-bold text-foreground">إظهار الصنف في المتجر الإلكتروني</span>
-            </label>
+          <label className="flex items-center gap-2 p-3 bg-gray-50 border border-border rounded-xl cursor-pointer w-fit">
+            <input
+              type="checkbox"
+              checked={showInStore}
+              onChange={(e) => setShowInStore(e.target.checked)}
+              className="w-4 h-4 text-primary rounded"
+            />
+            <span className="text-xs font-bold text-foreground">إظهار الصنف في المتجر الإلكتروني</span>
+          </label>
 
-            <label className="flex items-center gap-2 p-3 bg-gray-50 border border-border rounded-xl cursor-pointer">
-              <input
-                type="checkbox"
-                checked={allowDelivery}
-                onChange={(e) => setAllowDelivery(e.target.checked)}
-                className="w-4 h-4 text-primary rounded"
-              />
-              <span className="text-xs font-bold text-foreground">متاح للتوصيل للمنازل</span>
-            </label>
-
-            <label className="flex items-center gap-2 p-3 bg-gray-50 border border-border rounded-xl cursor-pointer">
-              <input
-                type="checkbox"
-                checked={allowPickup}
-                onChange={(e) => setAllowPickup(e.target.checked)}
-                className="w-4 h-4 text-primary rounded"
-              />
-              <span className="text-xs font-bold text-foreground">متاح للاستلام من الفرع</span>
-            </label>
-          </div>
-
-          <div className="space-y-3">
-            <div>
-              <label className="block text-xs font-bold text-foreground mb-1">وصف مختصر للمنتج</label>
-              <input
-                type="text"
-                value={shortDesc}
-                onChange={(e) => setShortDesc(e.target.value)}
-                className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">الرابط المخصص (Slug)</label>
-                <input
-                  type="text"
-                  value={slug}
-                  onChange={(e) => setSlug(e.target.value)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">عنوان محركات البحث (SEO Title)</label>
-                <input
-                  type="text"
-                  value={seoTitle}
-                  onChange={(e) => setSeoTitle(e.target.value)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold"
-                />
-              </div>
-            </div>
+          <div>
+            <label className="block text-xs font-bold text-foreground mb-1">وصف مختصر للمنتج</label>
+            <textarea
+              rows={3}
+              value={shortDesc}
+              onChange={(e) => setShortDesc(e.target.value)}
+              className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold"
+            />
           </div>
         </div>
       )}

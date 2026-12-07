@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { authFetch } from "@/lib/api";
+import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   FolderTree,
@@ -11,11 +11,13 @@ import {
   ChevronRight,
   ChevronDown,
   Edit2,
+  Trash2,
   CheckCircle2,
   X,
   ArrowRight,
   Globe,
   AlertCircle,
+  Loader2,
 } from "lucide-react";
 
 interface Category {
@@ -35,17 +37,54 @@ interface Category {
   children?: Category[];
 }
 
+function mapApiCategory(raw: Record<string, unknown>): Category {
+  const id = Number(raw.id ?? 0);
+  return {
+    id,
+    code: String(raw.code || `CAT-${String(id).padStart(3, "0")}`),
+    nameAr: String(raw.name ?? raw.name_ar ?? ""),
+    nameEn: String(raw.name_en ?? ""),
+    parentId: raw.parent_id !== null && raw.parent_id !== undefined ? Number(raw.parent_id) : null,
+    icon: "📦",
+    color: "#10b981",
+    sortOrder: Number(raw.sort_order ?? 0),
+    isActive: raw.is_active !== false,
+    showInStore: true,
+    slug: String(raw.slug ?? `cat-${id}`),
+    productsCount: Number(raw.products_count ?? 0),
+    inventoryValue: Number(raw.inventory_value ?? 0),
+  };
+}
+
+function buildCategoryTree(flat: Category[]): Category[] {
+  const byId = new Map<number, Category>();
+  for (const item of flat) {
+    byId.set(item.id, { ...item, children: [] });
+  }
+  const roots: Category[] = [];
+  for (const node of byId.values()) {
+    if (node.parentId && byId.has(node.parentId)) {
+      byId.get(node.parentId)!.children!.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+  return roots;
+}
+
 export function CategoriesManager() {
   const { symbol: currencySymbol } = useStoreCurrency();
+  const [flatCategories, setFlatCategories] = useState<Category[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [expandedNodes, setExpandedNodes] = useState<Record<number, boolean>>({});
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
-  // Form State
   const [formData, setFormData] = useState({
     nameAr: "",
     nameEn: "",
@@ -60,45 +99,31 @@ export function CategoriesManager() {
     description: "",
   });
 
-  const fetchCategories = useCallback(async () => {
+  const fetchCategories = useCallback(async (selectId?: number) => {
     setIsLoading(true);
     try {
-      const candidates = [`${API_BASE}/products/categories`, `${API_BASE}/products`];
-      for (const url of candidates) {
-        const res = await fetch(url, { headers: getAuthHeaders() });
-        if (!res.ok) continue;
-        const data = await res.json();
-        if (url.endsWith("/categories") && data.status === "success" && Array.isArray(data.data)) {
-          setCategories(data.data as Category[]);
-          return;
+      const res = await authFetch("/api/product-categories");
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.status === "success" && Array.isArray(data.data)) {
+        const flat = (data.data as Array<Record<string, unknown>>).map(mapApiCategory);
+        const tree = buildCategoryTree(flat);
+        setFlatCategories(flat);
+        setCategories(tree);
+        if (selectId) {
+          const found = flat.find((c) => c.id === selectId) ?? null;
+          setSelectedCategory(found);
+        } else if (flat.length > 0) {
+          setSelectedCategory((prev) => (prev ? flat.find((c) => c.id === prev.id) ?? flat[0] : flat[0]));
+        } else {
+          setSelectedCategory(null);
         }
-        if (data.status === "success") {
-          const rows = (data.data?.data ?? data.data ?? []) as Array<Record<string, unknown>>;
-          const names = Array.from(
-            new Set(rows.map((p) => String(p.category ?? "")).filter((name) => name.length > 0)),
-          );
-          const derived: Category[] = names.map((name, index) => ({
-            id: index + 1,
-            code: `CAT-${String(index + 1).padStart(3, "0")}`,
-            nameAr: name,
-            nameEn: name,
-            parentId: null,
-            icon: "📦",
-            color: "#10b981",
-            sortOrder: index + 1,
-            isActive: true,
-            showInStore: true,
-            slug: name.replace(/\s+/g, "-"),
-            productsCount: rows.filter((p) => p.category === name).length,
-            inventoryValue: 0,
-          }));
-          setCategories(derived);
-          return;
-        }
+        return;
       }
+      setFlatCategories([]);
       setCategories([]);
     } catch (err) {
       console.error("Error loading categories:", err);
+      setFlatCategories([]);
       setCategories([]);
     } finally {
       setIsLoading(false);
@@ -118,11 +143,11 @@ export function CategoriesManager() {
     setFormData({
       nameAr: "",
       nameEn: "",
-      code: `CAT-${Math.floor(100 + Math.random() * 900)}`,
+      code: "",
       parentId: parentId ? parentId.toString() : "",
       icon: "📦",
       color: "#10b981",
-      sortOrder: "1",
+      sortOrder: String(flatCategories.length + 1),
       isActive: true,
       showInStore: true,
       slug: "",
@@ -133,6 +158,7 @@ export function CategoriesManager() {
 
   const handleOpenEdit = (cat: Category) => {
     setIsEditing(true);
+    setSelectedCategory(cat);
     setFormData({
       nameAr: cat.nameAr,
       nameEn: cat.nameEn,
@@ -149,51 +175,103 @@ export function CategoriesManager() {
     setModalOpen(true);
   };
 
-  const handleSaveCategory = (e: React.FormEvent) => {
+  const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newCat: Category = {
-      id: isEditing && selectedCategory ? selectedCategory.id : Date.now(),
-      code: formData.code,
-      nameAr: formData.nameAr,
-      nameEn: formData.nameEn,
-      parentId: formData.parentId ? parseInt(formData.parentId) : null,
-      icon: formData.icon,
-      color: formData.color,
-      sortOrder: parseInt(formData.sortOrder) || 1,
-      isActive: formData.isActive,
-      showInStore: formData.showInStore,
-      slug: formData.slug || formData.nameAr.toLowerCase().replace(/\s+/g, "-"),
-      productsCount: 0,
-      inventoryValue: 0,
-    };
-
-    if (isEditing) {
-      setCategories((prev) =>
-        prev.map((c) => (c.id === newCat.id ? { ...c, ...newCat } : c)),
-      );
-      setSelectedCategory(newCat);
-    } else {
-      if (newCat.parentId) {
-        setCategories((prev) =>
-          prev.map((c) => {
-            if (c.id === newCat.parentId) {
-              return { ...c, children: [...(c.children || []), newCat] };
-            }
-            return c;
-          }),
-        );
-      } else {
-        setCategories([...categories, newCat]);
-      }
-      setSelectedCategory(newCat);
+    const trimmedName = formData.nameAr.trim();
+    if (!trimmedName) {
+      setFeedback({ type: "error", message: "يرجى إدخال اسم التصنيف بالعربية" });
+      return;
     }
 
-    setModalOpen(false);
+    setIsSaving(true);
+    setFeedback(null);
+    try {
+      const payload = {
+        name: trimmedName,
+        name_en: formData.nameEn.trim() || null,
+        code: formData.code.trim() || null,
+        parent_id: formData.parentId ? parseInt(formData.parentId, 10) : null,
+        sort_order: parseInt(formData.sortOrder, 10) || 0,
+        is_active: formData.isActive,
+      };
+
+      const isEditMode = isEditing && selectedCategory;
+      const res = await authFetch(
+        isEditMode ? `/api/product-categories/${selectedCategory.id}` : "/api/product-categories",
+        {
+          method: isEditMode ? "PUT" : "POST",
+          body: JSON.stringify(payload),
+        },
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.status === "error") {
+        throw new Error(data?.message || "تعذر حفظ التصنيف");
+      }
+
+      const savedId = Number(data?.data?.id ?? selectedCategory?.id ?? 0);
+      if (payload.parent_id) {
+        setExpandedNodes((prev) => ({ ...prev, [payload.parent_id!]: true }));
+      }
+      await fetchCategories(savedId || undefined);
+      setModalOpen(false);
+      setFeedback({
+        type: "success",
+        message: data?.message || (isEditMode ? "تم تحديث التصنيف بنجاح." : "تم إنشاء التصنيف بنجاح."),
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "تعذر حفظ التصنيف.",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
+  const handleDeleteCategory = async (cat: Category) => {
+    if (cat.productsCount > 0 || (cat.children && cat.children.length > 0)) {
+      setFeedback({
+        type: "error",
+        message: "لا يمكن حذف قسم يحتوي على أصناف أو أقسام فرعية.",
+      });
+      return;
+    }
+    if (!confirm(`هل أنت متأكد من حذف التصنيف "${cat.nameAr}"؟`)) return;
+    try {
+      const res = await authFetch(`/api/product-categories/${cat.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.message || "تعذر حذف التصنيف");
+      }
+      await fetchCategories();
+      setFeedback({ type: "success", message: data?.message || "تم حذف التصنيف بنجاح." });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "تعذر حذف التصنيف.",
+      });
+    }
+  };
+
+  const normalizedSearch = search.trim().toLowerCase();
+  const matchesTreeSearch = (node: Category): boolean => {
+    if (!normalizedSearch) return true;
+    if (
+      node.nameAr.toLowerCase().includes(normalizedSearch) ||
+      node.nameEn.toLowerCase().includes(normalizedSearch) ||
+      node.code.toLowerCase().includes(normalizedSearch)
+    ) {
+      return true;
+    }
+    return (node.children || []).some(matchesTreeSearch);
+  };
+
+  const visibleRoots = categories.filter(matchesTreeSearch);
+
   const renderTreeNode = (node: Category, level: number = 0) => {
-    const hasChildren = node.children && node.children.length > 0;
-    const isExpanded = expandedNodes[node.id];
+    const visibleChildren = (node.children || []).filter(matchesTreeSearch);
+    const hasChildren = visibleChildren.length > 0;
+    const isExpanded = expandedNodes[node.id] || Boolean(normalizedSearch);
     const isSelected = selectedCategory?.id === node.id;
 
     return (
@@ -231,7 +309,7 @@ export function CategoriesManager() {
                 isSelected ? "bg-white/20 text-white" : "bg-gray-200 text-text-muted"
               }`}
             >
-              {node.productsCount}
+              {formatArNumber(node.productsCount, { maximumFractionDigits: 0 })}
             </span>
           </div>
 
@@ -251,7 +329,7 @@ export function CategoriesManager() {
 
         {hasChildren && isExpanded && (
           <div className="border-r border-gray-200 mr-4 my-0.5 space-y-0.5">
-            {node.children!.map((child) => renderTreeNode(child, level + 1))}
+            {visibleChildren.map((child) => renderTreeNode(child, level + 1))}
           </div>
         )}
       </div>
@@ -260,7 +338,6 @@ export function CategoriesManager() {
 
   return (
     <div className="space-y-6">
-      {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div className="flex items-center gap-3">
           <Link
@@ -274,7 +351,7 @@ export function CategoriesManager() {
               شجرة الأقسام والتصنيفات
             </h2>
             <p className="text-xs text-text-muted mt-0.5">
-              تنظيم شجري غير محدود للأصناف، تخصيص الأيقونات، والربط بالمتجر الإلكتروني
+              تنظيم شجري للأصناف والأقسام الفرعية والربط الفوري مع نموذج الأصناف والمتجر الإلكتروني
             </p>
           </div>
         </div>
@@ -290,18 +367,41 @@ export function CategoriesManager() {
         </div>
       </div>
 
-      {/* Main Grid: Tree View (Left) & Category Details / Stats (Right) */}
+      {feedback && (
+        <div
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-bold ${
+            feedback.type === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-red-200 bg-red-50 text-red-900"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {feedback.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            )}
+            <span>{feedback.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="p-1 rounded-lg hover:bg-black/5"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* TREE VIEW PANEL (1 Col) */}
         <div className="bg-white rounded-2xl border border-border shadow-sm p-4 flex flex-col h-[650px]">
           <div className="flex items-center justify-between pb-3 mb-3 border-b border-border">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <FolderTree className="w-4 h-4 text-primary" /> هيكل الأقسام
+              <FolderTree className="w-4 h-4 text-primary" /> هيكل الأقسام ({formatArNumber(flatCategories.length, { maximumFractionDigits: 0 })})
             </h3>
             <span className="text-[11px] text-text-muted">انقر لعرض التفاصيل</span>
           </div>
 
-          {/* Search in Tree */}
           <div className="relative mb-3">
             <Search className="w-4 h-4 text-text-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -313,29 +413,26 @@ export function CategoriesManager() {
             />
           </div>
 
-          {/* Tree Scrollable */}
           <div className="flex-1 overflow-y-auto space-y-1 pr-1">
             {isLoading ? (
               <p className="text-center text-xs text-text-muted py-8 font-bold">جاري تحميل التصنيفات...</p>
-            ) : categories.length === 0 ? (
+            ) : visibleRoots.length === 0 ? (
               <div className="text-center text-text-muted py-8">
                 <FolderTree className="w-8 h-8 mx-auto text-border mb-2" />
                 <p className="font-bold text-xs">لا توجد تصنيفات مسجلة بعد</p>
-                <p className="text-[10px] mt-1">يمكنك إضافة تصنيف جديد أو ربطه لاحقاً عند توفر API مخصص</p>
+                <p className="text-[10px] mt-1">اضغط على «إضافة قسم رئيسي جديد» لإنشاء أول تصنيف لمتجرك</p>
               </div>
             ) : (
-              categories.map((rootNode) => renderTreeNode(rootNode, 0))
+              visibleRoots.map((rootNode) => renderTreeNode(rootNode, 0))
             )}
           </div>
         </div>
 
-        {/* SELECTED CATEGORY DETAILS & ACTIONS (2 Cols) */}
         <div className="lg:col-span-2 space-y-6">
           {selectedCategory ? (
             <>
-              {/* Category Info Header Card */}
               <div className="bg-white rounded-2xl border border-border shadow-sm p-6">
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-4 flex-wrap">
                   <div className="flex items-center gap-4">
                     <div
                       className="w-16 h-16 rounded-2xl flex items-center justify-center text-3xl shadow-sm border border-border"
@@ -351,7 +448,7 @@ export function CategoriesManager() {
                         </span>
                       </div>
                       <p className="text-xs text-text-muted font-medium mt-0.5">
-                        {selectedCategory.nameEn || "No English Name"}
+                        {selectedCategory.nameEn || "بدون اسم إنجليزي"}
                       </p>
                       <div className="flex items-center gap-2 mt-2">
                         {selectedCategory.isActive ? (
@@ -365,7 +462,7 @@ export function CategoriesManager() {
                         )}
                         {selectedCategory.showInStore && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
-                            <Globe className="w-3 h-3" /> متاح بالمتجر أونلاين
+                            <Globe className="w-3 h-3" /> متاح بالمتجر الإلكتروني
                           </span>
                         )}
                       </div>
@@ -387,55 +484,59 @@ export function CategoriesManager() {
                       <Plus className="w-3.5 h-3.5" />
                       <span>إضافة فرعي</span>
                     </button>
+                    <button
+                      onClick={() => handleDeleteCategory(selectedCategory)}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl text-xs font-bold transition-all"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>حذف</span>
+                    </button>
                   </div>
                 </div>
 
-                {/* Metrics for this Category */}
                 <div className="grid grid-cols-3 gap-4 mt-6 pt-5 border-t border-border">
                   <div className="p-3.5 bg-gray-50 rounded-xl border border-border text-right">
                     <span className="text-[11px] font-bold text-text-muted block">عدد الأصناف التابعة</span>
                     <span className="text-xl font-black text-foreground mt-1 block">
-                      {selectedCategory.productsCount} صنف
+                      {formatArNumber(selectedCategory.productsCount, { maximumFractionDigits: 0 })} صنف
                     </span>
                   </div>
 
                   <div className="p-3.5 bg-gray-50 rounded-xl border border-border text-right">
                     <span className="text-[11px] font-bold text-text-muted block">قيمة المخزون الحالي</span>
                     <span className="text-xl font-black text-primary mt-1 block">
-                      {selectedCategory.inventoryValue.toLocaleString()} {currencySymbol}
+                      {formatArNumber(selectedCategory.inventoryValue, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </span>
                   </div>
 
                   <div className="p-3.5 bg-gray-50 rounded-xl border border-border text-right">
-                    <span className="text-[11px] font-bold text-text-muted block">رابط المتجر (Slug)</span>
-                    <span className="text-xs font-mono font-bold text-text-muted mt-2 block truncate">
+                    <span className="text-[11px] font-bold text-text-muted block">رابط القسم بالمتجر</span>
+                    <span className="text-xs font-mono font-bold text-text-muted mt-2 block truncate" dir="ltr">
                       /{selectedCategory.slug}
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Category Rules & Guidelines Box */}
               <div className="bg-amber-50/60 border border-amber-200/80 rounded-2xl p-5 text-amber-900 text-xs space-y-2">
                 <h4 className="font-bold flex items-center gap-1.5 text-amber-800">
-                  <AlertCircle className="w-4 h-4 text-amber-600" /> قواعد الحماية الصارمة للأقسام:
+                  <AlertCircle className="w-4 h-4 text-amber-600" /> قواعد الحماية للأقسام:
                 </h4>
                 <ul className="list-disc list-inside space-y-1 text-[11px] text-amber-800/90 leading-relaxed">
                   <li>لا يمكن حذف أي قسم يحتوي على أصناف مسجلة حتى يتم نقل الأصناف لقسم آخر.</li>
                   <li>لا يمكن حذف قسم رئيسي إذا كان متفرعاً منه أقسام فرعية أخرى.</li>
-                  <li>جميع الأقسام الفرعية ترث خصائص الفلترة السريعة في شاشة الكاشير (POS).</li>
+                  <li>جميع التصنيفات المضافة هنا تظهر مباشرة في نموذج إضافة وتعديل الأصناف وفي شاشة الكاشير.</li>
                 </ul>
               </div>
             </>
           ) : (
             <div className="h-64 bg-white rounded-2xl border border-border flex items-center justify-center text-text-muted text-xs">
-              اختر قسماً من الشجرة لعرض التفاصيل
+              اختر قسماً من الشجرة أو أضف قسماً جديداً لعرض التفاصيل
             </div>
           )}
         </div>
       </div>
 
-      {/* ADD / EDIT CATEGORY MODAL */}
       {modalOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl border border-border shadow-2xl w-full max-w-lg p-6 animate-in fade-in zoom-in-95 duration-200 text-foreground">
@@ -458,7 +559,7 @@ export function CategoriesManager() {
                   <input
                     type="text"
                     required
-                    placeholder="مثال: البقالة والأغذية"
+                    placeholder="مثال: المشروبات والقهوة"
                     value={formData.nameAr}
                     onChange={(e) => setFormData({ ...formData, nameAr: e.target.value })}
                     className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary"
@@ -466,10 +567,10 @@ export function CategoriesManager() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold mb-1">الاسم بالإنجليزية</label>
+                  <label className="block text-xs font-bold mb-1">الاسم بالإنجليزية (اختياري)</label>
                   <input
                     type="text"
-                    placeholder="e.g. Groceries"
+                    placeholder="e.g. Beverages"
                     value={formData.nameEn}
                     onChange={(e) => setFormData({ ...formData, nameEn: e.target.value })}
                     className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary"
@@ -482,6 +583,7 @@ export function CategoriesManager() {
                   <label className="block text-xs font-bold mb-1">كود القسم</label>
                   <input
                     type="text"
+                    placeholder="يُولّد تلقائياً"
                     value={formData.code}
                     onChange={(e) => setFormData({ ...formData, code: e.target.value })}
                     className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-mono font-semibold outline-none focus:border-primary"
@@ -489,7 +591,7 @@ export function CategoriesManager() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold mb-1">الأيقونة (Emoji)</label>
+                  <label className="block text-xs font-bold mb-1">الأيقونة</label>
                   <input
                     type="text"
                     value={formData.icon}
@@ -510,18 +612,20 @@ export function CategoriesManager() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold mb-1">القسم الأب (Parent Category)</label>
+                <label className="block text-xs font-bold mb-1">القسم الأب (اختياري)</label>
                 <select
                   value={formData.parentId}
                   onChange={(e) => setFormData({ ...formData, parentId: e.target.value })}
                   className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary"
                 >
-                  <option value="">بدون (قسم رئيسي Level 1)</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.nameAr} ({cat.code})
-                    </option>
-                  ))}
+                  <option value="">بدون (قسم رئيسي)</option>
+                  {flatCategories
+                    .filter((cat) => !isEditing || cat.id !== selectedCategory?.id)
+                    .map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.nameAr} ({cat.code})
+                      </option>
+                    ))}
                 </select>
               </div>
 
@@ -533,7 +637,7 @@ export function CategoriesManager() {
                     onChange={(e) => setFormData({ ...formData, showInStore: e.target.checked })}
                     className="w-4 h-4 rounded text-primary focus:ring-primary"
                   />
-                  <span>إظهار في متجر العملاء أونلاين</span>
+                  <span>إظهار في متجر العملاء الإلكتروني</span>
                 </label>
 
                 <label className="flex items-center gap-2 cursor-pointer text-xs font-bold">
@@ -557,10 +661,11 @@ export function CategoriesManager() {
                 </button>
                 <button
                   type="submit"
-                  className="flex-2 py-2.5 bg-primary hover:bg-primary/90 text-white font-black rounded-xl text-xs shadow-md shadow-primary/20 flex items-center justify-center gap-2"
+                  disabled={isSaving}
+                  className="flex-2 py-2.5 bg-primary hover:bg-primary/90 text-white font-black rounded-xl text-xs shadow-md shadow-primary/20 flex items-center justify-center gap-2 disabled:opacity-60"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{isEditing ? "تحديث القسم" : "إضافة إلى الشجرة"}</span>
+                  {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                  <span>{isSaving ? "جاري الحفظ..." : isEditing ? "تحديث القسم" : "حفظ وإضافة القسم"}</span>
                 </button>
               </div>
             </form>

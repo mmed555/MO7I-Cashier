@@ -22,6 +22,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import { EmployeeStatement } from "@mo7i/shared-types";
 
 export default function EmployeeStatementPage({
@@ -31,6 +32,8 @@ export default function EmployeeStatementPage({
 }) {
   const resolvedParams = use(params);
   const employeeId = resolvedParams.id;
+  const { currencyCode, symbol } = useStoreCurrency();
+  const idLabel = currencyCode === "EGP" ? "قومي" : "رقم الهوية";
 
   const [statement, setStatement] = useState<EmployeeStatement | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -141,7 +144,7 @@ export default function EmployeeStatementPage({
               {employee.national_id && (
                 <span className="inline-flex items-center gap-1 font-mono">
                   <IdCard className="w-3.5 h-3.5 text-slate-400" />
-                  <span>قومي: {employee.national_id}</span>
+                  <span>{idLabel}: {employee.national_id}</span>
                 </span>
               )}
               {employee.hire_date && (
@@ -157,7 +160,7 @@ export default function EmployeeStatementPage({
         <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-left md:text-right w-full md:w-auto">
           <p className="text-xs font-bold text-slate-500">الراتب الأساسي الشهري</p>
           <h2 className="text-2xl font-black font-mono text-[#0A3A2C] mt-0.5">
-            {Number(employee.base_salary).toLocaleString("ar-EG")} <span className="text-xs text-slate-500">ج.م</span>
+            {formatArNumber(employee.base_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs text-slate-500">{symbol}</span>
           </h2>
         </div>
       </div>
@@ -168,7 +171,7 @@ export default function EmployeeStatementPage({
           <div>
             <p className="text-xs font-bold text-slate-500">إجمالي الرواتب المصروفة</p>
             <h3 className="text-xl font-black text-slate-800 mt-1">
-              {summary.total_salaries_paid.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {formatArNumber(summary.total_salaries_paid, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
             </h3>
             <span className="text-[11px] text-primary font-bold mt-1 inline-block">صافي ما تم استلامه</span>
           </div>
@@ -181,10 +184,10 @@ export default function EmployeeStatementPage({
           <div>
             <p className="text-xs font-bold text-slate-500">رصيد السلف القائمة</p>
             <h3 className="text-xl font-black text-rose-600 mt-1">
-              {summary.outstanding_advances.toLocaleString("ar-EG")} <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {formatArNumber(summary.outstanding_advances, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
             </h3>
             <span className="text-[11px] text-purple-600 font-bold mt-1 inline-block">
-              من إجمالي {summary.total_advances_disbursed.toLocaleString("ar-EG")} ج.م سلف
+              من إجمالي {formatArNumber(summary.total_advances_disbursed, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol} سلف
             </span>
           </div>
           <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
@@ -196,8 +199,8 @@ export default function EmployeeStatementPage({
           <div>
             <p className="text-xs font-bold text-slate-500">إجمالي البدلات والإضافي</p>
             <h3 className="text-xl font-black text-blue-600 mt-1">
-              {(summary.total_allowances + summary.total_overtime_paid).toLocaleString("ar-EG")}{" "}
-              <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {formatArNumber(summary.total_allowances + summary.total_overtime_paid, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{" "}
+              <span className="text-xs font-bold text-slate-500">{symbol}</span>
             </h3>
             <span className="text-[11px] text-slate-500 font-medium mt-1 inline-block">مكافآت وساعات إضافية</span>
           </div>
@@ -210,8 +213,8 @@ export default function EmployeeStatementPage({
           <div>
             <p className="text-xs font-bold text-slate-500">إجمالي الجزاءات والاستقطاعات</p>
             <h3 className="text-xl font-black text-amber-600 mt-1">
-              {(summary.total_late_penalties + summary.total_other_deductions).toLocaleString("ar-EG")}{" "}
-              <span className="text-xs font-bold text-slate-500">ج.م</span>
+              {formatArNumber(summary.total_late_penalties + summary.total_other_deductions, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{" "}
+              <span className="text-xs font-bold text-slate-500">{symbol}</span>
             </h3>
             <span className="text-[11px] text-slate-500 font-medium mt-1 inline-block">تأخيرات واستقطاعات</span>
           </div>
@@ -279,18 +282,18 @@ export default function EmployeeStatementPage({
                       <td className="py-3 px-4 font-mono font-bold">
                         {p.month} / {p.year}
                       </td>
-                      <td className="py-3 px-4 font-mono">{Number(p.base_salary).toLocaleString("ar-EG")}</td>
+                      <td className="py-3 px-4 font-mono">{formatArNumber(p.base_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       <td className="py-3 px-4 font-mono text-[#0A3A2C]">
-                        +{(Number(p.allowances) + Number(p.overtime_amount)).toLocaleString("ar-EG")}
+                        +{formatArNumber(Number(p.allowances) + Number(p.overtime_amount), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                       <td className="py-3 px-4 font-mono text-rose-600">
-                        -{Number(p.late_penalties).toLocaleString("ar-EG")}
+                        -{formatArNumber(p.late_penalties, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-purple-700">
-                        -{Number(p.advances_deducted).toLocaleString("ar-EG")}
+                        -{formatArNumber(p.advances_deducted, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                       <td className="py-3 px-4 font-mono font-black text-slate-900 text-sm">
-                        {Number(p.net_salary).toLocaleString("ar-EG")} ج.م
+                        {formatArNumber(p.net_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
                       </td>
                       <td className="py-3 px-4">
                         <span
@@ -304,7 +307,7 @@ export default function EmployeeStatementPage({
                         </span>
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-500 text-[11px]">
-                        {p.paid_at ? new Date(p.paid_at).toLocaleDateString("ar-EG") : "—"}
+                        {p.paid_at ? formatArDate(p.paid_at) : "—"}
                       </td>
                     </tr>
                   ))}
@@ -342,13 +345,13 @@ export default function EmployeeStatementPage({
                     <tr key={adv.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono font-bold text-slate-900">{adv.advance_number}</td>
                       <td className="py-3 px-4 font-mono font-bold text-purple-700 text-sm">
-                        {Number(adv.amount).toLocaleString("ar-EG")} ج.م
+                        {formatArNumber(adv.amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-slate-700">{adv.deduction_month}</td>
                       <td className="py-3 px-4 text-slate-600">{adv.safe?.name_ar || adv.safe?.name || "الخزينة"}</td>
                       <td className="py-3 px-4 font-mono text-slate-500 text-[11px]">{adv.request_date}</td>
                       <td className="py-3 px-4 font-mono text-slate-500 text-[11px]">
-                        {adv.disbursed_at ? new Date(adv.disbursed_at).toLocaleDateString("ar-EG") : "—"}
+                        {adv.disbursed_at ? formatArDate(adv.disbursed_at) : "—"}
                       </td>
                       <td className="py-3 px-4">
                         <span

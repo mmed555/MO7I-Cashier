@@ -28,94 +28,13 @@ import type {
   WarrantyStatus,
 } from "@mo7i/shared-types";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-
-const MOCK_WARRANTIES: ProductWarranty[] = [
-  {
-    id: 1,
-    tenant_id: 1,
-    serial_number: "IMEI356789123456789",
-    invoice_barcode: "INV-2026-0089",
-    product_name: "iPhone 14 Pro Max 256GB",
-    customer_name: "محمد عبد الرحمن",
-    customer_phone: "0551234567",
-    start_date: "2026-09-01",
-    end_date: "2027-09-01",
-    status: "active",
-    claims_count: 0,
-    terms: "ضمان أجهزة جديدة شامل العيوب المصنعية لمدة عام كامل.",
-    policy: {
-      id: 1,
-      tenant_id: 1,
-      name: "ضمان الأجهزة الجديدة (سنة كاملة)",
-      duration_days: 365,
-      coverage_type: "full",
-      is_active: true,
-    },
-  },
-  {
-    id: 2,
-    tenant_id: 1,
-    serial_number: "DLXPS987456",
-    invoice_barcode: "MT-20261015-0004",
-    product_name: "صيانة دورية وتنظيف مروحة Dell XPS",
-    customer_name: "سارة عبد الله",
-    customer_phone: "0509876543",
-    start_date: "2026-10-15",
-    end_date: "2026-11-15",
-    status: "expired",
-    claims_count: 0,
-    terms: "ضمان صيانة الورشة على المعجون الحراري والتنظيف 30 يوم.",
-    policy: {
-      id: 2,
-      tenant_id: 1,
-      name: "ضمان أعمال الصيانة المعتمدة (30 يوم)",
-      duration_days: 30,
-      coverage_type: "labor_only",
-      is_active: true,
-    },
-  },
-];
-
-const MOCK_POLICIES: WarrantyPolicy[] = [
-  {
-    id: 1,
-    tenant_id: 1,
-    name: "ضمان الأجهزة الإلكترونية الجديدة (سنة)",
-    code: "WAR-DEV-1Y",
-    duration_days: 365,
-    coverage_type: "full",
-    terms_conditions: "يشمل قطع الغيار وأجور اليد، لا يشمل الكسر أو السوائل أو الفتح خارج المركز.",
-    is_active: true,
-    warranties_count: 14,
-  },
-  {
-    id: 2,
-    tenant_id: 1,
-    name: "ضمان استبدال الشاشات الأصلية (90 يوم)",
-    code: "WAR-SCR-90D",
-    duration_days: 90,
-    coverage_type: "parts_only",
-    terms_conditions: "ضمان ضد عيوب اللمس والألوان والخطوط المصنعية فقط.",
-    is_active: true,
-    warranties_count: 28,
-  },
-  {
-    id: 3,
-    tenant_id: 1,
-    name: "ضمان أعمال الإصلاح واللحام (30 يوم)",
-    code: "WAR-SRV-30D",
-    duration_days: 30,
-    coverage_type: "labor_only",
-    terms_conditions: "ضمان على نفس العطل الذي تم إصلاحه.",
-    is_active: true,
-    warranties_count: 45,
-  },
-];
+import { formatArDate, formatArNumber } from "@/lib/store-currency";
 
 export default function WarrantyManagementPage() {
   const [activeTab, setActiveTab] = useState<"check" | "list" | "policies">("check");
-  const [warranties, setWarranties] = useState<ProductWarranty[]>(MOCK_WARRANTIES);
-  const [policies, setPolicies] = useState<WarrantyPolicy[]>(MOCK_POLICIES);
+  const [warranties, setWarranties] = useState<ProductWarranty[]>([]);
+  const [policies, setPolicies] = useState<WarrantyPolicy[]>([]);
+  const [policyError, setPolicyError] = useState<string | null>(null);
 
   // Fast Check State
   const [searchSerial, setSearchSerial] = useState("");
@@ -139,19 +58,23 @@ export default function WarrantyManagementPage() {
 
       if (warRes.ok) {
         const json = await warRes.json();
-        if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-          setWarranties(json.data);
-        }
+        const rows = Array.isArray(json.data) ? json.data : Array.isArray(json.data?.data) ? json.data.data : [];
+        setWarranties(rows);
+      } else {
+        setWarranties([]);
       }
 
       if (polRes.ok) {
         const json = await polRes.json();
-        if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-          setPolicies(json.data);
-        }
+        const rows = Array.isArray(json.data) ? json.data : Array.isArray(json.data?.data) ? json.data.data : [];
+        setPolicies(rows);
+      } else {
+        setPolicies([]);
       }
     } catch (e) {
       console.error(e);
+      setWarranties([]);
+      setPolicies([]);
     }
   };
 
@@ -171,46 +94,23 @@ export default function WarrantyManagementPage() {
         `${API_BASE}/warranties/check?query=${encodeURIComponent(searchSerial.trim())}`,
         { headers: getAuthHeaders() }
       );
-      const json = await res.json();
-      if (res.ok) {
+      const json = await res.json().catch(() => null);
+      if (res.ok && json) {
         setCheckResult(json);
       } else {
         setCheckResult({
           found: false,
           is_valid: false,
-          message: json.message || "حدث خطأ أثناء فحص الضمان",
+          message: json?.message || "لم يتم العثور على شهادة ضمان مسجلة بهذا الرقم.",
         });
       }
     } catch (e) {
       console.error(e);
-      // Fallback local match test
-      const found = warranties.find(
-        (w) =>
-          w.serial_number.toLowerCase() === searchSerial.toLowerCase().trim() ||
-          (w.invoice_barcode && w.invoice_barcode.toLowerCase() === searchSerial.toLowerCase().trim())
-      );
-
-      if (found) {
-        const isExp = new Date(found.end_date) < new Date();
-        const days = Math.max(
-          0,
-          Math.ceil((new Date(found.end_date).getTime() - new Date().getTime()) / 86400000)
-        );
-        setCheckResult({
-          found: true,
-          is_valid: !isExp && found.status === "active",
-          status: isExp ? "expired" : found.status,
-          days_remaining: days,
-          message: isExp ? "الضمان منتهي الصلاحية" : `الضمان سارٍ ومتبقي ${days} يوم`,
-          data: found,
-        });
-      } else {
-        setCheckResult({
-          found: false,
-          is_valid: false,
-          message: "لم يتم العثور على شهادة ضمان مسجلة بهذا الرقم التسلسلي أو الباركود.",
-        });
-      }
+      setCheckResult({
+        found: false,
+        is_valid: false,
+        message: "تعذر الاتصال بالخادم لفحص الضمان.",
+      });
     } finally {
       setIsChecking(false);
     }
@@ -219,6 +119,7 @@ export default function WarrantyManagementPage() {
   const handleCreatePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!policyName.trim()) return;
+    setPolicyError(null);
 
     try {
       const res = await fetch(`${API_BASE}/warranties/policies`, {
@@ -233,30 +134,19 @@ export default function WarrantyManagementPage() {
         }),
       });
 
-      const json = await res.json();
-      if (res.ok && json.success && json.data) {
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.data) {
         setPolicies([...policies, json.data]);
         setIsPolicyModalOpen(false);
         setPolicyName("");
         setPolicyCode("");
         setPolicyTerms("");
       } else {
-        const dummy: WarrantyPolicy = {
-          id: Date.now(),
-          tenant_id: 1,
-          name: policyName,
-          code: policyCode || undefined,
-          duration_days: parseInt(policyDuration, 10) || 30,
-          coverage_type: policyCoverage,
-          terms_conditions: policyTerms,
-          is_active: true,
-          warranties_count: 0,
-        };
-        setPolicies([...policies, dummy]);
-        setIsPolicyModalOpen(false);
+        setPolicyError(json?.message || "تعذر حفظ سياسة الضمان");
       }
     } catch (e) {
       console.error(e);
+      setPolicyError("تعذر الاتصال بالخادم لحفظ السياسة");
     }
   };
 
@@ -421,7 +311,7 @@ export default function WarrantyManagementPage() {
                       <div className="flex justify-between">
                         <span className="text-neutral-500">تاريخ انتهاء الضمان:</span>
                         <span className="font-sans font-bold">
-                          {(checkResult.data as any).end_date || (checkResult.data as any).warranty_expires_at}
+                          {formatArDate((checkResult.data as any).end_date || (checkResult.data as any).warranty_expires_at)}
                         </span>
                       </div>
                       {(checkResult.data as any).customer_name && (
@@ -467,49 +357,58 @@ export default function WarrantyManagementPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
-                {warranties.map((w) => (
-                  <tr key={w.id} className="hover:bg-neutral-50/50 dark:hover:bg-neutral-800/40">
-                    <td className="py-3 px-4 font-mono font-bold text-neutral-800 dark:text-neutral-200">
-                      {w.serial_number}
-                      {w.invoice_barcode && (
-                        <span className="block text-[10px] text-neutral-400 font-sans mt-0.5">
-                          فاتورة: {w.invoice_barcode}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 font-semibold text-neutral-900 dark:text-white">
-                      {w.product_name}
-                    </td>
-                    <td className="py-3 px-4">
-                      {w.customer_name || "عميل عام"}
-                      {w.customer_phone && (
-                        <span className="block text-[10px] text-neutral-400 font-sans" dir="ltr">
-                          {w.customer_phone}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 font-sans text-neutral-600 dark:text-neutral-300">
-                      {w.start_date}
-                    </td>
-                    <td className="py-3 px-4 font-sans font-bold">
-                      {w.end_date}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                          w.status === "active"
-                            ? "bg-[#ECFDF5] text-[#0A3A2C] dark:bg-[#052E1C]/40 dark:text-[#86EFAC]"
-                            : "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
-                        }`}
-                      >
-                        {w.status === "active" ? "سارٍ" : "منتهي"}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-sans text-neutral-500">
-                      {w.claims_count} مطالبة
+                {warranties.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-neutral-400">
+                      <ShieldCheck className="mx-auto h-8 w-8 opacity-40 mb-2" />
+                      لا توجد شهادات ضمان مسجلة في متجرك حالياً
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  warranties.map((w) => (
+                    <tr key={w.id} className="hover:bg-neutral-50/50 dark:hover:bg-neutral-800/40">
+                      <td className="py-3 px-4 font-mono font-bold text-neutral-800 dark:text-neutral-200">
+                        {w.serial_number}
+                        {w.invoice_barcode && (
+                          <span className="block text-[10px] text-neutral-400 font-sans mt-0.5">
+                            فاتورة: {w.invoice_barcode}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-neutral-900 dark:text-white">
+                        {w.product_name}
+                      </td>
+                      <td className="py-3 px-4">
+                        {w.customer_name || "عميل عام"}
+                        {w.customer_phone && (
+                          <span className="block text-[10px] text-neutral-400 font-sans" dir="ltr">
+                            {w.customer_phone}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-sans text-neutral-600 dark:text-neutral-300">
+                        {formatArDate(w.start_date)}
+                      </td>
+                      <td className="py-3 px-4 font-sans font-bold">
+                        {formatArDate(w.end_date)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                            w.status === "active"
+                              ? "bg-[#ECFDF5] text-[#0A3A2C] dark:bg-[#052E1C]/40 dark:text-[#86EFAC]"
+                              : "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
+                          }`}
+                        >
+                          {w.status === "active" ? "سارٍ" : "منتهي"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-sans text-neutral-500">
+                        {formatArNumber(w.claims_count)} مطالبة
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -521,7 +420,10 @@ export default function WarrantyManagementPage() {
         <div className="space-y-4">
           <div className="flex justify-end">
             <button
-              onClick={() => setIsPolicyModalOpen(true)}
+              onClick={() => {
+                setPolicyError(null);
+                setIsPolicyModalOpen(true);
+              }}
               className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
             >
               <Plus className="h-4 w-4" />
@@ -529,43 +431,50 @@ export default function WarrantyManagementPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {policies.map((p) => (
-              <div
-                key={p.id}
-                className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs dark:border-neutral-800 dark:bg-neutral-900"
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400">
-                    <Shield className="h-5 w-5" />
+          {policies.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-neutral-200 bg-white p-12 text-center text-xs text-neutral-400 dark:border-neutral-800 dark:bg-neutral-900">
+              <Shield className="mx-auto mb-2 h-8 w-8 opacity-40" />
+              لا توجد سياسات ضمان مضافة بعد. اضغط على «إضافة سياسة ضمان جديدة» لإنشاء أول سياسة لمتجرك.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {policies.map((p) => (
+                <div
+                  key={p.id}
+                  className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs dark:border-neutral-800 dark:bg-neutral-900"
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400">
+                      <Shield className="h-5 w-5" />
+                    </div>
+                    <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-[10px] font-mono text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
+                      {p.code || "STD"}
+                    </span>
                   </div>
-                  <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-[10px] font-mono text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
-                    {p.code || "STD"}
-                  </span>
+
+                  <h3 className="mt-3 text-sm font-bold text-neutral-900 dark:text-white">
+                    {p.name}
+                  </h3>
+
+                  <div className="mt-2 flex items-center gap-3 text-xs text-neutral-500">
+                    <span className="font-bold text-blue-600 dark:text-blue-400">
+                      {formatArNumber(p.duration_days)} يوم
+                    </span>
+                    <span>•</span>
+                    <span>
+                      تغطية: {p.coverage_type === "full" ? "شاملة" : p.coverage_type === "parts_only" ? "قطع غيار فقط" : "أجور يد فقط"}
+                    </span>
+                  </div>
+
+                  {p.terms_conditions && (
+                    <p className="mt-3 text-[11px] text-neutral-600 dark:text-neutral-400 leading-relaxed bg-neutral-50 p-2.5 rounded-xl dark:bg-neutral-800/40">
+                      {p.terms_conditions}
+                    </p>
+                  )}
                 </div>
-
-                <h3 className="mt-3 text-sm font-bold text-neutral-900 dark:text-white">
-                  {p.name}
-                </h3>
-
-                <div className="mt-2 flex items-center gap-3 text-xs text-neutral-500">
-                  <span className="font-bold text-blue-600 dark:text-blue-400">
-                    {p.duration_days} يوم
-                  </span>
-                  <span>•</span>
-                  <span>
-                    تغطية: {p.coverage_type === "full" ? "شاملة" : p.coverage_type === "parts_only" ? "قطع غيار فقط" : "أجور يد فقط"}
-                  </span>
-                </div>
-
-                {p.terms_conditions && (
-                  <p className="mt-3 text-[11px] text-neutral-600 dark:text-neutral-400 leading-relaxed bg-neutral-50 p-2.5 rounded-xl dark:bg-neutral-800/40">
-                    {p.terms_conditions}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -576,6 +485,11 @@ export default function WarrantyManagementPage() {
             <h3 className="text-base font-bold text-neutral-900 dark:text-white mb-4">
               إضافة سياسة ضمان جديدة
             </h3>
+            {policyError && (
+              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-xs font-bold text-rose-700">
+                {policyError}
+              </div>
+            )}
             <form onSubmit={handleCreatePolicy} className="space-y-4 text-xs">
               <div>
                 <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">

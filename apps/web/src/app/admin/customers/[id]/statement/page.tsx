@@ -30,10 +30,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 
 export default function CustomerStatementPage() {
   const params = useParams();
   const id = params?.id;
+  const { symbol: currencySymbol } = useStoreCurrency();
 
   const [statementData, setStatementData] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -79,20 +81,20 @@ export default function CustomerStatementPage() {
   const generateWhatsAppMessage = () => {
     if (!customer) return "";
     const netBalance = Number(customer.current_balance) || 0;
-    const todayStr = new Date().toLocaleDateString("ar-EG");
+    const todayStr = formatArDate(new Date());
 
-    return `*📄 كشف حساب مالي - سوبرماركت كاشير*
+    return `*📄 كشف حساب مالي*
 ----------------------------------
 *👤 العميل:* ${customer.name}
-*🆔 كود العميل:* ${customer.code}
+*🆔 كود العميل:* ${customer.code || "-"}
 *📅 التاريخ:* ${todayStr}
 ----------------------------------
 *📊 ملخص الحساب المالي:*
-- الرصيد الافتتاحي: ${Number(summary?.opening_balance || 0).toFixed(2)} ر.س
-- إجمالي المشتريات (+): ${Number(summary?.total_debit || 0).toFixed(2)} ر.س
-- إجمالي المدفوعات/المرتجع (-): ${Number(summary?.total_credit || 0).toFixed(2)} ر.س
+- الرصيد الافتتاحي: ${formatArNumber(Number(summary?.opening_balance || 0))} ${currencySymbol}
+- إجمالي المشتريات (+): ${formatArNumber(Number(summary?.total_debit || 0))} ${currencySymbol}
+- إجمالي المدفوعات/المرتجع (-): ${formatArNumber(Number(summary?.total_credit || 0))} ${currencySymbol}
 ----------------------------------
-*🔴 صافي المديونية الحالية المستحقة:* ${netBalance.toFixed(2)} ر.س
+*🔴 صافي المديونية الحالية المستحقة:* ${formatArNumber(netBalance)} ${currencySymbol}
 *📅 موعد السداد الدوري:* يوم ${customer.monthly_payment_day || 1} في الشهر
 ----------------------------------
 *ملاحظة:* يرجى مراجعة إدارة الحسابات في حال وجود أي استفسار. شاكرين لتعاملكم معنا.`;
@@ -119,9 +121,9 @@ export default function CustomerStatementPage() {
       item.doc_no,
       item.type,
       `"${item.description || ""}"`,
-      item.debit.toFixed(2),
-      item.credit.toFixed(2),
-      item.running_balance.toFixed(2),
+      Number(item.debit || 0).toFixed(2),
+      Number(item.credit || 0).toFixed(2),
+      Number(item.running_balance || 0).toFixed(2),
       item.user,
     ]);
 
@@ -150,12 +152,21 @@ export default function CustomerStatementPage() {
             <FileText className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-800">
-              كشف حساب العميل: {customer?.name || "..."}
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5 font-mono">
-              كود: {customer?.code} • هاتف: {customer?.phone_1} • العنوان: {customer?.address || "غير مسجل"}
-            </p>
+            {isLoading && !customer ? (
+              <div className="space-y-1.5">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="h-3.5 w-64" />
+              </div>
+            ) : (
+              <>
+                <h1 className="text-xl font-bold text-slate-800">
+                  كشف حساب العميل: {customer?.name || "عميل غير محدد"}
+                </h1>
+                <p className="text-xs text-slate-500 mt-0.5 font-mono">
+                  كود: {customer?.code || "—"} • هاتف: {customer?.phone_1 || "غير مسجل"} • العنوان: {customer?.address || "غير مسجل"}
+                </p>
+              </>
+            )}
           </div>
         </div>
 
@@ -164,7 +175,8 @@ export default function CustomerStatementPage() {
           <button
             type="button"
             onClick={() => setIsWhatsAppModalOpen(true)}
-            className="bg-primary hover:bg-[#0A3A2C] text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+            disabled={!customer}
+            className="bg-primary hover:bg-[#0A3A2C] disabled:opacity-50 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
           >
             <Send className="w-4 h-4" />
             <span>إرسال بالواتساب</span>
@@ -202,12 +214,12 @@ export default function CustomerStatementPage() {
           <div>
             <span className="text-xs font-bold text-slate-400 block">الرصيد الافتتاحي</span>
             <span className="text-xl font-black text-slate-800 font-mono">
-              {Number(summary?.opening_balance || 0).toFixed(2)} ر.س
+              {formatArNumber(Number(summary?.opening_balance || 0))} {currencySymbol}
             </span>
           </div>
         </div>
 
-        {/* Total Debit (المشتريات +) */}
+        {/* Total Debit */}
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
             <TrendingDown className="w-6 h-6" />
@@ -215,12 +227,12 @@ export default function CustomerStatementPage() {
           <div>
             <span className="text-xs font-bold text-slate-400 block">إجمالي المشتريات (مدين +)</span>
             <span className="text-xl font-black text-rose-600 font-mono">
-              {Number(summary?.total_debit || 0).toFixed(2)} ر.س
+              {formatArNumber(Number(summary?.total_debit || 0))} {currencySymbol}
             </span>
           </div>
         </div>
 
-        {/* Total Credit (المدفوعات والمرتجع -) */}
+        {/* Total Credit */}
         <div className="bg-white p-4 rounded-2xl border border-border shadow-xs flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-[#ECFDF5] text-primary flex items-center justify-center shrink-0">
             <TrendingUp className="w-6 h-6" />
@@ -228,7 +240,7 @@ export default function CustomerStatementPage() {
           <div>
             <span className="text-xs font-bold text-slate-400 block">إجمالي السداد والمرتجع (دائن -)</span>
             <span className="text-xl font-black text-[#0A3A2C] font-mono">
-              {Number(summary?.total_credit || 0).toFixed(2)} ر.س
+              {formatArNumber(Number(summary?.total_credit || 0))} {currencySymbol}
             </span>
           </div>
         </div>
@@ -241,7 +253,7 @@ export default function CustomerStatementPage() {
           <div>
             <span className="text-xs font-bold text-slate-400 block">صافي الرصيد الحالي المستحق</span>
             <span className="text-xl font-black text-purple-700 font-mono">
-              {Number(customer?.current_balance || 0).toFixed(2)} ر.س
+              {formatArNumber(Number(customer?.current_balance || 0))} {currencySymbol}
             </span>
           </div>
         </div>
@@ -287,7 +299,7 @@ export default function CustomerStatementPage() {
             </select>
           </div>
 
-          <span className="text-slate-400">عدد العمليات: {ledger.length} حركة</span>
+          <span className="text-slate-400">عدد العمليات: {formatArNumber(ledger.length)} حركة</span>
         </div>
 
         {/* Ledger Table */}
@@ -319,7 +331,7 @@ export default function CustomerStatementPage() {
                 ledger.map((row: any) => {
                   return (
                     <tr key={row.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="p-3.5 text-slate-600">{row.date}</td>
+                      <td className="p-3.5 text-slate-600">{formatArDate(row.date)}</td>
                       <td className="p-3.5 font-bold text-slate-800">{row.doc_no}</td>
                       <td className="p-3.5 font-sans font-bold">
                         <span
@@ -338,13 +350,13 @@ export default function CustomerStatementPage() {
                       </td>
                       <td className="p-3.5 font-sans text-slate-700">{row.description}</td>
                       <td className="p-3.5 text-center font-bold text-rose-600">
-                        {row.debit > 0 ? `${row.debit.toFixed(2)} ر.س` : "—"}
+                        {Number(row.debit) > 0 ? `${formatArNumber(Number(row.debit))} ${currencySymbol}` : "—"}
                       </td>
                       <td className="p-3.5 text-center font-bold text-primary">
-                        {row.credit > 0 ? `${row.credit.toFixed(2)} ر.س` : "—"}
+                        {Number(row.credit) > 0 ? `${formatArNumber(Number(row.credit))} ${currencySymbol}` : "—"}
                       </td>
                       <td className="p-3.5 text-center font-black text-slate-800">
-                        {row.running_balance.toFixed(2)} ر.س
+                        {formatArNumber(Number(row.running_balance))} {currencySymbol}
                       </td>
                       <td className="p-3.5 text-center font-sans text-slate-500">{row.user}</td>
                     </tr>
@@ -360,13 +372,13 @@ export default function CustomerStatementPage() {
                     المجموع الكلي للحركات:
                   </td>
                   <td className="p-3.5 text-center text-rose-700 font-mono font-black">
-                    {Number(summary?.total_debit || 0).toFixed(2)} ر.س
+                    {formatArNumber(Number(summary?.total_debit || 0))} {currencySymbol}
                   </td>
                   <td className="p-3.5 text-center text-[#0A3A2C] font-mono font-black">
-                    {Number(summary?.total_credit || 0).toFixed(2)} ر.س
+                    {formatArNumber(Number(summary?.total_credit || 0))} {currencySymbol}
                   </td>
                   <td className="p-3.5 text-center text-purple-700 font-mono font-black">
-                    {Number(customer?.current_balance || 0).toFixed(2)} ر.س
+                    {formatArNumber(Number(customer?.current_balance || 0))} {currencySymbol}
                   </td>
                   <td></td>
                 </tr>

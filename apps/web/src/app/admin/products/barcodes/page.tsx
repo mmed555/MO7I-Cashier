@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { authFetch } from "@/lib/api";
+import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import Link from "next/link";
 import {
   Barcode,
@@ -48,12 +49,13 @@ interface PrintQueueItem {
 
 
 export default function BarcodesAndScalesMasterPage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
   const [activeTab, setActiveTab] = useState<"designer" | "scales" | "generator">("designer");
 
   // Label Designer Options (Section 03)
   const [labelSize, setLabelSize] = useState<"38x25" | "50x25" | "50x30" | "40x30" | "a4">("38x25");
   const [barcodeType, setBarcodeType] = useState<"ean13" | "code128" | "qr">("ean13");
-  const [storeNameAr, setStoreNameAr] = useState("سوبر ماركت كاشير الحديث");
+  const [storeNameAr, setStoreNameAr] = useState("");
   const [showStoreName, setShowStoreName] = useState(true);
   const [showPrice, setShowPrice] = useState(true);
   const [showOldPrice, setShowOldPrice] = useState(true);
@@ -69,11 +71,20 @@ export default function BarcodesAndScalesMasterPage() {
   const [isCatalogLoading, setIsCatalogLoading] = useState(true);
   const [selectedPreviewIndex, setSelectedPreviewIndex] = useState<number>(0);
   const [searchToAdd, setSearchToAdd] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
 
   const fetchCatalog = useCallback(async () => {
     setIsCatalogLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/products`, { headers: getAuthHeaders() });
+      const [res, settingsRes] = await Promise.all([
+        authFetch("/api/products?per_page=500"),
+        authFetch("/api/store/settings"),
+      ]);
+      const settingsJson = await settingsRes.json().catch(() => null);
+      const loadedStoreName = settingsJson?.data?.name || settingsJson?.tenant?.name || "";
+      if (loadedStoreName) {
+        setStoreNameAr((prev) => prev || String(loadedStoreName));
+      }
       const data = await res.json();
       if (data.status === "success") {
         const rows = (data.data?.data ?? data.data ?? []) as Array<Record<string, unknown>>;
@@ -83,7 +94,7 @@ export default function BarcodesAndScalesMasterPage() {
             name: String(p.name ?? ""),
             nameEn: String(p.name_en ?? p.english_name ?? ""),
             barcode: String(p.barcode ?? ""),
-            sku: String(p.sku ?? `PRD-${p.id}`),
+            sku: String(p.sku ?? `PRD-${String(p.id ?? 0).padStart(4, "0")}`),
             price: Number(p.sale_price ?? p.selling_price ?? p.price ?? 0),
             unit: String(p.unit ?? "قطعة"),
             category: String(p.category ?? ""),
@@ -127,16 +138,16 @@ export default function BarcodesAndScalesMasterPage() {
 
     if (scaleMode === "weight") {
       const weightKg = rawValue / 1000;
-      const unitPrice = 280.00; // Sample cheese price
+      const unitPrice = 280.00;
       const totalPrice = weightKg * unitPrice;
       return {
         isValid: true,
         prefix,
         plu,
-        mode: "وزن (Weight-Embedded)",
+        mode: "وزن مدمج",
         rawWeight: `${rawValue} جرام`,
         weightKg: `${weightKg.toFixed(3)} كجم`,
-        calculatedPrice: `${totalPrice.toFixed(2)} ج.م (بناءً على سعر الكيلو 280.00 ج.م)`,
+        calculatedPrice: `${formatArNumber(totalPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol} (بناءً على سعر الكيلو ${formatArNumber(unitPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol})`,
         checkDigit
       };
     } else {
@@ -147,10 +158,10 @@ export default function BarcodesAndScalesMasterPage() {
         isValid: true,
         prefix,
         plu,
-        mode: "سعر إجمالي (Price-Embedded)",
-        rawPrice: `${rawValue} قرش`,
-        totalPrice: `${totalPrice.toFixed(2)} ج.م`,
-        calculatedWeight: `${weightKg.toFixed(3)} كجم (بناءً على سعر الكيلو 280.00 ج.م)`,
+        mode: "سعر إجمالي مدمج",
+        rawPrice: `${rawValue}`,
+        totalPrice: `${formatArNumber(totalPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`,
+        calculatedWeight: `${weightKg.toFixed(3)} كجم (بناءً على سعر الكيلو ${formatArNumber(unitPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol})`,
         checkDigit
       };
     }
@@ -159,8 +170,8 @@ export default function BarcodesAndScalesMasterPage() {
   const simulatorResult = decodeScaleBarcode(simulatorBarcode);
 
   // Auto Barcode Generator (Section 01)
-  const [genPrefix, setGenPrefix] = useState("622");
-  const [generatedBarcode, setGeneratedBarcode] = useState("622114400123");
+  const [genPrefix, setGenPrefix] = useState("628");
+  const [generatedBarcode, setGeneratedBarcode] = useState("6281144001230");
 
   const generateRandomEan13 = () => {
     const randomBody = Math.floor(100000000 + Math.random() * 900000000).toString();
@@ -192,9 +203,10 @@ export default function BarcodesAndScalesMasterPage() {
         p.sku.toLowerCase().includes(query.toLowerCase()),
     );
     if (!match) {
-      alert(isCatalogLoading ? "جاري تحميل كتالوج الأصناف..." : "لم يُعثر على صنف مطابق في كتالوج المنتجات");
+      setNotice(isCatalogLoading ? "جاري تحميل كتالوج الأصناف..." : "لم يُعثر على صنف مطابق في كتالوج المنتجات");
       return;
     }
+    setNotice(null);
     setQueue([{ ...match, count: 1 }, ...queue.filter((q) => q.id !== match.id)]);
     setSearchToAdd("");
     setSelectedPreviewIndex(0);
@@ -205,18 +217,77 @@ export default function BarcodesAndScalesMasterPage() {
     setQueue(queue.map(item => ({ ...item, count: num })));
   };
 
-  // Import Price Changed items
+  // Import active catalog products
   const handleImportPriceChanged = () => {
-    alert("تم جلب 4 أصناف تم تحديث أسعارها اليوم تلقائياً إلى طابور الطباعة!");
+    if (catalogProducts.length === 0) {
+      setNotice("لا توجد أصناف في الكتالوج للاستيراد.");
+      return;
+    }
+    const slice = catalogProducts.slice(0, 20).map((item) => ({ ...item, count: 1 }));
+    setQueue(slice);
+    setSelectedPreviewIndex(0);
+    setNotice(`تم تحميل ${formatArNumber(slice.length)} صنفًا من الكتالوج إلى طابور الطباعة.`);
   };
 
-  // Import from PO
-  const handleImportFromPO = () => {
-    alert("تم استيراد جميع أصناف فاتورة الشراء الأخيرة (PO-2026-88) بعدد الكميات المستلمة!");
+  // Import from latest Purchase Order
+  const handleImportFromPO = async () => {
+    try {
+      const res = await authFetch("/api/purchases");
+      const json = await res.json().catch(() => null);
+      const list = Array.isArray(json?.data) ? json.data : Array.isArray(json?.data?.data) ? json.data.data : [];
+      const latest = list[0];
+      if (!latest || !Array.isArray(latest.items) || latest.items.length === 0) {
+        setNotice("لا توجد فواتير شراء مسجلة تحتوي على أصناف للاستيراد.");
+        return;
+      }
+      const mapped: PrintQueueItem[] = latest.items.map((it: Record<string, unknown>, idx: number) => {
+        const prod = (it.product as Record<string, unknown> | undefined) ?? {};
+        const matched = catalogProducts.find((c) => c.id === Number(it.product_id ?? prod.id));
+        return {
+          id: Number(it.product_id ?? prod.id ?? idx + 1),
+          name: String(prod.name ?? matched?.name ?? it.product_name ?? `صنف #${idx + 1}`),
+          nameEn: String(prod.name_en ?? matched?.nameEn ?? ""),
+          barcode: String(prod.barcode ?? matched?.barcode ?? ""),
+          sku: String(prod.sku ?? matched?.sku ?? `PRD-${String(it.product_id ?? idx + 1).padStart(4, "0")}`),
+          price: Number(prod.sale_price ?? prod.selling_price ?? prod.price ?? matched?.price ?? 0),
+          unit: String(prod.unit ?? matched?.unit ?? "قطعة"),
+          category: String(prod.category ?? matched?.category ?? ""),
+          count: Math.max(1, Math.round(Number(it.quantity ?? 1))),
+        };
+      });
+      setQueue(mapped);
+      setSelectedPreviewIndex(0);
+      setNotice(`تم استيراد ${formatArNumber(mapped.length)} صنفًا من آخر فاتورة شراء بنجاح.`);
+    } catch {
+      setNotice("تعذر استيراد أصناف فاتورة الشراء.");
+    }
+  };
+
+  const handleExportPlu = () => {
+    const header = "PLU,Name,Barcode,Price\n";
+    const rows = catalogProducts
+      .map((p) => `${p.sku},"${p.name.replace(/"/g, '""')}",${p.barcode},${p.price}`)
+      .join("\n");
+    const blob = new Blob(["\uFEFF" + header + rows], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `plu-${scaleBrand}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setNotice(`تم تصدير ملف PLU المتوافق مع ميزان ${scaleBrand.toUpperCase()} (${formatArNumber(catalogProducts.length)} صنف).`);
   };
 
   return (
     <div className="space-y-6">
+      {notice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 flex items-center justify-between">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} className="text-emerald-700 hover:underline">
+            إغلاق
+          </button>
+        </div>
+      )}
       {/* 1. TOP HEADER */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div className="flex items-center gap-3">
@@ -476,7 +547,7 @@ export default function BarcodesAndScalesMasterPage() {
                     {showStoreName && (
                       <div className="text-center border-b border-gray-200 pb-1">
                         <span className="text-[11px] font-black tracking-tight text-gray-800 block">
-                          {storeNameAr}
+                          {storeNameAr || "اسم المتجر"}
                         </span>
                       </div>
                     )}
@@ -496,11 +567,11 @@ export default function BarcodesAndScalesMasterPage() {
                       <div className="flex items-center justify-center gap-2 my-1 bg-gray-50 py-1 px-2 rounded-lg border border-gray-100">
                         {showOldPrice && activeItem.oldPrice && (
                           <span className="text-xs text-gray-400 line-through font-bold">
-                            {activeItem.oldPrice.toFixed(2)}
+                            {formatArNumber(activeItem.oldPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
                         )}
                         <span className="text-base font-black text-black tracking-tight">
-                          {activeItem.price.toFixed(2)} ج.م
+                          {formatArNumber(activeItem.price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                         </span>
                         {showUnit && (
                           <span className="text-[10px] font-bold text-gray-600">
@@ -513,7 +584,7 @@ export default function BarcodesAndScalesMasterPage() {
                     {/* Expiry Details */}
                     {showExpiry && activeItem.expiryDate && (
                       <div className="flex items-center justify-between text-[9px] text-gray-600 font-mono border-t border-gray-100 pt-1">
-                        <span>إنتاج: {activeItem.productionDate || "2026-06"}</span>
+                        <span>إنتاج: {activeItem.productionDate || "—"}</span>
                         <span>انتهاء: {activeItem.expiryDate}</span>
                       </div>
                     )}
@@ -574,10 +645,10 @@ export default function BarcodesAndScalesMasterPage() {
                 <div>
                   <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                     <Layers className="w-4 h-4 text-primary" />
-                    <span>طابور الطباعة الجماعية الذكي (Batch Print Queue)</span>
+                    <span>طابور الطباعة الجماعية الذكي</span>
                   </h3>
                   <p className="text-xs text-text-muted mt-0.5">
-                    إجمالي {queue.length} أصناف • {totalLabelsToPrint} ملصق حراري جاهز للطباعة
+                    إجمالي {formatArNumber(queue.length)} أصناف • {formatArNumber(totalLabelsToPrint)} ملصق حراري جاهز للطباعة
                   </p>
                 </div>
 
@@ -628,7 +699,7 @@ export default function BarcodesAndScalesMasterPage() {
                       <th className="py-2.5 px-3">الصنف</th>
                       <th className="py-2.5 px-3">الباركود</th>
                       <th className="py-2.5 px-3">سعر البيع</th>
-                      <th className="py-2.5 px-3 text-center">عدد النسخ (Copies)</th>
+                      <th className="py-2.5 px-3 text-center">عدد النسخ</th>
                       <th className="py-2.5 px-3 text-center">معاينة</th>
                       <th className="py-2.5 px-3 text-center">حذف</th>
                     </tr>
@@ -654,7 +725,9 @@ export default function BarcodesAndScalesMasterPage() {
                           <span className="text-[10px] text-text-muted">{item.category}</span>
                         </td>
                         <td className="py-2.5 px-3 font-mono text-text-muted">{item.barcode}</td>
-                        <td className="py-2.5 px-3 font-bold text-foreground">{item.price.toFixed(2)} ج.م</td>
+                        <td className="py-2.5 px-3 font-bold text-foreground">
+                          {formatArNumber(item.price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
+                        </td>
                         <td className="py-2.5 px-3 text-center">
                           <input
                             type="number"
@@ -829,7 +902,8 @@ export default function BarcodesAndScalesMasterPage() {
                     <option value="bizerba">موازين Bizerba</option>
                   </select>
                   <button
-                    onClick={() => alert(`تم توليد وتنزيل ملف PLU المتوافق مع ميزان ${scaleBrand.toUpperCase()} بنجاح!`)}
+                    type="button"
+                    onClick={handleExportPlu}
                     className="flex items-center justify-center gap-1.5 bg-primary hover:bg-[#0A3A2C] text-white rounded-xl text-xs font-bold p-2 shadow-sm"
                   >
                     <Download className="w-3.5 h-3.5" />

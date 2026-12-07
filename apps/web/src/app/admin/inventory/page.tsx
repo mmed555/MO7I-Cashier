@@ -15,15 +15,26 @@ import {
   Clock,
   ArrowRight,
   RefreshCw,
+  AlertCircle,
+  X,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { useStoreCurrency } from "@/lib/store-currency";
+import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type WarehouseRow = {
   id: number;
   name: string;
+  code?: string;
   status?: string;
   total_stock?: number | string;
+};
+
+type ProductOption = {
+  id: number;
+  name: string;
+  barcode?: string | null;
+  sku?: string | null;
 };
 
 type ShortageRow = {
@@ -34,6 +45,12 @@ type ShortageRow = {
   shortage_quantity?: number;
 };
 
+type WasteStats = {
+  total_records: number;
+  total_financial_loss: number;
+  total_units_lost: number;
+};
+
 export default function InventoryDashboardPage() {
   const { symbol: currencySymbol } = useStoreCurrency();
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
@@ -42,28 +59,61 @@ export default function InventoryDashboardPage() {
   const [adjustProduct, setAdjustProduct] = useState("");
   const [adjustQuantity, setAdjustQuantity] = useState("10");
   const [adjustNotes, setAdjustNotes] = useState("");
+  const [adjustSubmitting, setAdjustSubmitting] = useState(false);
+  const [adjustError, setAdjustError] = useState("");
+  const [feedbackMsg, setFeedbackMsg] = useState("");
+
   const [warehouses, setWarehouses] = useState<WarehouseRow[]>([]);
+  const [products, setProducts] = useState<ProductOption[]>([]);
   const [shortages, setShortages] = useState<ShortageRow[]>([]);
+  const [wasteStats, setWasteStats] = useState<WasteStats>({
+    total_records: 0,
+    total_financial_loss: 0,
+    total_units_lost: 0,
+  });
   const [loading, setLoading] = useState(true);
 
   const loadDashboard = async () => {
     setLoading(true);
     try {
-      const [whRes, alertRes] = await Promise.all([
+      const [whRes, alertRes, wasteRes, prodRes] = await Promise.all([
         fetch(`${API_BASE}/inventory/warehouses`, { headers: getAuthHeaders() }),
         fetch(`${API_BASE}/inventory/alerts/low-stock`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE}/inventory/waste/stats`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE}/products`, { headers: getAuthHeaders() }),
       ]);
       const whJson = await whRes.json().catch(() => null);
       const alertJson = await alertRes.json().catch(() => null);
+      const wasteJson = await wasteRes.json().catch(() => null);
+      const prodJson = await prodRes.json().catch(() => null);
 
-      if (whJson?.status === "success") {
-        setWarehouses(Array.isArray(whJson.data) ? whJson.data : []);
+      if (whJson?.status === "success" && Array.isArray(whJson.data)) {
+        setWarehouses(whJson.data);
+        if (!adjustWarehouse && whJson.data.length > 0) {
+          setAdjustWarehouse(String(whJson.data[0].id));
+        }
       } else {
         setWarehouses([]);
       }
 
       const alertRows = alertJson?.data?.data || alertJson?.data || [];
       setShortages(Array.isArray(alertRows) ? alertRows : []);
+
+      if (wasteJson?.status === "success" && wasteJson.data) {
+        setWasteStats({
+          total_records: Number(wasteJson.data.total_records ?? 0),
+          total_financial_loss: Number(wasteJson.data.total_financial_loss ?? 0),
+          total_units_lost: Number(wasteJson.data.total_units_lost ?? 0),
+        });
+      }
+
+      const prodRows = prodJson?.data?.data || prodJson?.data || [];
+      if (Array.isArray(prodRows)) {
+        setProducts(prodRows);
+        if (!adjustProduct && prodRows.length > 0) {
+          setAdjustProduct(String(prodRows[0].id));
+        }
+      }
     } catch {
       setWarehouses([]);
       setShortages([]);
@@ -80,19 +130,68 @@ export default function InventoryDashboardPage() {
     (sum, wh) => sum + Number(wh.total_stock ?? 0),
     0,
   );
-  const activeWarehouses = warehouses.filter((wh) => wh.status !== "inactive").length;
+  const activeWarehouses = warehouses.filter((wh) => wh.status !== "inactive" && wh.status !== "archived").length;
 
-  const handleAdjustSubmit = (e: React.FormEvent) => {
+  const handleAdjustSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    alert(
-      `تم تسجيل إذن (${adjustType === "in" ? "إضافة" : adjustType === "out" ? "صرف" : "تسوية"}) كمية ${adjustQuantity} وحدة بنجاح.`,
-    );
-    setIsAdjustModalOpen(false);
-    setAdjustNotes("");
+    setAdjustError("");
+    if (!adjustWarehouse || !adjustProduct) {
+      setAdjustError("يرجى اختيار المستودع والمنتج أولاً");
+      return;
+    }
+    const qty = Number(adjustQuantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setAdjustError("يرجى إدخال كمية صحيحة أكبر من الصفر");
+      return;
+    }
+
+    setAdjustSubmitting(true);
+    try {
+      const res = await fetch(`${API_BASE}/inventory/adjust`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          warehouse_id: Number(adjustWarehouse),
+          product_id: Number(adjustProduct),
+          type: adjustType,
+          quantity: qty,
+          notes: adjustNotes.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error") {
+        throw new Error(json?.message || "تعذر حفظ الإذن المخزني");
+      }
+
+      setIsAdjustModalOpen(false);
+      setAdjustNotes("");
+      setFeedbackMsg(
+        json?.message ||
+          `تم تسجيل إذن (${adjustType === "in" ? "إضافة" : adjustType === "out" ? "صرف" : "تسوية"}) كمية ${formatArNumber(qty)} وحدة بنجاح.`,
+      );
+      await loadDashboard();
+      setTimeout(() => setFeedbackMsg(""), 5000);
+    } catch (err: any) {
+      setAdjustError(err?.message || "حدث خطأ أثناء تنفيذ التسوية المخزنية");
+    } finally {
+      setAdjustSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-6">
+      {feedbackMsg && (
+        <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-xs font-bold flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
+            <span>{feedbackMsg}</span>
+          </div>
+          <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C]">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
         <div>
           <h2 className="text-xl font-black text-foreground flex items-center gap-2">
@@ -115,7 +214,10 @@ export default function InventoryDashboardPage() {
           </button>
           <button
             type="button"
-            onClick={() => setIsAdjustModalOpen(true)}
+            onClick={() => {
+              setAdjustError("");
+              setIsAdjustModalOpen(true);
+            }}
             className="flex items-center gap-1.5 bg-gray-50 hover:bg-gray-100 text-foreground px-3.5 py-2.5 rounded-xl text-xs font-bold border border-border transition-all"
           >
             <SlidersHorizontal className="w-4 h-4 text-text-muted" />
@@ -135,10 +237,10 @@ export default function InventoryDashboardPage() {
         {[
           {
             title: "دليل المستودعات",
-            desc: `${warehouses.length} مستودع`,
+            desc: loading ? "جاري التحميل..." : `${formatArNumber(warehouses.length)} مستودع`,
             href: "/admin/inventory/warehouses",
             icon: Warehouse,
-            badge: loading ? "..." : `${activeWarehouses} نشط`,
+            badge: loading ? null : `${formatArNumber(activeWarehouses)} نشط`,
             color: "text-blue-600 bg-blue-50",
           },
           {
@@ -177,9 +279,13 @@ export default function InventoryDashboardPage() {
                 <div className={`p-2.5 rounded-xl ${item.color}`}>
                   <Icon className="w-5 h-5" />
                 </div>
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">
-                  {item.badge}
-                </span>
+                {item.badge === null ? (
+                  <Skeleton className="h-5 w-12 rounded-full" />
+                ) : (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">
+                    {item.badge}
+                  </span>
+                )}
               </div>
               <div>
                 <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors flex items-center justify-between">
@@ -196,20 +302,32 @@ export default function InventoryDashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm">
           <p className="text-xs text-text-muted font-medium">إجمالي الرصيد المخزني الفعلي</p>
-          <p className="text-2xl font-black text-foreground mt-1">
-            {loading ? "..." : `${totalUnits.toLocaleString("ar-EG")} وحدة`}
-          </p>
+          <div className="mt-1">
+            {loading ? (
+              <Skeleton className="h-8 w-28" />
+            ) : (
+              <p className="text-2xl font-black text-foreground">
+                {formatArNumber(totalUnits)} وحدة
+              </p>
+            )}
+          </div>
           <div className="flex items-center gap-1.5 text-[11px] text-primary font-semibold mt-1">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>في {activeWarehouses} مستودع نشط</span>
+            <span>في {formatArNumber(activeWarehouses)} مستودع نشط</span>
           </div>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm">
           <p className="text-xs text-text-muted font-medium">تنبيهات نواقص المخزون</p>
-          <p className={`text-2xl font-black mt-1 ${shortages.length ? "text-red-600" : "text-foreground"}`}>
-            {loading ? "..." : `${shortages.length} صنف`}
-          </p>
+          <div className="mt-1">
+            {loading ? (
+              <Skeleton className="h-8 w-24" />
+            ) : (
+              <p className={`text-2xl font-black ${shortages.length ? "text-red-600" : "text-foreground"}`}>
+                {formatArNumber(shortages.length)} صنف
+              </p>
+            )}
+          </div>
           <div className="flex items-center gap-1.5 text-[11px] text-text-muted font-semibold mt-1">
             {shortages.length ? (
               <>
@@ -227,9 +345,13 @@ export default function InventoryDashboardPage() {
 
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm">
           <p className="text-xs text-text-muted font-medium">المستودعات المسجّلة</p>
-          <p className="text-2xl font-black text-amber-600 mt-1">
-            {loading ? "..." : warehouses.length}
-          </p>
+          <div className="mt-1">
+            {loading ? (
+              <Skeleton className="h-8 w-16" />
+            ) : (
+              <p className="text-2xl font-black text-amber-600">{formatArNumber(warehouses.length)}</p>
+            )}
+          </div>
           <div className="flex items-center gap-1.5 text-[11px] text-amber-600 font-semibold mt-1">
             <Clock className="w-3.5 h-3.5" />
             <span>من بيانات المتجر الحالي</span>
@@ -238,10 +360,22 @@ export default function InventoryDashboardPage() {
 
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm">
           <p className="text-xs text-text-muted font-medium">تكلفة التالف والهالك</p>
-          <p className="text-2xl font-black text-foreground mt-1">0 {currencySymbol}</p>
+          <div className="mt-1">
+            {loading ? (
+              <Skeleton className="h-8 w-28" />
+            ) : (
+              <p className="text-2xl font-black text-foreground">
+                {formatArNumber(wasteStats.total_financial_loss)} {currencySymbol}
+              </p>
+            )}
+          </div>
           <div className="flex items-center gap-1.5 text-[11px] text-text-muted font-semibold mt-1">
             <TrendingDown className="w-3.5 h-3.5 text-red-500" />
-            <span>لا سجلات هالك لهذا الشهر</span>
+            <span>
+              {wasteStats.total_records > 0
+                ? `${formatArNumber(wasteStats.total_records)} محاضر (${formatArNumber(wasteStats.total_units_lost)} وحدة)`
+                : "لا سجلات هالك مسجلة"}
+            </span>
           </div>
         </div>
       </div>
@@ -284,8 +418,11 @@ export default function InventoryDashboardPage() {
             <tbody className="divide-y divide-border">
               {loading && (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-text-muted">
-                    جاري تحميل تنبيهات المخزون...
+                  <td colSpan={5} className="py-6 px-3">
+                    <div className="space-y-2">
+                      <Skeleton className="h-8 w-full" />
+                      <Skeleton className="h-8 w-full" />
+                    </div>
                   </td>
                 </tr>
               )}
@@ -318,13 +455,13 @@ export default function InventoryDashboardPage() {
                       </td>
                       <td className="py-2.5 px-3 text-text-muted">{warehouse}</td>
                       <td className="py-2.5 px-3 text-center font-black text-red-600">
-                        {current} وحدة
+                        {formatArNumber(current)} وحدة
                       </td>
                       <td className="py-2.5 px-3 text-center font-bold text-foreground">
-                        {min} وحدة
+                        {formatArNumber(min)} وحدة
                       </td>
                       <td className="py-2.5 px-3 text-center font-black text-red-600">
-                        -{shortage} وحدة
+                        -{formatArNumber(shortage)} وحدة
                       </td>
                     </tr>
                   );
@@ -340,47 +477,94 @@ export default function InventoryDashboardPage() {
             onSubmit={handleAdjustSubmit}
             className="bg-white rounded-2xl border border-border shadow-xl w-full max-w-md p-5 space-y-4"
           >
-            <h3 className="text-sm font-black text-foreground">إذن مخزني يدوي</h3>
-            <select
-              value={adjustType}
-              onChange={(e) => setAdjustType(e.target.value as "in" | "out" | "adjust")}
-              className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold"
-            >
-              <option value="in">إضافة</option>
-              <option value="out">صرف</option>
-              <option value="adjust">تسوية</option>
-            </select>
-            <select
-              value={adjustWarehouse}
-              onChange={(e) => setAdjustWarehouse(e.target.value)}
-              className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold"
-            >
-              <option value="">اختر المستودع</option>
-              {warehouses.map((wh) => (
-                <option key={wh.id} value={String(wh.id)}>
-                  {wh.name}
-                </option>
-              ))}
-            </select>
-            <input
-              value={adjustProduct}
-              onChange={(e) => setAdjustProduct(e.target.value)}
-              placeholder="معرف / باركود المنتج"
-              className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold"
-            />
-            <input
-              value={adjustQuantity}
-              onChange={(e) => setAdjustQuantity(e.target.value)}
-              type="number"
-              min={1}
-              className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold"
-            />
-            <textarea
-              value={adjustNotes}
-              onChange={(e) => setAdjustNotes(e.target.value)}
-              placeholder="ملاحظات"
-              className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold min-h-20"
-            />
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-foreground">إذن مخزني يدوي</h3>
+              <button
+                type="button"
+                onClick={() => setIsAdjustModalOpen(false)}
+                className="text-text-muted hover:text-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {adjustError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{adjustError}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">نوع الإذن *</label>
+              <select
+                value={adjustType}
+                onChange={(e) => setAdjustType(e.target.value as "in" | "out" | "adjust")}
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold"
+              >
+                <option value="in">إضافة للرصيد</option>
+                <option value="out">صرف من الرصيد</option>
+                <option value="adjust">تسوية (تعيين الرصيد النهائي)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">المستودع *</label>
+              <select
+                required
+                value={adjustWarehouse}
+                onChange={(e) => setAdjustWarehouse(e.target.value)}
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold"
+              >
+                <option value="">اختر المستودع</option>
+                {warehouses.map((wh) => (
+                  <option key={wh.id} value={String(wh.id)}>
+                    {wh.code ? `${wh.code} | ` : ""}{wh.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">المنتج *</label>
+              <select
+                required
+                value={adjustProduct}
+                onChange={(e) => setAdjustProduct(e.target.value)}
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold"
+              >
+                <option value="">اختر المنتج</option>
+                {products.map((prod) => (
+                  <option key={prod.id} value={String(prod.id)}>
+                    {prod.name} {prod.barcode ? `(${prod.barcode})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">الكمية *</label>
+              <input
+                value={adjustQuantity}
+                onChange={(e) => setAdjustQuantity(e.target.value)}
+                type="number"
+                min={0.01}
+                step="0.01"
+                required
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">ملاحظات</label>
+              <textarea
+                value={adjustNotes}
+                onChange={(e) => setAdjustNotes(e.target.value)}
+                placeholder="سبب الإضافة / الصرف / التسوية..."
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold min-h-20"
+              />
+            </div>
+
             <div className="flex gap-2">
               <button
                 type="button"
@@ -391,9 +575,10 @@ export default function InventoryDashboardPage() {
               </button>
               <button
                 type="submit"
-                className="flex-1 bg-primary text-white py-2.5 rounded-xl text-xs font-bold"
+                disabled={adjustSubmitting}
+                className="flex-1 bg-primary text-white py-2.5 rounded-xl text-xs font-bold disabled:opacity-60"
               >
-                حفظ
+                {adjustSubmitting ? "جاري الحفظ..." : "حفظ الإذن"}
               </button>
             </div>
           </form>
