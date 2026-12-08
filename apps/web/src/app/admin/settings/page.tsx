@@ -7,7 +7,10 @@ import {
   CheckCircle2,
   Building,
   Coins,
+  Globe,
+  ExternalLink,
 } from "lucide-react";
+import Link from "next/link";
 import { API_BASE, getAuthHeaders, getStoredUser } from "@/lib/api";
 import {
   cacheStoreCurrency,
@@ -17,6 +20,10 @@ import {
   useStoreCurrency,
   type VatMode,
 } from "@/lib/store-currency";
+import {
+  buildStorefrontPreviewPath,
+  buildStorefrontSubdomainUrl,
+} from "@/lib/round7-helpers";
 
 const CURRENCY_OPTIONS = ["SAR", "EGP", "USD", "AED", "KWD", "BHD", "OMR", "QAR"];
 const PRINTER_STORAGE_KEY = "casher_pos_printer_settings";
@@ -29,6 +36,10 @@ export default function StoreSettingsPage() {
   const [storeName, setStoreName] = useState(
     () => ((getStoredUser()?.tenant as { name?: string } | undefined)?.name ?? ""),
   );
+  const [storeSlug, setStoreSlug] = useState(() => {
+    const t = getStoredUser()?.tenant as { slug?: string | null; subdomain?: string | null } | undefined;
+    return t?.slug || t?.subdomain || "";
+  });
   const [taxNumber, setTaxNumber] = useState("");
   const [commercialRegister, setCommercialRegister] = useState("");
   const [address, setAddress] = useState("");
@@ -69,9 +80,18 @@ export default function StoreSettingsPage() {
         const res = await fetch(`${API_BASE}/store/settings`, { headers: getAuthHeaders() });
         const json = await res.json();
         if (!cancelled && json?.data) {
-          const cachedName =
-            (getStoredUser()?.tenant as { name?: string } | undefined)?.name ?? "";
+          const tenant = getStoredUser()?.tenant as {
+            name?: string;
+            slug?: string | null;
+            subdomain?: string | null;
+          } | undefined;
+          const cachedName = tenant?.name ?? "";
           setStoreName(json.data.store_name || cachedName);
+          const resolvedSlug =
+            json.data.slug || json.data.subdomain || tenant?.slug || tenant?.subdomain || "";
+          if (resolvedSlug) {
+            setStoreSlug(String(resolvedSlug));
+          }
           setTaxNumber(json.data.tax_number || "");
           setCommercialRegister(json.data.commercial_register || "");
           setAddress(json.data.address || "");
@@ -223,6 +243,32 @@ export default function StoreSettingsPage() {
               placeholder="اسم متجرك كما سيظهر في الواجهة والفواتير"
               className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
             />
+          </div>
+
+          <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#0A3A2C] flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-primary" />
+                رابط المتجر الإلكتروني
+              </span>
+              <Link
+                href={buildStorefrontPreviewPath(storeSlug)}
+                target="_blank"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
+              >
+                <span>معاينة المتجر</span>
+                <ExternalLink className="w-3 h-3" />
+              </Link>
+            </div>
+            <div
+              dir="ltr"
+              className="w-full bg-white border border-emerald-200 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-700 truncate select-all"
+            >
+              {buildStorefrontSubdomainUrl(storeSlug)}
+            </div>
+            <p className="text-[10px] text-slate-500">
+              يُستخدم النطاق الفرعي لمتجرك في الروابط العامة، أو يمكنك فتح المعاينة المباشرة من الرابط أعلاه.
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

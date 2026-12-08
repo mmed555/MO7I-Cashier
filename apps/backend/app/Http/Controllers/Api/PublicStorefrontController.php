@@ -239,7 +239,7 @@ class PublicStorefrontController extends Controller
                 'remaining_amount' => round($breakdown['gross'], 2),
                 'change_amount' => 0.00,
                 'total_cost' => round($totalCost, 2),
-                'total_profit' => round($subtotal - $totalCost, 2),
+                'total_profit' => round($breakdown['net'] - $totalCost, 2),
                 'notes' => trim(implode(' | ', array_filter([
                     $validated['customer_address'] ?? null,
                     $validated['notes'] ?? null,

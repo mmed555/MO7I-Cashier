@@ -6,11 +6,13 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import { Search, MapPin, Heart, ShoppingCart, User, Trash2, X, Store } from "lucide-react";
 import Dropdown from "./Dropdown";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
+import { formatBusinessTypeAr } from "@/lib/round7-helpers";
 
 export default function Header() {
   const router = useRouter();
   const {
     store,
+    loading,
     categories,
     products,
     cartItems,
@@ -75,7 +77,8 @@ export default function Header() {
     router.push(storeHref(qs ? `/shop?${qs}` : "/shop"));
   };
 
-  const storeDisplayName = store?.name || "المتجر الإلكتروني";
+  const storeDisplayName = store?.name || (loading ? "" : "المتجر الإلكتروني");
+  const businessTypeLabel = formatBusinessTypeAr(store?.business_type);
 
   return (
     <header className="bg-white py-4 border-b border-gray-100 relative z-50">
@@ -85,7 +88,7 @@ export default function Header() {
           {store?.logo_url ? (
             <img
               src={store.logo_url}
-              alt={storeDisplayName}
+              alt={storeDisplayName || "شعار المتجر"}
               className="h-11 w-11 rounded-xl object-cover border border-gray-100"
             />
           ) : (
@@ -93,12 +96,16 @@ export default function Header() {
               <Store size={22} />
             </div>
           )}
-          <div className="flex flex-col min-w-0">
-            <span className="font-black text-base sm:text-lg text-gray-900 truncate max-w-[180px]">
-              {storeDisplayName}
-            </span>
-            {store?.business_type && (
-              <span className="text-[11px] text-gray-500 truncate">{store.business_type}</span>
+          <div className="flex flex-col min-w-0 max-w-[240px] sm:max-w-[340px]">
+            {storeDisplayName ? (
+              <span className="font-black text-base sm:text-lg text-gray-900 leading-snug line-clamp-2 break-words">
+                {storeDisplayName}
+              </span>
+            ) : (
+              <span className="h-5 w-32 rounded-md bg-gray-100 animate-pulse" aria-hidden="true" />
+            )}
+            {businessTypeLabel && (
+              <span className="text-[11px] text-gray-500 truncate">{businessTypeLabel}</span>
             )}
           </div>
         </Link>

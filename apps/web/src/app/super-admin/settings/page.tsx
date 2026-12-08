@@ -841,7 +841,7 @@ export default function ThemeSettingsPage() {
                       </td>
                       <td className="p-5">
                         <span className="font-mono text-sm bg-gray-100 text-gray-600 px-2.5 py-1 rounded-md border border-gray-200">
-                          {t.subdomain}.casher.app
+                          {t.subdomain}.muqtaren.com
                         </span>
                       </td>
                       <td className="p-5">
@@ -934,7 +934,7 @@ export default function ThemeSettingsPage() {
                   <span>تخصيص هوية: {selectedTenant.name}</span>
                 </h4>
                 <p className="text-text-muted text-xs mt-1 font-mono">
-                  {selectedTenant.subdomain}.casher.app
+                  {selectedTenant.subdomain}.muqtaren.com
                 </p>
               </div>
               <button 

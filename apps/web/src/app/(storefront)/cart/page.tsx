@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ShoppingBag, Trash2 } from "lucide-react";
+import { ArrowLeft, Loader2, ShoppingBag, Trash2 } from "lucide-react";
 import PageGuard from "@/components/PageGuard";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
@@ -17,6 +17,7 @@ export default function CartPage() {
     formatPrice,
     storeHref,
     store,
+    storageReady,
   } = useStorefront();
 
   return (
@@ -39,7 +40,12 @@ export default function CartPage() {
               سلة المشتريات ({cartCount})
             </h2>
 
-            {cartItems.length === 0 ? (
+            {!storageReady ? (
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-12 text-center">
+                <Loader2 className="mx-auto text-[#0F4C3A] animate-spin mb-4" size={36} />
+                <p className="text-sm font-bold text-gray-600">جاري تحميل سلة المشتريات...</p>
+              </div>
+            ) : cartItems.length === 0 ? (
               <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-12 text-center">
                 <ShoppingBag className="mx-auto text-gray-300 mb-4" size={48} />
                 <h3 className="text-xl font-bold text-gray-900 mb-2">سلة المشتريات فارغة</h3>

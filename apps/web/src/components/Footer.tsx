@@ -5,8 +5,8 @@ import { MapPin, Phone, Store } from "lucide-react";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function Footer() {
-  const { store, categories, storeHref } = useStorefront();
-  const storeName = store?.name || "المتجر الإلكتروني";
+  const { store, loading, categories, storeHref } = useStorefront();
+  const storeName = store?.name || (loading ? "" : "المتجر الإلكتروني");
 
   return (
     <footer className="bg-[#f9fafb] border-t border-gray-200 pt-14 pb-8 mt-16">

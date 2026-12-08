@@ -48,7 +48,7 @@ export default function TermsPage() {
               الشروط والأحكام
             </h1>
             <p className="text-gray-600 max-w-2xl mx-auto text-sm sm:text-base leading-relaxed">
-              مرحباً بك في {brandName}. باستخدامك للخدمة فإنك توافق على الالتزام بهذه الشروط والأحكام.
+              {`مرحباً بك في ${brandName}. باستخدامك للخدمة فإنك توافق على الالتزام بهذه الشروط والأحكام.`}
             </p>
           </div>
         </div>

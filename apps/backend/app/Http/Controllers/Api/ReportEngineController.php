@@ -197,30 +197,68 @@ class ReportEngineController extends Controller
                 ];
             });
 
-        // Top Sold Products
+        // Top Sold Products (aligned with summary Net-of-VAT total_profit basis)
         $invoiceIds = (clone $query)->pluck('id');
-        $topProducts = SalesInvoiceItem::query()
-            ->whereIn('invoice_id', $invoiceIds)
-            ->select(
-                'product_id',
-                'product_name',
-                'sku',
-                DB::raw('sum(quantity) as quantity_sold'),
-                DB::raw('sum(total_price) as revenue'),
-                DB::raw('sum(profit_amount) as profit')
-            )
-            ->groupBy('product_id', 'product_name', 'sku')
-            ->orderByDesc('revenue')
-            ->limit(10)
+        $invoicesById = SalesInvoice::whereIn('id', $invoiceIds)
+            ->with('items')
             ->get()
-            ->map(function ($row) {
+            ->keyBy('id');
+
+        $productAggregates = [];
+        foreach ($invoicesById as $inv) {
+            $invItems = $inv->items;
+            if ($invItems->isEmpty()) {
+                continue;
+            }
+
+            $itemsTotalPrice = (float) $invItems->sum('total_price');
+            $hasExplicitProfit = $inv->total_profit !== null
+                && ((float) $inv->total_profit != 0.0 || (float) $inv->total_cost > 0.0);
+            $invNetRevenue = $hasExplicitProfit
+                ? ((float) $inv->total_profit + (float) $inv->total_cost)
+                : $itemsTotalPrice;
+
+            foreach ($invItems as $item) {
+                $key = ($item->product_id ?? 0) . '|' . ($item->product_name ?? '') . '|' . ($item->sku ?? '');
+                if (!isset($productAggregates[$key])) {
+                    $productAggregates[$key] = [
+                        'product_id' => $item->product_id ?? 0,
+                        'product_name' => $item->product_name,
+                        'sku' => $item->sku,
+                        'quantity_sold' => 0.0,
+                        'revenue' => 0.0,
+                        'profit' => 0.0,
+                    ];
+                }
+
+                $qty = (float) $item->quantity;
+                $lineRev = (float) $item->total_price;
+                if ($hasExplicitProfit && $itemsTotalPrice > 0) {
+                    $allocatedNetRev = ($lineRev / $itemsTotalPrice) * $invNetRevenue;
+                    $lineCost = $qty * (float) $item->cost_price;
+                    $lineProfit = $allocatedNetRev - $lineCost;
+                } else {
+                    $lineProfit = (float) $item->profit_amount;
+                }
+
+                $productAggregates[$key]['quantity_sold'] += $qty;
+                $productAggregates[$key]['revenue'] += $lineRev;
+                $productAggregates[$key]['profit'] += $lineProfit;
+            }
+        }
+
+        $topProducts = collect(array_values($productAggregates))
+            ->sortByDesc('revenue')
+            ->take(10)
+            ->values()
+            ->map(function (array $row) {
                 return [
-                    'product_id' => $row->product_id ?? 0,
-                    'product_name' => $row->product_name,
-                    'sku' => $row->sku,
-                    'quantity_sold' => round((float) $row->quantity_sold, 2),
-                    'revenue' => round((float) $row->revenue, 2),
-                    'profit' => round((float) $row->profit, 2),
+                    'product_id' => $row['product_id'],
+                    'product_name' => $row['product_name'],
+                    'sku' => $row['sku'],
+                    'quantity_sold' => round($row['quantity_sold'], 2),
+                    'revenue' => round($row['revenue'], 2),
+                    'profit' => round($row['profit'], 2),
                 ];
             });
 
@@ -915,9 +953,27 @@ class ReportEngineController extends Controller
             : $rawSubtotal;
         $deliveryRev = round((float) (clone $salesQuery)->sum('delivery_fee'), 2);
 
+        $vatRate = $tenant?->vat_rate !== null
+            ? (float) $tenant->vat_rate
+            : \App\Support\VatCalculator::defaultsForCurrency((string) ($tenant?->currency ?: 'SAR'))['vat_rate'];
+
         $returnsAmount = round((float) SalesReturnsInvoice::query()
             ->whereBetween('created_at', [$from, $to])
-            ->sum('net_refund'), 2);
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'voided');
+            })
+            ->get(['net_refund', 'tax_reverted'])
+            ->sum(function ($ret) use ($vatMode, $vatRate): float {
+                $refund = (float) ($ret->net_refund ?? 0);
+                $reverted = (float) ($ret->tax_reverted ?? 0);
+                if ($reverted > 0) {
+                    return max(0.0, $refund - $reverted);
+                }
+                if ($vatMode === 'inclusive' && $vatRate > 0) {
+                    return (float) \App\Support\VatCalculator::breakdown($refund, $vatRate, 'inclusive')['net'];
+                }
+                return $refund;
+            }), 2);
 
         $netSales = round($grossSales - $returnsAmount, 2);
         $totalCogs = round((float) (clone $salesQuery)->sum('total_cost'), 2);
@@ -968,12 +1024,37 @@ class ReportEngineController extends Controller
             $mStart = Carbon::now()->subMonths($i)->startOfMonth();
             $mEnd = Carbon::now()->subMonths($i)->endOfMonth();
 
-            $mRev = (float) SalesInvoice::whereBetween('created_at', [$mStart, $mEnd])
-                ->whereNotIn('status', ['voided'])
-                ->sum('total_net');
-            $mCogs = (float) SalesInvoice::whereBetween('created_at', [$mStart, $mEnd])
-                ->whereNotIn('status', ['voided'])
-                ->sum('total_cost');
+            $mSalesQuery = SalesInvoice::whereBetween('created_at', [$mStart, $mEnd])
+                ->whereNotIn('status', ['voided']);
+            if ($branchName) {
+                $mSalesQuery->where('branch_name', $branchName);
+            }
+
+            $mRawSubtotal = (float) (clone $mSalesQuery)->sum('subtotal');
+            $mTaxes = (float) (clone $mSalesQuery)->sum('tax_amount');
+            $mGross = $vatMode === 'inclusive'
+                ? max(0.0, $mRawSubtotal - $mTaxes)
+                : $mRawSubtotal;
+            $mReturns = (float) SalesReturnsInvoice::query()
+                ->whereBetween('created_at', [$mStart, $mEnd])
+                ->where(function ($q) {
+                    $q->whereNull('status')->orWhere('status', '!=', 'voided');
+                })
+                ->get(['net_refund', 'tax_reverted'])
+                ->sum(function ($ret) use ($vatMode, $vatRate): float {
+                    $refund = (float) ($ret->net_refund ?? 0);
+                    $reverted = (float) ($ret->tax_reverted ?? 0);
+                    if ($reverted > 0) {
+                        return max(0.0, $refund - $reverted);
+                    }
+                    if ($vatMode === 'inclusive' && $vatRate > 0) {
+                        return (float) \App\Support\VatCalculator::breakdown($refund, $vatRate, 'inclusive')['net'];
+                    }
+                    return $refund;
+                });
+            $mRev = round($mGross - $mReturns, 2);
+
+            $mCogs = (float) (clone $mSalesQuery)->sum('total_cost');
             $mExp = (float) Expense::whereBetween('created_at', [$mStart, $mEnd])->sum('total_amount');
             $mNet = $mRev - $mCogs - $mExp;
 

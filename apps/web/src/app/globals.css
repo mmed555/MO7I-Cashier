@@ -199,3 +199,12 @@
   background-size: 220% auto;
   animation: ui-shiny-text 4.5s linear infinite;
 }
+
+@media print {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

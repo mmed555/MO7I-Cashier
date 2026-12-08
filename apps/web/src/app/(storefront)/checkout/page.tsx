@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { MapPin, CreditCard, Banknote, Building2, CheckCircle2, ShoppingBag } from "lucide-react";
+import { MapPin, CreditCard, Banknote, Building2, CheckCircle2, ShoppingBag, Loader2 } from "lucide-react";
 import PageGuard from "@/components/PageGuard";
 import { API_BASE } from "@/lib/api";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
@@ -24,6 +24,7 @@ export default function CheckoutPage() {
     customDomain,
     store,
     storeHref,
+    storageReady,
   } = useStorefront();
 
   const [step, setStep] = useState(1);
@@ -174,6 +175,19 @@ export default function CheckoutPage() {
                 العودة للرئيسية
               </Link>
             </div>
+          </div>
+        </div>
+      </PageGuard>
+    );
+  }
+
+  if (!storageReady) {
+    return (
+      <PageGuard pageKey="storefront_checkout">
+        <div className="bg-[#f9fafb] min-h-[70vh] flex items-center justify-center py-12 px-4">
+          <div className="max-w-md w-full bg-white rounded-3xl border border-gray-100 p-10 text-center shadow-sm">
+            <Loader2 className="mx-auto text-[#0F4C3A] animate-spin mb-4" size={38} />
+            <p className="text-sm font-bold text-gray-600">جاري تحميل بيانات الطلب...</p>
           </div>
         </div>
       </PageGuard>

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { authFetch, getStoredUser } from "@/lib/api";
+import { selectDefaultExpenseSafeId } from "@/lib/round7-helpers";
 import {
   useStoreCurrency,
   formatCurrency,
@@ -91,9 +92,10 @@ export default function ExpensesPage() {
         setExpenses(expRes.data.data || expRes.data || []);
       }
       if (safeRes.success) {
-        setSafes(safeRes.data || []);
-        if (safeRes.data?.length > 0 && !form.safe_id) {
-          setForm((prev) => ({ ...prev, safe_id: safeRes.data[0].id }));
+        const nextSafes = safeRes.data || [];
+        setSafes(nextSafes);
+        if (nextSafes.length > 0 && !form.safe_id) {
+          setForm((prev) => ({ ...prev, safe_id: selectDefaultExpenseSafeId(nextSafes) }));
         }
       }
       if (catRes.success) {
@@ -181,7 +183,7 @@ export default function ExpensesPage() {
         showToast("success", "تم تسجيل المصروف وصرفه من الخزينة بنجاح");
         setModalOpen(false);
         setForm({
-          safe_id: safes[0]?.id || "",
+          safe_id: selectDefaultExpenseSafeId(safes),
           category_id: categories[0]?.id || "",
           net_amount: "",
           tax_rate: "0",

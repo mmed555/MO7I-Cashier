@@ -67,7 +67,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [sessionUser, setSessionUser] = useState<Record<string, unknown> | null>(null);
   const [isNovaOpen, setIsNovaOpen] = useState(false);
   const [impersonationState, setImpersonationState] = useState<ImpersonationClaim | null>(null);
-  const [shiftLabel, setShiftLabel] = useState<string>("لا توجد وردية نشطة");
+  const [shiftLabel, setShiftLabel] = useState<string>("جاري التحقق من الوردية...");
   const router = useRouter();
   const pathname = usePathname();
 
@@ -264,7 +264,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         if (data?.status === "success" && shift?.id) {
           const cashierName =
             shift.cashier?.name || shift.cashier_name || sessionUser?.name || "الكاشير";
-          setShiftLabel(`الوردية #${shift.id} — ${cashierName}`);
+          const shiftNo =
+            shift.tenant_shift_number ?? data?.data?.tenant_shift_number ?? shift.id;
+          setShiftLabel(`الوردية #${shiftNo} — ${cashierName}`);
         } else {
           setShiftLabel("لا توجد وردية نشطة");
         }
@@ -274,8 +276,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
 
     loadShift();
+    const handleShiftChanged = () => {
+      void loadShift();
+    };
+    window.addEventListener("casher:shift-changed", handleShiftChanged);
     return () => {
       cancelled = true;
+      window.removeEventListener("casher:shift-changed", handleShiftChanged);
     };
   }, [authorized, sessionUser?.name]);
 
@@ -326,7 +333,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <ImpersonationBanner impersonation={impersonationState} />
 
         {/* Top Header */}
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md shadow-xs lg:px-6">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md shadow-xs lg:px-6 print:hidden">
           {/* Right Section: Sidebar Trigger & Status Badges */}
           <div className="flex items-center gap-3">
             {/* Canonical shadcn SidebarTrigger with RTL flip */}

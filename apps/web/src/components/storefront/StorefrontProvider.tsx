@@ -10,6 +10,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { API_BASE } from "@/lib/api";
+import { buildTenantHref } from "@/lib/round7-helpers";
 import { calcTax, currencySymbol, formatCurrency, type VatMode } from "@/lib/store-currency";
 
 export interface StorefrontStoreInfo {
@@ -116,6 +117,7 @@ interface StorefrontContextValue {
   customDomain: string | null;
   isTenantContext: boolean;
   hasQueryTenant: boolean;
+  storageReady: boolean;
   store: StorefrontStoreInfo | null;
   categories: StorefrontCategory[];
   products: StorefrontProduct[];
@@ -244,10 +246,92 @@ const EMPTY_CATEGORIES: StorefrontCategory[] = [];
 const EMPTY_PRODUCTS: StorefrontProduct[] = [];
 const EMPTY_PROMOTIONS: StorefrontPromotion[] = [];
 
+type CachedCatalogState = {
+  store: StorefrontStoreInfo;
+  categories: StorefrontCategory[];
+  products: StorefrontProduct[];
+  promotions: StorefrontPromotion[];
+};
+
+const catalogMemoryCache = new Map<string, CachedCatalogState>();
+
+function readCachedCatalog(requestKey: string): CachedCatalogState | null {
+  if (!requestKey) return null;
+  const inMem = catalogMemoryCache.get(requestKey);
+  if (inMem) return inMem;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(`muqtaren_catalog_${requestKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedCatalogState;
+    if (parsed?.store) {
+      catalogMemoryCache.set(requestKey, parsed);
+      return parsed;
+    }
+  } catch {
+    // ignore invalid cache
+  }
+  return null;
+}
+
+function writeCachedCatalog(requestKey: string, payload: CachedCatalogState): void {
+  if (!requestKey) return;
+  catalogMemoryCache.set(requestKey, payload);
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(`muqtaren_catalog_${requestKey}`, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+const LOCATION_EVENT = "casher:locationchange";
+let historyHookRefCount = 0;
+let origPushState: History["pushState"] | null = null;
+let origReplaceState: History["replaceState"] | null = null;
+
+function notifyLocationListeners() {
+  if (typeof window === "undefined") return;
+  queueMicrotask(() => {
+    window.dispatchEvent(new Event(LOCATION_EVENT));
+  });
+}
+
 function subscribeLocation(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
+
+  if (historyHookRefCount === 0) {
+    origPushState = window.history.pushState.bind(window.history);
+    origReplaceState = window.history.replaceState.bind(window.history);
+    window.history.pushState = function (...args) {
+      const result = origPushState?.apply(this, args);
+      notifyLocationListeners();
+      return result;
+    };
+    window.history.replaceState = function (...args) {
+      const result = origReplaceState?.apply(this, args);
+      notifyLocationListeners();
+      return result;
+    };
+  }
+  historyHookRefCount += 1;
+
   window.addEventListener("popstate", callback);
-  return () => window.removeEventListener("popstate", callback);
+  window.addEventListener("hashchange", callback);
+  window.addEventListener(LOCATION_EVENT, callback);
+
+  return () => {
+    window.removeEventListener("popstate", callback);
+    window.removeEventListener("hashchange", callback);
+    window.removeEventListener(LOCATION_EVENT, callback);
+    historyHookRefCount = Math.max(0, historyHookRefCount - 1);
+    if (historyHookRefCount === 0 && origPushState && origReplaceState) {
+      window.history.pushState = origPushState;
+      window.history.replaceState = origReplaceState;
+      origPushState = null;
+      origReplaceState = null;
+    }
+  };
 }
 
 function getClientTenantSnapshot(): string {
@@ -264,10 +348,12 @@ export function StorefrontProvider({
   children,
   initialTenantSlug = null,
   initialCustomDomain = null,
+  initialHasQueryTenant = false,
 }: {
   children: React.ReactNode;
   initialTenantSlug?: string | null;
   initialCustomDomain?: string | null;
+  initialHasQueryTenant?: boolean;
 }) {
   const clientTenantKey = useSyncExternalStore(
     subscribeLocation,
@@ -281,7 +367,9 @@ export function StorefrontProvider({
   const effectiveSlug =
     clientFromQuery && clientSlug ? clientSlug : initialTenantSlug || clientSlug || null;
   const customDomain = initialCustomDomain;
-  const hasQueryTenant = clientFromQuery && Boolean(clientSlug);
+  const hasQueryTenant =
+    (clientFromQuery && Boolean(clientSlug)) ||
+    (initialHasQueryTenant && Boolean(effectiveSlug));
 
   const isTenantContext = Boolean(effectiveSlug || customDomain);
   const storageScope = effectiveSlug || customDomain || "platform";
@@ -355,11 +443,30 @@ export function StorefrontProvider({
     safeWriteJson(`muqtaren_customer_${storageScope}`, customer);
   }, [customer, storageScope, storageReady]);
 
-  // Fetch public storefront catalog for resolved tenant
+  // Hydrate cached store identity immediately and fetch fresh public storefront catalog
   useEffect(() => {
     if (!isTenantContext) return;
 
     let cancelled = false;
+    const cached = readCachedCatalog(requestKey);
+    if (cached) {
+      Promise.resolve().then(() => {
+        if (cancelled) return;
+        setFetchState((prev) =>
+          prev.key === requestKey && prev.store
+            ? prev
+            : {
+                key: requestKey,
+                store: cached.store,
+                categories: cached.categories,
+                products: cached.products,
+                promotions: cached.promotions,
+                unavailable: false,
+              }
+        );
+      });
+    }
+
     const controller = new AbortController();
 
     const query = effectiveSlug ? `?tenant=${encodeURIComponent(effectiveSlug)}` : "";
@@ -391,17 +498,22 @@ export function StorefrontProvider({
           });
           return;
         }
-        setFetchState({
-          key: requestKey,
+        const nextState: CachedCatalogState = {
           store: data.store,
           categories: Array.isArray(data.categories) ? data.categories : EMPTY_CATEGORIES,
           products: Array.isArray(data.products) ? data.products : EMPTY_PRODUCTS,
           promotions: Array.isArray(data.promotions) ? data.promotions : EMPTY_PROMOTIONS,
+        };
+        writeCachedCatalog(requestKey, nextState);
+        setFetchState({
+          key: requestKey,
+          ...nextState,
           unavailable: false,
         });
       })
       .catch((err: unknown) => {
         if (cancelled || (err as { name?: string })?.name === "AbortError") return;
+        if (cached) return;
         setFetchState({
           key: requestKey,
           store: null,
@@ -440,15 +552,7 @@ export function StorefrontProvider({
   );
 
   const storeHref = useCallback(
-    (path: string) => {
-      if (!hasQueryTenant || !effectiveSlug) return path;
-      const [base, hash] = path.split("#");
-      const sep = base.includes("?") ? "&" : "?";
-      const withTenant = base.includes("tenant=")
-        ? base
-        : `${base}${sep}tenant=${encodeURIComponent(effectiveSlug)}`;
-      return hash ? `${withTenant}#${hash}` : withTenant;
-    },
+    (path: string) => buildTenantHref(path, effectiveSlug, hasQueryTenant),
     [hasQueryTenant, effectiveSlug]
   );
 
@@ -615,6 +719,7 @@ export function StorefrontProvider({
     customDomain,
     isTenantContext,
     hasQueryTenant,
+    storageReady,
     store,
     categories,
     products,

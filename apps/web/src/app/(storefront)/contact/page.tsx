@@ -17,6 +17,8 @@ export default function ContactPage() {
 
   const supportEmail =
     process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "support@muqtaren.com";
+  const supportPhone =
+    store?.phone || (!isTenantContext ? process.env.NEXT_PUBLIC_SUPPORT_PHONE || "" : "");
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,18 +47,18 @@ export default function ContactPage() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Contact Info Cards */}
             <div className="space-y-5">
-              {store?.phone && (
+              {supportPhone && (
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                   <div className="w-12 h-12 bg-emerald-50 text-[#0F4C3A] rounded-xl flex items-center justify-center mb-4">
                     <Phone size={22} />
                   </div>
                   <h3 className="text-lg font-bold text-gray-900 mb-1">الدعم الهاتفي</h3>
                   <a
-                    href={`tel:${store.phone}`}
+                    href={`tel:${supportPhone}`}
                     dir="ltr"
                     className="text-lg font-bold text-[#0F4C3A] hover:underline"
                   >
-                    {store.phone}
+                    {supportPhone}
                   </a>
                 </div>
               )}

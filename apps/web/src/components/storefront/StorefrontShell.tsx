@@ -55,17 +55,20 @@ export default function StorefrontShell({
   children,
   initialTenantSlug = null,
   initialCustomDomain = null,
+  initialHasQueryTenant = false,
   forceStorefrontChrome = false,
 }: {
   children: React.ReactNode;
   initialTenantSlug?: string | null;
   initialCustomDomain?: string | null;
+  initialHasQueryTenant?: boolean;
   forceStorefrontChrome?: boolean;
 }) {
   return (
     <StorefrontProvider
       initialTenantSlug={initialTenantSlug}
       initialCustomDomain={initialCustomDomain}
+      initialHasQueryTenant={initialHasQueryTenant}
     >
       <InnerShell forceStorefrontChrome={forceStorefrontChrome}>{children}</InnerShell>
     </StorefrontProvider>

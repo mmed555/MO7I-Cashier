@@ -108,6 +108,7 @@ function PosPageContent() {
 
   // Cart & State
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [isRestoringSuspended, setIsRestoringSuspended] = useState<boolean>(Boolean(restoreIdParam));
   const [customerName, setCustomerName] = useState("عميل نقدي");
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [invoiceType, setInvoiceType] = useState<"retail" | "wholesale" | "delivery">("retail");
@@ -403,40 +404,49 @@ function PosPageContent() {
     let active = true;
 
     const restore = async () => {
-      if (restoreIdParam) {
-        try {
-          const res = await fetch(`${API_BASE}/sales/suspended`, {
-            headers: getAuthHeaders(),
-          });
-          const data = await res.json();
-          const list = Array.isArray(data?.data) ? data.data : data?.data?.data ?? [];
-          const matched = list.find((item: any) => String(item.id) === String(restoreIdParam));
-          if (active && matched && applyRestoredPayload(matched)) {
-            await fetch(`${API_BASE}/sales/suspended/${matched.id}`, {
-              method: "DELETE",
-              headers: getAuthHeaders(),
-            }).catch(() => {});
-            await fetchHeldInvoices();
-            localStorage.removeItem("restored_suspended_invoice");
-            return;
-          }
-        } catch {}
+      if (restoreIdParam && active) {
+        setIsRestoringSuspended(true);
       }
-
       try {
-        const restored = localStorage.getItem("restored_suspended_invoice");
-        if (active && restored) {
-          const parsed = JSON.parse(restored);
-          if (applyRestoredPayload(parsed) && parsed?.id) {
-            await fetch(`${API_BASE}/sales/suspended/${parsed.id}`, {
-              method: "DELETE",
+        if (restoreIdParam) {
+          try {
+            const res = await fetch(`${API_BASE}/sales/suspended`, {
               headers: getAuthHeaders(),
-            }).catch(() => {});
-            await fetchHeldInvoices();
-          }
-          localStorage.removeItem("restored_suspended_invoice");
+            });
+            const data = await res.json();
+            const list = Array.isArray(data?.data) ? data.data : data?.data?.data ?? [];
+            const matched = list.find((item: any) => String(item.id) === String(restoreIdParam));
+            if (active && matched && applyRestoredPayload(matched)) {
+              await fetch(`${API_BASE}/sales/suspended/${matched.id}`, {
+                method: "DELETE",
+                headers: getAuthHeaders(),
+              }).catch(() => {});
+              await fetchHeldInvoices();
+              localStorage.removeItem("restored_suspended_invoice");
+              return;
+            }
+          } catch {}
         }
-      } catch (e) {}
+
+        try {
+          const restored = localStorage.getItem("restored_suspended_invoice");
+          if (active && restored) {
+            const parsed = JSON.parse(restored);
+            if (applyRestoredPayload(parsed) && parsed?.id) {
+              await fetch(`${API_BASE}/sales/suspended/${parsed.id}`, {
+                method: "DELETE",
+                headers: getAuthHeaders(),
+              }).catch(() => {});
+              await fetchHeldInvoices();
+            }
+            localStorage.removeItem("restored_suspended_invoice");
+          }
+        } catch (e) {}
+      } finally {
+        if (active) {
+          setIsRestoringSuspended(false);
+        }
+      }
     };
 
     restore();
@@ -1414,7 +1424,13 @@ function PosPageContent() {
 
           {/* Cart Items Table / List */}
           <div className="flex-1 overflow-y-auto divide-y divide-border">
-            {cart.length === 0 ? (
+            {isRestoringSuspended ? (
+              <div className="h-full flex flex-col items-center justify-center p-8 text-center text-slate-400">
+                <RefreshCw className="w-8 h-8 animate-spin text-primary mb-2" />
+                <p className="text-xs font-bold text-slate-600">جاري استعادة الفاتورة المعلقة...</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">يتم تحميل الأصناف والعميل والكميات المحفوظة</p>
+              </div>
+            ) : cart.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center p-8 text-center text-slate-400">
                 <ShoppingCart className="w-12 h-12 stroke-1 text-slate-300 mb-2" />
                 <p className="text-xs font-bold text-slate-600">السلة فارغة</p>

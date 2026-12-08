@@ -64,7 +64,7 @@ export default function PrivacyPolicyPage() {
             </div>
             <h1 className="text-3xl sm:text-4xl font-black mb-3">سياسة الخصوصية</h1>
             <p className="text-gray-300 max-w-2xl text-sm sm:text-base">
-              في {brandName}، نلتزم بحماية خصوصيتك وبياناتك بأعلى معايير الأمان والشفافية.
+              {`في ${brandName}، نلتزم بحماية خصوصيتك وبياناتك بأعلى معايير الأمان والشفافية.`}
             </p>
           </div>
         </div>

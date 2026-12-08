@@ -36,7 +36,8 @@ class TreasuryService
             $currencySymbol = CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
 
             if ($type === 'credit') {
-                if (($balanceBefore - $amount < 0) && !$safe->allow_overdraft) {
+                $allowOverdraft = (bool) $safe->allow_overdraft || !empty($meta['allow_overdraft']);
+                if (($balanceBefore - $amount < 0) && !$allowOverdraft) {
                     throw new Exception("رصيد الخزينة الحالي ({$balanceBefore} {$currencySymbol}) لا يكفي لصرف مبلغ ({$amount} {$currencySymbol}).");
                 }
                 $balanceAfter = $balanceBefore - $amount;

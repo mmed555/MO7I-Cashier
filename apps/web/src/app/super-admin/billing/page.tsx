@@ -268,7 +268,7 @@ export default function BillingPage() {
                     </div>
                     {inv.tenant?.subdomain && (
                       <div className="text-xs text-gray-400 font-mono">
-                        {inv.tenant.subdomain}.casher.app
+                        {inv.tenant.subdomain}.muqtaren.com
                       </div>
                     )}
                   </td>

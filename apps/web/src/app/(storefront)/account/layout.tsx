@@ -18,7 +18,7 @@ import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { customer, loginCustomer, logoutCustomer, store, storeHref } = useStorefront();
+  const { customer, loginCustomer, logoutCustomer, store, loading, storageReady, storeHref } = useStorefront();
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -65,7 +65,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
       </div>
 
-      {!customer ? (
+      {!storageReady || loading ? (
+        <div className="container mx-auto px-4 py-12">
+          <div className="max-w-md mx-auto bg-white rounded-3xl shadow-sm border border-gray-100 p-10 text-center">
+            <div className="w-8 h-8 border-2 border-[#0F4C3A] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+            <p className="text-sm font-bold text-gray-600">جاري تحميل حساب العميل...</p>
+          </div>
+        </div>
+      ) : !customer ? (
         <div className="container mx-auto px-4 py-6">
           <div className="max-w-md mx-auto bg-white rounded-3xl shadow-sm border border-gray-100 p-8">
             <div className="w-14 h-14 bg-[#ECFDF5] text-[#0F4C3A] rounded-2xl flex items-center justify-center mx-auto mb-5">
@@ -75,7 +82,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               تسجيل الدخول لحساب العميل
             </h1>
             <p className="text-sm text-gray-500 text-center mb-6">
-              أدخل بياناتك لمتابعة طلباتك وعناوين التوصيل في {store?.name || "المتجر"}.
+              {`أدخل بياناتك لمتابعة طلباتك وعناوين التوصيل في ${store?.name || "المتجر"}.`}
             </p>
 
             {errorMsg && (

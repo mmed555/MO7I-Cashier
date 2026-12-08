@@ -291,12 +291,9 @@ export default function WhatsAppHubPage({
               <h1 className="text-xl font-black text-slate-900 dark:text-white">
                 أتمتة الواتساب والتواصل الذكي مع العملاء
               </h1>
-              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#0A3A2C] dark:bg-[#052E1C]/60 dark:text-[#22C55E] border border-[#86EFAC] dark:border-[#166534]">
-                Ticket 16
-              </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              ربط جلسات WhatsApp، إرسال الفواتير الإلكترونية تلقائياً، تذكير الديون، وحملات البث الترويجي المقسمة
+              ربط جلسات واتساب، إرسال الفواتير الإلكترونية تلقائياً، تذكير الديون، وحملات البث الترويجي المقسمة
             </p>
           </div>
         </div>
@@ -339,7 +336,7 @@ export default function WhatsAppHubPage({
 
           <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
             <div>
-              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">الجلسات النشطة (Connected)</span>
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">الجلسات المتصلة النشطة</span>
               <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                 {stats.active_sessions_count}
               </h3>
@@ -391,7 +388,7 @@ export default function WhatsAppHubPage({
           }`}
         >
           <QrCode className="w-4 h-4" />
-          جلسات الربط وQR Pairing ({sessions.length})
+          جلسات الربط ورمز الاستجابة ({sessions.length})
         </button>
         <button
           onClick={() => setActiveTab("campaigns")}
@@ -450,7 +447,7 @@ export default function WhatsAppHubPage({
                 <EmptyState
                   icon={MessageSquare}
                   title="لا توجد جلسات واتساب"
-                  description="أضف جلسة رقم وامسح رمز QR لربط الحساب، ثم أنشئ قوالب وحملات للإرسال."
+                  description="أضف جلسة رقم وامسح رمز الاستجابة لربط الحساب، ثم أنشئ قوالب وحملات للإرسال."
                   actionLabel="إضافة جلسة"
                   onAction={() => setIsNewSessionModalOpen(true)}
                 />
@@ -494,7 +491,7 @@ export default function WhatsAppHubPage({
                         }`}
                       >
                         {isConnected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                        {isConnected ? "متصل (Online)" : "غير متصل"}
+                        {isConnected ? "متصل الآن" : "غير متصل"}
                       </span>
                     </div>
 
@@ -532,7 +529,7 @@ export default function WhatsAppHubPage({
                         className="w-full py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
                       >
                         <QrCode className="w-4 h-4" />
-                        مسح كود QR للإقران
+                        مسح رمز الاستجابة للاقتران
                       </button>
                     )}
                   </div>
@@ -707,17 +704,17 @@ export default function WhatsAppHubPage({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-sm shadow-2xl p-6 text-center space-y-4">
             <h3 className="font-black text-base text-slate-900 dark:text-white">
-              اقتران الواتساب بالباركود (QR Code)
+              اقتران الواتساب برمز الاستجابة
             </h3>
             <p className="text-xs text-slate-500">
-              افتح تطبيق WhatsApp على هاتفك ➔ الأجهزة المرتبطة ➔ ربط جهاز، ثم وجه الكاميرا للشاشة
+              افتح تطبيق واتساب على هاتفك ➔ الأجهزة المرتبطة ➔ ربط جهاز، ثم وجه الكاميرا للشاشة
             </p>
 
             {/* Visual Baileys QR Code Pattern Box */}
             <div className="w-56 h-56 mx-auto bg-white p-3 rounded-2xl border-4 border-[#22C55E] flex flex-col items-center justify-center shadow-lg relative overflow-hidden group">
               <div className="w-full h-full bg-slate-950 rounded-xl p-3 flex flex-col items-center justify-center text-white">
                 <QrCode className="w-32 h-32 text-[#22C55E]" />
-                <span className="text-[10px] font-mono text-[#86EFAC] mt-1">Baileys QR Active</span>
+                <span className="text-[10px] font-bold text-[#86EFAC] mt-1">الربط نشط الآن</span>
               </div>
             </div>
 
@@ -945,7 +942,7 @@ export default function WhatsAppHubPage({
                 >
                   <option value="all">جميع العملاء المسجلين</option>
                   <option value="debtors">العملاء المدينين (أصحاب المديونيات)</option>
-                  <option value="vip">العملاء المميزين (VIP)</option>
+                  <option value="vip">العملاء المميزين</option>
                 </select>
               </div>
 
