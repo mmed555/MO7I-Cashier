@@ -7,6 +7,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import SaaSNavbar from "@/components/saas/SaaSNavbar";
 import SaaSFooter from "@/components/saas/SaaSFooter";
+import type { InitialStorefrontCatalog } from "@/lib/storefront-server";
 import { StorefrontProvider, useStorefront } from "./StorefrontProvider";
 
 const TRUST_PATHS = new Set([
@@ -57,18 +58,21 @@ export default function StorefrontShell({
   initialCustomDomain = null,
   initialHasQueryTenant = false,
   forceStorefrontChrome = false,
+  initialCatalog = null,
 }: {
   children: React.ReactNode;
   initialTenantSlug?: string | null;
   initialCustomDomain?: string | null;
   initialHasQueryTenant?: boolean;
   forceStorefrontChrome?: boolean;
+  initialCatalog?: InitialStorefrontCatalog | null;
 }) {
   return (
     <StorefrontProvider
       initialTenantSlug={initialTenantSlug}
       initialCustomDomain={initialCustomDomain}
       initialHasQueryTenant={initialHasQueryTenant}
+      initialCatalog={initialCatalog}
     >
       <InnerShell forceStorefrontChrome={forceStorefrontChrome}>{children}</InnerShell>
     </StorefrontProvider>

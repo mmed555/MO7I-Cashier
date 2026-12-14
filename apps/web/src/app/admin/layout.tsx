@@ -413,7 +413,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
+        <main className="flex-1 min-w-0 w-full p-4 lg:p-6 overflow-y-auto overflow-x-hidden">
           {isCashierBlockedRoute ? <CashierAccessDenied /> : children}
         </main>
 

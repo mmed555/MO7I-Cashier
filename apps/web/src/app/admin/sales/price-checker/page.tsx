@@ -224,7 +224,7 @@ export default function PriceCheckerPage() {
           <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-border font-medium text-slate-600 shadow-2xs">
             <Sparkles className="w-3.5 h-3.5 text-amber-500" />
             <span>
-              الأسعار {vatMode === "inclusive" ? "شاملة" : "غير شاملة"} ضريبة القيمة المضافة {vatRate}%
+              {`الأسعار ${vatMode === "inclusive" ? "شاملة" : "غير شاملة"} ضريبة القيمة المضافة ${vatRate}%`}
             </span>
           </div>
         </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -39,6 +39,9 @@ export default function CustomerStatementPage() {
 
   const [statementData, setStatementData] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // R8-9: a failed first load used to leave an empty "عميل غير محدد" page with zeros and no way to recover.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const requestSeq = useRef(0);
 
   // Filters
   const [startDate, setStartDate] = useState("");
@@ -51,22 +54,37 @@ export default function CustomerStatementPage() {
 
   const fetchStatement = async () => {
     if (!id) return;
+    const seq = ++requestSeq.current;
     setIsLoading(true);
-    try {
-      let url = `${API_BASE}/customers/${id}/statement?type=${typeFilter}`;
-      if (startDate) url += `&start_date=${startDate}`;
-      if (endDate) url += `&end_date=${endDate}`;
+    setLoadError(null);
 
-      const res = await fetch(url, { headers: getAuthHeaders() });
-      const data = await res.json();
-      if (data.status === "success") {
-        setStatementData(data);
+    let url = `${API_BASE}/customers/${id}/statement?type=${typeFilter}`;
+    if (startDate) url += `&start_date=${startDate}`;
+    if (endDate) url += `&end_date=${endDate}`;
+
+    let lastError = "تعذّر تحميل كشف الحساب. تحقق من الاتصال ثم أعد المحاولة.";
+    // One silent retry covers the transient first-load failure (token/tenant headers not ready, cold backend).
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 800));
+      if (seq !== requestSeq.current) return;
+      try {
+        const res = await fetch(url, { headers: getAuthHeaders() });
+        const data = await res.json().catch(() => null);
+        if (seq !== requestSeq.current) return;
+        if (res.ok && data?.status === "success") {
+          setStatementData(data);
+          setIsLoading(false);
+          return;
+        }
+        lastError = data?.message || lastError;
+      } catch (err) {
+        console.error(err);
       }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
     }
+
+    if (seq !== requestSeq.current) return;
+    setLoadError(lastError);
+    setIsLoading(false);
   };
 
   useEffect(() => {
@@ -139,6 +157,23 @@ export default function CustomerStatementPage() {
 
   return (
     <div className="space-y-6 pb-12">
+      {loadError && !isLoading && (
+        <div
+          role="alert"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-700"
+        >
+          <p className="text-sm font-bold">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => fetchStatement()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>إعادة المحاولة</span>
+          </button>
+        </div>
+      )}
+
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-xs">
         <div className="flex items-center gap-3">

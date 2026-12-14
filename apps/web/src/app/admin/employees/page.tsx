@@ -305,8 +305,8 @@ export default function EmployeesDirectoryPage() {
       <div className="rounded-2xl border border-sky-200/80 bg-sky-50/70 px-4 py-3 flex gap-3 items-start text-xs text-sky-900">
         <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <span className="font-black">تسجيل دخول الكاشير عبر رمز PIN على شاشة نقطة البيع غير مفعّل حالياً.</span>{" "}
-          يمكن حفظ رمز PIN اختيارياً في ملف الموظف للاستخدام المستقبلي ولموافقات المشرف؛ الدخول الفعلي للكاشير يتم عبر حساب المستخدم وكلمة المرور.
+          <span className="font-black">تسجيل دخول الكاشير عبر رمز PIN على شاشة نقطة البيع غير مفعّل حالياً. </span>
+          <span>يمكن حفظ رمز PIN اختيارياً في ملف الموظف للاستخدام المستقبلي ولموافقات المشرف؛ الدخول الفعلي للكاشير يتم عبر حساب المستخدم وكلمة المرور.</span>
         </p>
       </div>
 

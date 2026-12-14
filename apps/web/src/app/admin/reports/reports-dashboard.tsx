@@ -448,18 +448,26 @@ export default function ReportsDashboard({
                   </span>
                 </div>
                 <div className="pl-4 space-y-1 text-slate-600 dark:text-slate-400">
-                  <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
-                    <span>مصروفات إدارية وعمومية</span>
-                    <span className="font-mono">
-                      {formatArNumber(pnlData?.operating_expenses.administrative_expenses ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
-                    <span>مصروفات التسويق والعروض</span>
-                    <span className="font-mono">
-                      {formatArNumber(pnlData?.operating_expenses.marketing_and_promotions ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
-                    </span>
-                  </div>
+                  {(pnlData?.operating_expenses.expense_categories ?? []).length > 0 ? (
+                    (pnlData?.operating_expenses.expense_categories ?? []).map((category) => (
+                      <div
+                        key={category.category_id ?? category.name}
+                        className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50"
+                      >
+                        <span>{category.name}</span>
+                        <span className="font-mono">
+                          {`${formatArNumber(category.amount ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
+                      <span>مصروفات عامة مسجلة</span>
+                      <span className="font-mono">
+                        {`${formatArNumber(pnlData?.operating_expenses.general_expenses_total ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
                     <span>الرواتب والأجور الشهرية</span>
                     <span className="font-mono">
@@ -470,12 +478,6 @@ export default function ReportsDashboard({
                     <span>تكاليف مناديب التوصيل</span>
                     <span className="font-mono">
                       {formatArNumber(pnlData?.operating_expenses.courier_delivery_costs ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800/50">
-                    <span>مصروفات نثرية وصيانة دورية</span>
-                    <span className="font-mono">
-                      {formatArNumber(pnlData?.operating_expenses.petty_cash_expenses ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
                     </span>
                   </div>
                 </div>

@@ -404,7 +404,11 @@ function PosPageContent() {
     let active = true;
 
     const restore = async () => {
-      if (restoreIdParam && active) {
+      let hasStoredRestore = false;
+      try {
+        hasStoredRestore = Boolean(localStorage.getItem("restored_suspended_invoice"));
+      } catch {}
+      if ((restoreIdParam || hasStoredRestore) && active) {
         setIsRestoringSuspended(true);
       }
       try {
@@ -1326,8 +1330,12 @@ function PosPageContent() {
             <div className="flex items-center gap-2">
               <ShoppingCart className="w-4 h-4 text-primary" />
               <h3 className="font-bold text-xs text-slate-800">فاتورة المبيعات الحالية</h3>
-              <span className="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#0F4C3A] font-bold text-[10px]">
-                {totalItemsCount} قطعة
+              <span
+                className={`px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#0F4C3A] font-bold text-[10px] ${
+                  isRestoringSuspended ? "animate-pulse" : ""
+                }`}
+              >
+                {isRestoringSuspended ? "جارٍ التحميل..." : `${totalItemsCount} قطعة`}
               </span>
             </div>
 
@@ -1577,14 +1585,15 @@ function PosPageContent() {
                     : "المجموع قبل الضريبة والخصم:"}
                 </span>
                 <span className="font-bold text-slate-800 font-mono">
-                  {(vatMode === "inclusive" ? taxBreakdown.net : subtotal).toFixed(2)}{" "}
-                  {currencySymbol}
+                  {isRestoringSuspended
+                    ? "—"
+                    : `${(vatMode === "inclusive" ? taxBreakdown.net : subtotal).toFixed(2)} ${currencySymbol}`}
                 </span>
               </div>
-              {totalDiscount > 0 && (
+              {!isRestoringSuspended && totalDiscount > 0 && (
                 <div className="flex justify-between text-[#0A3A2C] font-bold">
                   <span>إجمالي الخصومات والكوبونات:</span>
-                  <span className="font-mono">-{totalDiscount.toFixed(2)} {currencySymbol}</span>
+                  <span className="font-mono">{`-${totalDiscount.toFixed(2)} ${currencySymbol}`}</span>
                 </div>
               )}
               <div className="flex justify-between text-slate-500">
@@ -1592,12 +1601,14 @@ function PosPageContent() {
                   ضريبة القيمة المضافة ({vatRate}%
                   {vatMode === "inclusive" ? " شامل" : " غير شامل"}):
                 </span>
-                <span className="font-bold text-slate-800 font-mono">{taxAmount.toFixed(2)} {currencySymbol}</span>
+                <span className="font-bold text-slate-800 font-mono">
+                  {isRestoringSuspended ? "—" : `${taxAmount.toFixed(2)} ${currencySymbol}`}
+                </span>
               </div>
               <div className="flex justify-between items-center pt-2 border-t border-border">
                 <span className="font-bold text-slate-800 text-sm">المجموع الكلي:</span>
                 <span className="font-black text-xl text-[#0A3A2C] font-mono">
-                  {totalAmount.toFixed(2)} {currencySymbol}
+                  {isRestoringSuspended ? "—" : `${totalAmount.toFixed(2)} ${currencySymbol}`}
                 </span>
               </div>
             </div>
@@ -1610,7 +1621,7 @@ function PosPageContent() {
                   setPaymentMethod("cash");
                   setPaymentModalOpen(true);
                 }}
-                disabled={cart.length === 0}
+                disabled={cart.length === 0 || isRestoringSuspended}
                 className="bg-primary hover:bg-[#0A3A2C] disabled:opacity-50 text-white py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
               >
                 <Banknote className="w-4 h-4" />
@@ -1622,7 +1633,7 @@ function PosPageContent() {
                   setPaymentMethod("card");
                   setPaymentModalOpen(true);
                 }}
-                disabled={cart.length === 0}
+                disabled={cart.length === 0 || isRestoringSuspended}
                 className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
               >
                 <CreditCard className="w-4 h-4" />

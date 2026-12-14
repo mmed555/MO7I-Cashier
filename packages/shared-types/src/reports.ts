@@ -340,12 +340,11 @@ export interface PnlStatementData {
     margin_percent: number;
   };
   operating_expenses: {
-    administrative_expenses: number;
-    marketing_and_promotions: number;
+    expense_categories: Array<{ category_id: number | null; name: string; amount: number }>;
+    general_expenses_total: number;
     salaries_and_payroll: number;
     courier_delivery_costs: number;
     depreciation_and_maintenance: number;
-    petty_cash_expenses: number;
     total_operating_expenses: number;
   };
   operating_income_ebit: {

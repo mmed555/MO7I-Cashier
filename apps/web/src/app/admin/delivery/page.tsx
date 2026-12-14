@@ -568,9 +568,9 @@ export default function DeliveryDispatcherPage() {
               <Users className="size-4 text-indigo-500" />
             </div>
             <div className="flex items-center gap-2 mt-1 text-[10px] font-bold text-slate-500">
-              <span className="text-primary font-bold">{stats.available_agents} متاح</span>
+              <span className="text-primary font-bold">{`${stats.available_agents} متاح`}</span>
               <span>•</span>
-              <span className="text-sky-600 font-bold">{stats.on_delivery_agents} بالطريق</span>
+              <span className="text-sky-600 font-bold">{`${stats.on_delivery_agents} بالطريق`}</span>
             </div>
           </div>
 

@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { authFetch } from "@/lib/api";
+import { canSubmitShiftClose, resolveZReportStatusLabel } from "@/lib/round8-helpers";
 import {
   useStoreCurrency,
   formatCurrency,
@@ -56,6 +57,8 @@ export default function ShiftClosingPage() {
   const [retainedFloat, setRetainedFloat] = useState("0");
   const [shortageAction, setShortageAction] = useState("pending_investigation");
   const [notes, setNotes] = useState("");
+  // R8-3: a 0.00 count is valid (empty drawer vs. a negative book balance) but must be an explicit choice.
+  const [zeroCountConfirmed, setZeroCountConfirmed] = useState(false);
 
   // Blind Denominations
   const [denominations, setDenominations] = useState<{ [key: string]: number }>({
@@ -118,8 +121,21 @@ export default function ShiftClosingPage() {
     0
   );
 
+  // Leaving the "empty drawer" state as soon as something is counted keeps the confirmation honest.
+  useEffect(() => {
+    if (totalActualCash > 0) setZeroCountConfirmed(false);
+  }, [totalActualCash]);
+
+  const canSubmit = canSubmitShiftClose({ submitting, totalActualCash, zeroCountConfirmed });
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canSubmit) {
+      if (totalActualCash === 0) {
+        showToast("error", "العدّ الحالي 0.00. أكّد أن الدرج فارغ فعلاً قبل إغلاق الوردية.");
+      }
+      return;
+    }
     if (!activeShift?.id) {
       showToast("error", "لا توجد وردية نشطة حالياً لإغلاقها.");
       return;
@@ -174,14 +190,7 @@ export default function ShiftClosingPage() {
       : "—";
     const cashierName = String(activeShift?.cashier_name || "الكاشير");
     const branchName = String(activeShift?.branch_name || "الفرع الرئيسي");
-    const statusLabel =
-      reconcileResult.status === "matched"
-        ? "مطابق دفترياً 100%"
-        : reconcileResult.status === "surplus"
-          ? "زيادة نقدية"
-          : reconcileResult.status === "shortage"
-            ? "عجز نقدي"
-            : String(reconcileResult.status || "مغلق");
+    const statusLabel = resolveZReportStatusLabel(reconcileResult.status);
 
     const escapeHtml = (value: string) =>
       value
@@ -223,15 +232,19 @@ export default function ShiftClosingPage() {
 </body>
 </html>`;
 
+    // R8-2: a 0x0 / visibility:hidden iframe is never laid out, so browsers print a blank page (or nothing).
+    // Keep it at real A4 size, just parked off-screen, and print only after the document has loaded.
     const iframe = document.createElement("iframe");
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.setAttribute("title", "z-report-print-frame");
     iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
+    iframe.style.top = "0";
+    iframe.style.left = "-10000px";
+    iframe.style.width = "794px";
+    iframe.style.height = "1123px";
     iframe.style.border = "0";
-    iframe.style.visibility = "hidden";
-    document.body.appendChild(iframe);
+    iframe.style.opacity = "0";
+    iframe.style.pointerEvents = "none";
 
     let cleaned = false;
     const cleanup = () => {
@@ -244,25 +257,40 @@ export default function ShiftClosingPage() {
       }, 200);
     };
 
-    const doc = iframe.contentDocument || iframe.contentWindow?.document;
-    if (!doc || !iframe.contentWindow) {
-      cleanup();
-      return;
-    }
-
-    doc.open();
-    doc.write(html);
-    doc.close();
-
-    iframe.contentWindow.addEventListener("afterprint", cleanup, { once: true });
-    setTimeout(() => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } finally {
-        setTimeout(cleanup, 1500);
+    let printed = false;
+    const runPrint = () => {
+      if (printed) return;
+      printed = true;
+      const frameWindow = iframe.contentWindow;
+      if (!frameWindow) {
+        cleanup();
+        showToast("error", "تعذّر تجهيز نافذة الطباعة. حاول مرة أخرى.");
+        return;
       }
-    }, 50);
+      frameWindow.addEventListener("afterprint", cleanup, { once: true });
+      try {
+        frameWindow.focus();
+        frameWindow.print();
+      } catch (err) {
+        console.error("Z-report print failed:", err);
+        showToast("error", "تعذّرت الطباعة. تأكد من السماح بنافذة الطباعة في المتصفح.");
+        cleanup();
+        return;
+      }
+      // afterprint is not fired by every browser, so never leave the frame behind.
+      setTimeout(cleanup, 60_000);
+    };
+
+    iframe.onload = () => {
+      requestAnimationFrame(() => setTimeout(runPrint, 150));
+    };
+    // Safety net for engines that do not dispatch load for srcdoc frames.
+    setTimeout(() => {
+      if (iframe.contentDocument?.readyState === "complete") runPrint();
+    }, 1000);
+
+    iframe.srcdoc = html;
+    document.body.appendChild(iframe);
   };
 
   const posDrawers = safes.filter((s) => s.type === "pos_drawer");
@@ -474,7 +502,7 @@ export default function ShiftClosingPage() {
       {!reconcileResult && (
         <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left / Primary Column: Cash Denominations Matrix (8 Cols) */}
-          <div className="lg:col-span-8 space-y-4">
+          <div className="min-w-0 lg:col-span-8 space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
@@ -579,7 +607,7 @@ export default function ShiftClosingPage() {
           </div>
 
           {/* Right / Secondary Column: Transfer Settings & Closing Action (4 Cols) */}
-          <div className="lg:col-span-4 space-y-4">
+          <div className="min-w-0 lg:col-span-4 space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4 text-xs font-bold">
               <div className="flex items-center gap-2 pb-3 border-b border-slate-100 text-slate-900">
                 <ArrowDownToLine className="size-4 text-primary" />
@@ -699,10 +727,24 @@ export default function ShiftClosingPage() {
                 />
               </div>
 
+              {totalActualCash === 0 && (
+                <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={zeroCountConfirmed}
+                    onChange={(e) => setZeroCountConfirmed(e.target.checked)}
+                    className="mt-0.5 size-4 accent-amber-600"
+                  />
+                  <span className="leading-relaxed">
+                    الدرج فارغ فعلاً (العدّ 0.00). أؤكد أنني لم أجد أي نقدية وأريد تسوية الوردية على هذا الأساس.
+                  </span>
+                </label>
+              )}
+
               {/* Submit Action Button */}
               <button
                 type="submit"
-                disabled={submitting || totalActualCash <= 0}
+                disabled={!canSubmit}
                 className="w-full bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white py-3.5 rounded-xl font-black text-xs shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:pointer-events-none mt-2"
               >
                 {submitting ? (

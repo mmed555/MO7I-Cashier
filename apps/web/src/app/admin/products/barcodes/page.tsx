@@ -323,7 +323,7 @@ export default function BarcodesAndScalesMasterPage() {
             className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105"
           >
             <Printer className="w-4 h-4" />
-            <span>طباعة الملصقات ({formatArNumber(totalLabelsToPrint)} ملصق)</span>
+            <span>{`طباعة الملصقات (${formatArNumber(totalLabelsToPrint)} ملصق)`}</span>
           </button>
         </div>
       </div>
@@ -369,7 +369,7 @@ export default function BarcodesAndScalesMasterPage() {
       {activeTab === "designer" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Controls & Options (4 Cols) */}
-          <div className="lg:col-span-4 space-y-5">
+          <div className="min-w-0 lg:col-span-4 space-y-5">
             {/* Label Dimensions */}
             <div className="bg-white rounded-2xl border border-border shadow-sm p-5 space-y-4">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
@@ -517,7 +517,7 @@ export default function BarcodesAndScalesMasterPage() {
           </div>
 
           {/* Live Visual Render & Print Queue (8 Cols) */}
-          <div className="lg:col-span-8 space-y-5">
+          <div className="min-w-0 lg:col-span-8 space-y-5">
             {/* Live Visual Preview Canvas */}
             <div className="bg-white rounded-3xl p-6 shadow-sm border border-border space-y-4">
               <div className="flex items-center justify-between border-b border-border pb-3">
@@ -526,7 +526,7 @@ export default function BarcodesAndScalesMasterPage() {
                     <Eye className="w-4 h-4" />
                   </span>
                   <h4 className="text-xs font-bold text-foreground">
-                    معاينة حية للملصق — مقاس {labelSize} مم
+                    {`معاينة حية للملصق — مقاس ${labelSize} مم`}
                   </h4>
                 </div>
                 <span className="text-[11px] text-text-muted font-mono">
@@ -576,7 +576,7 @@ export default function BarcodesAndScalesMasterPage() {
                           </span>
                         )}
                         <span className="text-base font-black text-black tracking-tight">
-                          {formatArNumber(activeItem.price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
+                          {`${formatArNumber(activeItem.price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`}
                         </span>
                         {showUnit && (
                           <span className="text-[10px] font-bold text-gray-600">
@@ -653,7 +653,7 @@ export default function BarcodesAndScalesMasterPage() {
                     <span>طابور الطباعة الجماعية الذكي</span>
                   </h3>
                   <p className="text-xs text-text-muted mt-0.5">
-                    إجمالي {formatArNumber(queue.length)} أصناف • {formatArNumber(totalLabelsToPrint)} ملصق حراري جاهز للطباعة
+                    {`إجمالي ${formatArNumber(queue.length)} أصناف • ${formatArNumber(totalLabelsToPrint)} ملصق حراري جاهز للطباعة`}
                   </p>
                 </div>
 
@@ -731,7 +731,7 @@ export default function BarcodesAndScalesMasterPage() {
                         </td>
                         <td className="py-2.5 px-3 font-mono text-text-muted">{item.barcode}</td>
                         <td className="py-2.5 px-3 font-bold text-foreground">
-                          {formatArNumber(item.price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
+                          {`${formatArNumber(item.price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`}
                         </td>
                         <td className="py-2.5 px-3 text-center">
                           <input
