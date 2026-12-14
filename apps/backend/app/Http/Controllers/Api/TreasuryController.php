@@ -797,6 +797,7 @@ class TreasuryController extends Controller
             // If destination safe provided, transfer counted cash (minus retained float)
             $destSafeId = $validated['destination_safe_id'] ?? null;
             $retainedFloat = (float) ($validated['retain_float_amount'] ?? 0.00);
+            $drawerSettledByTransfer = false;
 
             if ($destSafeId && (int) $destSafeId !== (int) $safe->id) {
                 $transferAmount = max(0.0, round($totalActualCash - $retainedFloat, 2));
@@ -824,6 +825,7 @@ class TreasuryController extends Controller
                     $beforeDrawer = (float) $safe->current_balance;
                     $safe->current_balance = $retainedFloat;
                     $safe->save();
+                    $drawerSettledByTransfer = true;
 
                     SafeTransaction::create([
                         'tenant_id' => $safe->tenant_id,
@@ -855,6 +857,26 @@ class TreasuryController extends Controller
                         ]
                     );
                 }
+            }
+
+            // No cash left the drawer: the book balance must still follow the physical count,
+            // otherwise a 0.00 count against a negative book balance stays out of sync.
+            if (!$drawerSettledByTransfer && abs($variance) >= 0.005) {
+                $this->treasuryService->recordTransaction(
+                    (int) $safe->id,
+                    $variance > 0 ? 'debit' : 'credit',
+                    $variance > 0 ? 'shift_surplus' : 'shift_shortage',
+                    round(abs($variance), 2),
+                    "تسوية فرق عد الدرج عند إغلاق الوردية [{$shift->shift_number}]",
+                    [
+                        'shift_id' => $shift->id,
+                        'source_document_type' => 'CashierShift',
+                        'source_document_id' => $shift->id,
+                        'source_document_number' => $shift->shift_number,
+                        'created_by' => $this->currentUserId(),
+                        'allow_overdraft' => true,
+                    ]
+                );
             }
         });
 

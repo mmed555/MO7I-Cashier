@@ -151,7 +151,10 @@ class NovaAiController extends Controller
             $totalReturns = (float) $returns->sum('net_refund');
             $netSales = max(0, $totalGross - $totalReturns);
             $orderCount = $invoices->count();
-            $paidAmount = (float) $invoices->sum('paid_amount');
+            $refundedCollected = (float) $returns
+                ->filter(fn ($ret) => in_array((string) $ret->refund_method, ['cash', 'card'], true))
+                ->sum('net_refund');
+            $paidAmount = max(0.0, (float) $invoices->sum('paid_amount') - $refundedCollected);
 
             // Estimated profit (Net-of-VAT basis, deducting profit reversed by returns)
             $grossProfit = 0.0;
