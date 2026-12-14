@@ -102,7 +102,7 @@ export default function AboutPage() {
 
           <div className="text-center mb-10">
             <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-2">
-              لماذا تختار {brandName}؟
+              {`لماذا تختار ${brandName}؟`}
             </h2>
             <p className="text-gray-500 text-sm sm:text-base">
               نلتزم بالوضوح والسرعة في كل خطوة.

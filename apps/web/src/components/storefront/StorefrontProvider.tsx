@@ -10,6 +10,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { API_BASE } from "@/lib/api";
+import { buildInitialCatalogKey, type InitialStorefrontCatalog } from "@/lib/storefront-server";
 import { buildTenantHref } from "@/lib/round7-helpers";
 import { calcTax, currencySymbol, formatCurrency, type VatMode } from "@/lib/store-currency";
 
@@ -349,11 +350,14 @@ export function StorefrontProvider({
   initialTenantSlug = null,
   initialCustomDomain = null,
   initialHasQueryTenant = false,
+  initialCatalog = null,
 }: {
   children: React.ReactNode;
   initialTenantSlug?: string | null;
   initialCustomDomain?: string | null;
   initialHasQueryTenant?: boolean;
+  /** Catalog resolved on the server so the first paint already carries the real store identity (R8-6). */
+  initialCatalog?: InitialStorefrontCatalog | null;
 }) {
   const clientTenantKey = useSyncExternalStore(
     subscribeLocation,
@@ -382,14 +386,25 @@ export function StorefrontProvider({
     products: StorefrontProduct[];
     promotions: StorefrontPromotion[];
     unavailable: boolean;
-  }>({
-    key: "",
-    store: null,
-    categories: EMPTY_CATEGORIES,
-    products: EMPTY_PRODUCTS,
-    promotions: EMPTY_PROMOTIONS,
-    unavailable: false,
-  });
+  }>(() =>
+    initialCatalog?.store
+      ? {
+          key: buildInitialCatalogKey(initialTenantSlug, initialCustomDomain),
+          store: initialCatalog.store,
+          categories: initialCatalog.categories,
+          products: initialCatalog.products,
+          promotions: initialCatalog.promotions,
+          unavailable: false,
+        }
+      : {
+          key: "",
+          store: null,
+          categories: EMPTY_CATEGORIES,
+          products: EMPTY_PRODUCTS,
+          promotions: EMPTY_PROMOTIONS,
+          unavailable: false,
+        }
+  );
 
   const [cartItems, setCartItems] = useState<StorefrontCartItem[]>([]);
   const [wishlistIds, setWishlistIds] = useState<number[]>([]);

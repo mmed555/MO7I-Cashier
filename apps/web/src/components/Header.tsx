@@ -7,6 +7,7 @@ import { Search, MapPin, Heart, ShoppingCart, User, Trash2, X, Store } from "luc
 import Dropdown from "./Dropdown";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
 import { formatBusinessTypeAr } from "@/lib/round7-helpers";
+import { shouldShowCountBadge } from "@/lib/round8-helpers";
 
 export default function Header() {
   const router = useRouter();
@@ -22,6 +23,7 @@ export default function Header() {
     formatPrice,
     removeFromCart,
     storeHref,
+    storageReady,
   } = useStorefront();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -213,9 +215,11 @@ export default function Header() {
               className="relative text-gray-600 hover:text-[#0F4C3A] transition-colors p-2"
             >
               <Heart size={22} />
-              <span className="absolute top-0 right-0 bg-orange-500 text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
-                {wishlistIds.length}
-              </span>
+              {shouldShowCountBadge(storageReady) && (
+                <span className="absolute top-0 right-0 bg-orange-500 text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
+                  {wishlistIds.length}
+                </span>
+              )}
             </Link>
 
             {/* Cart with Mini Cart Dropdown */}
@@ -227,9 +231,11 @@ export default function Header() {
                 className="relative text-gray-600 hover:text-[#0F4C3A] transition-colors p-2"
               >
                 <ShoppingCart size={22} />
-                <span className="absolute top-0 right-0 bg-[#0F4C3A] text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
-                  {cartCount}
-                </span>
+                {shouldShowCountBadge(storageReady) && (
+                  <span className="absolute top-0 right-0 bg-[#0F4C3A] text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
+                    {cartCount}
+                  </span>
+                )}
               </button>
 
               {showMiniCart && (

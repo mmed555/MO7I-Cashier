@@ -58,7 +58,7 @@ export default function TermsPage() {
             {terms.map((term, index) => (
               <div
                 key={index}
-                className="bg-white p-7 sm:p-8 rounded-3xl border border-gray-100 shadow-sm"
+                className="min-w-0 h-auto overflow-visible bg-white p-7 sm:p-8 rounded-3xl border border-gray-100 shadow-sm"
               >
                 <div className="flex items-center gap-4 mb-4">
                   <div className="w-12 h-12 bg-gray-50 rounded-2xl flex items-center justify-center text-[#0F4C3A]">
@@ -66,7 +66,7 @@ export default function TermsPage() {
                   </div>
                   <h2 className="text-xl font-bold text-gray-900">{term.title}</h2>
                 </div>
-                <p className="text-gray-600 text-sm sm:text-base leading-relaxed">{term.desc}</p>
+                <p className="min-w-0 whitespace-normal break-words text-gray-600 text-sm sm:text-base leading-relaxed">{term.desc}</p>
               </div>
             ))}
           </div>

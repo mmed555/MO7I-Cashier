@@ -1,0 +1,40 @@
+{
+  "timestamp": "2026-12-14T14-12-00Z",
+  "task": "Fix all 11 QA Round 8 findings (R8-1 through R8-11): reports netting of returns, Z-report print, zero-count shift close, Arabic text-node spacing, /terms clipping, storefront first-paint identity and badges, Nova collected amount, per-tenant category codes, customer statement load failure, POS suspended-cart flash, admin horizontal overflow",
+  "domain": "multi-tenant-saas-pos-storefront",
+  "phasesExecuted": [
+    "1. INTAKE",
+    "2. PROJECT DETECTION",
+    "6. SPEC & ARCHITECTURE",
+    "12. EXECUTION",
+    "13. QUALITY VALIDATION",
+    "14. KNOWLEDGE & PROFILE UPDATE",
+    "16. FINAL REPORT"
+  ],
+  "skillsRead": [
+    "mo7i",
+    "diagnosing-bugs",
+    "poteto-mode/playbooks/bug-fix.md",
+    "poteto-mode/playbooks/opening-a-pr.md",
+    "AGENTS.md"
+  ],
+  "skillsExcluded": [],
+  "skillsInstalled": [],
+  "toolsCalled": [
+    "view_file",
+    "replace_file_content",
+    "write_to_file",
+    "run_command",
+    "manage_task",
+    "call_mcp_tool (link_pull_request)"
+  ],
+  "gapReport": "no gap (existing tools suffice). R8-2 (native print dialog), R8-9 (transient first-load failure) and R8-10/R8-6 (visual flashes) cannot be proven in a cloud browser and are covered by source-level regression tests plus defensive code.",
+  "verification": {
+    "phpunit": "PASS, 190 tests (1618 assertions), includes Round8BugFixesTest 5 tests / 47 assertions",
+    "typecheck": "PASS, npm run typecheck 5/5 packages",
+    "web_unit_tests": "PASS, npx tsx --test apps/web/src/lib/*.test.ts (34/34) and middleware.host.test.ts (10/10)",
+    "sync_desktop_mobile_tests": "PASS, sync-engine 6/6, desktop index 4/4, desktop printer 2/2, mobile 3/3",
+    "next_build": "PASS, npm --workspace=@mo7i/web run build (webpack, all routes compiled)"
+  },
+  "status": "PASS"
+}

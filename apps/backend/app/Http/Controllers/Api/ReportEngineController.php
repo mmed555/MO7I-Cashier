@@ -150,15 +150,28 @@ class ReportEngineController extends Controller
             }
         }
 
+        // Sales returns inside the period (same filters, resolved through the original invoice)
+        [$vatMode, $vatRate] = $this->vatContext();
+        $returnImpacts = $this->returnImpacts($from, $to, $vatMode, $vatRate, [
+            'cashier_id' => $cashierId,
+            'branch_name' => $branchName,
+            'payment_method' => $paymentMethod,
+        ]);
+        $returnedRefund = round((float) $returnImpacts->sum('refund'), 2);
+        $returnedNetRevenue = round((float) $returnImpacts->sum('net_revenue'), 2);
+        $returnedTax = round((float) $returnImpacts->sum('tax'), 2);
+        $returnedCogs = round((float) $returnImpacts->sum('cogs'), 2);
+        $returnedProfit = round((float) $returnImpacts->sum('profit'), 2);
+
         $summary = [
             'total_invoices_count' => $invoiceCount,
-            'total_gross_sales' => round((float) (clone $query)->sum('subtotal'), 2),
+            'total_gross_sales' => round(max(0.0, (float) (clone $query)->sum('subtotal') - ($vatMode === 'inclusive' ? $returnedRefund : $returnedNetRevenue)), 2),
             'total_discounts' => round((float) (clone $query)->sum('discount_amount'), 2),
-            'total_tax' => round((float) (clone $query)->sum('tax_amount'), 2),
+            'total_tax' => round(max(0.0, (float) (clone $query)->sum('tax_amount') - $returnedTax), 2),
             'total_delivery_fees' => round((float) (clone $query)->sum('delivery_fee'), 2),
-            'total_net_sales' => round((float) (clone $query)->sum('total_net'), 2),
-            'total_cogs' => $totalCogs,
-            'total_gross_profit' => round((float) (clone $query)->sum('total_profit'), 2),
+            'total_net_sales' => round(max(0.0, (float) (clone $query)->sum('total_net') - $returnedRefund), 2),
+            'total_cogs' => round(max(0.0, $totalCogs - $returnedCogs), 2),
+            'total_gross_profit' => round((float) (clone $query)->sum('total_profit') - $returnedProfit, 2),
         ];
 
         $summary['gross_profit_margin_percent'] = $summary['total_net_sales'] > 0
@@ -169,16 +182,24 @@ class ReportEngineController extends Controller
             ? round($summary['total_net_sales'] / $summary['total_invoices_count'], 2)
             : 0;
 
+        $returnedByMethod = $returnImpacts
+            ->groupBy(fn (array $r) => $r['payment_method'] ?: 'cash')
+            ->map(fn ($rows) => (float) $rows->sum('refund'));
+        $returnedByCashier = $returnImpacts
+            ->groupBy(fn (array $r) => (int) ($r['cashier_id'] ?? 0))
+            ->map(fn ($rows) => (float) $rows->sum('refund'));
+
         // Payment Methods Breakdown
         $paymentMethods = (clone $query)
             ->select('payment_method', DB::raw('count(*) as count'), DB::raw('sum(total_net) as total'))
             ->groupBy('payment_method')
             ->get()
-            ->map(function ($row) {
+            ->map(function ($row) use ($returnedByMethod) {
+                $method = $row->payment_method ?? 'cash';
                 return [
-                    'method' => $row->payment_method ?? 'cash',
+                    'method' => $method,
                     'count' => (int) $row->count,
-                    'total' => round((float) $row->total, 2),
+                    'total' => round(max(0.0, (float) $row->total - (float) ($returnedByMethod->get($method) ?? 0.0)), 2),
                 ];
             });
 
@@ -188,12 +209,12 @@ class ReportEngineController extends Controller
             ->with('cashier:id,name')
             ->groupBy('cashier_id')
             ->get()
-            ->map(function ($row) {
+            ->map(function ($row) use ($returnedByCashier) {
                 return [
                     'cashier_id' => $row->cashier_id ?? 0,
                     'cashier_name' => $row->cashier?->name ?? 'كاشير عام',
                     'invoices_count' => (int) $row->invoices_count,
-                    'total_sales' => round((float) $row->total_sales, 2),
+                    'total_sales' => round(max(0.0, (float) $row->total_sales - (float) ($returnedByCashier->get((int) ($row->cashier_id ?? 0)) ?? 0.0)), 2),
                 ];
             });
 
@@ -247,7 +268,20 @@ class ReportEngineController extends Controller
             }
         }
 
+        foreach ($returnImpacts as $impact) {
+            foreach ($impact['products'] as $line) {
+                $key = $line['key'];
+                if (!isset($productAggregates[$key])) {
+                    continue;
+                }
+                $productAggregates[$key]['quantity_sold'] -= $line['quantity'];
+                $productAggregates[$key]['revenue'] -= $line['revenue'];
+                $productAggregates[$key]['profit'] -= $line['profit'];
+            }
+        }
+
         $topProducts = collect(array_values($productAggregates))
+            ->filter(fn (array $row) => round($row['quantity_sold'], 2) > 0 || round($row['revenue'], 2) > 0)
             ->sortByDesc('revenue')
             ->take(10)
             ->values()
@@ -269,14 +303,20 @@ class ReportEngineController extends Controller
             ->get()
             ->keyBy('hour');
 
+        $returnedByHour = $returnImpacts
+            ->groupBy(fn (array $r) => (int) $r['created_at']->format('G'))
+            ->map(fn ($rows) => (float) $rows->sum('refund'));
+
         $hourlyTrend = [];
         for ($h = 0; $h < 24; $h++) {
             $row = $hourlyRaw->get($h);
+            $hourTotal = $row ? (float) $row->total : 0.0;
+            $hourTotal = max(0.0, $hourTotal - (float) ($returnedByHour->get($h) ?? 0.0));
             $hourlyTrend[] = [
                 'hour' => $h,
                 'hour_label' => sprintf('%02d:00', $h),
                 'count' => $row ? (int) $row->count : 0,
-                'total' => $row ? round((float) $row->total, 2) : 0,
+                'total' => round($hourTotal, 2),
             ];
         }
 
@@ -290,6 +330,123 @@ class ReportEngineController extends Controller
                 'top_products' => $topProducts,
             ],
         ]);
+    }
+
+    /**
+     * @return array{0: string, 1: float} [vat_mode, vat_rate] for the current tenant.
+     */
+    private function vatContext(): array
+    {
+        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : auth()->user()?->tenant_id;
+        $tenant = $tenantId ? \App\Models\Tenant::find($tenantId) : null;
+        $defaults = \App\Support\VatCalculator::defaultsForCurrency((string) ($tenant?->currency ?: 'SAR'));
+
+        $vatMode = $tenant?->vat_mode ?: $defaults['vat_mode'];
+        $vatRate = $tenant?->vat_rate !== null ? (float) $tenant->vat_rate : (float) $defaults['vat_rate'];
+
+        return [$vatMode, $vatRate];
+    }
+
+    /**
+     * What every non-voided sales return in [from, to] takes out of the books.
+     *
+     * Filters (cashier_id, branch_name, payment_method) are resolved through the original invoice so
+     * a filtered report only nets the returns of the sales it shows.
+     * COGS and profit are reversed only for items returned in "good" condition (they go back to stock),
+     * mirroring SalesController::storeReturn.
+     *
+     * @param  array{cashier_id?: mixed, branch_name?: mixed, payment_method?: mixed}  $filters
+     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     */
+    private function returnImpacts(Carbon $from, Carbon $to, string $vatMode, float $vatRate, array $filters = [])
+    {
+        $returns = SalesReturnsInvoice::query()
+            ->whereBetween('created_at', [$from, $to])
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'voided');
+            })
+            ->with(['items', 'originalInvoice.items'])
+            ->get();
+
+        $impacts = collect();
+        foreach ($returns as $ret) {
+            $orig = $ret->originalInvoice;
+
+            if (!empty($filters['branch_name']) && (!$orig || $orig->branch_name !== $filters['branch_name'])) {
+                continue;
+            }
+            if (!empty($filters['payment_method']) && (!$orig || $orig->payment_method !== $filters['payment_method'])) {
+                continue;
+            }
+            if (!empty($filters['cashier_id']) && (!$orig || (string) $orig->cashier_id !== (string) $filters['cashier_id'])) {
+                continue;
+            }
+
+            $refund = (float) ($ret->net_refund ?? 0);
+            $reverted = (float) ($ret->tax_reverted ?? 0);
+            if ($reverted > 0) {
+                $netRevenue = max(0.0, $refund - $reverted);
+                $tax = $reverted;
+            } elseif ($vatMode === 'inclusive' && $vatRate > 0) {
+                $netRevenue = (float) \App\Support\VatCalculator::breakdown($refund, $vatRate, 'inclusive')['net'];
+                $tax = max(0.0, $refund - $netRevenue);
+            } else {
+                $netRevenue = $refund;
+                $tax = 0.0;
+            }
+
+            $cogs = 0.0;
+            $products = [];
+            $retItems = $ret->items;
+            $refundBase = (float) $retItems->sum('refund_amount');
+            if ($refundBase <= 0) {
+                $refundBase = (float) $retItems->sum(fn ($i) => (float) $i->quantity * (float) ($i->unit_price ?? 0));
+            }
+
+            if ($orig && $retItems->isNotEmpty() && $orig->items->isNotEmpty()) {
+                foreach ($retItems as $retItem) {
+                    $origItem = $orig->items->firstWhere('product_id', $retItem->product_id);
+                    if (!$origItem) {
+                        continue;
+                    }
+                    $retQty = (float) $retItem->quantity;
+                    $lineRefund = (float) ($retItem->refund_amount ?? 0);
+                    if ($lineRefund <= 0 && $refundBase > 0) {
+                        $lineRefund = $retQty * (float) ($retItem->unit_price ?? 0);
+                    }
+                    $share = $refundBase > 0 ? $lineRefund / $refundBase : 0.0;
+                    $lineNetRevenue = $netRevenue * $share;
+                    $lineCogs = ($retItem->condition ?? 'good') === 'good'
+                        ? $retQty * (float) $origItem->cost_price
+                        : 0.0;
+
+                    $cogs += $lineCogs;
+                    $products[] = [
+                        'key' => ($origItem->product_id ?? 0) . '|' . ($origItem->product_name ?? '') . '|' . ($origItem->sku ?? ''),
+                        'quantity' => $retQty,
+                        'revenue' => $lineRefund,
+                        'profit' => $lineNetRevenue - $lineCogs,
+                    ];
+                }
+            } elseif ($orig && (float) $orig->total_net > 0) {
+                $ratio = min(1.0, $refund / (float) $orig->total_net);
+                $cogs = (float) $orig->total_cost * $ratio;
+            }
+
+            $impacts->push([
+                'refund' => $refund,
+                'net_revenue' => $netRevenue,
+                'tax' => $tax,
+                'cogs' => $cogs,
+                'profit' => $netRevenue - $cogs,
+                'created_at' => $ret->created_at,
+                'payment_method' => $orig?->payment_method,
+                'cashier_id' => $orig?->cashier_id ?? $ret->cashier_id,
+                'products' => $products,
+            ]);
+        }
+
+        return $impacts;
     }
 
     // ==========================================
@@ -957,23 +1114,9 @@ class ReportEngineController extends Controller
             ? (float) $tenant->vat_rate
             : \App\Support\VatCalculator::defaultsForCurrency((string) ($tenant?->currency ?: 'SAR'))['vat_rate'];
 
-        $returnsAmount = round((float) SalesReturnsInvoice::query()
-            ->whereBetween('created_at', [$from, $to])
-            ->where(function ($q) {
-                $q->whereNull('status')->orWhere('status', '!=', 'voided');
-            })
-            ->get(['net_refund', 'tax_reverted'])
-            ->sum(function ($ret) use ($vatMode, $vatRate): float {
-                $refund = (float) ($ret->net_refund ?? 0);
-                $reverted = (float) ($ret->tax_reverted ?? 0);
-                if ($reverted > 0) {
-                    return max(0.0, $refund - $reverted);
-                }
-                if ($vatMode === 'inclusive' && $vatRate > 0) {
-                    return (float) \App\Support\VatCalculator::breakdown($refund, $vatRate, 'inclusive')['net'];
-                }
-                return $refund;
-            }), 2);
+        $returnImpacts = $this->returnImpacts($from, $to, $vatMode, $vatRate, ['branch_name' => $branchName]);
+        $returnsAmount = round((float) $returnImpacts->sum('net_revenue'), 2);
+        $returnedCogs = round((float) $returnImpacts->sum('cogs'), 2);
 
         $netSales = round($grossSales - $returnsAmount, 2);
         $totalCogs = round((float) (clone $salesQuery)->sum('total_cost'), 2);
@@ -985,17 +1128,28 @@ class ReportEngineController extends Controller
                 $totalCogs = $itemCogs;
             }
         }
+        // Goods that came back into stock no longer cost anything.
+        $totalCogs = round(max(0.0, $totalCogs - $returnedCogs), 2);
         $grossProfit = round($netSales - $totalCogs, 2);
         $grossMargin = $netSales > 0 ? round(($grossProfit / $netSales) * 100, 2) : 0;
 
-        // Operating Expenses Breakdown
-        $expensesQuery = Expense::query()
-            ->whereBetween('created_at', [$from, $to]);
+        // Operating Expenses Breakdown (real categories, no invented split)
+        $expenseRows = Expense::query()
+            ->with('category:id,name_ar')
+            ->whereBetween('created_at', [$from, $to])
+            ->get(['id', 'category_id', 'total_amount']);
 
-        $totalExpensesFromDb = round((float) (clone $expensesQuery)->sum('total_amount'), 2);
-        $adminExpenses = round($totalExpensesFromDb * 0.4, 2);
-        $marketingExpenses = round($totalExpensesFromDb * 0.2, 2);
-        $pettyExpenses = round($totalExpensesFromDb - $adminExpenses - $marketingExpenses, 2);
+        $totalExpensesFromDb = round((float) $expenseRows->sum('total_amount'), 2);
+        $expenseCategories = $expenseRows
+            ->groupBy(fn ($e) => $e->category_id ?? 0)
+            ->map(fn ($rows, $categoryId) => [
+                'category_id' => (int) $categoryId,
+                'name' => $rows->first()->category?->name_ar ?? 'غير مصنف',
+                'amount' => round((float) $rows->sum('total_amount'), 2),
+            ])
+            ->sortByDesc('amount')
+            ->values()
+            ->all();
 
         $payrollQuery = PayrollRecord::query()
             ->whereBetween('created_at', [$from, $to]);
@@ -1006,16 +1160,17 @@ class ReportEngineController extends Controller
             ->where('status', 'delivered')
             ->sum('delivery_fee'), 2);
 
-        $totalOperatingExpenses = round($adminExpenses + $marketingExpenses + $pettyExpenses + $salariesExpenses + $courierCosts, 2);
+        $totalOperatingExpenses = round($totalExpensesFromDb + $salariesExpenses + $courierCosts, 2);
         $operatingIncomeEbit = round($grossProfit - $totalOperatingExpenses, 2);
         $operatingMargin = $netSales > 0 ? round(($operatingIncomeEbit / $netSales) * 100, 2) : 0;
 
+        // Drawer count variance is reported for audit only; it is not P&L income or expense.
         $safeDiscrepancies = round((float) CashierShift::query()
             ->whereBetween('opened_at', [$from, $to])
             ->sum('cash_variance'), 2);
 
         $otherIncome = 0; // Digital services commission, etc.
-        $netProfit = round($operatingIncomeEbit + $safeDiscrepancies + $otherIncome, 2);
+        $netProfit = round($operatingIncomeEbit + $otherIncome, 2);
         $netMargin = $netSales > 0 ? round(($netProfit / $netSales) * 100, 2) : 0;
 
         // Monthly Trend (Last 6 months)
@@ -1035,27 +1190,17 @@ class ReportEngineController extends Controller
             $mGross = $vatMode === 'inclusive'
                 ? max(0.0, $mRawSubtotal - $mTaxes)
                 : $mRawSubtotal;
-            $mReturns = (float) SalesReturnsInvoice::query()
-                ->whereBetween('created_at', [$mStart, $mEnd])
-                ->where(function ($q) {
-                    $q->whereNull('status')->orWhere('status', '!=', 'voided');
-                })
-                ->get(['net_refund', 'tax_reverted'])
-                ->sum(function ($ret) use ($vatMode, $vatRate): float {
-                    $refund = (float) ($ret->net_refund ?? 0);
-                    $reverted = (float) ($ret->tax_reverted ?? 0);
-                    if ($reverted > 0) {
-                        return max(0.0, $refund - $reverted);
-                    }
-                    if ($vatMode === 'inclusive' && $vatRate > 0) {
-                        return (float) \App\Support\VatCalculator::breakdown($refund, $vatRate, 'inclusive')['net'];
-                    }
-                    return $refund;
-                });
+            $mImpacts = $this->returnImpacts($mStart, $mEnd, $vatMode, $vatRate, ['branch_name' => $branchName]);
+            $mReturns = (float) $mImpacts->sum('net_revenue');
             $mRev = round($mGross - $mReturns, 2);
 
-            $mCogs = (float) (clone $mSalesQuery)->sum('total_cost');
-            $mExp = (float) Expense::whereBetween('created_at', [$mStart, $mEnd])->sum('total_amount');
+            $mCogs = max(0.0, (float) (clone $mSalesQuery)->sum('total_cost') - (float) $mImpacts->sum('cogs'));
+            $mExp = (float) Expense::whereBetween('created_at', [$mStart, $mEnd])->sum('total_amount')
+                + (float) PayrollRecord::query()->whereBetween('created_at', [$mStart, $mEnd])->sum('net_salary')
+                + (float) DeliveryOrder::query()
+                    ->whereBetween('created_at', [$mStart, $mEnd])
+                    ->where('status', 'delivered')
+                    ->sum('delivery_fee');
             $mNet = $mRev - $mCogs - $mExp;
 
             $monthlyTrend[] = [
@@ -1094,12 +1239,11 @@ class ReportEngineController extends Controller
                     'margin_percent' => $grossMargin,
                 ],
                 'operating_expenses' => [
-                    'administrative_expenses' => $adminExpenses,
-                    'marketing_and_promotions' => $marketingExpenses,
+                    'expense_categories' => $expenseCategories,
+                    'general_expenses_total' => $totalExpensesFromDb,
                     'salaries_and_payroll' => $salariesExpenses,
                     'courier_delivery_costs' => $courierCosts,
                     'depreciation_and_maintenance' => 0,
-                    'petty_cash_expenses' => $pettyExpenses,
                     'total_operating_expenses' => $totalOperatingExpenses,
                 ],
                 'operating_income_ebit' => [

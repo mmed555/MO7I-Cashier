@@ -501,8 +501,7 @@ export default function CheckoutPage() {
                 </div>
                 <div className="flex justify-between text-gray-600">
                   <span>
-                    الضريبة ({store?.vat_rate ?? 15}%{" "}
-                    {store?.vat_mode === "exclusive" ? "مضافة" : "مشمولة"}):
+                    {`الضريبة (${store?.vat_rate ?? 15}% ${store?.vat_mode === "exclusive" ? "مضافة" : "مشمولة"}):`}
                   </span>
                   <span className="font-bold text-gray-800">{formatPrice(cartTax.tax)}</span>
                 </div>

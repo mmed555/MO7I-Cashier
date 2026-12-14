@@ -414,10 +414,60 @@ class ProductController extends Controller
                 ->get();
         }
 
+        $this->backfillCategoryCodes($tenantId, $categories);
+
         return response()->json([
             'status' => 'success',
             'data' => $categories,
         ]);
+    }
+
+    /**
+     * Next free "CAT-###" code, numbered per tenant (never from the global row id).
+     */
+    private function nextCategoryCode(int $tenantId): string
+    {
+        $used = ProductCategory::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->whereNotNull('code')
+            ->pluck('code')
+            ->all();
+
+        $next = ProductCategory::withoutGlobalScopes()->where('tenant_id', $tenantId)->count() + 1;
+        do {
+            $code = 'CAT-' . str_pad((string) $next, 3, '0', STR_PAD_LEFT);
+            $next++;
+        } while (in_array($code, $used, true));
+
+        return $code;
+    }
+
+    /**
+     * Give legacy categories without a code a stable per-tenant code, in display order.
+     *
+     * @param  \Illuminate\Support\Collection<int, ProductCategory>  $categories
+     */
+    private function backfillCategoryCodes(int $tenantId, $categories): void
+    {
+        $used = $categories->pluck('code')->filter()->all();
+        $counter = 1;
+
+        foreach ($categories as $category) {
+            if (filled($category->code)) {
+                continue;
+            }
+            do {
+                $code = 'CAT-' . str_pad((string) $counter, 3, '0', STR_PAD_LEFT);
+                $counter++;
+            } while (in_array($code, $used, true));
+
+            $used[] = $code;
+            ProductCategory::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->whereKey($category->id)
+                ->update(['code' => $code]);
+            $category->code = $code;
+        }
     }
 
     public function storeCategory(Request $request)
@@ -446,7 +496,7 @@ class ProductController extends Controller
             'name' => trim($validated['name']),
             'name_en' => $validated['name_en'] ?? null,
             'slug' => Str::slug($validated['name']) ?: ('cat-' . Str::lower(Str::random(6))),
-            'code' => $validated['code'] ?? null,
+            'code' => filled($validated['code'] ?? null) ? $validated['code'] : $this->nextCategoryCode($tenantId),
             'sort_order' => $validated['sort_order'] ?? 0,
             'is_active' => $validated['is_active'] ?? true,
         ]);
