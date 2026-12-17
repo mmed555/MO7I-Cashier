@@ -129,6 +129,34 @@ export interface NovaOcrScan {
   created_at: string;
 }
 
+export type NovaProviderSource = 'tenant' | 'platform';
+
+export interface NovaProviderConfigDto {
+  baseUrl: string;
+  model: string;
+  source: NovaProviderSource;
+}
+
+export interface NovaProviderSettingsPublic {
+  base_url: string | null;
+  model: string | null;
+  /** Masked secret (e.g. ••••abcd) when configured */
+  api_key: string | null;
+  api_key_configured: boolean;
+}
+
+export interface NovaTenantProviderSettingsInput {
+  nova_base_url?: string | null;
+  nova_model?: string | null;
+  nova_api_key?: string | null;
+  clear_nova_provider?: boolean;
+}
+
+export interface NovaPlanGateStatus {
+  enabled: boolean;
+  monthlyRequestLimit: number | null;
+}
+
 export interface NovaAiLog {
   id: number;
   session_id?: string;

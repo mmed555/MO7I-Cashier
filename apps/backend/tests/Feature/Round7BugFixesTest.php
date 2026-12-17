@@ -18,10 +18,12 @@ use App\Models\User;
 use App\Services\TenantProvisioningService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\NovaChatTestHelpers;
 use Tests\TestCase;
 
 class Round7BugFixesTest extends TestCase
 {
+    use NovaChatTestHelpers;
     use RefreshDatabase;
 
     private Tenant $tenantA;
@@ -302,6 +304,10 @@ class Round7BugFixesTest extends TestCase
             ],
         ]);
         $retRes->assertCreated();
+
+        $this->enableNovaAiForTenant($this->tenantB);
+        $this->seedPlatformNovaProvider();
+        $this->fakeNovaSalesSummaryChat('صافي المبيعات والأرباح اليوم: 0.00');
 
         $novaRes = $this->asTenantB()->postJson('/api/nova/chat', [
             'prompt' => 'مبيعات وأرباح اليوم',

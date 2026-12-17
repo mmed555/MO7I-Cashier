@@ -53,6 +53,10 @@ export default function StoreSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [loadingProfile, setLoadingProfile] = useState(true);
+  const [novaBaseUrl, setNovaBaseUrl] = useState("");
+  const [novaModel, setNovaModel] = useState("");
+  const [novaApiKey, setNovaApiKey] = useState("");
+  const [novaApiConfigured, setNovaApiConfigured] = useState(false);
 
   useEffect(() => {
     setSelectedCurrency(currencyCode);
@@ -98,6 +102,16 @@ export default function StoreSettingsPage() {
           setPhone(json.data.phone || "");
           if (json.data.receipt_footer) {
             setReceiptFooter(json.data.receipt_footer);
+          }
+          const nova = json.data.nova_provider as {
+            base_url?: string | null;
+            model?: string | null;
+            api_key_configured?: boolean;
+          } | undefined;
+          if (nova) {
+            setNovaBaseUrl(nova.base_url || "");
+            setNovaModel(nova.model || "");
+            setNovaApiConfigured(Boolean(nova.api_key_configured));
           }
         }
       } catch {
@@ -147,6 +161,9 @@ export default function StoreSettingsPage() {
           tax_number: taxNumber.trim() || null,
           commercial_register: commercialRegister.trim() || null,
           receipt_footer: receiptFooter.trim() || null,
+          nova_base_url: novaBaseUrl.trim() || null,
+          nova_model: novaModel.trim() || null,
+          ...(novaApiKey.trim() ? { nova_api_key: novaApiKey.trim() } : {}),
         }),
       });
       const data = await res.json();
@@ -382,6 +399,45 @@ export default function StoreSettingsPage() {
               onChange={(e) => setReceiptFooter(e.target.value)}
               className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
             />
+          </div>
+
+          <div className="pt-3 border-t border-border mt-4 space-y-3">
+            <h4 className="text-xs font-black text-foreground">مزود نوفا (اختياري — BYOK)</h4>
+            <p className="text-[10px] text-text-muted">
+              اترك الحقول فارغة لاستخدام مفتاح المنصة عند تفعيل باقة Enterprise. المفتاح يُخزَّن مشفّراً.
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">عنوان API</label>
+              <input
+                type="url"
+                value={novaBaseUrl}
+                onChange={(e) => setNovaBaseUrl(e.target.value)}
+                placeholder="https://api.openai.com/v1"
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">الموديل</label>
+              <input
+                type="text"
+                value={novaModel}
+                onChange={(e) => setNovaModel(e.target.value)}
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">مفتاح API</label>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={novaApiKey}
+                onChange={(e) => setNovaApiKey(e.target.value)}
+                placeholder={
+                  novaApiConfigured ? "مفتاح محفوظ — اتركه فارغاً للإبقاء عليه" : "مفتاح OpenAI-compatible"
+                }
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+              />
+            </div>
           </div>
 
           <div className="pt-3">

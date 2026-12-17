@@ -35,4 +35,15 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Nova AI (OpenAI-compatible) — local/dev fallback when DB settings unset
+    |--------------------------------------------------------------------------
+    */
+    'nova' => [
+        'base_url' => env('NOVA_BASE_URL', 'https://api.openai.com/v1'),
+        'api_key' => env('NOVA_API_KEY'),
+        'model' => env('NOVA_MODEL', 'gpt-4o-mini'),
+    ],
+
 ];

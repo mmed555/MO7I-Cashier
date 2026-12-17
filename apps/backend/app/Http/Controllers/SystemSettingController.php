@@ -228,6 +228,9 @@ class SystemSettingController extends Controller
         if (str_starts_with($lower, 'enforce_') || str_contains($lower, '2fa') || str_starts_with($lower, 'security_')) {
             return 'security';
         }
+        if (str_starts_with($lower, 'nova_')) {
+            return 'nova';
+        }
         if ($lower === 'active_theme_id' || str_starts_with($lower, 'brand_') || str_starts_with($lower, 'theme_')) {
             return 'branding';
         }
