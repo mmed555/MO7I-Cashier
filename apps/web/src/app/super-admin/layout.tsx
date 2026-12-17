@@ -16,6 +16,7 @@ import {
   Activity,
   Shield,
   Palette,
+  Sparkles,
 } from "lucide-react";
 import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
 import {
@@ -63,6 +64,12 @@ const NAV_LINKS: Array<{
     href: "/super-admin/settings",
     label: "إعدادات المنصة والمظهر",
     icon: Settings,
+    exact: false,
+  },
+  {
+    href: "/super-admin/settings/nova",
+    label: "مزود نوفا AI",
+    icon: Sparkles,
     exact: false,
   },
 ];

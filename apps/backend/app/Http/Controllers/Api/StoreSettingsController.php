@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\SubscriptionPlan;
 use App\Models\Tenant;
+use App\Services\Nova\NovaTenantSettingsService;
 use App\Support\CurrencyHelper;
 use App\Support\VatCalculator;
 use Illuminate\Http\JsonResponse;
@@ -15,6 +16,10 @@ use Illuminate\Validation\Rule;
 
 class StoreSettingsController extends Controller
 {
+    public function __construct(
+        private readonly NovaTenantSettingsService $novaTenantSettings,
+    ) {}
+
     private const ALLOWED_CURRENCIES = ['SAR', 'EGP', 'USD', 'AED', 'KWD', 'BHD', 'OMR', 'QAR'];
     private const ALLOWED_VAT_MODES = ['inclusive', 'exclusive'];
 
@@ -57,6 +62,10 @@ class StoreSettingsController extends Controller
             'tax_number' => ['nullable', 'string', 'max:50'],
             'commercial_register' => ['nullable', 'string', 'max:50'],
             'receipt_footer' => ['nullable', 'string', 'max:500'],
+            'nova_base_url' => ['nullable', 'string', 'max:500'],
+            'nova_model' => ['nullable', 'string', 'max:128'],
+            'nova_api_key' => ['nullable', 'string', 'max:500'],
+            'clear_nova_provider' => ['nullable', 'boolean'],
         ]);
 
         $tenant = Tenant::with('plan')->findOrFail($user->tenant_id);
@@ -88,6 +97,26 @@ class StoreSettingsController extends Controller
             }
         }
         $tenant->theme_settings = $theme;
+
+        $novaInput = array_filter([
+            'base_url' => $validated['nova_base_url'] ?? null,
+            'model' => $validated['nova_model'] ?? null,
+            'api_key' => $validated['nova_api_key'] ?? null,
+            'clear_nova_provider' => $validated['clear_nova_provider'] ?? null,
+        ], static fn ($v) => $v !== null);
+
+        if ($novaInput !== []) {
+            $tenant->nova_settings = $this->novaTenantSettings->mergeUpdate(
+                is_array($tenant->nova_settings) ? $tenant->nova_settings : null,
+                [
+                    'base_url' => $novaInput['base_url'] ?? null,
+                    'model' => $novaInput['model'] ?? null,
+                    'api_key' => $novaInput['api_key'] ?? null,
+                    'clear_nova_provider' => (bool) ($novaInput['clear_nova_provider'] ?? false),
+                ],
+            );
+        }
+
         $tenant->save();
         $tenant->load('plan');
 
@@ -221,6 +250,9 @@ class StoreSettingsController extends Controller
                 'max_devices' => $plan->max_devices,
             ] : null,
             'available_plans' => $availablePlans,
+            'nova_provider' => $this->novaTenantSettings->publicPayload(
+                is_array($tenant?->nova_settings) ? $tenant->nova_settings : null,
+            ),
         ];
     }
 }

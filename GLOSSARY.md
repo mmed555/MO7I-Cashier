@@ -100,4 +100,23 @@ _Avoid_: Demo signup, free forever account
 First-login guided flow (`/onboarding`) that collects store identity, currency/VAT, confirms defaults, and optionally creates the first product before marking `tenants.onboarding_completed_at`.
 _Avoid_: Setup checklist, welcome tour
 
+**Nova**:
+The tenant-facing AI assistant for operational questions, voice commands, OCR drafts, replenishment, and anomaly alerts inside the admin/POS experience.
+_Avoid_: Chatbot, rule bot, keyword matcher
+
+**NovaProvider**:
+An OpenAI-compatible external model endpoint (base URL, model name, and API key) that Nova calls for language, vision OCR, and voice NLU.
+_Avoid_: Gemini-only adapter, hardcoded engine, local keyword engine
+
+**PlatformNovaKey**:
+The SuperAdmin-managed default API credential used when a Tenant has not supplied their own key.
+_Avoid_: Shared tenant secret, global env-only key
+
+**TenantNovaKey**:
+An optional Tenant-owned API credential that overrides PlatformNovaKey for that Tenant's Nova calls.
+_Avoid_: BYOK-only mode, merchant OpenAI password
+
+**NovaPlanGate**:
+SubscriptionPlan controls that decide whether a Tenant may use Nova and under what usage limits.
+_Avoid_: Soft UI hide, honor-system quota
 

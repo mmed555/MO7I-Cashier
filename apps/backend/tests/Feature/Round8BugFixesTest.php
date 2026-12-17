@@ -13,6 +13,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\TenantProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\NovaChatTestHelpers;
 use Tests\TestCase;
 
 /**
@@ -20,6 +21,7 @@ use Tests\TestCase;
  */
 class Round8BugFixesTest extends TestCase
 {
+    use NovaChatTestHelpers;
     use RefreshDatabase;
 
     private Tenant $tenantA;
@@ -233,13 +235,14 @@ class Round8BugFixesTest extends TestCase
     {
         $this->seedSaleExpenseAndFullReturn();
 
+        $this->enableNovaAiForTenant($this->tenantB);
+        $this->seedPlatformNovaProvider();
+        $this->fakeNovaSalesSummaryChat('ملخص اليوم جاهز.');
+
         $nova = $this->asTenantB()->postJson('/api/nova/chat', ['prompt' => 'مبيعات وأرباح اليوم']);
         $nova->assertOk();
 
-        $this->assertMatchesRegularExpression(
-            '/المحصل نقداً\/إلكترونياً: \*\*0\.00 /u',
-            (string) $nova->json('data.response_text')
-        );
+        $this->assertEquals(0.00, (float) $nova->json('data.widget_data.paid_amount'));
     }
 
     public function test_r8_8_first_product_category_of_a_tenant_gets_cat_001(): void

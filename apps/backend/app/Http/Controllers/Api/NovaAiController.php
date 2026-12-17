@@ -19,9 +19,13 @@ use App\Models\SalesInvoiceItem;
 use App\Models\SalesReturnsInvoice;
 use App\Models\Supplier;
 use App\Models\Warehouse;
+use App\Services\Nova\NovaChatService;
+use App\Services\Nova\NovaOperationalInsights;
+use App\Services\Nova\NovaProviderNotConfiguredException;
 use App\Support\CurrencyHelper;
 use App\Support\VatCalculator;
 use Carbon\Carbon;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +33,11 @@ use Illuminate\Support\Str;
 
 class NovaAiController extends Controller
 {
+    public function __construct(
+        private readonly NovaChatService $novaChatService,
+        private readonly NovaOperationalInsights $novaOperationalInsights,
+    ) {}
+
     private function resolveTenantId(?Request $request = null): ?int
     {
         $tenantId = app()->bound('current_tenant_id')
@@ -87,334 +96,46 @@ class NovaAiController extends Controller
         ]);
 
         $prompt = trim($validated['prompt']);
-        $sessionId = $validated['session_id'] ?? (string) Str::uuid();
-        $promptLower = mb_strtolower($prompt, 'UTF-8');
-        $sym = $this->currencySymbol($tenantId);
 
-        $queryType = 'general';
-        $suggestedActions = [];
-        $widgetData = null;
-        $responseText = '';
+        try {
+            $result = $this->novaChatService->run(
+                $tenantId,
+                $prompt,
+                $validated['session_id'] ?? null,
+            );
+        } catch (HttpResponseException $e) {
+            throw $e;
+        } catch (NovaProviderNotConfiguredException) {
+            return response()->json([
+                'success' => false,
+                'message' => 'مزود نوفا الذكي غير مهيأ. يرجى التواصل مع مسؤول المنصة أو إعداد مفتاح الذكاء الاصطناعي في إعدادات المتجر.',
+                'code' => 'PROVIDER_NOT_CONFIGURED',
+            ], 503);
+        } catch (\Throwable $e) {
+            report($e);
 
-        // Intent 1: Top Selling Products
-        if ($this->matchesKeywords($promptLower, ['اكثر', 'الاكثر', 'أكثر', 'أعلى مبيعا', 'top selling', 'best seller', 'popular', 'الاصناف الاكثر'])) {
-            $queryType = 'sales_top_products';
-            $topProducts = SalesInvoiceItem::where('tenant_id', $tenantId)
-                ->select(
-                    'product_id',
-                    'product_name',
-                    DB::raw('SUM(quantity) as total_qty'),
-                    DB::raw('SUM(total_price) as total_revenue'),
-                    DB::raw('SUM(profit_amount) as total_profit')
-                )
-                ->groupBy('product_id', 'product_name')
-                ->orderByDesc('total_qty')
-                ->limit(5)
-                ->get();
-
-            if ($topProducts->isEmpty()) {
-                $responseText = "لم يتم تسجيل مبيعات كافية حتى الآن لتحديد الأصناف الأكثر طلباً. يمكنك الاطلاع على شاشة المبيعات للبدء.";
-            } else {
-                $responseText = "إليك أكثر 5 أصناف مبيعاً في متجرك وفقاً لبيانات الفواتير المسجلة:\n";
-                foreach ($topProducts as $idx => $p) {
-                    $rank = $idx + 1;
-                    $rev = number_format($p->total_revenue, 2);
-                    $responseText .= "\n{$rank}. **{$p->product_name}** - تم بيع {$p->total_qty} قطعة بإجمالي مبيعات {$rev} {$sym}";
-                }
-                $responseText .= "\n\n💡 *نصيحة نوفا:* احرص على مراجعة مستويات المخزون لهذه الأصناف لضمان عدم نفادها في ساعات الذروة.";
-            }
-
-            $suggestedActions = [
-                ['label' => 'عرض تقرير المبيعات المفصل', 'route' => '/admin/reports/sales'],
-                ['label' => 'فحص نواقص المخزون', 'route' => '/admin/nova?tab=replenishment'],
-            ];
-            $widgetData = ['top_products' => $topProducts];
-
-        // Intent 2: Sales & Revenue Summary
-        } elseif ($this->matchesKeywords($promptLower, ['مبيعات', 'ارباح', 'أرباح', 'الدخل', 'sales', 'revenue', 'profit', 'today sales', 'اليوم'])) {
-            $queryType = 'sales_summary';
-            $today = Carbon::today();
-            $invoices = SalesInvoice::where('tenant_id', $tenantId)
-                ->whereDate('created_at', $today)
-                ->whereNotIn('status', ['voided'])
-                ->with('items')
-                ->get();
-            $returns = SalesReturnsInvoice::where('tenant_id', $tenantId)
-                ->whereDate('created_at', $today)
-                ->where(function ($q) {
-                    $q->whereNull('status')->orWhere('status', '!=', 'voided');
-                })
-                ->with(['items', 'originalInvoice.items'])
-                ->get();
-
-            $totalGross = (float) $invoices->sum('total_net');
-            $totalReturns = (float) $returns->sum('net_refund');
-            $netSales = max(0, $totalGross - $totalReturns);
-            $orderCount = $invoices->count();
-            $refundedCollected = (float) $returns
-                ->filter(fn ($ret) => in_array((string) $ret->refund_method, ['cash', 'card'], true))
-                ->sum('net_refund');
-            $paidAmount = max(0.0, (float) $invoices->sum('paid_amount') - $refundedCollected);
-
-            // Estimated profit (Net-of-VAT basis, deducting profit reversed by returns)
-            $grossProfit = 0.0;
-            foreach ($invoices as $inv) {
-                $hasExplicitProfit = $inv->total_profit !== null
-                    && ((float) $inv->total_profit != 0.0 || (float) $inv->total_cost > 0.0);
-                $grossProfit += $hasExplicitProfit
-                    ? (float) $inv->total_profit
-                    : (float) $inv->items->sum('profit_amount');
-            }
-
-            $returnedProfit = 0.0;
-            foreach ($returns as $ret) {
-                $origInv = $ret->originalInvoice;
-                if ($origInv && (float) $origInv->total_net > 0) {
-                    $origHasExplicitProfit = $origInv->total_profit !== null
-                        && ((float) $origInv->total_profit != 0.0 || (float) $origInv->total_cost > 0.0);
-                    $origProfit = $origHasExplicitProfit
-                        ? (float) $origInv->total_profit
-                        : (float) $origInv->items->sum('profit_amount');
-
-                    if ($ret->items->isNotEmpty() && $origInv->items->isNotEmpty()) {
-                        $origItemsTotal = (float) $origInv->items->sum('total_price');
-                        $origNetRevenue = $origHasExplicitProfit
-                            ? ($origProfit + (float) $origInv->total_cost)
-                            : $origItemsTotal;
-
-                        foreach ($ret->items as $retItem) {
-                            $origItem = $origInv->items->firstWhere('product_id', $retItem->product_id);
-                            if ($origItem && (float) $origItem->quantity > 0) {
-                                $origQty = (float) $origItem->quantity;
-                                $retQty = min((float) $retItem->quantity, $origQty);
-                                if ($origHasExplicitProfit && $origItemsTotal > 0) {
-                                    $itemNetRev = ((float) $origItem->total_price / $origItemsTotal) * $origNetRevenue;
-                                    $itemProfit = $itemNetRev - ($origQty * (float) $origItem->cost_price);
-                                } else {
-                                    $itemProfit = (float) $origItem->profit_amount;
-                                }
-                                $returnedProfit += ($retQty / $origQty) * $itemProfit;
-                            }
-                        }
-                    } else {
-                        $ratio = min(1.0, (float) $ret->net_refund / (float) $origInv->total_net);
-                        $returnedProfit += $origProfit * $ratio;
-                    }
-                }
-            }
-
-            $itemsProfit = round(max(0.0, $grossProfit - $returnedProfit), 2);
-
-            $responseText = "📊 **ملخص مبيعات اليوم (" . $today->format('Y-m-d') . "):**\n\n"
-                . "• عدد الفواتير: **{$orderCount} فاتورة**\n"
-                . "• إجمالي المبيعات: **" . number_format($totalGross, 2) . " {$sym}**\n"
-                . "• مرتجعات اليوم: **" . number_format($totalReturns, 2) . " {$sym}**\n"
-                . "• صافي الإيراد: **" . number_format($netSales, 2) . " {$sym}**\n"
-                . "• المحصل نقداً/إلكترونياً: **" . number_format($paidAmount, 2) . " {$sym}**\n"
-                . "• الأرباح التقديرية: **" . number_format($itemsProfit, 2) . " {$sym}**";
-
-            $suggestedActions = [
-                ['label' => 'تقرير قائمة الدخل والأرباح (P&L)', 'route' => '/admin/reports/pnl'],
-                ['label' => 'إغلاق وردية الكاشير', 'route' => '/admin/pos'],
-            ];
-            $widgetData = [
-                'net_sales' => $netSales,
-                'orders_count' => $orderCount,
-                'total_returns' => $totalReturns,
-                'profit' => $itemsProfit,
-            ];
-
-        // Intent 3: Treasury & Safes Balances
-        } elseif ($this->matchesKeywords($promptLower, ['خزينة', 'خزائن', 'فلوس', 'درج', 'نقدية', 'cash', 'treasury', 'safe', 'balance', 'ارصدة'])) {
-            $queryType = 'treasury_balance';
-            $safes = Safe::where('tenant_id', $tenantId)->get();
-            $totalCash = 0;
-
-            if ($safes->isEmpty()) {
-                $responseText = "لم يتم العثور على خزائن مسجلة. يمكنك إنشاء خزينة رئيسية أو فرعية من قسم الخزينة.";
-            } else {
-                $responseText = "💰 **أرصدة الخزائن النقدية الحالية:**\n\n";
-                foreach ($safes as $safe) {
-                    $bal = (float) ($safe->current_balance ?? 0);
-                    $totalCash += $bal;
-                    $branch = $safe->branch_name ?? 'الرئيسي';
-                    $safeSym = CurrencyHelper::symbol($safe->currency_code ?: $tenantId);
-                    $responseText .= "• **{$safe->name_ar}** ({$branch}): **" . number_format($bal, 2) . " {$safeSym}**\n";
-                }
-                $responseText .= "\n🔹 **إجمالي السيولة النقدية المتوفرة:** **" . number_format($totalCash, 2) . " {$sym}**";
-            }
-
-            $suggestedActions = [
-                ['label' => 'حركات الخزينة وسندات القبض/الصرف', 'route' => '/admin/reports/treasury'],
-                ['label' => 'تسوية العهد النقدية للمناديب', 'route' => '/admin/delivery/settlements'],
-            ];
-            $widgetData = ['safes' => $safes, 'total_cash' => $totalCash];
-
-        // Intent 4: Stock Depletion & Low Stock Warning
-        } elseif ($this->matchesKeywords($promptLower, ['نواقص', 'ناقص', 'المخزون', 'ينفد', 'نفذ', 'منخفض', 'low stock', 'out of stock', 'depletion', 'reorder'])) {
-            $queryType = 'stock_replenishment';
-            $lowStockProducts = Product::where('tenant_id', $tenantId)
-                ->where(function ($q) {
-                    $q->whereColumn('stock_quantity', '<=', 'min_stock_level')
-                      ->orWhere('stock_quantity', '<=', 5);
-                })
-                ->orderBy('stock_quantity', 'asc')
-                ->limit(6)
-                ->get();
-
-            if ($lowStockProducts->isEmpty()) {
-                $responseText = "✅ **ممتاز!** جميع الأصناف في المتجر والمستودعات أعلى من حد الطلب الأدنى، ولا توجد نواقص حرجة حالياً.";
-            } else {
-                $count = $lowStockProducts->count();
-                $responseText = "⚠️ **تنبيه نواقص المخزون:** تم رصد **{$count} أصناف** وصلت أو اقتربت من حد النفاد:\n\n";
-                foreach ($lowStockProducts as $p) {
-                    $stock = (float) ($p->stock_quantity ?? 0);
-                    $min = (float) ($p->min_stock_level ?? 5);
-                    $statusBadge = $stock <= 0 ? '❌ نفد تماماً' : '⚠️ حرج';
-                    $name = $p->name ?? $p->name_ar;
-                    $responseText .= "• **{$name}** - الرصيد الحالي: **{$stock}** (الحد الأدنى: {$min}) [{$statusBadge}]\n";
-                }
-                $responseText .= "\n🤖 قامت نوفا بحساب كميات إعادة الطلب المقترحة تلقائياً. يمكنك إنشاء أمر شراء للموردين بضغطة زر.";
-            }
-
-            $suggestedActions = [
-                ['label' => 'عرض مقترحات التوريد الذكي', 'route' => '/admin/nova?tab=replenishment'],
-                ['label' => 'إنشاء فاتورة شراء جديدة', 'route' => '/admin/purchases/invoices/new'],
-            ];
-            $widgetData = ['low_stock_products' => $lowStockProducts];
-
-        // Intent 5: Stagnant & Dead Stock
-        } elseif ($this->matchesKeywords($promptLower, ['راكد', 'الراكدة', 'بطيئة', 'dead stock', 'stagnant', 'slow moving'])) {
-            $queryType = 'dead_stock';
-            $activeProductIdsWithSales = SalesInvoiceItem::where('tenant_id', $tenantId)
-                ->where('created_at', '>=', Carbon::now()->subDays(30))
-                ->pluck('product_id')
-                ->unique();
-
-            $deadProducts = Product::where('tenant_id', $tenantId)
-                ->where('stock_quantity', '>', 0)
-                ->whereNotIn('id', $activeProductIdsWithSales)
-                ->orderByDesc('stock_quantity')
-                ->limit(5)
-                ->get();
-
-            if ($deadProducts->isEmpty()) {
-                $responseText = "✅ لا توجد بضائع راكدة ملحوظة! معدل دوران المخزون ممتاز لجميع الأصناف المتوفرة.";
-            } else {
-                $responseText = "📦 **تقرير البضائع الراكدة (لم تباع خلال آخر 30 يوماً):**\n\n";
-                $tiedCapital = 0;
-                foreach ($deadProducts as $p) {
-                    $cost = (float) ($p->purchase_price ?? ($p->price * 0.75));
-                    $val = (float) $p->stock_quantity * $cost;
-                    $tiedCapital += $val;
-                    $name = $p->name ?? $p->name_ar;
-                    $responseText .= "• **{$name}** - الكمية بالمخزن: {$p->stock_quantity} (قيمة رأس المال المعطل: " . number_format($val, 2) . " {$sym})\n";
-                }
-                $responseText .= "\n💡 *توصية نوفا:* إجمالي السيولة المعطلة في هذه الأصناف **" . number_format($tiedCapital, 2) . " {$sym}**. يُفضل إنشاء عرض ترويجي أو خصم حزم لتسييل هذه البضاعة وتفريغ المساحة التخزينية.";
-            }
-
-            $suggestedActions = [
-                ['label' => 'إنشاء عرض ترويجي لتصريف الراكد', 'route' => '/admin/promotions'],
-                ['label' => 'تقرير تحليل ABC للمخزون', 'route' => '/admin/reports/inventory'],
-            ];
-            $widgetData = ['dead_products' => $deadProducts];
-
-        // Intent 6: Anomalies, Fraud & Irregularities
-        } elseif ($this->matchesKeywords($promptLower, ['شبهة', 'مشبوه', 'غير طبيعي', 'تنبيه', 'احتيال', 'خطر', 'anomaly', 'anomalies', 'fraud', 'suspicious'])) {
-            $queryType = 'anomalies';
-            $anomalies = $this->detectSystemAnomalies($tenantId);
-
-            if (empty($anomalies)) {
-                $responseText = "🛡️ **العمليات التشغيلية آمنة وطبيعية تماماً.** لم تسجل خوارزميات نوفا أي خصومات مفرطة أو عجز في الورديات أو أرصدة سالبة.";
-            } else {
-                $count = count($anomalies);
-                $responseText = "🚨 **تم رصد {$count} تنبيهات تشغيلية بحاجة للمراجعة الفورية:**\n\n";
-                foreach ($anomalies as $idx => $a) {
-                    $icon = $a['severity'] === 'critical' ? '🔴' : '🟡';
-                    $responseText .= "{$icon} **{$a['title']}**: {$a['description']}\n";
-                }
-            }
-
-            $suggestedActions = [
-                ['label' => 'مركز فحص العمليات غير الطبيعية', 'route' => '/admin/nova?tab=anomalies'],
-                ['label' => 'سجل موافقات المشرفين', 'route' => '/admin/settings/roles'],
-            ];
-            $widgetData = ['anomalies' => $anomalies];
-
-        // Intent 7: Customer Debts & Receivables
-        } elseif ($this->matchesKeywords($promptLower, ['ديون', 'مديونين', 'مستحقات', 'عملاء', 'debt', 'debtors', 'receivables', 'customers'])) {
-            $queryType = 'customer_debts';
-            $debtors = Customer::where('tenant_id', $tenantId)
-                ->where('current_balance', '>', 0)
-                ->orderByDesc('current_balance')
-                ->limit(5)
-                ->get();
-
-            $totalDebts = (float) Customer::where('tenant_id', $tenantId)->where('current_balance', '>', 0)->sum('current_balance');
-
-            if ($debtors->isEmpty()) {
-                $responseText = "🎉 لا توجد ديون مستحقة على أي عملاء حالياً. جميع الفواتير مسددة بالكامل.";
-            } else {
-                $responseText = "👥 **أعلى العملاء مديونية (إجمالي المستحقات: " . number_format($totalDebts, 2) . " {$sym}):**\n\n";
-                foreach ($debtors as $c) {
-                    $debt = number_format($c->current_balance, 2);
-                    $phone = $c->phone_1 ?? 'بدون هاتف';
-                    $responseText .= "• **{$c->name}** ({$phone}): **{$debt} {$sym}**\n";
-                }
-                $responseText .= "\n📲 يمكنك استخدام أتمتة الواتساب لإرسال رسائل تذكير لطيفة بالمديونية دفعة واحدة.";
-            }
-
-            $suggestedActions = [
-                ['label' => 'إرسال تذكيرات سداد بالواتساب', 'route' => '/admin/whatsapp/campaigns'],
-                ['label' => 'أعمار ديون العملاء', 'route' => '/admin/reports/customers'],
-            ];
-            $widgetData = ['debtors' => $debtors, 'total_debt' => $totalDebts];
-
-        // Intent 8: Help, Shortcuts & General Guidance
-        } elseif ($this->matchesKeywords($promptLower, ['مساعدة', 'شرح', 'كيف', 'ازاي', 'اختصارات', 'help', 'shortcuts', 'نوفا', 'nova'])) {
-            $queryType = 'help';
-            $responseText = "👋 **أهلاً بك! أنا نوفا مساعدك الذكي المتكامل لإدارة نقطة البيع والنظام.**\n\n"
-                . "يمكنني مساعدتك في المهام التالية فوراً:\n"
-                . "1. 🗣️ **الأوامر الصوتية:** قل 'أضف 2 لبن جهينة' لإدراج الصنف مباشرة في فاتورة الكاشير، أو 'افتح المخازن' للانتقال الفوري.\n"
-                . "2. 📈 **الاستفسار عن الأعمال:** اسألني عن 'مبيعات اليوم'، 'أكثر الأصناف مبيعاً'، أو 'رصيد الخزينة'.\n"
-                . "3. 📦 **التوريد التنبؤي:** حساب معدلات الاستهلاك وتوليد مسودة أمر شراء تلقائياً قبل نفاد البضاعة.\n"
-                . "4. 📸 **المسح الضوئي للفواتير:** تصوير فاتورة المورد الورقية وتحويلها تلقائياً لفاتورة شراء في النظام.\n"
-                . "5. 🛡️ **مراقبة الأمان:** كشف الخصومات غير العادية وعجز الورديات والأرصدة السالبة.\n\n"
-                . "⌨️ **أهم اختصارات لوحة المفاتيح في الكاشير:**\n"
-                . "• `F1`: فاتورة جديدة | `F2`: بحث عن صنف | `F4`: إتمام الدفع نقداً | `F8`: تعليق الفاتورة";
-
-            $suggestedActions = [
-                ['label' => 'تجربة الأمر الصوتي الآن', 'route' => '/admin/nova?tab=voice'],
-                ['label' => 'مسح فاتورة مورد بالكاميرا', 'route' => '/admin/nova?tab=ocr'],
-                ['label' => 'لوحة المبيعات (POS)', 'route' => '/admin/pos'],
-            ];
-
-        // Fallback Intelligent Conversation
-        } else {
-            $responseText = "أهلاً بك! لقد فهمت استفسارك: \"{$prompt}\".\n\n"
-                . "بصفتي مساعدك الذكي في مقترن كاشير، يمكنني تقديم تقارير دقيقة عن المبيعات والأرباح، مراجعة النواقص، تنفيذ أوامر الكاشير صوتياً، أو مسح فواتير الموردين بالكاميرا.\n\n"
-                . "اختر أحد الاستفسارات الشائعة أدناه للمتابعة:";
-
-            $suggestedActions = [
-                ['label' => 'كم حققنا من مبيعات اليوم؟', 'prompt' => 'مبيعات اليوم'],
-                ['label' => 'ما هي الأصناف الأكثر مبيعاً؟', 'prompt' => 'اكثر الاصناف مبيعا'],
-                ['label' => 'هل توجد بضائع قاربت على النفاد؟', 'prompt' => 'النواقص والمخزون المنخفض'],
-                ['label' => 'فحص العمليات المشبوهة والتنبيهات', 'prompt' => 'العمليات غير الطبيعية'],
-            ];
+            return response()->json([
+                'success' => false,
+                'message' => 'تعذر معالجة طلب نوفا حالياً. يرجى المحاولة لاحقاً.',
+                'code' => 'NOVA_PROVIDER_ERROR',
+            ], 502);
         }
 
-        // Save Interaction Log
+        $sessionId = $result['session_id'];
         $userId = $request->user()?->id ?? null;
 
         $log = NovaAiLog::create([
             'tenant_id' => $tenantId,
             'user_id' => $userId,
             'session_id' => $sessionId,
-            'query_type' => $queryType,
+            'query_type' => $result['query_type'],
             'prompt' => $prompt,
-            'response_text' => $responseText,
-            'actions_triggered' => $suggestedActions,
-            'context_data' => $widgetData,
+            'response_text' => $result['response_text'],
+            'actions_triggered' => $result['suggested_actions'],
+            'context_data' => array_merge(
+                is_array($result['widget_data']) ? $result['widget_data'] : [],
+                ['provider_source' => $result['provider_source']],
+            ),
         ]);
 
         return response()->json([
@@ -422,10 +143,10 @@ class NovaAiController extends Controller
             'data' => [
                 'log_id' => $log->id,
                 'session_id' => $sessionId,
-                'query_type' => $queryType,
-                'response_text' => $responseText,
-                'suggested_actions' => $suggestedActions,
-                'widget_data' => $widgetData,
+                'query_type' => $result['query_type'],
+                'response_text' => $result['response_text'],
+                'suggested_actions' => $result['suggested_actions'],
+                'widget_data' => $result['widget_data'],
                 'created_at' => $log->created_at->toISOString(),
             ],
         ]);
@@ -824,114 +545,11 @@ class NovaAiController extends Controller
 
     private function detectSystemAnomalies(?int $tenantId = null): array
     {
-        $anomalies = [];
-
-        // Anomaly 1: Unclosed cashier shifts older than 14 hours
-        $oldShifts = CashierShift::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
-            ->where('status', 'active')
-            ->where('opened_at', '<', Carbon::now()->subHours(14))
-            ->get();
-
-        if ($oldShifts->isNotEmpty()) {
-            $count = $oldShifts->count();
-            $anomalies[] = [
-                'id' => 'unclosed_shifts',
-                'severity' => 'critical',
-                'title' => 'ورديات كاشير مفتوحة لفترة طويلة',
-                'description' => "يوجد {$count} ورديات كاشير ما زالت مفتوحة لأكثر من 14 ساعة دون تسوية وإغلاق رسمي.",
-                'metric' => "{$count} ورديات",
-                'action_label' => 'عرض شاشة الكاشير والتسوية',
-                'action_route' => '/admin/pos',
-            ];
+        if ($tenantId === null) {
+            return [];
         }
 
-        // Anomaly 2: Invoices with unusually high discounts (> 25%)
-        $highDiscountInvoices = SalesInvoice::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
-            ->where('discount_amount', '>', 0)
-            ->where('subtotal', '>', 0)
-            ->whereRaw('(discount_amount / subtotal) > 0.25')
-            ->where('created_at', '>=', Carbon::now()->subDays(7))
-            ->get();
-
-        $sym = $this->currencySymbol($tenantId);
-
-        if ($highDiscountInvoices->isNotEmpty()) {
-            $count = $highDiscountInvoices->count();
-            $totalDiscounts = $highDiscountInvoices->sum('discount_amount');
-            $anomalies[] = [
-                'id' => 'excessive_discounts',
-                'severity' => 'warning',
-                'title' => 'فواتير بخصومات تتجاوز 25%',
-                'description' => "تم تسجيل {$count} فواتير خلال الأسبوع الأخير بنسبة خصم تتجاوز 25% (إجمالي الخصم: " . number_format($totalDiscounts, 2) . " {$sym}).",
-                'metric' => number_format($totalDiscounts, 2) . " {$sym}",
-                'action_label' => 'فحص تقرير المبيعات المفصل',
-                'action_route' => '/admin/reports/sales',
-            ];
-        }
-
-        // Anomaly 3: Negative stock products
-        $negativeProducts = Product::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
-            ->where('stock_quantity', '<', 0)
-            ->get();
-
-        if ($negativeProducts->isNotEmpty()) {
-            $count = $negativeProducts->count();
-            $anomalies[] = [
-                'id' => 'negative_stock',
-                'severity' => 'critical',
-                'title' => 'أصناف برصيد مخزني سالب',
-                'description' => "تم رصد {$count} أصناف برصيد سالب بالمخازن نتيجة البيع بدون فواتير استلام بضاعة أو أخطاء جرد.",
-                'metric' => "{$count} أصناف",
-                'action_label' => 'إجراء جرد مخزني وتسوية',
-                'action_route' => '/admin/inventory/audits',
-            ];
-        }
-
-        // Anomaly 4: Overdue courier cash collection
-        $overdueCouriers = DeliveryOrder::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
-            ->where('status', 'delivered')
-            ->where('cod_collected', '>', 0)
-            ->whereDoesntHave('salesInvoice', function ($q) {
-                $q->where('status', 'paid');
-            })
-            ->get();
-
-        if ($overdueCouriers->isNotEmpty()) {
-            $sumCod = $overdueCouriers->sum('cod_collected');
-            $count = $overdueCouriers->count();
-            $anomalies[] = [
-                'id' => 'courier_unsettled_cod',
-                'severity' => 'warning',
-                'title' => 'مبالغ دفع عند الاستلام معلقة مع المناديب',
-                'description' => "يوجد {$count} طلبات تم تسليمها للعملاء بإجمالي تحصيل " . number_format($sumCod, 2) . " {$sym} لم يتم توريدها للخزينة بعد.",
-                'metric' => number_format($sumCod, 2) . " {$sym}",
-                'action_label' => 'تسوية عهدة المناديب',
-                'action_route' => '/admin/delivery/settlements',
-            ];
-        }
-
-        // Anomaly 5: High sales returns ratio (> 30% of sales today)
-        $todayGross = (float) SalesInvoice::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
-            ->whereDate('created_at', Carbon::today())
-            ->sum('total_net');
-        $todayReturns = (float) SalesReturnsInvoice::when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
-            ->whereDate('created_at', Carbon::today())
-            ->sum('net_refund');
-
-        if ($todayGross > 500 && ($todayReturns / $todayGross) > 0.30) {
-            $ratio = round(($todayReturns / $todayGross) * 100, 1);
-            $anomalies[] = [
-                'id' => 'high_returns_ratio',
-                'severity' => 'critical',
-                'title' => 'ارتفاع حاد في نسبة المرتجعات اليوم',
-                'description' => "نسبة المرتجعات اليوم وصلت إلى {$ratio}% من إجمالي المبيعات، مما قد يشير إلى خلل بجودة صنف أو خطأ في التسعير.",
-                'metric' => "{$ratio}%",
-                'action_label' => 'مراجعة فواتير المرتجع',
-                'action_route' => '/admin/reports/sales',
-            ];
-        }
-
-        return $anomalies;
+        return $this->novaOperationalInsights->detectAnomalies($tenantId);
     }
 
     private function calculateOverallRiskScore(array $anomalies): string

@@ -11,16 +11,21 @@ use App\Models\PurchaseInvoice;
 use App\Models\Safe;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
+use App\Models\SubscriptionPlan;
 use App\Models\Supplier;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\Warehouse;
 use Carbon\Carbon;
+use Database\Seeders\SubscriptionPlanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\Support\NovaChatTestHelpers;
 use Tests\TestCase;
 
 class NovaAiTest extends TestCase
 {
+    use NovaChatTestHelpers;
     use RefreshDatabase;
 
     protected Tenant $tenant;
@@ -32,6 +37,8 @@ class NovaAiTest extends TestCase
     {
         parent::setUp();
 
+        $this->seed(SubscriptionPlanSeeder::class);
+
         $this->tenant = Tenant::create([
             'name' => 'متجر المعتمد للتجارة',
             'domain' => 'al-moatamad.mo7i.test',
@@ -41,6 +48,8 @@ class NovaAiTest extends TestCase
             'phone' => '01000000000',
             'currency' => 'EGP',
             'is_active' => true,
+            'plan_id' => SubscriptionPlan::where('slug', 'enterprise')->value('id'),
+            'subscription_plan' => 'enterprise',
         ]);
 
         app()->instance('current_tenant_id', $this->tenant->id);
@@ -59,11 +68,41 @@ class NovaAiTest extends TestCase
         ]);
 
         $this->safe = Safe::create([
+            'tenant_id' => $this->tenant->id,
             'name_ar' => 'الخزينة النقدية الرئيسية',
             'branch_name' => 'الفرع الرئيسي',
             'code' => 'SAFE-01',
             'type' => 'main_safe',
             'current_balance' => 15000.00,
+        ]);
+
+        $this->seedPlatformNovaProvider();
+    }
+
+    protected function fakeChatToolFlow(string $toolName, string $finalText): void
+    {
+        Http::fake([
+            'nova-mock.test/*' => Http::sequence()
+                ->push([
+                    'choices' => [[
+                        'message' => [
+                            'role' => 'assistant',
+                            'tool_calls' => [[
+                                'id' => 'call_1',
+                                'type' => 'function',
+                                'function' => ['name' => $toolName, 'arguments' => '{}'],
+                            ]],
+                        ],
+                    ]],
+                ], 200)
+                ->push([
+                    'choices' => [[
+                        'message' => [
+                            'role' => 'assistant',
+                            'content' => $finalText,
+                        ],
+                    ]],
+                ], 200),
         ]);
     }
 
@@ -71,7 +110,6 @@ class NovaAiTest extends TestCase
     {
         $this->actingAs($this->user);
 
-        // Seed an invoice today
         $invoice = SalesInvoice::create([
             'tenant_id' => $this->tenant->id,
             'invoice_no' => 'INV-TEST-001',
@@ -81,6 +119,8 @@ class NovaAiTest extends TestCase
             'status' => 'completed',
             'created_at' => Carbon::now(),
         ]);
+
+        $this->fakeChatToolFlow('sales_summary', 'ملخص مبيعات اليوم يتضمن تفاصيل الأداء.');
 
         $response = $this->postJson('/api/nova/chat', [
             'prompt' => 'ما هي مبيعات اليوم وأرباحنا؟',
@@ -127,6 +167,7 @@ class NovaAiTest extends TestCase
 
         SalesInvoiceItem::create([
             'invoice_id' => $invoice->id,
+            'tenant_id' => $this->tenant->id,
             'product_id' => $productA->id,
             'product_name' => $productA->name,
             'quantity' => 5,
@@ -135,6 +176,8 @@ class NovaAiTest extends TestCase
             'cost_price' => 120.00,
             'profit_amount' => 150.00,
         ]);
+
+        $this->fakeChatToolFlow('top_products', 'أكثر صنف مبيعاً هو أرز بسمتي هندي فاخر 5 كجم.');
 
         $response = $this->postJson('/api/nova/chat', [
             'prompt' => 'ما هي أكثر الأصناف مبيعاً هذا الأسبوع؟',
@@ -291,8 +334,8 @@ class NovaAiTest extends TestCase
     {
         $this->actingAs($this->user);
 
-        // Create an unclosed shift opened 20 hours ago
         CashierShift::create([
+            'tenant_id' => $this->tenant->id,
             'shift_number' => 'SHIFT-001',
             'user_id' => $this->user->id,
             'opened_at' => Carbon::now()->subHours(20),
@@ -324,7 +367,6 @@ class NovaAiTest extends TestCase
             'stock_quantity' => 10,
         ]);
 
-        // 1. Scan document
         $scanResponse = $this->postJson('/api/nova/ocr-document', [
             'document_type' => 'supplier_invoice',
             'raw_text_override' => 'فاتورة ضريبية من شركة الأهرام - شاي العروسة 250 جم',
@@ -335,7 +377,6 @@ class NovaAiTest extends TestCase
         $scanId = $scanResponse->json('data.scan_id');
         $this->assertNotNull($scanId);
 
-        // 2. Convert to Purchase Invoice
         $convertResponse = $this->postJson("/api/nova/ocr-document/{$scanId}/convert");
 
         $convertResponse->assertStatus(200);
@@ -355,7 +396,6 @@ class NovaAiTest extends TestCase
     {
         $this->actingAs($this->user);
 
-        // Create log for tenant A
         NovaAiLog::create([
             'tenant_id' => $this->tenant->id,
             'user_id' => $this->user->id,
@@ -364,7 +404,6 @@ class NovaAiTest extends TestCase
             'query_type' => 'chat',
         ]);
 
-        // Create another tenant B
         $tenantB = Tenant::create([
             'name' => 'متجر المنافس',
             'domain' => 'competitor.mo7i.test',
@@ -389,7 +428,6 @@ class NovaAiTest extends TestCase
         $response->assertStatus(200);
         $logs = $response->json('data.data');
 
-        // Must ONLY see logs belonging to tenant A
         $this->assertCount(1, $logs);
         $this->assertEquals('استفسار المتجر الأول', $logs[0]['prompt']);
     }

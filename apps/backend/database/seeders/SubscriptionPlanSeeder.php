@@ -90,6 +90,7 @@ class SubscriptionPlanSeeder extends Seeder
                 'features_json' => [
                     'whatsapp' => true,
                     'ai' => true,
+                    'nova_monthly_requests' => 1000,
                     'kds' => true,
                     'delivery' => true,
                     'maintenance' => true,
