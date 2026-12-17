@@ -26,7 +26,7 @@ This file is the single source of truth for how agents work in this repository. 
    - Before starting work on any task, verify `git status`. If uncommitted changes belong to another pending branch or task, halt immediately and alert the developer instead of overwriting or discarding them.
 6. **Mandatory Skill Discovery (`$find-skills`) Before Planning & Implementation:**
    - Before drafting plans or implementing any task, the AI agent MUST search for and adopt existing specialized agent skills via `$find-skills`.
-   - Discover and install relevant community or internal skills for the domain (e.g. `php-laravel`, `next-best-practices`, `backend-patterns`, `frontend-patterns`, `hardware-printing`, `offline-sync`).
+   - Discover and install relevant community or internal skills for the domain (e.g. `laravel-specialist`, `next-best-practices`, `backend-patterns`, `frontend-patterns`, `hardware-printing`, `offline-sync`).
    - *بالعربي:* قبل التخطيط والتنفيذ الفعلي لأي مهمة، يجب على أي وكيل ذكاء اصطناعي (AI Agent) البحث عن أفضل المهارات المتخصصة في طبيعة المهمة وتثبيتها واستخدامها أثناء العمل لتجنب إعادة اختراع الحلول.
 
 ---
