@@ -6,6 +6,7 @@ import 'package:mo7i_api/auth.dart';
 import 'package:mo7i_api/mo7i_api.dart';
 
 import '../theme/muqtaren_theme.dart';
+import 'report_suite_page.dart';
 
 /// Reports hub: live dashboard-summary + catalog of report suites.
 class ReportsHubPage extends StatefulWidget {
@@ -17,11 +18,13 @@ class ReportsHubPage extends StatefulWidget {
       defaultValue: 'http://127.0.0.1:8000/api',
     ),
     this.client,
+    this.suites,
   });
 
   final SanctumSession session;
   final String apiBaseUrl;
   final ReportsApi? client;
+  final ReportsSuiteApi? suites;
 
   @override
   State<ReportsHubPage> createState() => _ReportsHubPageState();
@@ -36,17 +39,77 @@ class _ReportsHubPageState extends State<ReportsHubPage> {
   bool _forbidden = false;
 
   static const _suites = <_ReportSuite>[
-    _ReportSuite('المبيعات', 'ملخص فواتير اليوم والمدفوعات', Icons.receipt_long_outlined),
-    _ReportSuite('المخزون', 'تنبيهات النقص وحركة الأصناف', Icons.inventory_2_outlined),
-    _ReportSuite('الخزينة', 'السيولة والخزائن', Icons.account_balance_wallet_outlined),
-    _ReportSuite('العملاء', 'الأرصدة والمتأخرات', Icons.people_outline),
-    _ReportSuite('الموظفين', 'الحضور والرواتب (عرض لاحق)', Icons.badge_outlined),
+    _ReportSuite(
+      'sales',
+      'المبيعات',
+      'الفواتير والربح وطرق الدفع',
+      Icons.receipt_long_outlined,
+    ),
+    _ReportSuite(
+      'purchases',
+      'المشتريات',
+      'فواتير الموردين وحالة السداد',
+      Icons.shopping_cart_outlined,
+    ),
+    _ReportSuite(
+      'inventory',
+      'المخزون',
+      'التكلفة والنواقص وتصنيف الحركة',
+      Icons.inventory_2_outlined,
+    ),
+    _ReportSuite(
+      'treasury',
+      'الخزينة',
+      'السيولة والمصروفات',
+      Icons.account_balance_wallet_outlined,
+    ),
+    _ReportSuite(
+      'customers',
+      'العملاء',
+      'الذمم وأعمار الديون',
+      Icons.people_outline,
+    ),
+    _ReportSuite(
+      'suppliers',
+      'الموردين',
+      'أرصدة الموردين',
+      Icons.local_shipping_outlined,
+    ),
+    _ReportSuite(
+      'employees',
+      'الموظفين',
+      'الحضور والرواتب والسلف',
+      Icons.badge_outlined,
+    ),
+    _ReportSuite(
+      'couriers',
+      'المناديب',
+      'طلبات التوصيل والتحصيل',
+      Icons.delivery_dining_outlined,
+    ),
+    _ReportSuite(
+      'promotions',
+      'العروض',
+      'الخصومات والقسائم والولاء',
+      Icons.local_offer_outlined,
+    ),
+    _ReportSuite(
+      'pnl',
+      'الأرباح والخسائر',
+      'الإيراد والمصروف وصافي الربح',
+      Icons.insights_outlined,
+    ),
   ];
+
+  ReportsSuiteApi? get _suiteApi =>
+      widget.suites ??
+      (_client is ReportsSuiteApi ? _client as ReportsSuiteApi : null);
 
   @override
   void initState() {
     super.initState();
-    _client = widget.client ??
+    _client =
+        widget.client ??
         ReportsClient.fromSession(
           baseUrl: widget.apiBaseUrl,
           token: widget.session.token,
@@ -95,7 +158,8 @@ class _ReportsHubPageState extends State<ReportsHubPage> {
     } catch (e) {
       if (!mounted) return;
       final text = e.toString();
-      final looksOffline = text.contains('SocketException') ||
+      final looksOffline =
+          text.contains('SocketException') ||
           text.contains('Failed host lookup') ||
           text.contains('Connection refused') ||
           text.contains('ClientException');
@@ -116,17 +180,14 @@ class _ReportsHubPageState extends State<ReportsHubPage> {
         children: [
           Text(
             'التقارير',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: MqColors.pine,
-                  fontWeight: FontWeight.w800,
-                ),
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(color: MqColors.pine, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 4),
           Text(
             'ملخص مباشر من الخادم + مجموعات التقارير المتاحة.',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: MqColors.steel,
-                ),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: MqColors.steel),
           ),
           const SizedBox(height: 16),
           Expanded(child: _buildBody()),
@@ -144,13 +205,13 @@ class _ReportsHubPageState extends State<ReportsHubPage> {
         icon: _forbidden
             ? Icons.lock_outline
             : _offline
-                ? Icons.wifi_off_outlined
-                : Icons.error_outline,
+            ? Icons.wifi_off_outlined
+            : Icons.error_outline,
         title: _forbidden
             ? 'غير مصرح'
             : _offline
-                ? 'غير متصل'
-                : 'تعذر تحميل التقارير',
+            ? 'غير متصل'
+            : 'تعذر تحميل التقارير',
         subtitle: _offline
             ? 'تحقق من الاتصال بالخادم ثم أعد المحاولة.'
             : _error!,
@@ -170,9 +231,8 @@ class _ReportsHubPageState extends State<ReportsHubPage> {
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 'تعذر تحديث الملخص — عرض آخر حالة أو قيم فارغة.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: MqColors.steel,
-                    ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: MqColors.steel),
               ),
             ),
           Wrap(
@@ -191,19 +251,14 @@ class _ReportsHubPageState extends State<ReportsHubPage> {
                 label: 'رصيد الخزينة',
                 value: '${summary.treasuryBalance.toStringAsFixed(2)} ج.م',
               ),
-              _KpiChip(
-                label: 'نقص مخزون',
-                value: '${summary.lowStockCount}',
-              ),
+              _KpiChip(label: 'نقص مخزون', value: '${summary.lowStockCount}'),
             ],
           ),
           const SizedBox(height: 20),
           Text(
             'مجموعات التقارير',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: MqColors.pine,
-                ),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700, color: MqColors.pine),
           ),
           const SizedBox(height: 8),
           for (final suite in _suites)
@@ -213,10 +268,21 @@ class _ReportsHubPageState extends State<ReportsHubPage> {
               subtitle: Text(suite.subtitle),
               trailing: const Icon(Icons.chevron_left),
               onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'تفاصيل «${suite.title}» ستُبنى لاحقاً — الملخص المباشر متاح أعلاه.',
+                final api = _suiteApi;
+                if (api == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('مجموعات التقارير غير موصولة بهذا العرض'),
+                    ),
+                  );
+                  return;
+                }
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ReportSuitePage(
+                      api: api,
+                      suiteKey: suite.key,
+                      title: suite.title,
                     ),
                   ),
                 );
@@ -226,10 +292,8 @@ class _ReportsHubPageState extends State<ReportsHubPage> {
             const SizedBox(height: 12),
             Text(
               'أحدث الفواتير',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: MqColors.pine,
-                  ),
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700, color: MqColors.pine),
             ),
             const SizedBox(height: 4),
             for (final invoice in summary.recentInvoices.take(5))
@@ -251,9 +315,8 @@ class _ReportsHubPageState extends State<ReportsHubPage> {
               child: Text(
                 'لا توجد بيانات تقرير لهذا اليوم بعد.',
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: MqColors.steel,
-                    ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: MqColors.steel),
               ),
             ),
         ],
@@ -263,7 +326,9 @@ class _ReportsHubPageState extends State<ReportsHubPage> {
 }
 
 class _ReportSuite {
-  const _ReportSuite(this.title, this.subtitle, this.icon);
+  const _ReportSuite(this.key, this.title, this.subtitle, this.icon);
+
+  final String key;
   final String title;
   final String subtitle;
   final IconData icon;
@@ -290,17 +355,14 @@ class _KpiChip extends StatelessWidget {
         children: [
           Text(
             label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: MqColors.steel,
-                ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: MqColors.steel),
           ),
           const SizedBox(height: 4),
           Text(
             value,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: MqColors.pine,
-                  fontWeight: FontWeight.w800,
-                ),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(color: MqColors.pine, fontWeight: FontWeight.w800),
           ),
         ],
       ),
@@ -339,17 +401,16 @@ class _StatePane extends StatelessWidget {
                 title,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: MqColors.pine,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  color: MqColors.pine,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 subtitle,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: MqColors.steel,
-                    ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: MqColors.steel),
               ),
               const SizedBox(height: 20),
               FilledButton(onPressed: onAction, child: Text(actionLabel)),

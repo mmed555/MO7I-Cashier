@@ -36,9 +36,7 @@ class _FakeEmployeesClient implements EmployeesApi {
     final q = search?.trim().toLowerCase() ?? '';
     final filtered = q.isEmpty
         ? _employees
-        : _employees
-            .where((e) => e.name.toLowerCase().contains(q))
-            .toList();
+        : _employees.where((e) => e.name.toLowerCase().contains(q)).toList();
     return EmployeesResult(employees: filtered, total: filtered.length);
   }
 }
@@ -144,7 +142,7 @@ void main() {
     await tester.tap(find.text('سارة'));
     await tester.pumpAndSettle();
     expect(find.text('تفاصيل الموظف'), findsNothing);
-    expect(find.textContaining('عرض أساسي'), findsOneWidget);
+    expect(find.textContaining('تبويبات الموظفين'), findsOneWidget);
   });
 
   testWidgets('settings shows API base and pending sync count', (tester) async {

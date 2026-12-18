@@ -1,3 +1,9 @@
+Map<String, dynamic> jsonMap(Object? value) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is Map) return Map<String, dynamic>.from(value);
+  return <String, dynamic>{};
+}
+
 int? asInt(Object? value) {
   if (value == null) return null;
   if (value is int) return value;

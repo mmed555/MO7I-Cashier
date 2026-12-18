@@ -1,6 +1,7 @@
 import '../catalog/mo7i_http.dart';
 import '../json_helpers.dart';
 import 'dashboard_summary.dart';
+import 'report_suite.dart';
 
 /// Report reads used by merchant admin screens.
 abstract class ReportsApi {
@@ -8,7 +9,7 @@ abstract class ReportsApi {
 }
 
 /// `GET /api/reports/dashboard-summary` (store_manager).
-class ReportsClient implements ReportsApi {
+class ReportsClient implements ReportsApi, ReportsSuiteApi {
   ReportsClient({required this.http});
 
   ReportsClient.fromSession({
@@ -17,11 +18,11 @@ class ReportsClient implements ReportsApi {
     required int tenantId,
     Duration timeout = const Duration(seconds: 12),
   }) : http = Mo7iHttpClient(
-          baseUrl: baseUrl,
-          token: token,
-          tenantId: tenantId,
-          timeout: timeout,
-        );
+         baseUrl: baseUrl,
+         token: token,
+         tenantId: tenantId,
+         timeout: timeout,
+       );
 
   final Mo7iHttpClient http;
 
@@ -33,5 +34,15 @@ class ReportsClient implements ReportsApi {
       return const DashboardSummary();
     }
     return DashboardSummary.fromJson(map);
+  }
+
+  @override
+  Future<ReportSuiteView> suite(
+    String key, {
+    String? fromDate,
+    String? toDate,
+  }) {
+    return ReportsSuiteClient(http: http)
+        .suite(key, fromDate: fromDate, toDate: toDate);
   }
 }

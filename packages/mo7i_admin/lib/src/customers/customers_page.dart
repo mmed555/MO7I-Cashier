@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mo7i_api/auth.dart';
 import 'package:mo7i_api/mo7i_api.dart';
 
+import '../catalog/admin_format.dart';
 import '../theme/muqtaren_theme.dart';
 
 /// Customers directory: search, list, detail stub.
@@ -17,11 +18,13 @@ class CustomersPage extends StatefulWidget {
       defaultValue: 'http://127.0.0.1:8000/api',
     ),
     this.client,
+    this.ledger,
   });
 
   final SanctumSession session;
   final String apiBaseUrl;
   final CustomersApi? client;
+  final CustomersLedgerApi? ledger;
 
   @override
   State<CustomersPage> createState() => _CustomersPageState();
@@ -42,7 +45,8 @@ class _CustomersPageState extends State<CustomersPage> {
   @override
   void initState() {
     super.initState();
-    _client = widget.client ??
+    _client =
+        widget.client ??
         CustomersClient.fromSession(
           baseUrl: widget.apiBaseUrl,
           token: widget.session.token,
@@ -50,6 +54,10 @@ class _CustomersPageState extends State<CustomersPage> {
         );
     _load();
   }
+
+  CustomersLedgerApi? get _ledger =>
+      widget.ledger ??
+      (_client is CustomersLedgerApi ? _client as CustomersLedgerApi : null);
 
   @override
   void dispose() {
@@ -99,7 +107,8 @@ class _CustomersPageState extends State<CustomersPage> {
     } catch (e) {
       if (!mounted) return;
       final text = e.toString();
-      final looksOffline = text.contains('SocketException') ||
+      final looksOffline =
+          text.contains('SocketException') ||
           text.contains('Failed host lookup') ||
           text.contains('Connection refused') ||
           text.contains('ClientException');
@@ -126,30 +135,88 @@ class _CustomersPageState extends State<CustomersPage> {
           customerId: customer.id,
           initial: customer,
           client: _client,
+          ledger: _ledger,
         ),
       ),
     );
   }
 
-  void _showCreateStub() {
-    showDialog<void>(
+  Future<void> _showCreateForm() async {
+    final ledger = _ledger;
+    if (ledger == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('إضافة العميل غير متاحة على هذا الاتصال')),
+      );
+      return;
+    }
+    final name = TextEditingController();
+    final phone = TextEditingController();
+    final address = TextEditingController();
+    final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('إضافة عميل'),
-          content: const Text(
-            'نموذج الإنشاء/التعديل الكامل سيُضاف لاحقاً. حالياً هذه شاشة عرض وبحث فقط.',
+          title: const Text('عميل جديد'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'الاسم'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: phone,
+                decoration: const InputDecoration(labelText: 'الهاتف'),
+                keyboardType: TextInputType.phone,
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: address,
+                decoration: const InputDecoration(labelText: 'العنوان'),
+              ),
+            ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('حسناً'),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حفظ'),
             ),
           ],
         ),
       ),
     );
+    final draft = CustomerDraft(
+      name: name.text,
+      phone1: phone.text,
+      address: address.text.trim().isEmpty ? null : address.text.trim(),
+    );
+    name.dispose();
+    phone.dispose();
+    address.dispose();
+    if (saved != true || !mounted) return;
+    if (draft.name.trim().isEmpty || draft.phone1.trim().isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('الاسم والهاتف مطلوبان')));
+      return;
+    }
+    try {
+      await ledger.create(draft);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تم إضافة العميل')));
+      await _load(_search.text);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(explainAdminError(error).message)));
+    }
   }
 
   @override
@@ -165,13 +232,13 @@ class _CustomersPageState extends State<CustomersPage> {
                 child: Text(
                   'العملاء',
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        color: MqColors.pine,
-                        fontWeight: FontWeight.w800,
-                      ),
+                    color: MqColors.pine,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               FilledButton.icon(
-                onPressed: _showCreateStub,
+                onPressed: _showCreateForm,
                 icon: const Icon(Icons.add),
                 label: const Text('عميل جديد'),
               ),
@@ -181,9 +248,8 @@ class _CustomersPageState extends State<CustomersPage> {
             const SizedBox(height: 8),
             Text(
               'الإجمالي ${_kpis!.totalCustomers} · مدين ${_kpis!.totalDebit.toStringAsFixed(0)} · متأخر ${_kpis!.overdueCount}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: MqColors.steel,
-                  ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: MqColors.steel),
             ),
           ],
           const SizedBox(height: 12),
@@ -211,13 +277,13 @@ class _CustomersPageState extends State<CustomersPage> {
         icon: _forbidden
             ? Icons.lock_outline
             : _offline
-                ? Icons.wifi_off_outlined
-                : Icons.error_outline,
+            ? Icons.wifi_off_outlined
+            : Icons.error_outline,
         title: _forbidden
             ? 'غير مصرح'
             : _offline
-                ? 'غير متصل'
-                : 'تعذر تحميل العملاء',
+            ? 'غير متصل'
+            : 'تعذر تحميل العملاء',
         subtitle: _offline
             ? 'تحقق من الاتصال بالخادم ثم أعد المحاولة.'
             : _error!,
@@ -281,12 +347,14 @@ class CustomerDetailPage extends StatefulWidget {
     required this.session,
     required this.customerId,
     required this.client,
+    this.ledger,
     this.initial,
   });
 
   final SanctumSession session;
   final int customerId;
   final CustomersApi client;
+  final CustomersLedgerApi? ledger;
   final Customer? initial;
 
   @override
@@ -295,7 +363,9 @@ class CustomerDetailPage extends StatefulWidget {
 
 class _CustomerDetailPageState extends State<CustomerDetailPage> {
   Customer? _customer;
+  CustomerStatement? _statement;
   bool _loading = true;
+  bool _statementLoading = false;
   String? _error;
 
   @override
@@ -303,6 +373,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     super.initState();
     _customer = widget.initial;
     _load();
+    _loadStatement();
   }
 
   Future<void> _load() async {
@@ -327,25 +398,264 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     }
   }
 
-  void _showEditStub() {
-    showDialog<void>(
+  Future<void> _loadStatement() async {
+    final ledger = widget.ledger;
+    if (ledger == null) return;
+    setState(() => _statementLoading = true);
+    try {
+      final statement = await ledger.statement(widget.customerId);
+      if (!mounted) return;
+      setState(() {
+        _statement = statement;
+        _statementLoading = false;
+        if (statement.customer != null) _customer = statement.customer;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _statementLoading = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(explainAdminError(error).message)));
+    }
+  }
+
+  Future<void> _collect() async {
+    final ledger = widget.ledger;
+    final customer = _customer;
+    if (ledger == null || customer == null) return;
+    final amount = TextEditingController();
+    final notes = TextEditingController();
+    var method = 'cash';
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: StatefulBuilder(
+          builder: (context, setLocal) => AlertDialog(
+            title: const Text('تحصيل'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: amount,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(labelText: 'المبلغ'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: method,
+                  decoration: const InputDecoration(labelText: 'طريقة الدفع'),
+                  items: const [
+                    DropdownMenuItem(value: 'cash', child: Text('نقدي')),
+                    DropdownMenuItem(value: 'visa', child: Text('بطاقة')),
+                    DropdownMenuItem(value: 'wallet', child: Text('محفظة')),
+                    DropdownMenuItem(value: 'cheque', child: Text('شيك')),
+                  ],
+                  onChanged: (value) =>
+                      setLocal(() => method = value ?? 'cash'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: notes,
+                  decoration: const InputDecoration(labelText: 'ملاحظة'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('تسجيل'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final parsed = double.tryParse(amount.text.trim());
+    final note = notes.text.trim();
+    amount.dispose();
+    notes.dispose();
+    if (saved != true || !mounted) return;
+    if (parsed == null || parsed <= 0) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('أدخل مبلغاً أكبر من صفر')));
+      return;
+    }
+    try {
+      final result = await ledger.collect(
+        customer.id,
+        amount: parsed,
+        paymentMethod: method,
+        notes: note.isEmpty ? null : note,
+      );
+      if (!mounted) return;
+      setState(() {
+        _customer = Customer(
+          id: customer.id,
+          name: customer.name,
+          phone1: customer.phone1,
+          currentBalance: result.newBalance,
+          code: customer.code,
+          phone2: customer.phone2,
+          address: customer.address,
+          creditLimit: customer.creditLimit,
+          creditStatus: customer.creditStatus,
+          nationalId: customer.nationalId,
+          isActive: customer.isActive,
+          notes: customer.notes,
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result.message ?? 'تم تسجيل التحصيل')),
+      );
+      await _loadStatement();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(explainAdminError(error).message)));
+    }
+  }
+
+  Future<void> _postpone() async {
+    final ledger = widget.ledger;
+    final customer = _customer;
+    if (ledger == null || customer == null) return;
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: DateTime.now().add(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+      initialDate: DateTime.now().add(const Duration(days: 7)),
+    );
+    if (picked == null || !mounted) return;
+    final reason = TextEditingController();
+    final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('تعديل عميل'),
-          content: const Text(
-            'تفاصيل العميل كاملة (كشف حساب / تحصيل) خارج نطاق هذه الموجة — هذا عرض أساسي فقط.',
+          title: const Text('تأجيل السداد'),
+          content: TextField(
+            controller: reason,
+            decoration: const InputDecoration(labelText: 'سبب التأجيل'),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('حسناً'),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('تأكيد'),
             ),
           ],
         ),
       ),
     );
+    final why = reason.text.trim();
+    reason.dispose();
+    if (saved != true || !mounted) return;
+    if (why.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('سبب التأجيل مطلوب')));
+      return;
+    }
+    final postponedTo =
+        '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    try {
+      final updated = await ledger.postpone(
+        customer.id,
+        postponedTo: postponedTo,
+        reason: why,
+      );
+      if (!mounted) return;
+      setState(() => _customer = updated);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('تم التأجيل إلى $postponedTo')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(explainAdminError(error).message)));
+    }
+  }
+
+  Future<void> _showEditForm() async {
+    final ledger = widget.ledger;
+    final customer = _customer;
+    if (ledger == null || customer == null) return;
+    final name = TextEditingController(text: customer.name);
+    final phone = TextEditingController(text: customer.phone1);
+    final address = TextEditingController(text: customer.address ?? '');
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تعديل عميل'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'الاسم'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: phone,
+                decoration: const InputDecoration(labelText: 'الهاتف'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: address,
+                decoration: const InputDecoration(labelText: 'العنوان'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final draft = CustomerDraft(
+      name: name.text,
+      phone1: phone.text,
+      address: address.text.trim().isEmpty ? null : address.text.trim(),
+      notes: customer.notes,
+      creditLimit: customer.creditLimit,
+    );
+    name.dispose();
+    phone.dispose();
+    address.dispose();
+    if (saved != true || !mounted) return;
+    try {
+      final updated = await ledger.update(customer.id, draft);
+      if (!mounted) return;
+      setState(() => _customer = updated);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تم تحديث بيانات العميل')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(explainAdminError(error).message)));
+    }
   }
 
   @override
@@ -360,7 +670,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           actions: [
             IconButton(
               tooltip: 'تعديل',
-              onPressed: customer == null ? null : _showEditStub,
+              onPressed: customer == null ? null : _showEditForm,
               icon: const Icon(Icons.edit_outlined),
             ),
           ],
@@ -368,84 +678,126 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
         body: _loading && customer == null
             ? const Center(child: CircularProgressIndicator())
             : customer == null
-                ? _StatePane(
-                    icon: Icons.error_outline,
-                    title: 'تعذر تحميل العميل',
-                    subtitle: _error ?? 'غير موجود',
-                    actionLabel: 'إعادة المحاولة',
-                    onAction: _load,
-                  )
-                : ListView(
-                    padding: const EdgeInsets.all(16),
+            ? _StatePane(
+                icon: Icons.error_outline,
+                title: 'تعذر تحميل العميل',
+                subtitle: _error ?? 'غير موجود',
+                actionLabel: 'إعادة المحاولة',
+                onAction: _load,
+              )
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        'تعذر التحديث من الخادم — عرض آخر بيانات متاحة.',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: MqColors.steel),
+                      ),
+                    ),
+                  Text(
+                    customer.name,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      color: MqColors.pine,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Text(
-                            'تعذر التحديث من الخادم — عرض آخر بيانات متاحة.',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: MqColors.steel),
-                          ),
-                        ),
-                      Text(
-                        customer.name,
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineSmall
-                            ?.copyWith(
-                              color: MqColors.pine,
-                              fontWeight: FontWeight.w800,
-                            ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          if (customer.code != null)
-                            Chip(label: Text(customer.code!)),
-                          if (customer.creditStatus != null)
-                            Chip(label: Text(customer.creditStatus!)),
-                          Chip(
-                            label: Text(
-                              customer.isActive ? 'نشط' : 'موقوف',
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _DetailRow(
-                        label: 'الهاتف',
-                        value: customer.primaryPhone.isEmpty
-                            ? '—'
-                            : customer.primaryPhone,
-                      ),
-                      if (customer.phone2 != null)
-                        _DetailRow(label: 'هاتف 2', value: customer.phone2!),
-                      if (customer.address != null)
-                        _DetailRow(label: 'العنوان', value: customer.address!),
-                      _DetailRow(
-                        label: 'الرصيد',
-                        value:
-                            '${customer.currentBalance.toStringAsFixed(2)} ج.م',
-                      ),
-                      if (customer.creditLimit != null)
-                        _DetailRow(
-                          label: 'حد الائتمان',
-                          value:
-                              '${customer.creditLimit!.toStringAsFixed(2)} ج.م',
-                        ),
-                      const SizedBox(height: 24),
-                      Text(
-                        'عرض أساسي — كشف الحساب والتحصيل سيُضافان لاحقاً.',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: MqColors.steel,
-                            ),
-                      ),
+                      if (customer.code != null)
+                        Chip(label: Text(customer.code!)),
+                      if (customer.creditStatus != null)
+                        Chip(label: Text(customer.creditStatus!)),
+                      Chip(label: Text(customer.isActive ? 'نشط' : 'موقوف')),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  _DetailRow(
+                    label: 'الهاتف',
+                    value: customer.primaryPhone.isEmpty
+                        ? '—'
+                        : customer.primaryPhone,
+                  ),
+                  if (customer.phone2 != null)
+                    _DetailRow(label: 'هاتف 2', value: customer.phone2!),
+                  if (customer.address != null)
+                    _DetailRow(label: 'العنوان', value: customer.address!),
+                  _DetailRow(
+                    label: 'الرصيد',
+                    value: '${customer.currentBalance.toStringAsFixed(2)} ج.م',
+                  ),
+                  if (customer.creditLimit != null)
+                    _DetailRow(
+                      label: 'حد الائتمان',
+                      value: '${customer.creditLimit!.toStringAsFixed(2)} ج.م',
+                    ),
+                  const SizedBox(height: 16),
+                  if (widget.ledger != null)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _collect,
+                          icon: const Icon(Icons.payments_outlined),
+                          label: const Text('تحصيل'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _postpone,
+                          icon: const Icon(Icons.event_outlined),
+                          label: const Text('تأجيل السداد'),
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'كشف الحساب',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: mqHeading(context),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (_statementLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: LinearProgressIndicator(),
+                    )
+                  else if (_statement == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        widget.ledger == null
+                            ? 'كشف الحساب غير موصول بهذا العرض.'
+                            : 'لا حركات على الحساب.',
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: MqColors.steel),
+                      ),
+                    )
+                  else ...[
+                    Text(
+                      'مدين ${formatMoney(_statement!.totalDebit)} · دائن ${formatMoney(_statement!.totalCredit)}',
+                    ),
+                    for (final entry in _statement!.ledger)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          entry.type.isEmpty ? entry.docNo : entry.type,
+                        ),
+                        subtitle: Text('${entry.date} · ${entry.description}'),
+                        trailing: Text(
+                          entry.debit > 0
+                              ? formatMoney(entry.debit)
+                              : formatMoney(entry.credit),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
       ),
     );
   }
@@ -467,17 +819,15 @@ class _DetailRow extends StatelessWidget {
             width: 120,
             child: Text(
               label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: MqColors.steel,
-                  ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: MqColors.steel),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+              style: Theme.of(context).textTheme.bodyLarge
+                  ?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -517,17 +867,16 @@ class _StatePane extends StatelessWidget {
                 title,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: MqColors.pine,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  color: MqColors.pine,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 subtitle,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: MqColors.steel,
-                    ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: MqColors.steel),
               ),
               const SizedBox(height: 20),
               FilledButton(onPressed: onAction, child: Text(actionLabel)),

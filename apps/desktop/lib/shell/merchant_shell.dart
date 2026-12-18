@@ -100,10 +100,7 @@ class _MerchantShellState extends State<MerchantShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(
-        offerSoftClientUpdate(
-          context,
-          allowed: const {UpdateChannel.windows},
-        ),
+        offerSoftClientUpdate(context, allowed: const {UpdateChannel.windows}),
       );
     });
     _printer = widget.printerTransport ?? PrinterTransport();
@@ -237,12 +234,15 @@ class _MerchantShellState extends State<MerchantShell> {
         final map = Map<String, dynamic>.from(row);
         items.add(
           ReceiptItem(
-            name: (map['product_name'] ?? map['productName'] ?? 'منتج').toString(),
+            name: (map['product_name'] ?? map['productName'] ?? 'منتج')
+                .toString(),
             quantity: (map['quantity'] as num?)?.toDouble() ?? 1,
-            price: (map['unit_price'] as num?)?.toDouble() ??
+            price:
+                (map['unit_price'] as num?)?.toDouble() ??
                 (map['unitPrice'] as num?)?.toDouble() ??
                 0,
-            total: (map['total'] as num?)?.toDouble() ??
+            total:
+                (map['total'] as num?)?.toDouble() ??
                 (map['total_price'] as num?)?.toDouble() ??
                 0,
           ),
@@ -268,8 +268,9 @@ class _MerchantShellState extends State<MerchantShell> {
       await _printer.openCashDrawer(target);
     } catch (error) {
       if (!mounted) return;
-      final detail =
-          error is PrinterTransportException ? error.message : '$error';
+      final detail = error is PrinterTransportException
+          ? error.message
+          : '$error';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('تعذّر إرسال أمر الطابعة: $detail')),
       );
@@ -343,7 +344,7 @@ class _MerchantShellState extends State<MerchantShell> {
       return StorefrontThemesSection(session: widget.session);
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 12) {
-      return EmployeesPage(session: widget.session);
+      return EmployeesSection(session: widget.session);
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 13) {
       return ReportsHubPage(session: widget.session);
@@ -367,7 +368,7 @@ class _MerchantShellState extends State<MerchantShell> {
       return StorefrontOrdersPage(session: widget.session);
     }
     if (_mode == MerchantMode.storefront && _selectedIndex == 2) {
-      return CustomersPage(session: widget.session);
+      return CustomersSection(session: widget.session);
     }
     if (_mode == MerchantMode.storefront && _selectedIndex == 3) {
       return OffersPage(session: widget.session);
@@ -408,7 +409,10 @@ class _MerchantShellState extends State<MerchantShell> {
               padding: const EdgeInsetsDirectional.only(end: 8),
               child: SegmentedButton<MerchantMode>(
                 segments: const [
-                  ButtonSegment(value: MerchantMode.pos, label: Text('نقطة البيع')),
+                  ButtonSegment(
+                    value: MerchantMode.pos,
+                    label: Text('نقطة البيع'),
+                  ),
                   ButtonSegment(
                     value: MerchantMode.storefront,
                     label: Text('المتجر'),
@@ -495,24 +499,20 @@ class _EmptyModulePane extends StatelessWidget {
         children: [
           Text(
             'مُقْتَرِن',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  color: MqColors.pine,
-                  fontWeight: FontWeight.w800,
-                ),
+            style: Theme.of(context).textTheme.headlineMedium
+                ?.copyWith(color: MqColors.pine, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),
           Text(
             title,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: MqColors.text,
-                ),
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(color: MqColors.text),
           ),
           const SizedBox(height: 16),
           Text(
             'وضع $modeLabel · المستأجر #$tenantId · $userName',
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: MqColors.steel,
-                ),
+            style: Theme.of(context).textTheme.bodyLarge
+                ?.copyWith(color: MqColors.steel),
           ),
           const SizedBox(height: 24),
           Text(
