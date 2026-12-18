@@ -12,7 +12,7 @@ void main() {
     manifest: UpdateManifest(
       version: parseReleaseVersion('0.2.0', 4)!,
       downloadUrl: Uri.parse(
-        'https://github.com/mmed555/MO7I-Cashier-releases/releases/download/mobile-v0.2.0/app-release.apk',
+        'https://releases.muqtaren.com/android/app-release.apk',
       ),
       notes: 'إصلاح درج النقدية',
     ),
