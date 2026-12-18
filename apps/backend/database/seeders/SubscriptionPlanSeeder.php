@@ -36,6 +36,7 @@ class SubscriptionPlanSeeder extends Seeder
                 'features_json' => [
                     'whatsapp' => false,
                     'ai' => false,
+                    'image_search_monthly_requests' => 30,
                     'kds' => false,
                     'delivery' => false,
                     'maintenance' => false,
@@ -63,6 +64,7 @@ class SubscriptionPlanSeeder extends Seeder
                 'features_json' => [
                     'whatsapp' => true,
                     'ai' => false,
+                    'image_search_monthly_requests' => 200,
                     'kds' => true,
                     'delivery' => true,
                     'maintenance' => true,
@@ -91,6 +93,7 @@ class SubscriptionPlanSeeder extends Seeder
                     'whatsapp' => true,
                     'ai' => true,
                     'nova_monthly_requests' => 1000,
+                    'image_search_monthly_requests' => 1000,
                     'kds' => true,
                     'delivery' => true,
                     'maintenance' => true,

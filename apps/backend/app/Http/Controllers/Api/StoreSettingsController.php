@@ -6,7 +6,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\SubscriptionPlan;
+use App\Models\SystemSetting;
 use App\Models\Tenant;
+use App\Services\MediaSearch\ImageSearchPlanGate;
+use App\Services\MediaSearch\MediaSearchSettingsService;
 use App\Services\Nova\NovaTenantSettingsService;
 use App\Support\CurrencyHelper;
 use App\Support\VatCalculator;
@@ -18,6 +21,8 @@ class StoreSettingsController extends Controller
 {
     public function __construct(
         private readonly NovaTenantSettingsService $novaTenantSettings,
+        private readonly MediaSearchSettingsService $mediaSearchSettings,
+        private readonly ImageSearchPlanGate $imageSearchPlanGate,
     ) {}
 
     private const ALLOWED_CURRENCIES = ['SAR', 'EGP', 'USD', 'AED', 'KWD', 'BHD', 'OMR', 'QAR'];
@@ -66,6 +71,8 @@ class StoreSettingsController extends Controller
             'nova_model' => ['nullable', 'string', 'max:128'],
             'nova_api_key' => ['nullable', 'string', 'max:500'],
             'clear_nova_provider' => ['nullable', 'boolean'],
+            'serper_api_key' => ['nullable', 'string', 'max:500'],
+            'clear_serper_key' => ['nullable', 'boolean'],
         ]);
 
         $tenant = Tenant::with('plan')->findOrFail($user->tenant_id);
@@ -114,6 +121,19 @@ class StoreSettingsController extends Controller
                     'api_key' => $novaInput['api_key'] ?? null,
                     'clear_nova_provider' => (bool) ($novaInput['clear_nova_provider'] ?? false),
                 ],
+            );
+        }
+
+        if (array_key_exists('serper_api_key', $validated) || !empty($validated['clear_serper_key'])) {
+            $mediaSearchInput = [
+                'clear_serper_key' => (bool) ($validated['clear_serper_key'] ?? false),
+            ];
+            if (array_key_exists('serper_api_key', $validated)) {
+                $mediaSearchInput['serper_api_key'] = $validated['serper_api_key'];
+            }
+            $tenant->media_search_settings = $this->mediaSearchSettings->mergeUpdate(
+                is_array($tenant->media_search_settings) ? $tenant->media_search_settings : null,
+                $mediaSearchInput,
             );
         }
 
@@ -220,6 +240,8 @@ class StoreSettingsController extends Controller
             })
             ->values();
 
+        $platformSerperKey = trim((string) (SystemSetting::getDecrypted('serper_api_key', config('services.serper.api_key')) ?? ''));
+
         return [
             'currency' => $currency,
             'currency_symbol' => CurrencyHelper::symbol($currency),
@@ -252,6 +274,15 @@ class StoreSettingsController extends Controller
             'available_plans' => $availablePlans,
             'nova_provider' => $this->novaTenantSettings->publicPayload(
                 is_array($tenant?->nova_settings) ? $tenant->nova_settings : null,
+            ),
+            'media_search' => array_merge(
+                $this->mediaSearchSettings->publicPayload(
+                    is_array($tenant?->media_search_settings) ? $tenant->media_search_settings : null,
+                ),
+                [
+                    'platform_configured' => $platformSerperKey !== '',
+                    'quota' => $tenant ? $this->imageSearchPlanGate->platformQuotaStatus($tenant->id) : null,
+                ],
             ),
         ];
     }

@@ -16,6 +16,7 @@ class Tenant extends Model
     protected $casts = [
         'theme_settings' => 'array',
         'nova_settings' => 'array',
+        'media_search_settings' => 'array',
         'is_active' => 'boolean',
         'is_demo' => 'boolean',
         'demo_expires_at' => 'datetime',

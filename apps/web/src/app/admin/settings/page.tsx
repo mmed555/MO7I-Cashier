@@ -57,6 +57,16 @@ export default function StoreSettingsPage() {
   const [novaModel, setNovaModel] = useState("");
   const [novaApiKey, setNovaApiKey] = useState("");
   const [novaApiConfigured, setNovaApiConfigured] = useState(false);
+  const [serperApiKey, setSerperApiKey] = useState("");
+  const [serperApiConfigured, setSerperApiConfigured] = useState(false);
+  const [clearSerperKey, setClearSerperKey] = useState(false);
+  const [mediaSearchPlatformConfigured, setMediaSearchPlatformConfigured] = useState(false);
+  const [mediaSearchQuota, setMediaSearchQuota] = useState<{
+    used: number;
+    limit: number | null;
+    remaining: number | null;
+    limit_reached: boolean;
+  } | null>(null);
 
   useEffect(() => {
     setSelectedCurrency(currencyCode);
@@ -113,6 +123,21 @@ export default function StoreSettingsPage() {
             setNovaModel(nova.model || "");
             setNovaApiConfigured(Boolean(nova.api_key_configured));
           }
+          const mediaSearch = json.data.media_search as {
+            serper_api_key_configured?: boolean;
+            platform_configured?: boolean;
+            quota?: {
+              used: number;
+              limit: number | null;
+              remaining: number | null;
+              limit_reached: boolean;
+            } | null;
+          } | undefined;
+          if (mediaSearch) {
+            setSerperApiConfigured(Boolean(mediaSearch.serper_api_key_configured));
+            setMediaSearchPlatformConfigured(Boolean(mediaSearch.platform_configured));
+            setMediaSearchQuota(mediaSearch.quota ?? null);
+          }
         }
       } catch {
         // keep current prefilled tenant name — never show another tenant's demo identity
@@ -164,6 +189,11 @@ export default function StoreSettingsPage() {
           nova_base_url: novaBaseUrl.trim() || null,
           nova_model: novaModel.trim() || null,
           ...(novaApiKey.trim() ? { nova_api_key: novaApiKey.trim() } : {}),
+          ...(clearSerperKey
+            ? { clear_serper_key: true }
+            : serperApiKey.trim()
+              ? { serper_api_key: serperApiKey.trim() }
+              : {}),
         }),
       });
       const data = await res.json();
@@ -172,6 +202,24 @@ export default function StoreSettingsPage() {
         setError(data.message || "تعذر حفظ إعدادات المتجر.");
         return;
       }
+
+      const updatedMediaSearch = data?.data?.media_search as {
+        serper_api_key_configured?: boolean;
+        platform_configured?: boolean;
+        quota?: {
+          used: number;
+          limit: number | null;
+          remaining: number | null;
+          limit_reached: boolean;
+        } | null;
+      } | undefined;
+      if (updatedMediaSearch) {
+        setSerperApiConfigured(Boolean(updatedMediaSearch.serper_api_key_configured));
+        setMediaSearchPlatformConfigured(Boolean(updatedMediaSearch.platform_configured));
+        setMediaSearchQuota(updatedMediaSearch.quota ?? null);
+      }
+      setSerperApiKey("");
+      setClearSerperKey(false);
 
       cacheStoreCurrency(selectedCurrency);
       cacheStoreVat(selectedVatRate, selectedVatMode);
@@ -438,6 +486,67 @@ export default function StoreSettingsPage() {
                 className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
               />
             </div>
+          </div>
+
+          <div className="pt-3 border-t border-border mt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-black text-foreground">
+                بحث صور المنتجات (Serper — اختياري BYOK)
+              </h4>
+              {serperApiConfigured && !clearSerperKey ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#0F4C3A] border border-emerald-200">
+                  مفتاح المتجر الخاص مفعّل
+                </span>
+              ) : mediaSearchQuota && mediaSearchQuota.limit !== null ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-foreground border border-border">
+                  رصيد المنصة الشهري: {mediaSearchQuota.remaining ?? 0} / {mediaSearchQuota.limit}
+                </span>
+              ) : mediaSearchPlatformConfigured ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#0F4C3A] border border-emerald-200">
+                  مفتاح المنصة غير محدود
+                </span>
+              ) : null}
+            </div>
+            <p className="text-[10px] text-text-muted leading-relaxed">
+              البحث في مكتبة مقترن و Open Food Facts مجاني دائماً. أضف مفتاح Serper.dev الخاص بمتجرك لتجاوز حد الباقة الشهري لبحث الويب (يُخزَّن مشفّراً).
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">مفتاح Serper API</label>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={serperApiKey}
+                onChange={(e) => {
+                  setSerperApiKey(e.target.value);
+                  if (clearSerperKey) setClearSerperKey(false);
+                }}
+                placeholder={
+                  clearSerperKey
+                    ? "سيتم مسح المفتاح عند الحفظ"
+                    : serperApiConfigured
+                      ? "مفتاح محفوظ — اتركه فارغاً للإبقاء عليه"
+                      : "أدخل مفتاح Serper API (اختياري)"
+                }
+                className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-semibold outline-none focus:border-primary text-foreground"
+              />
+            </div>
+            {serperApiConfigured && (
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-text-muted">
+                  {clearSerperKey ? "محدد للحذف عند الحفظ" : "يتم استخدام مفتاح المتجر بدلاً من حصة المنصة"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClearSerperKey((prev) => !prev);
+                    setSerperApiKey("");
+                  }}
+                  className="font-bold text-rose-600 hover:underline"
+                >
+                  {clearSerperKey ? "تراجع عن الحذف" : "حذف مفتاح المتجر"}
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="pt-3">

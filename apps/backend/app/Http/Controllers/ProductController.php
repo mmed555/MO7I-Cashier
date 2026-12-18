@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\GlobalCatalogProduct;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductImage;
@@ -9,6 +10,7 @@ use App\Models\ProductUnit;
 use App\Models\StockTransaction;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
+use App\Services\Catalog\CatalogMediaService;
 use App\Services\QuotaGuardService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +22,7 @@ class ProductController extends Controller
 {
     public function __construct(
         private readonly QuotaGuardService $quotaGuard,
+        private readonly CatalogMediaService $catalogMedia,
     ) {
     }
 
@@ -222,6 +225,12 @@ class ProductController extends Controller
     {
         return [
             'name' => $isUpdate ? ['sometimes', 'required', 'string', 'max:255'] : ['required', 'string', 'max:255'],
+            'name_en' => ['nullable', 'string', 'max:255'],
+            'global_catalog_product_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('global_catalog_products', 'id')->where(fn ($q) => $q->where('status', GlobalCatalogProduct::STATUS_APPROVED)),
+            ],
             'price' => ['nullable', 'numeric', 'min:0'],
             'sale_price' => ['nullable', 'numeric', 'min:0'],
             'selling_price' => ['nullable', 'numeric', 'min:0'],
@@ -315,10 +324,27 @@ class ProductController extends Controller
             if ($url === '') {
                 continue;
             }
+            $rawPath = isset($img['path']) && trim((string) $img['path']) !== '' ? trim((string) $img['path']) : null;
+            if (str_starts_with($url, '/api/media/catalog/') || ($rawPath !== null && str_starts_with($rawPath, 'catalog/'))) {
+                try {
+                    $copied = $this->catalogMedia->copyOrImportImage(
+                        rawUrlOrPath: $rawPath ? '/api/media/' . ltrim($rawPath, '/') : $url,
+                        targetPrefix: "tenants/{$tenantId}/products",
+                        existingThumbPath: isset($img['thumbnail_path']) ? (string) $img['thumbnail_path'] : null,
+                        altText: isset($img['alt_text']) ? Str::limit(trim((string) $img['alt_text']), 255, '') : null,
+                        isPrimary: (bool) ($img['is_primary'] ?? false),
+                        sortOrder: isset($img['sort_order']) ? (int) $img['sort_order'] : $idx,
+                    );
+                    $normalized[] = $copied;
+                    continue;
+                } catch (\Throwable) {
+                    // Fall back to provided metadata if file read fails
+                }
+            }
             $normalized[] = [
                 'url' => $url,
                 'thumbnail_url' => trim((string) ($img['thumbnail_url'] ?? '')) ?: $url,
-                'path' => isset($img['path']) && trim((string) $img['path']) !== '' ? trim((string) $img['path']) : null,
+                'path' => $rawPath,
                 'thumbnail_path' => isset($img['thumbnail_path']) && trim((string) $img['thumbnail_path']) !== '' ? trim((string) $img['thumbnail_path']) : null,
                 'disk' => trim((string) ($img['disk'] ?? '')) ?: (str_starts_with($url, '/api/media/') ? 'public' : 'external'),
                 'alt_text' => isset($img['alt_text']) ? Str::limit(trim((string) $img['alt_text']), 255, '') : null,
@@ -700,6 +726,11 @@ class ProductController extends Controller
                     'notes' => 'رصيد افتتاحي عند إنشاء الصنف',
                     'created_by' => $request->user()?->id,
                 ]);
+            }
+
+            if (!empty($product->global_catalog_product_id)) {
+                GlobalCatalogProduct::where('id', (int) $product->global_catalog_product_id)
+                    ->increment('imports_count');
             }
 
             return $product->fresh(['images', 'units.images']);

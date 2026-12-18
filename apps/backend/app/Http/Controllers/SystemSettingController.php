@@ -231,6 +231,9 @@ class SystemSettingController extends Controller
         if (str_starts_with($lower, 'nova_')) {
             return 'nova';
         }
+        if (str_starts_with($lower, 'serper_')) {
+            return 'media_search';
+        }
         if ($lower === 'active_theme_id' || str_starts_with($lower, 'brand_') || str_starts_with($lower, 'theme_')) {
             return 'branding';
         }

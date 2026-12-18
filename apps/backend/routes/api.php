@@ -8,14 +8,22 @@ Route::get('/user', function (Request $request) {
 })->middleware('auth:sanctum');
 
 // Public catalog for storefront / X-Tenant-ID; writes require a store manager.
-Route::get('/media/{path}', [\App\Http\Controllers\Api\MediaController::class, 'show'])->where('path', '.*');
 Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
 Route::get('/products/{id}', [\App\Http\Controllers\ProductController::class, 'show'])->whereNumber('id');
 Route::get('/product-categories', [\App\Http\Controllers\ProductController::class, 'indexCategories']);
 
 Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
+    Route::get('/catalog/search', [\App\Http\Controllers\Api\GlobalCatalogController::class, 'search']);
+    Route::get('/catalog/categories', [\App\Http\Controllers\Api\GlobalCatalogController::class, 'categories']);
+    Route::get('/catalog/{id}', [\App\Http\Controllers\Api\GlobalCatalogController::class, 'show'])->whereNumber('id');
+    Route::post('/catalog/import', [\App\Http\Controllers\Api\GlobalCatalogController::class, 'import']);
+    Route::post('/catalog/bulk-import', [\App\Http\Controllers\Api\GlobalCatalogController::class, 'bulkImport']);
+
+    Route::get('/media/search', [\App\Http\Controllers\Api\MediaController::class, 'search']);
+    Route::post('/media/import-from-url', [\App\Http\Controllers\Api\MediaController::class, 'importFromUrl']);
     Route::post('/media/upload', [\App\Http\Controllers\Api\MediaController::class, 'upload']);
     Route::post('/products/media/bulk-import', [\App\Http\Controllers\ProductController::class, 'bulkImportMedia']);
+    Route::post('/products/{id}/nominate-catalog', [\App\Http\Controllers\Api\GlobalCatalogController::class, 'nominate'])->whereNumber('id');
     Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
     Route::put('/products/{id}', [\App\Http\Controllers\ProductController::class, 'update'])->whereNumber('id');
     Route::patch('/products/{id}', [\App\Http\Controllers\ProductController::class, 'update'])->whereNumber('id');
@@ -26,6 +34,7 @@ Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
     Route::put('/product-categories/{id}', [\App\Http\Controllers\ProductController::class, 'updateCategory'])->whereNumber('id');
     Route::delete('/product-categories/{id}', [\App\Http\Controllers\ProductController::class, 'destroyCategory'])->whereNumber('id');
 });
+Route::get('/media/{path}', [\App\Http\Controllers\Api\MediaController::class, 'show'])->where('path', '(?:tenants|catalog)/.*');
 
 Route::middleware('auth:sanctum')->prefix('store')->group(function () {
     Route::get('settings', [\App\Http\Controllers\Api\StoreSettingsController::class, 'show']);

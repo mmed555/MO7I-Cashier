@@ -54,6 +54,11 @@ class Product extends Model
             ->orderBy('id');
     }
 
+    public function globalCatalogProduct(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(GlobalCatalogProduct::class, 'global_catalog_product_id');
+    }
+
     public function getNameArAttribute(): string
     {
         return $this->attributes['name_ar'] ?? ($this->attributes['name'] ?? '');
