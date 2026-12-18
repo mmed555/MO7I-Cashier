@@ -166,15 +166,31 @@ class ThemeMarketplaceController extends Controller
 
     private function tenantIdOrFail(Request $request): int
     {
-        $user = $request->user();
-        $tenantId = (int) ($user?->tenant_id ?? 0);
-        if ($tenantId <= 0 && app()->bound('current_tenant_id')) {
-            $tenantId = (int) app('current_tenant_id');
-        }
-        if ($tenantId <= 0) {
-            abort(403, 'Tenant context required.');
+        // IdentifyTenant runs before Sanctum, so prefer container/header first, then auth user.
+        $attrTenant = $request->attributes->get('tenant');
+        $candidates = [
+            app()->bound('current_tenant_id') ? app('current_tenant_id') : null,
+            config('tenant.current_id'),
+            is_object($attrTenant) && isset($attrTenant->id) ? $attrTenant->id : null,
+            $request->header('X-Tenant-ID'),
+            $request->user()?->tenant_id,
+            auth()->user()?->tenant_id,
+        ];
+
+        foreach ($candidates as $candidate) {
+            $tenantId = (int) $candidate;
+            if ($tenantId <= 0) {
+                continue;
+            }
+
+            if (! app()->bound('current_tenant_id') || (int) app('current_tenant_id') !== $tenantId) {
+                app()->instance('current_tenant_id', $tenantId);
+                config(['tenant.current_id' => $tenantId]);
+            }
+
+            return $tenantId;
         }
 
-        return $tenantId;
+        abort(403, 'Tenant context required.');
     }
 }
