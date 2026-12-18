@@ -4,15 +4,16 @@
   --font-tajawal: var(--font-tajawal);
   --font-inter: var(--font-inter);
   --font-sans: var(--font-tajawal), Tajawal, sans-serif;
-  --color-primary: var(--primary-color, #0f4c3a);
+  /* Prefer fixed --mq-*; legacy --*-color aliases kept for gradual migration (ADR 0024) */
+  --color-primary: var(--mq-pine, var(--primary-color, #0f4c3a));
   --color-primary-light: var(--secondary-color, #dcfce7);
-  --color-secondary: var(--secondary-color, #f6c667);
+  --color-secondary: var(--mq-gold, var(--secondary-color, #f6c667));
   --color-success: var(--success-color, #10b981);
   --color-warning: var(--warning-color, #f59e0b);
   --color-danger: var(--danger-color, #ef4444);
-  --color-background: var(--bg-color, #f8fafc);
+  --color-background: var(--mq-canvas, var(--bg-color, #f8fafc));
   --color-surface: var(--surface-color, #ffffff);
-  --color-foreground: var(--text-color, #1f2937);
+  --color-foreground: var(--mq-text, var(--text-color, #1f2937));
   --color-text-muted: #334155;
   --color-border: var(--border-color, #e5e7eb);
   --color-pine: #0f4c3a;

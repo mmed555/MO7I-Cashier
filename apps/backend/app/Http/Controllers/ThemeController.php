@@ -126,6 +126,13 @@ class ThemeController extends Controller
         return response()->json(null, 204);
     }
 
+    /**
+     * Legacy ThemeEngine active theme.
+     *
+     * Deprecated for Admin/POS/SA chrome theming (ADR 0024 / issue #107).
+     * Web ThemeProvider no longer applies this response to document CSS.
+     * Kept for SuperAdmin themes CRUD / callers until Marketplace (#115) retires the stub.
+     */
     public function active(): JsonResponse
     {
         $activeThemeId = SystemSetting::where('setting_key', 'active_theme_id')->value('setting_value');
