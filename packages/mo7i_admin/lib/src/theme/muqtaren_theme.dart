@@ -123,3 +123,10 @@ ThemeData buildMuqtarenDarkTheme() {
     ),
   );
 }
+
+/// Normal-size headings: Pine on light canvas, Canvas on Obsidian.
+Color mqHeading(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark
+      ? MqColors.canvas
+      : MqColors.pine;
+}

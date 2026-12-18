@@ -51,11 +51,18 @@ class CatalogProduct {
     required this.units,
     this.sku,
     this.category,
+    this.categoryId,
     this.stockQuantity = 0,
     this.minStockLevel = 0,
+    this.purchasePrice = 0,
     this.isTaxable = true,
+    this.isScaleItem = false,
+    this.isActive = true,
     this.taxRate,
     this.imageUrl,
+    this.expiryDate,
+    this.description,
+    this.unit,
   });
 
   final int id;
@@ -63,12 +70,19 @@ class CatalogProduct {
   final String barcode;
   final String? sku;
   final String? category;
+  final int? categoryId;
   final double sellingPrice;
   final double stockQuantity;
   final double minStockLevel;
+  final double purchasePrice;
   final bool isTaxable;
+  final bool isScaleItem;
+  final bool isActive;
   final double? taxRate;
   final String? imageUrl;
+  final String? expiryDate;
+  final String? description;
+  final String? unit;
   final List<CatalogProductUnit> units;
 
   CatalogProductUnit get defaultSaleUnit {
@@ -117,12 +131,16 @@ class CatalogProduct {
       );
     }
 
+    final rawExpiry = json['expiry_date'] ?? json['expiryDate'];
+    final expiryText = rawExpiry?.toString().trim();
+
     return CatalogProduct(
       id: asInt(json['id']) ?? 0,
       name: (json['name'] ?? 'منتج').toString(),
       barcode: (json['barcode'] ?? '').toString(),
       sku: json['sku']?.toString(),
       category: (json['category_name'] ?? json['category'])?.toString(),
+      categoryId: asInt(json['category_id']) ?? asInt(json['categoryId']),
       sellingPrice: salePrice,
       stockQuantity: asDouble(json['stock_quantity']) ??
           asDouble(json['stockQuantity']) ??
@@ -130,10 +148,22 @@ class CatalogProduct {
       minStockLevel: asDouble(json['min_stock_level']) ??
           asDouble(json['minStockLevel']) ??
           0,
+      purchasePrice: asDouble(json['purchase_price']) ??
+          asDouble(json['purchasePrice']) ??
+          0,
       isTaxable: json['is_taxable'] != false && json['isTaxable'] != false,
+      isScaleItem: asBool(json['is_scale_item']) || asBool(json['isScaleItem']),
+      isActive: json.containsKey('is_active')
+          ? asBool(json['is_active'], fallback: true)
+          : json.containsKey('isActive')
+              ? asBool(json['isActive'], fallback: true)
+              : true,
       taxRate: asDouble(json['tax_rate']) ?? asDouble(json['taxRate']),
       imageUrl: (json['image_url'] ?? json['thumbnail_url'] ?? json['image'])
           ?.toString(),
+      expiryDate: (expiryText == null || expiryText.isEmpty) ? null : expiryText,
+      description: json['description']?.toString(),
+      unit: json['unit']?.toString(),
       units: units,
     );
   }

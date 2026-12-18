@@ -240,10 +240,16 @@ class _MerchantShellState extends State<MerchantShell> {
       );
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 2) {
-      return ProductsPage(session: widget.session);
+      return ProductsSection(
+        session: widget.session,
+        apiBaseUrl: widget.apiBaseUrl,
+      );
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 3) {
-      return WarehousesPage(session: widget.session);
+      return InventorySection(
+        session: widget.session,
+        apiBaseUrl: widget.apiBaseUrl,
+      );
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 4) {
       return SalesInvoicesPage(session: widget.session);
