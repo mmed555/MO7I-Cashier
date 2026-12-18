@@ -56,6 +56,7 @@ class SalesInvoice {
     this.clientPhone,
     this.cashierName,
     this.invoiceType,
+    this.source,
     this.subtotal = 0,
     this.discountAmount = 0,
     this.taxAmount = 0,
@@ -71,6 +72,7 @@ class SalesInvoice {
   final String status;
   final String paymentMethod;
   final String? invoiceType;
+  final String? source;
   final String? clientName;
   final String? clientPhone;
   final String? cashierName;
@@ -86,6 +88,17 @@ class SalesInvoice {
   final List<SalesInvoiceItem> items;
 
   bool get isVoided => status == 'voided';
+
+  /// Website / public storefront orders (see PublicStorefrontController).
+  bool get isStorefrontOrder {
+    final src = (source ?? '').toLowerCase();
+    if (src == 'website' || src == 'storefront' || src == 'web') {
+      return true;
+    }
+    if (invoiceNo.toUpperCase().startsWith('WEB-')) return true;
+    final type = (invoiceType ?? '').toLowerCase();
+    return type == 'delivery' || type == 'storefront';
+  }
 
   factory SalesInvoice.fromJson(Map<String, dynamic> json) {
     final items = <SalesInvoiceItem>[];
@@ -119,6 +132,8 @@ class SalesInvoice {
               .toString(),
       invoiceType:
           (json['invoice_type'] ?? json['invoiceType'])?.toString(),
+      source: (json['source'] ?? json['order_source'] ?? json['orderSource'])
+          ?.toString(),
       clientName:
           (json['client_name'] ?? json['customer_name'] ?? json['clientName'])
               ?.toString(),

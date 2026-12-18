@@ -10,6 +10,9 @@ import '../pos/pos_page.dart';
 import '../reports/reports_hub_page.dart';
 import '../sales/sales_invoices_page.dart';
 import '../settings/settings_page.dart';
+import '../storefront/offers_page.dart';
+import '../storefront/storefront_home_page.dart';
+import '../storefront/storefront_orders_page.dart';
 import '../theme/muqtaren_theme.dart';
 import '../treasury/treasury_page.dart';
 
@@ -104,8 +107,17 @@ class _MerchantShellState extends State<MerchantShell> {
         onLogout: widget.onLogout,
       );
     }
+    if (_mode == MerchantMode.storefront && _selectedIndex == 0) {
+      return StorefrontHomePage(session: widget.session);
+    }
+    if (_mode == MerchantMode.storefront && _selectedIndex == 1) {
+      return StorefrontOrdersPage(session: widget.session);
+    }
     if (_mode == MerchantMode.storefront && _selectedIndex == 2) {
       return CustomersPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.storefront && _selectedIndex == 3) {
+      return OffersPage(session: widget.session);
     }
     if (_mode == MerchantMode.storefront &&
         _selectedIndex == _storefrontModules.length - 1) {
