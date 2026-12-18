@@ -87,7 +87,13 @@ void main() {
             'days': 60,
             'count': 1,
             'data': [
-              {'id': 9, 'name': 'خامل', 'phone_1': '013', 'current_balance': 0},
+              {
+                'id': 9,
+                'name': 'خامل',
+                'phone_1': '013',
+                'current_balance': 0,
+                'sales_invoices_count': 3,
+              },
             ],
           });
         }),
@@ -108,6 +114,7 @@ void main() {
     final dormant = await client.dormant(days: 60);
     expect(dormant.count, 1);
     expect(dormant.customers.single.name, 'خامل');
+    expect(dormant.customers.single.salesInvoicesCount, 3);
   });
 
   test(

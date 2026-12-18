@@ -139,19 +139,49 @@ class Mo7iHttpClient {
     required String filename,
     required List<int> bytes,
     http.MediaType? contentType,
+    List<Mo7iUploadPart> extraFiles = const [],
+    Duration? timeout,
+  }) {
+    return postFiles(
+      path,
+      fields: fields,
+      files: [
+        Mo7iUploadPart(
+          field: fileField,
+          filename: filename,
+          bytes: bytes,
+          contentType: contentType,
+        ),
+        ...extraFiles,
+      ],
+      timeout: timeout,
+    );
+  }
+
+  /// Multipart POST with one or more files. Used by bulk media (ZIP and/or CSV).
+  Future<Object?> postFiles(
+    String path, {
+    Map<String, String> fields = const {},
+    required List<Mo7iUploadPart> files,
+    Duration? timeout,
   }) async {
+    if (files.isEmpty) {
+      throw ArgumentError('Multipart request needs a file');
+    }
     final request = http.MultipartRequest('POST', uri(path));
     request.headers.addAll(headers()..remove('Content-Type'));
     request.fields.addAll(fields);
-    request.files.add(
-      http.MultipartFile.fromBytes(
-        fileField,
-        bytes,
-        filename: filename,
-        contentType: contentType,
-      ),
-    );
-    final streamed = await _http.send(request).timeout(timeout);
+    for (final file in files) {
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          file.field,
+          file.bytes,
+          filename: file.filename,
+          contentType: file.contentType,
+        ),
+      );
+    }
+    final streamed = await _http.send(request).timeout(timeout ?? this.timeout);
     final response = await http.Response.fromStream(streamed);
     return decode(response);
   }
@@ -189,6 +219,21 @@ String messageFromBody(String body, int statusCode) {
     // Non-JSON error bodies fall through to the status line.
   }
   return 'HTTP $statusCode';
+}
+
+/// One part of a multipart upload (`zip_file`, `csv_file`, theme package, …).
+class Mo7iUploadPart {
+  const Mo7iUploadPart({
+    required this.field,
+    required this.filename,
+    required this.bytes,
+    this.contentType,
+  });
+
+  final String field;
+  final String filename;
+  final List<int> bytes;
+  final http.MediaType? contentType;
 }
 
 class Mo7iApiException implements Exception {

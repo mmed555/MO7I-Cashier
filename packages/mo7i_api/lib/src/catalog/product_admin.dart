@@ -1,5 +1,6 @@
 import '../json_helpers.dart';
 import '../inventory/inventory_models.dart';
+import 'bulk_media.dart';
 import 'mo7i_http.dart';
 import 'product.dart';
 
@@ -133,7 +134,7 @@ abstract class ProductAdminApi {
   Future<void> deleteCategory(int id);
 }
 
-class ProductAdminClient implements ProductAdminApi {
+class ProductAdminClient implements ProductAdminApi, BulkMediaApi {
   ProductAdminClient({required this.http});
 
   ProductAdminClient.fromSession({
@@ -228,5 +229,27 @@ class ProductAdminClient implements ProductAdminApi {
   @override
   Future<void> deleteCategory(int id) async {
     await http.sendJson('DELETE', '/product-categories/$id');
+  }
+
+  @override
+  Future<BulkMediaReport> bulkImportMedia({
+    List<int>? zipBytes,
+    String? zipFilename,
+    List<int>? csvBytes,
+    String? csvFilename,
+    required bool dryRun,
+  }) async {
+    final decoded = await http.postFiles(
+      '/products/media/bulk-import',
+      fields: {'dry_run': dryRun ? 'true' : 'false'},
+      files: bulkMediaParts(
+        zipBytes: zipBytes,
+        zipFilename: zipFilename,
+        csvBytes: csvBytes,
+        csvFilename: csvFilename,
+      ),
+      timeout: const Duration(minutes: 2),
+    );
+    return BulkMediaReport.fromJson(jsonMap(decoded));
   }
 }
