@@ -1,0 +1,32 @@
+# Operator copies these fields into Play Console and App Store Connect.
+# Long copy and publish steps: docs/ops/mobile-store-listings.md
+# No signing secrets, service accounts, or API keys belong in this file.
+
+package:
+  android: com.mo7i.mo7i_mobile
+  ios: com.mo7i.mo7iMobile
+
+version_source: apps/mobile/pubspec.yaml
+release_tag: mobile-vX.Y.Z
+default_locale: ar
+
+title:
+  ar: "مُقْتَرِن كاشير"
+  en: "MUQTAREN Cashier"
+
+short_description:
+  ar: "نقاط البيع والمخزون لتاجر مُقْتَرِن، مع مزامنة دون اتصال."
+  en: "POS, stock, and sales for MUQTAREN merchants, with offline sync."
+
+subtitle:
+  ar: "كاشير التاجر"
+  en: "Merchant cashier"
+
+full_description_doc: docs/ops/mobile-store-listings.md
+privacy_policy_path: apps/web/src/app/(storefront)/privacy/page.tsx
+
+category:
+  play: BUSINESS
+  app_store: Business
+
+publish: operator

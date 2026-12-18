@@ -69,3 +69,7 @@ gh release view mobile-v0.1.1 --repo mmed555/MO7I-Cashier
 ```
 
 Confirm the `app-release.apk` asset is listed.
+
+## Play and App Store
+
+Homepage APK tags are not a Play or App Store publish. Listing copy, the App Bundle command, and internal-testing versus production steps are in [mobile-store-listings.md](./mobile-store-listings.md). That publish stays with the operator.

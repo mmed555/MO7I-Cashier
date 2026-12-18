@@ -30,6 +30,7 @@ Legacy Tauri/TS mobile scaffolds → behaviour reference until deleted in a late
 ## Operator owns
 
 - Running Windows Flutter build + Inno + optional GH release on their machine (scripts only from agents).
+- Publishing the merchant phone app to Google Play and the App Store. Listing copy and metadata live in [`docs/ops/mobile-store-listings.md`](../ops/mobile-store-listings.md). **Store publish = operator**, same as the Windows installer: agents do not pay store fees or upload binaries.
 
 ## Agent briefs
 
