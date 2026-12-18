@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
 
 import '../auth/sanctum_auth.dart';
+import '../catalog/products_page.dart';
+import '../catalog/warehouses_page.dart';
 import '../pos/pos_page.dart';
 import '../theme/muqtaren_theme.dart';
 
@@ -34,6 +36,7 @@ class _MerchantShellState extends State<MerchantShell> {
   static const _posModules = <_NavModule>[
     _NavModule('نقطة البيع', Icons.point_of_sale_outlined),
     _NavModule('المنتجات', Icons.inventory_2_outlined),
+    _NavModule('المخازن', Icons.warehouse_outlined),
     _NavModule('المبيعات', Icons.receipt_long_outlined),
     _NavModule('الخزينة', Icons.account_balance_wallet_outlined),
     _NavModule('التقارير', Icons.bar_chart_outlined),
@@ -60,6 +63,27 @@ class _MerchantShellState extends State<MerchantShell> {
 
   List<_NavModule> get _modules =>
       _mode == MerchantMode.pos ? _posModules : _storefrontModules;
+
+  Widget _bodyForSelection(_NavModule selected) {
+    if (_mode == MerchantMode.pos && _selectedIndex == 0) {
+      return PosPage(
+        session: widget.session,
+        syncQueue: _syncQueue,
+      );
+    }
+    if (_mode == MerchantMode.pos && _selectedIndex == 1) {
+      return ProductsPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.pos && _selectedIndex == 2) {
+      return WarehousesPage(session: widget.session);
+    }
+    return _EmptyModulePane(
+      title: selected.label,
+      mode: _mode,
+      userName: widget.session.userName,
+      tenantId: widget.session.tenantId,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -116,19 +140,7 @@ class _MerchantShellState extends State<MerchantShell> {
               ],
             ),
             const VerticalDivider(width: 1),
-            Expanded(
-              child: _mode == MerchantMode.pos && _selectedIndex == 0
-                  ? PosPage(
-                      session: widget.session,
-                      syncQueue: _syncQueue,
-                    )
-                  : _EmptyModulePane(
-                      title: selected.label,
-                      mode: _mode,
-                      userName: widget.session.userName,
-                      tenantId: widget.session.tenantId,
-                    ),
-            ),
+            Expanded(child: _bodyForSelection(selected)),
           ],
         ),
       ),

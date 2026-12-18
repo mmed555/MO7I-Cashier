@@ -1,11 +1,15 @@
 name: mo7i_api
-description: Hand-maintained Dart wire DTOs and codecs for MO7I Laravel APIs (sync batch first).
+description: Hand-maintained Dart wire DTOs and codecs for MO7I Laravel APIs (sync, catalog, inventory).
 version: 0.1.0
 publish_to: none
 
 environment:
   sdk: ^3.14.0
 
+dependencies:
+  http: ^1.2.2
+
 dev_dependencies:
   lints: ^6.0.0
   test: ^1.25.0
+

@@ -4,6 +4,8 @@ import 'package:mo7i_print/mo7i_print.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
 
 import '../auth/sanctum_auth.dart';
+import '../catalog/products_page.dart';
+import '../catalog/warehouses_page.dart';
 import '../pos/pos_page.dart';
 import '../settings/printer_settings.dart';
 import '../theme/muqtaren_theme.dart';
@@ -43,6 +45,7 @@ class _MerchantShellState extends State<MerchantShell> {
   static const _posModules = <_NavModule>[
     _NavModule('نقطة البيع', Icons.point_of_sale_outlined),
     _NavModule('المنتجات', Icons.inventory_2_outlined),
+    _NavModule('المخازن', Icons.warehouse_outlined),
     _NavModule('المبيعات', Icons.receipt_long_outlined),
     _NavModule('الخزينة', Icons.account_balance_wallet_outlined),
     _NavModule('التقارير', Icons.bar_chart_outlined),
@@ -119,6 +122,12 @@ class _MerchantShellState extends State<MerchantShell> {
         syncQueue: _syncQueue,
         onCashSaleSuccess: _onCashSale,
       );
+    }
+    if (_mode == MerchantMode.pos && _selectedIndex == 1) {
+      return ProductsPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.pos && _selectedIndex == 2) {
+      return WarehousesPage(session: widget.session);
     }
     // POS settings index = last module (الإعدادات)
     if (_mode == MerchantMode.pos &&
