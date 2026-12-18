@@ -6,6 +6,7 @@ export interface WhatsAppSession {
   status: 'connected' | 'connecting' | 'disconnected' | 'qr_ready';
   qr_code?: string | null;
   provider: string;
+  external_session_id?: string | null;
   webhook_url?: string | null;
   battery_level?: number | null;
   is_default: boolean;

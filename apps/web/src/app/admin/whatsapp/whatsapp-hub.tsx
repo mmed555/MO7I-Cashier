@@ -62,6 +62,9 @@ export default function WhatsAppHubPage({
   // New Session Modal
   const [isNewSessionModalOpen, setIsNewSessionModalOpen] = useState(false);
   const [newSessionName, setNewSessionName] = useState("");
+  const [newSessionProvider, setNewSessionProvider] = useState("wasender");
+  const [newSessionPhone, setNewSessionPhone] = useState("");
+  const [sessionCreateError, setSessionCreateError] = useState<string | null>(null);
 
   // New Template Modal
   const [isNewTemplateModalOpen, setIsNewTemplateModalOpen] = useState(false);
@@ -176,6 +179,7 @@ export default function WhatsAppHubPage({
   // Create new session
   const handleCreateSession = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSessionCreateError(null);
     try {
       const res = await fetch(`${API_BASE}/whatsapp/sessions`, {
         method: "POST",
@@ -185,17 +189,28 @@ export default function WhatsAppHubPage({
         },
         body: JSON.stringify({
           session_name: newSessionName,
-          provider: "baileys",
+          provider: newSessionProvider,
+          phone_number: newSessionPhone || undefined,
           is_default: sessions.length === 0,
         }),
       });
+      const payload = await res.json().catch(() => ({}));
       if (res.ok) {
         setIsNewSessionModalOpen(false);
         setNewSessionName("");
+        setNewSessionPhone("");
+        setNewSessionProvider("wasender");
         fetchData();
+      } else {
+        setSessionCreateError(
+          typeof payload?.message === "string"
+            ? payload.message
+            : "تعذر إنشاء الجلسة. تحقق من الإعدادات وحاول مجدداً.",
+        );
       }
     } catch (e) {
       console.error(e);
+      setSessionCreateError("تعذر الاتصال بالخادم.");
     }
   };
 
@@ -725,14 +740,20 @@ export default function WhatsAppHubPage({
               >
                 إغلاق
               </button>
-              <button
-                onClick={() => handleConfirmPairing(qrModalSession.id)}
-                disabled={isSimulatingConnect}
-                className="px-5 py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-[#0F4C3A]/20"
-              >
-                {isSimulatingConnect ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                محاكاة اكتمال الاقتران
-              </button>
+              {qrModalSession.provider !== "wasender" ? (
+                <button
+                  onClick={() => handleConfirmPairing(qrModalSession.id)}
+                  disabled={isSimulatingConnect}
+                  className="px-5 py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-[#0F4C3A]/20"
+                >
+                  {isSimulatingConnect ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                  محاكاة اكتمال الاقتران
+                </button>
+              ) : (
+                <p className="text-[11px] text-slate-500 font-bold">
+                  بعد المسح ستتحدث الحالة تلقائياً عبر WasenderAPI
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -810,7 +831,7 @@ export default function WhatsAppHubPage({
             <h3 className="font-black text-sm text-slate-900 dark:text-white mb-4">إضافة جلسة رقم جديد</h3>
             <form onSubmit={handleCreateSession} className="space-y-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">اسم الجلسة / الرقم</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">اسم الجلسة</label>
                 <input
                   type="text"
                   required
@@ -820,10 +841,43 @@ export default function WhatsAppHubPage({
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">مزوّد الربط</label>
+                <select
+                  value={newSessionProvider}
+                  onChange={(e) => setNewSessionProvider(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                >
+                  <option value="wasender">WasenderAPI (موصى به)</option>
+                  <option value="baileys">Baileys (محاكاة محلية)</option>
+                  <option value="evolution">Evolution (محاكاة محلية)</option>
+                  <option value="meta_cloud">Meta Cloud (محاكاة محلية)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  رقم الهاتف {newSessionProvider === "wasender" ? "(مطلوب)" : "(اختياري)"}
+                </label>
+                <input
+                  type="tel"
+                  required={newSessionProvider === "wasender"}
+                  placeholder="+2010xxxxxxx"
+                  value={newSessionPhone}
+                  onChange={(e) => setNewSessionPhone(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  dir="ltr"
+                />
+              </div>
+              {sessionCreateError && (
+                <p className="text-[11px] font-bold text-red-600 dark:text-red-400">{sessionCreateError}</p>
+              )}
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsNewSessionModalOpen(false)}
+                  onClick={() => {
+                    setIsNewSessionModalOpen(false);
+                    setSessionCreateError(null);
+                  }}
                   className="px-4 py-2 rounded-xl text-xs font-bold text-slate-500"
                 >
                   إلغاء
