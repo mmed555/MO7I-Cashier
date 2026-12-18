@@ -47,6 +47,21 @@ Route::middleware('auth:sanctum')->prefix('store')->group(function () {
     });
 });
 
+// Storefront Theme Marketplace (tenant)
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('storefront-themes')->group(function () {
+    Route::get('catalog', [\App\Http\Controllers\Api\ThemeMarketplaceController::class, 'catalog']);
+    Route::get('instances', [\App\Http\Controllers\Api\ThemeMarketplaceController::class, 'instances']);
+    Route::get('entitlements', [\App\Http\Controllers\Api\ThemeMarketplaceController::class, 'entitlements']);
+    Route::middleware('can_action:storefront.themes')->group(function () {
+        Route::post('catalog/{id}/install-free', [\App\Http\Controllers\Api\ThemeMarketplaceController::class, 'installFree'])->whereNumber('id');
+        Route::post('custom-upload', [\App\Http\Controllers\Api\ThemeMarketplaceController::class, 'customUpload']);
+        Route::post('instances/{id}/activate', [\App\Http\Controllers\Api\ThemeMarketplaceController::class, 'activate'])->whereNumber('id');
+        Route::put('instances/{id}/draft', [\App\Http\Controllers\Api\ThemeMarketplaceController::class, 'updateDraft'])->whereNumber('id');
+        Route::post('instances/{id}/publish', [\App\Http\Controllers\Api\ThemeMarketplaceController::class, 'publish'])->whereNumber('id');
+        Route::post('instances/{id}/preview-token', [\App\Http\Controllers\Api\ThemeMarketplaceController::class, 'previewToken'])->whereNumber('id');
+    });
+});
+
 // Public marketing & read-only APIs (no auth)
 Route::get('public/plans', [\App\Http\Controllers\Api\PublicPlansController::class, 'index']);
 Route::get('public/storefront', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'show']);

@@ -1,0 +1,27 @@
+{
+  "schema_version": "1",
+  "name": "MUQTAREN Classic",
+  "handle": "muqtaren-classic",
+  "version": "1.0.0",
+  "author": "MUQTAREN",
+  "description": "مرجع افتراضي لواجهة متجر المستأجر — كلاسيكي وداعم للعربية بالكامل.",
+  "rtl": true,
+  "locales": ["ar"],
+  "templates": {
+    "index": "templates/index.json"
+  },
+  "settings_schema": [
+    {
+      "id": "accent_color",
+      "type": "color",
+      "label": "لون التمييز",
+      "default": "#0F766E"
+    },
+    {
+      "id": "show_announcement",
+      "type": "checkbox",
+      "label": "إظهار شريط الإعلان",
+      "default": true
+    }
+  ]
+}

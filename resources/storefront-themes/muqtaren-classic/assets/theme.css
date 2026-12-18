@@ -1,0 +1,17 @@
+:root {
+  --theme-accent: #0f766e;
+  --theme-surface: #f8fafc;
+  --theme-ink: #0f172a;
+}
+
+.theme-hero {
+  background-color: var(--theme-surface);
+  background-image: url(./hero-placeholder.svg);
+  background-size: cover;
+  color: var(--theme-ink);
+}
+
+.theme-cta {
+  background: var(--theme-accent);
+  color: #fff;
+}

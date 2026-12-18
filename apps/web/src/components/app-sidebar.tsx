@@ -53,6 +53,7 @@ import {
   Send,
   Coins,
   CreditCard,
+  Palette,
 } from "lucide-react";
 
 import {
@@ -296,6 +297,19 @@ const NAVIGATION_ITEMS: NavSection[] = [
           { title: "سجل تذاكر الصيانة", url: "/admin/maintenance", icon: Wrench },
           { title: "استلام جهاز جديد", url: "/admin/maintenance/new", icon: Plus },
           { title: "إدارة وفحص الضمانات", url: "/admin/maintenance/warranty", icon: ShieldCheck },
+        ],
+      },
+    ],
+  },
+  {
+    groupTitle: "واجهة المتجر",
+    items: [
+      {
+        title: "ثيمات المتجر",
+        icon: Store,
+        url: "/admin/storefront/themes",
+        items: [
+          { title: "السوق والثيمات المثبتة", url: "/admin/storefront/themes", icon: Palette },
         ],
       },
     ],

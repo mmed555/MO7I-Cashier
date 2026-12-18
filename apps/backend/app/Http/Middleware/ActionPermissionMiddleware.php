@@ -46,6 +46,11 @@ class ActionPermissionMiddleware
                 return $next($request);
             }
 
+            // Tenant store owners/admins may manage storefront themes without granular POS action matrix.
+            if ($actionCode === 'storefront.themes' && in_array($user->user_type, ['admin', 'owner'], true)) {
+                return $next($request);
+            }
+
             if (!empty($user->role_id)) {
                 $role = Role::find($user->role_id);
                 if ($role && $role->hasActionPermission($actionCode)) {

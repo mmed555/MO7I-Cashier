@@ -13,6 +13,7 @@ use App\Models\Promotion;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
 use App\Models\Tenant;
+use App\Services\StorefrontThemes\ThemeMarketplaceService;
 use App\Support\CurrencyHelper;
 use App\Support\VatCalculator;
 use Illuminate\Http\JsonResponse;
@@ -57,6 +58,10 @@ class PublicStorefrontController extends Controller
             ? (string) $tenant->vat_mode
             : $vatDefaults['vat_mode'];
         $theme = is_array($tenant->theme_settings) ? $tenant->theme_settings : [];
+        $storefrontTheme = app(ThemeMarketplaceService::class)->resolveStorefrontTheme(
+            (int) $tenant->id,
+            $request->query('theme_preview') ? (string) $request->query('theme_preview') : null,
+        );
 
         $categories = ProductCategory::query()
             ->where('tenant_id', $tenant->id)
@@ -248,6 +253,15 @@ class PublicStorefrontController extends Controller
                 'categories' => $categories,
                 'products' => $products,
                 'promotions' => $promotions,
+                'storefront_theme' => [
+                    'mode' => $storefrontTheme['mode'],
+                    'instance_id' => $storefrontTheme['instance']?->id,
+                    'package' => $storefrontTheme['package'],
+                    'overrides' => $storefrontTheme['overrides'],
+                    'index' => $storefrontTheme['index'],
+                    'package_version_id' => $storefrontTheme['package_version_id'] ?? null,
+                    'storage_path' => $storefrontTheme['storage_path'] ?? null,
+                ],
             ],
         ]);
     }

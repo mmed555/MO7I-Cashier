@@ -1058,13 +1058,15 @@ export const superAdminApi = {
     });
   },
 
-  // --- Themes ---
+  // --- Legacy ThemeEngine (archive; prefer catalog themes) ---
   listThemes() {
     return apiFetch<ThemeRecord[]>('/super-admin/themes', { method: 'GET' });
   },
 
   getActiveTheme() {
-    return apiFetch<ThemeRecord | null>('/theme/active', { method: 'GET' });
+    return apiFetch<{ deprecated?: boolean; theme: ThemeRecord | null }>('/theme/active', {
+      method: 'GET',
+    });
   },
 
   createTheme(payload: UpsertThemeDto) {
@@ -1091,4 +1093,54 @@ export const superAdminApi = {
       body: { active_theme_id: id },
     });
   },
+
+  // --- Storefront Theme Marketplace catalog ---
+  listCatalogThemes() {
+    return apiFetch<{ data: CatalogThemeRecord[] }>('/super-admin/catalog-themes', {
+      method: 'GET',
+    });
+  },
+
+  publishReferenceCatalogTheme() {
+    return apiFetch<{ data: CatalogThemeRecord }>('/super-admin/catalog-themes/publish-reference', {
+      method: 'POST',
+    });
+  },
+
+  async publishCatalogTheme(input: {
+    package: File;
+    pricing_model?: 'free' | 'one_time' | 'subscription';
+    handle?: string;
+    name?: string;
+    description?: string;
+    is_platform_default?: boolean;
+  }) {
+    const form = new FormData();
+    form.append('package', input.package);
+    if (input.pricing_model) form.append('pricing_model', input.pricing_model);
+    if (input.handle) form.append('handle', input.handle);
+    if (input.name) form.append('name', input.name);
+    if (input.description) form.append('description', input.description);
+    if (input.is_platform_default !== undefined) {
+      form.append('is_platform_default', input.is_platform_default ? '1' : '0');
+    }
+    return apiFetch<{ data: CatalogThemeRecord }>('/super-admin/catalog-themes/publish', {
+      method: 'POST',
+      body: form,
+    });
+  },
 };
+
+export interface CatalogThemeRecord {
+  id: number;
+  handle: string;
+  name: string;
+  description?: string | null;
+  pricing_model: 'free' | 'one_time' | 'subscription';
+  status: string;
+  cover_path?: string | null;
+  author_label?: string;
+  is_platform_default?: boolean;
+  current_package_version_id?: number | null;
+  published_at?: string | null;
+}

@@ -1,0 +1,43 @@
+{
+  "type": "hero",
+  "name": "بطل الصفحة",
+  "settings": {
+    "heading": "متجرك بواجهتك",
+    "subheading": "ثيم مرجعي لمتجر MUQTAREN",
+    "cta_label": "تسوق الآن",
+    "cta_link": "/products",
+    "image": "assets/hero-placeholder.svg"
+  },
+  "settings_schema": [
+    {
+      "id": "heading",
+      "type": "text",
+      "label": "العنوان",
+      "default": "متجرك بواجهتك"
+    },
+    {
+      "id": "subheading",
+      "type": "textarea",
+      "label": "العنوان الفرعي",
+      "default": "ثيم مرجعي لمتجر MUQTAREN"
+    },
+    {
+      "id": "cta_label",
+      "type": "text",
+      "label": "نص الزر",
+      "default": "تسوق الآن"
+    },
+    {
+      "id": "cta_link",
+      "type": "url",
+      "label": "رابط الزر",
+      "default": "/products"
+    },
+    {
+      "id": "image",
+      "type": "image",
+      "label": "صورة الخلفية",
+      "default": "assets/hero-placeholder.svg"
+    }
+  ]
+}

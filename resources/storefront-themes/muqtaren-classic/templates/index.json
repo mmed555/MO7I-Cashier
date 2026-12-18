@@ -1,0 +1,22 @@
+[
+  {
+    "id": "announcement-1",
+    "type": "announcement_bar",
+    "disabled": false
+  },
+  {
+    "id": "hero-1",
+    "type": "hero",
+    "disabled": false
+  },
+  {
+    "id": "featured-1",
+    "type": "featured_collection",
+    "disabled": false
+  },
+  {
+    "id": "rich-1",
+    "type": "rich_text",
+    "disabled": false
+  }
+]
