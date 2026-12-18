@@ -20,6 +20,18 @@ _Avoid_: Cash register, billing counter
 The public online e-commerce catalog and checkout portal provided for each tenant's customers.
 _Avoid_: Website, shop page
 
+**Storefront Theme**:
+A complete visual package that styles only the Tenant Storefront (layout, sections, assets). It never restyles SuperAdmin or merchant admin/POS chrome.
+_Avoid_: Admin theme, Theme Engine, dashboard skin
+
+**Theme Marketplace**:
+The catalog where a Tenant installs a Storefront Theme — free, one-time paid, or subscription — or uploads a custom theme package built to platform template rules.
+_Avoid_: Theme Engine settings, color picker page
+
+**Platform Logos**:
+Platform-level logo and favicon assets managed under SuperAdmin settings for MUQTAREN brand surfaces (not a Storefront Theme).
+_Avoid_: Tenant theme logos, store branding kit
+
 **Platform Host**:
 The SaaS marketing, auth, SuperAdmin, and Tenant admin/POS hostname(s) for the deployment (e.g. `cashier.muqtaren.com`, apex/`www`, and legacy `casher.app` / `mo7i-cashier.com` roots). Never treated as a Tenant slug.
 _Avoid_: Root domain only, marketing domain only
