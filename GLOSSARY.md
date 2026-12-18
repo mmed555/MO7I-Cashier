@@ -33,8 +33,16 @@ The catalog where a Tenant installs a Storefront Theme — free, one-time paid, 
 _Avoid_: Theme Engine settings, color picker page
 
 **Theme Editor**:
-The merchant-admin UI where a Tenant customizes section content (text, images, order) of an installed Storefront Theme without editing package source.
+The merchant-admin UI where a Tenant customizes section content (text, images, order) of an installed Storefront Theme without editing package source. Edits land on draft overrides until Publish.
 _Avoid_: Theme Engine, color picker, code IDE
+
+**Theme Instance**:
+A Tenant’s installed copy of a Storefront Theme Package version plus draft/published overrides. A Tenant may have many Instances; exactly one is active on the Storefront.
+_Avoid_: Installed theme row, theme settings blob
+
+**Theme Entitlement**:
+The Tenant’s right to use a catalog Storefront Theme under a pricing model (free, one-time, or subscription), including grace and expiry for subscriptions.
+_Avoid_: Theme license (ambiguous), purchase flag
 
 **Theme Author**:
 A party that publishes Storefront Themes to the Theme Marketplace. Launch authors are MUQTAREN only; external Theme Authors are deferred.
