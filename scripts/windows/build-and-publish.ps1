@@ -422,6 +422,36 @@ function Update-FromMain {
   Write-Ok ("HEAD = {0} on {1} (includes origin/main)" -f $headShort, $branch)
 }
 
+function Die-FlutterStep([string]$Step) {
+  Die (@"
+$Step failed.
+
+If the log above mentions symlink / Developer Mode:
+  1) Run:  start ms-settings:developers
+  2) Turn ON "Developer Mode"
+  3) Close this window, open a NEW terminal, re-run build-windows-release.bat
+
+Also required for Windows installer: Inno Setup 6 (ISCC.exe)
+  https://jrsoftware.org/isdl.php
+"@)
+}
+
+function Assert-WindowsDevModeHint {
+  # Soft check: creating a directory symlink without admin usually needs Developer Mode.
+  $probe = Join-Path $env:TEMP ('muqtaren-symlink-probe-' + [guid]::NewGuid().ToString('N'))
+  $target = Join-Path $env:TEMP ('muqtaren-symlink-target-' + [guid]::NewGuid().ToString('N'))
+  try {
+    New-Item -ItemType Directory -Path $target -Force | Out-Null
+    $null = New-Item -ItemType SymbolicLink -Path $probe -Target $target -ErrorAction Stop
+  } catch {
+    Write-WarnLine 'Windows Developer Mode looks OFF (symlink create failed).'
+    Write-WarnLine 'Flutter Windows builds need it. Run: start ms-settings:developers  then enable Developer Mode.'
+  } finally {
+    if (Test-Path -LiteralPath $probe) { Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue }
+  }
+}
+
 function Build-FlutterAndroid {
   Write-Step 'flutter pub get + build apk --release (Android)'
   $flutter = Find-Flutter
@@ -435,9 +465,9 @@ function Build-FlutterAndroid {
   Push-Location $MobileDir
   try {
     & $flutter pub get
-    if ($LASTEXITCODE -ne 0) { Die 'flutter pub get failed (mobile)' }
+    if ($LASTEXITCODE -ne 0) { Die-FlutterStep 'flutter pub get (mobile)' }
     & $flutter build apk --release --dart-define=MUQTAREN_API_BASE=https://cashier.muqtaren.com/api
-    if ($LASTEXITCODE -ne 0) { Die 'flutter build apk --release failed' }
+    if ($LASTEXITCODE -ne 0) { Die-FlutterStep 'flutter build apk --release' }
   } finally {
     Pop-Location
   }
@@ -483,12 +513,16 @@ function Build-FlutterWindows {
   }
   Write-Ok ("flutter = {0}" -f $flutter)
   Clear-StaleWindowsBuildCache
+  Assert-WindowsDevModeHint
+  if (-not (Find-InnoCompiler)) {
+    Write-WarnLine 'Inno Setup ISCC.exe not found yet - install from https://jrsoftware.org/isdl.php before publish finishes.'
+  }
   Push-Location $DesktopDir
   try {
     & $flutter pub get
-    if ($LASTEXITCODE -ne 0) { Die 'flutter pub get failed' }
+    if ($LASTEXITCODE -ne 0) { Die-FlutterStep 'flutter pub get (windows)' }
     & $flutter build windows --release --dart-define=MUQTAREN_API_BASE=https://cashier.muqtaren.com/api
-    if ($LASTEXITCODE -ne 0) { Die 'flutter build windows failed' }
+    if ($LASTEXITCODE -ne 0) { Die-FlutterStep 'flutter build windows --release' }
   } finally {
     Pop-Location
   }
