@@ -57,9 +57,14 @@ class ThemeInstanceFactory extends Factory
 
     public function active(): static
     {
-        return $this->state(fn (): array => [
-            'is_active' => true,
-            'activated_at' => now(),
-        ]);
+        return $this->state(function (array $attributes): array {
+            $tenantId = $attributes['tenant_id'] ?? null;
+
+            return [
+                'is_active' => true,
+                'active_tenant_key' => $tenantId,
+                'activated_at' => now(),
+            ];
+        });
     }
 }

@@ -112,6 +112,8 @@ return new class extends Migration
                     ->restrictOnDelete();
                 $table->string('name');
                 $table->boolean('is_active')->default(false);
+                // MySQL/MariaDB stand-in for a partial unique index: set to tenant_id only when active.
+                $table->unsignedBigInteger('active_tenant_key')->nullable()->unique();
                 $table->json('draft_overrides')->nullable();
                 $table->json('published_overrides')->nullable();
                 $table->timestamp('activated_at')->nullable();
@@ -122,8 +124,13 @@ return new class extends Migration
             });
         }
 
-        // Exactly one active Theme Instance per Tenant (PostgreSQL partial unique index).
-        if (! $this->hasIndex('theme_instances', 'theme_instances_one_active_per_tenant')) {
+        // Exactly one active Theme Instance per Tenant.
+        // PostgreSQL: partial unique index. MySQL/MariaDB: unique nullable active_tenant_key (above).
+        $driver = Schema::getConnection()->getDriverName();
+        if (
+            in_array($driver, ['pgsql'], true)
+            && ! $this->hasIndex('theme_instances', 'theme_instances_one_active_per_tenant')
+        ) {
             DB::statement(
                 'CREATE UNIQUE INDEX theme_instances_one_active_per_tenant ON theme_instances (tenant_id) WHERE is_active = true'
             );

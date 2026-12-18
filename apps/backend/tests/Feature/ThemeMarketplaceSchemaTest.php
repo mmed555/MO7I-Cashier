@@ -248,7 +248,7 @@ class ThemeMarketplaceSchemaTest extends TestCase
         );
     }
 
-    public function test_partial_unique_index_rejects_two_active_instances_for_same_tenant(): void
+    public function test_db_unique_constraint_rejects_two_active_instances_for_same_tenant(): void
     {
         [$catalog, $package] = $this->seedCatalogPackage();
 
@@ -264,10 +264,12 @@ class ThemeMarketplaceSchemaTest extends TestCase
             'entitlement_id' => $entitlement->id,
             'package_version_id' => $package->id,
             'name' => 'Already Active',
+            'active_tenant_key' => $this->tenantA->id,
         ]);
 
         $this->expectException(QueryException::class);
 
+        // Bypass model saving hooks; still trip DB unique (partial index or active_tenant_key).
         ThemeInstance::withoutEvents(function () use ($entitlement, $package): void {
             ThemeInstance::query()->getModel()->newQueryWithoutScopes()->create([
                 'tenant_id' => $this->tenantA->id,
@@ -275,6 +277,7 @@ class ThemeMarketplaceSchemaTest extends TestCase
                 'package_version_id' => $package->id,
                 'name' => 'Second Active',
                 'is_active' => true,
+                'active_tenant_key' => $this->tenantA->id,
                 'draft_overrides' => [],
                 'published_overrides' => [],
                 'activated_at' => now(),
