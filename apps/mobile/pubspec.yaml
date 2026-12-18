@@ -1,7 +1,7 @@
 name: mo7i_mobile
 description: MO7I Merchant Client App (Flutter Android/iOS) — ADR 0025.
 publish_to: none
-version: 0.1.1+2
+version: 0.1.1+3
 
 environment:
   sdk: ^3.14.0
