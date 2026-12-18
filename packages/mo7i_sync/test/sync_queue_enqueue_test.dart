@@ -35,9 +35,9 @@ void main() {
     expect(stored?.payload['grandTotal'], 25.0);
   });
 
-  test('DriftSyncStorageAdapter skeleton delegates to memory when no DB', () async {
-    final adapter = DriftSyncStorageAdapter();
-    expect(adapter.usesDrift, isFalse);
+  test('DriftSyncStorageAdapter.memory enqueues via SyncQueueManager', () async {
+    final adapter = DriftSyncStorageAdapter.memory();
+    expect(adapter.usesDrift, isTrue);
 
     final queue = SyncQueueManager(
       tenantId: 1,
@@ -46,5 +46,6 @@ void main() {
     );
     await queue.enqueue(SyncEventType.shiftOpened, {});
     expect((await queue.getStats()).pending, 1);
+    await adapter.close();
   });
 }
