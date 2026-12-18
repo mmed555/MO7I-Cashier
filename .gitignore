@@ -67,3 +67,9 @@ _ide_helper.php
 # Operating System
 .DS_Store
 Thumbs.db
+
+# Flutter / Dart
+**/.dart_tool/
+**/build/
+**/*.iml
+.flutter-plugins-dependencies

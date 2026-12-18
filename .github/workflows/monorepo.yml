@@ -48,12 +48,11 @@ jobs:
       - name: Verify Monorepo Typecheck
         run: npm run typecheck
 
-      - name: Run Sync & Hardware Unit Tests
-        run: |
-          npx tsx packages/sync-engine/src/index.test.ts
-          npx tsx apps/desktop/src/index.test.ts
-          npx tsx apps/desktop/src/printer.test.ts
-          npx tsx apps/mobile/src/index.test.ts
+      - name: Run Sync Engine Unit Tests
+        run: npx tsx packages/sync-engine/src/index.test.ts
+        # Flutter merchant clients (ADR 0025): analyze/test locally via
+        # `flutter analyze` / `dart test` under apps/{mobile,desktop} and packages/mo7i_*.
+        # Native Flutter CI matrix lands in a follow-up workflow.
 
       - name: Build Web Application
         run: npm --workspace=@mo7i/web run build

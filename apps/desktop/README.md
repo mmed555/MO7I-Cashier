@@ -1,0 +1,11 @@
+# mo7i_desktop
+
+Flutter Merchant Client App (Windows/macOS/Linux) — ADR 0025.
+
+Same shell as mobile. ESC/POS via `packages/mo7i_print`. Legacy Tauri printer reference: `reference/legacy-tauri-desktop/src-tauri/src/printer.rs`.
+
+```bash
+export PATH=/opt/flutter/bin:$PATH
+flutter pub get && flutter analyze && flutter test
+flutter run -d linux
+```
