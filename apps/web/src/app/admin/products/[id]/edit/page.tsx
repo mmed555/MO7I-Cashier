@@ -7,6 +7,7 @@ import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import ProductImageGalleryUploader from "@/components/ProductImageGalleryUploader";
 import type { UploadedGalleryImage } from "@/lib/image-compression";
+import { nominateProductForCatalog } from "@/lib/global-catalog-api";
 import {
   Package,
   Layers,
@@ -22,6 +23,7 @@ import {
   History,
   Loader2,
   AlertCircle,
+  Share2,
 } from "lucide-react";
 
 interface ProductUnit {
@@ -59,8 +61,25 @@ export default function EditProductPage() {
   const [loading, setLoading] = useState(true);
   const [notFoundError, setNotFoundError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [isNominating, setIsNominating] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+
+  const handleNominate = async () => {
+    const idNum = Number(productId);
+    if (!idNum || isNominating) return;
+    setIsNominating(true);
+    setErrorMsg("");
+    setSuccessMsg("");
+    try {
+      const res = await nominateProductForCatalog(idNum);
+      setSuccessMsg(res.message);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "تعذر ترشيح الصنف للكتالوج العام.");
+    } finally {
+      setIsNominating(false);
+    }
+  };
 
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [nameAr, setNameAr] = useState("");
@@ -427,7 +446,16 @@ export default function EditProductPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleNominate}
+            disabled={isNominating}
+            className="flex items-center gap-1.5 px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-[#0F4C3A] hover:bg-emerald-100 font-bold rounded-xl text-xs transition-colors disabled:opacity-60"
+          >
+            {isNominating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
+            <span>{isNominating ? "جاري الترشيح..." : "ترشيح للكتالوج العام"}</span>
+          </button>
           <Link
             href={`/admin/products/${productId}/movement`}
             className="flex items-center gap-1.5 px-4 py-2.5 bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold rounded-xl text-xs transition-colors"
@@ -596,6 +624,8 @@ export default function EditProductPage() {
                 images={productImages}
                 onChange={setProductImages}
                 maxImages={10}
+                defaultSearchQuery={nameAr.trim()}
+                searchBarcode={units.find((u) => u.isDefaultSale)?.barcode || units[0]?.barcode || ""}
               />
             </div>
           </div>
@@ -830,6 +860,9 @@ export default function EditProductPage() {
                     );
                   }}
                   maxImages={8}
+                  defaultSearchQuery={nameAr.trim()}
+                  unitName={unit.name}
+                  searchBarcode={unit.barcode}
                 />
               ))}
             </div>

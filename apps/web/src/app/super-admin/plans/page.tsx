@@ -17,7 +17,8 @@ import {
   Truck,
   Wrench,
   Gift,
-  Building
+  Building,
+  Image as ImageIcon
 } from "lucide-react";
 import { 
   superAdminApi, 
@@ -69,6 +70,7 @@ export default function PlansPage() {
       loyalty: false,
       multi_warehouse: false,
       reports: true,
+      image_search_monthly_requests: 30,
     },
   });
 
@@ -111,6 +113,7 @@ export default function PlansPage() {
         loyalty: false,
         multi_warehouse: false,
         reports: true,
+        image_search_monthly_requests: 30,
       },
     });
     setShowModal(true);
@@ -131,6 +134,7 @@ export default function PlansPage() {
       max_warehouses: p.max_warehouses || 1,
       max_invoices: p.max_invoices || 0,
       features: {
+        ...(p.features_json ?? {}),
         whatsapp: !!p.features_json?.whatsapp,
         ai: !!p.features_json?.ai,
         kds: !!p.features_json?.kds,
@@ -139,6 +143,10 @@ export default function PlansPage() {
         loyalty: !!p.features_json?.loyalty,
         multi_warehouse: !!p.features_json?.multi_warehouse,
         reports: p.features_json?.reports !== false,
+        image_search_monthly_requests:
+          p.features_json?.image_search_monthly_requests === undefined
+            ? 30
+            : p.features_json.image_search_monthly_requests,
       },
     });
     setShowModal(true);
@@ -301,6 +309,16 @@ export default function PlansPage() {
                     <Layers className="w-3.5 h-3.5" /> المستودعات:
                   </span>
                   <span className="font-bold">{plan.max_warehouses || 1}</span>
+                </div>
+                <div className="flex justify-between text-gray-700">
+                  <span className="flex items-center gap-1.5 text-gray-500">
+                    <ImageIcon className="w-3.5 h-3.5" /> بحث صور الويب / شهر:
+                  </span>
+                  <span className="font-bold">
+                    {plan.features_json?.image_search_monthly_requests == null
+                      ? "غير محدود"
+                      : Number(plan.features_json.image_search_monthly_requests)}
+                  </span>
                 </div>
               </div>
 
@@ -498,6 +516,33 @@ export default function PlansPage() {
                       min="1"
                       value={formData.max_warehouses}
                       onChange={(e) => setFormData({ ...formData, max_warehouses: Number(e.target.value) })}
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-gray-600 mb-1">
+                      حصة بحث صور المنتجات بالويب شهرياً (اتركه فارغاً ليكون غير محدود)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="غير محدود (مثال: 30 أو 200 أو 1000)"
+                      value={
+                        formData.features.image_search_monthly_requests == null
+                          ? ""
+                          : String(formData.features.image_search_monthly_requests)
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        setFormData({
+                          ...formData,
+                          features: {
+                            ...formData.features,
+                            image_search_monthly_requests:
+                              raw === "" ? null : Math.max(0, Number(raw)),
+                          },
+                        });
+                      }}
                       className="w-full px-3 py-1.5 border rounded-lg bg-white"
                     />
                   </div>

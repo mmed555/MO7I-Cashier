@@ -46,4 +46,14 @@ return [
         'model' => env('NOVA_MODEL', 'gpt-4o-mini'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Product Image Search (Serper Google Images) — platform fallback
+    |--------------------------------------------------------------------------
+    */
+    'serper' => [
+        'base_url' => env('SERPER_BASE_URL', 'https://google.serper.dev'),
+        'api_key' => env('SERPER_API_KEY'),
+    ],
+
 ];

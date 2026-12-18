@@ -17,10 +17,13 @@ import {
   Sparkles,
   Boxes,
   Loader2,
+  BookCheck,
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import ProductImageGalleryUploader from "@/components/ProductImageGalleryUploader";
+import GlobalCatalogImportModal from "@/components/GlobalCatalogImportModal";
+import type { GlobalCatalogProduct } from "@/lib/global-catalog-api";
 import type { UploadedGalleryImage } from "@/lib/image-compression";
 
 interface ProductUnit {
@@ -74,6 +77,9 @@ export default function NewProductPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  const [catalogModalOpen, setCatalogModalOpen] = useState(false);
+  const [globalCatalogProductId, setGlobalCatalogProductId] = useState<number | null>(null);
+  const [importedCatalogTitle, setImportedCatalogTitle] = useState<string>("");
 
   const [apiCategories, setApiCategories] = useState<ApiCategory[]>([]);
   const [categoryId, setCategoryId] = useState<string>("");
@@ -164,6 +170,95 @@ export default function NewProductPage() {
     setUnits(units.filter((u) => u.id !== id));
   };
 
+  const handleApplyCatalogProduct = (item: GlobalCatalogProduct) => {
+    setGlobalCatalogProductId(item.id);
+    setImportedCatalogTitle(item.name);
+    setNameAr(item.name || "");
+    setNameEn(item.name_en || "");
+    setBrand(item.brand || "");
+    setShortDesc(item.description || "");
+    setProductType(item.is_scale_item ? "weighted" : "standard");
+    setInitialStock(0);
+
+    if (item.category_name) {
+      setCategory(item.category_name);
+      const matchedCat = apiCategories.find(
+        (c) => c.name.trim().toLowerCase() === item.category_name!.trim().toLowerCase()
+      );
+      if (matchedCat) {
+        setCategoryId(String(matchedCat.id));
+      } else {
+        setCategoryId("");
+      }
+    }
+
+    const mappedImages: UploadedGalleryImage[] = (item.images_json || []).map((img, idx) => ({
+      disk: img.disk,
+      path: img.path ?? null,
+      thumbnail_path: img.thumbnail_path ?? null,
+      url: img.url,
+      thumbnail_url: img.thumbnail_url || img.url,
+      alt_text: img.alt_text || item.name,
+      mime_type: img.mime_type ?? null,
+      size_bytes: img.size_bytes ?? null,
+      is_primary: Boolean(img.is_primary ?? idx === 0),
+      sort_order: idx,
+    }));
+    setProductImages(mappedImages);
+
+    const catalogUnits = Array.isArray(item.units_json) && item.units_json.length > 0
+      ? item.units_json
+      : [
+          {
+            name: item.unit || "قطعة",
+            unit_type: "base" as const,
+            parent_unit_name: null,
+            factor: 1,
+            barcode: item.barcode || "",
+            is_default_sale: true,
+            is_default_purchase: true,
+            show_in_store: true,
+            suggested_selling_price: item.suggested_retail_price ?? 0,
+            images: [],
+          },
+        ];
+
+    setUnits(
+      catalogUnits.map((u, idx) => ({
+        id: `cat_u_${idx}_${Date.now()}`,
+        name: u.name || (idx === 0 ? "قطعة" : `وحدة ${idx + 1}`),
+        type: u.unit_type === "large" ? "large" : "base",
+        parentUnit: u.parent_unit_name || (idx === 0 ? "مرجعية أساسية" : (catalogUnits[0]?.name || "قطعة")),
+        factor: u.unit_type === "base" ? 1 : Math.max(0.0001, Number(u.factor) || 1),
+        barcode: u.barcode || "",
+        isDefaultSale: Boolean(u.is_default_sale ?? idx === 0),
+        isDefaultPurchase: Boolean(u.is_default_purchase ?? idx === 0),
+        showInStore: u.show_in_store !== false,
+        costPrice: 0,
+        salePriceRetail: Number(u.suggested_selling_price ?? (idx === 0 ? item.suggested_retail_price ?? 0 : 0)) || 0,
+        salePriceSemiWholesale: 0,
+        salePriceWholesale: 0,
+        minSalePrice: 0,
+        images: (u.images || []).map((img, imgIdx) => ({
+          disk: img.disk,
+          path: img.path ?? null,
+          thumbnail_path: img.thumbnail_path ?? null,
+          url: img.url,
+          thumbnail_url: img.thumbnail_url || img.url,
+          alt_text: img.alt_text || `${item.name} ${u.name}`,
+          is_primary: Boolean(img.is_primary ?? imgIdx === 0),
+          sort_order: imgIdx,
+        })),
+      }))
+    );
+
+    setCatalogModalOpen(false);
+    setSuccessMsg(
+      `تمت تعبئة بيانات "${item.name}" وصوره من الكتالوج المعتمد — راجع السعر والرصيد ثم اضغط حفظ.`
+    );
+    setErrorMsg("");
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg("");
@@ -201,6 +296,7 @@ export default function NewProductPage() {
       const payload = {
         name: trimmedName,
         name_en: nameEn.trim() || undefined,
+        global_catalog_product_id: globalCatalogProductId ?? undefined,
         sku: sku.trim() || undefined,
         barcode: saleUnit?.barcode?.trim() || undefined,
         category_id: categoryId ? Number(categoryId) : undefined,
@@ -296,7 +392,15 @@ export default function NewProductPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCatalogModalOpen(true)}
+            className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-[#0F4C3A] px-4 py-2.5 rounded-xl text-xs font-black hover:bg-emerald-100 transition-colors"
+          >
+            <BookCheck className="w-4 h-4" />
+            <span>استيراد من الكتالوج المعتمد</span>
+          </button>
           <Link
             href="/admin/products"
             className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-text-muted font-bold rounded-xl text-xs transition-colors"
@@ -314,6 +418,24 @@ export default function NewProductPage() {
           </button>
         </div>
       </div>
+
+      {globalCatalogProductId && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-bold text-[#0F4C3A] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <BookCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>
+              مرتبط بصنف معتمد من الكتالوج العام: <strong>{importedCatalogTitle}</strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCatalogModalOpen(true)}
+            className="underline text-[11px] font-black hover:text-emerald-900"
+          >
+            اختيار صنف آخر
+          </button>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800">
@@ -486,6 +608,8 @@ export default function NewProductPage() {
                 images={productImages}
                 onChange={setProductImages}
                 maxImages={10}
+                defaultSearchQuery={nameAr.trim() || nameEn.trim()}
+                searchBarcode={units.find((u) => u.isDefaultSale)?.barcode || units[0]?.barcode || ""}
               />
             </div>
           </div>
@@ -774,6 +898,9 @@ export default function NewProductPage() {
                     );
                   }}
                   maxImages={8}
+                  defaultSearchQuery={nameAr.trim() || nameEn.trim()}
+                  unitName={unit.name}
+                  searchBarcode={unit.barcode}
                 />
               ))}
             </div>
@@ -1046,6 +1173,12 @@ export default function NewProductPage() {
           <span>{isSubmitting ? "جاري الحفظ..." : "حفظ واعتماد الصنف الجديد"}</span>
         </button>
       </div>
+      <GlobalCatalogImportModal
+        open={catalogModalOpen}
+        onClose={() => setCatalogModalOpen(false)}
+        mode="select_single"
+        onSelectSingle={handleApplyCatalogProduct}
+      />
     </div>
   );
 }

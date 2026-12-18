@@ -312,7 +312,9 @@ export interface PlanFeaturesMap {
   loyalty?: boolean;
   multi_warehouse?: boolean;
   reports?: boolean;
-  [key: string]: boolean | undefined;
+  nova_monthly_requests?: number | null;
+  image_search_monthly_requests?: number | null;
+  [key: string]: boolean | number | null | undefined;
 }
 
 export interface SubscriptionPlanRecord {
@@ -622,7 +624,9 @@ export type SystemSettingGroup =
   | 'whatsapp'
   | 'demo'
   | 'security'
-  | 'branding';
+  | 'branding'
+  | 'nova'
+  | 'media_search';
 
 export type SystemSettingsMap = Record<string, string | number | boolean | null | unknown>;
 

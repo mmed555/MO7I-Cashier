@@ -17,6 +17,8 @@ import {
   Shield,
   Palette,
   Sparkles,
+  Image as ImageIcon,
+  BookCheck,
 } from "lucide-react";
 import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
 import {
@@ -54,6 +56,7 @@ const NAV_LINKS: Array<{
 }> = [
   { href: "/super-admin", label: "الرئيسية والإحصائيات", icon: LayoutDashboard, exact: true },
   { href: "/super-admin/tenants", label: "إدارة المشتركين", icon: Users, exact: false },
+  { href: "/super-admin/catalog", label: "الكتالوج العام والمراجعة", icon: BookCheck, exact: false },
   { href: "/super-admin/plans", label: "منشئ الباقات", icon: CreditCard, exact: false },
   { href: "/super-admin/billing", label: "الفوترة والاشتراكات", icon: ReceiptText, exact: false },
   { href: "/super-admin/health", label: "صحة النظام والسجلات", icon: Activity, exact: false },
@@ -70,6 +73,12 @@ const NAV_LINKS: Array<{
     href: "/super-admin/settings/nova",
     label: "مزود نوفا AI",
     icon: Sparkles,
+    exact: false,
+  },
+  {
+    href: "/super-admin/settings/media-search",
+    label: "بحث صور المنتجات",
+    icon: ImageIcon,
     exact: false,
   },
 ];

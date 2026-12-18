@@ -37,7 +37,11 @@ import {
   SlidersHorizontal,
   BookOpen,
   ImagePlus,
+  BookCheck,
+  Share2,
 } from "lucide-react";
+import GlobalCatalogImportModal from "@/components/GlobalCatalogImportModal";
+import { nominateProductForCatalog } from "@/lib/global-catalog-api";
 
 export interface ProductUnit {
   id: string;
@@ -272,6 +276,24 @@ export default function ProductsDirectoryPage() {
   const [reorderSheetModalOpen, setReorderSheetModalOpen] = useState(false);
   const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
   const [previewUnitId, setPreviewUnitId] = useState<string>("all");
+  const [catalogImportModalOpen, setCatalogImportModalOpen] = useState(false);
+  const [nominatingProductId, setNominatingProductId] = useState<number | null>(null);
+
+  const handleNominateProduct = async (item: FullProduct) => {
+    if (nominatingProductId !== null) return;
+    setNominatingProductId(item.id);
+    try {
+      const res = await nominateProductForCatalog(item.id);
+      setActionBanner({ type: "success", text: res.message });
+    } catch (err) {
+      setActionBanner({
+        type: "error",
+        text: err instanceof Error ? err.message : "تعذر ترشيح الصنف للكتالوج العام.",
+      });
+    } finally {
+      setNominatingProductId(null);
+    }
+  };
 
   const fetchProducts = useCallback(async () => {
     setIsLoading(true);
@@ -470,6 +492,15 @@ export default function ProductsDirectoryPage() {
           >
             <AlertCircle className="w-4 h-4 text-amber-600 animate-pulse" />
             <span>كشف النواقص ({formatArNumber(lowStockCount + outOfStockCount)})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCatalogImportModalOpen(true)}
+            className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-[#0F4C3A] px-4 py-2.5 rounded-xl text-xs font-black hover:bg-emerald-100 transition-colors"
+          >
+            <BookCheck className="w-4 h-4" />
+            <span>استيراد من الكتالوج الموحّد</span>
           </button>
 
           <Link
@@ -1070,6 +1101,17 @@ export default function ProductsDirectoryPage() {
                             <Edit2 className="w-4 h-4" />
                           </Link>
 
+                          {/* Nominate to Global Catalog */}
+                          <button
+                            type="button"
+                            title="ترشيح الصنف للكتالوج العام (للمراجعة والاعتماد)"
+                            disabled={nominatingProductId === item.id}
+                            onClick={() => handleNominateProduct(item)}
+                            className="p-1.5 text-text-muted hover:text-[#0F4C3A] hover:bg-emerald-50 rounded-lg transition-colors disabled:opacity-50"
+                          >
+                            <Share2 className="w-4 h-4" />
+                          </button>
+
                           {/* Delete with Rule 1 Protection */}
                           <button
                             title="حذف الصنف (فحص قواعد الأمان)"
@@ -1654,6 +1696,20 @@ export default function ProductsDirectoryPage() {
           </div>
         </div>
       )}
+      <GlobalCatalogImportModal
+        open={catalogImportModalOpen}
+        onClose={() => setCatalogImportModalOpen(false)}
+        mode="bulk_import"
+        onBulkImported={(result) => {
+          if (result.imported_count > 0) {
+            fetchProducts();
+            setActionBanner({
+              type: "success",
+              text: `تم استيراد ${result.imported_count} صنف من الكتالوج المعتمد إلى متجرك بنجاح.`,
+            });
+          }
+        }}
+      />
     </div>
   );
 }
