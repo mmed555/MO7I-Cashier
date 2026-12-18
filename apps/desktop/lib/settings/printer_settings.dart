@@ -60,6 +60,7 @@ class _PrinterSettingsPaneState extends State<PrinterSettingsPane> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
