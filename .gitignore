@@ -19,6 +19,9 @@ apps/backend/.env.*
 apps/web/.env*
 !apps/web/.env.example
 
+# Windows desktop release credentials (operator-only)
+scripts/windows/publish.env
+
 # Next.js / Frontend builds
 apps/web/.next/
 apps/web/out/
