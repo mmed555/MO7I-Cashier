@@ -69,6 +69,7 @@ class _MerchantShellState extends State<MerchantShell> {
     _NavModule('الخزينة', Icons.account_balance_wallet_outlined),
     _NavModule('المحاسبة', Icons.account_balance_outlined),
     _NavModule('التسويق', Icons.campaign_outlined),
+    _NavModule('الصيانة', Icons.handyman_outlined),
     _NavModule('الموظفين', Icons.badge_outlined),
     _NavModule('التقارير', Icons.bar_chart_outlined),
     _NavModule('الإعدادات', Icons.settings_outlined),
@@ -209,7 +210,7 @@ class _MerchantShellState extends State<MerchantShell> {
       AdminModule.warehouses => 3,
       AdminModule.sales => 4,
       AdminModule.treasury => 7,
-      AdminModule.reports => 11,
+      AdminModule.reports => 12,
     };
     setState(() => _selectedIndex = index);
   }
@@ -274,9 +275,12 @@ class _MerchantShellState extends State<MerchantShell> {
       return MarketingSection(session: widget.session);
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 10) {
-      return EmployeesPage(session: widget.session);
+      return MaintenanceSection(session: widget.session);
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 11) {
+      return EmployeesPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.pos && _selectedIndex == 12) {
       return ReportsHubPage(session: widget.session);
     }
     if (_mode == MerchantMode.pos && _selectedIndex == _posModules.length - 1) {

@@ -32,3 +32,8 @@ export 'src/marketing/coupons_page.dart';
 export 'src/marketing/loyalty_page.dart';
 export 'src/marketing/quotations_page.dart';
 export 'src/marketing/whatsapp_admin_page.dart';
+export 'src/maintenance/maintenance_section.dart';
+export 'src/maintenance/tickets_page.dart';
+export 'src/maintenance/ticket_detail_page.dart';
+export 'src/maintenance/new_ticket_page.dart';
+export 'src/maintenance/warranty_page.dart';
