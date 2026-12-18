@@ -9,6 +9,7 @@ export 'src/catalog/warehouse.dart';
 export 'src/catalog/mo7i_http.dart';
 export 'src/catalog/products_client.dart';
 export 'src/catalog/product_admin.dart';
+export 'src/catalog/bulk_media.dart';
 export 'src/catalog/warehouses_client.dart';
 export 'src/inventory/inventory_models.dart';
 export 'src/inventory/inventory_client.dart';

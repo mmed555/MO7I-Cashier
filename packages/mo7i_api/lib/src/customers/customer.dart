@@ -15,6 +15,7 @@ class Customer {
     this.nationalId,
     this.isActive = true,
     this.notes,
+    this.salesInvoicesCount = 0,
   });
 
   final int id;
@@ -29,6 +30,9 @@ class Customer {
   final String? nationalId;
   final bool isActive;
   final String? notes;
+
+  /// `withCount('salesInvoices')` on dormant analytics.
+  final int salesInvoicesCount;
 
   String get primaryPhone => phone1.isNotEmpty ? phone1 : (phone2 ?? '');
 
@@ -52,6 +56,9 @@ class Customer {
           (json['national_id'] ?? json['nationalId'])?.toString(),
       isActive: json['is_active'] != false && json['isActive'] != false,
       notes: json['notes']?.toString(),
+      salesInvoicesCount: asInt(json['sales_invoices_count']) ??
+          asInt(json['salesInvoicesCount']) ??
+          0,
     );
   }
 }

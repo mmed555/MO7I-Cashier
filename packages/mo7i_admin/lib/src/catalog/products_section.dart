@@ -3,12 +3,13 @@ import 'package:mo7i_api/auth.dart';
 import 'package:mo7i_api/mo7i_api.dart';
 
 import 'barcodes_page.dart';
+import 'bulk_media_page.dart';
 import 'categories_page.dart';
 import 'expiries_page.dart';
 import 'movement_page.dart';
 import 'products_page.dart';
 
-/// المخزون والأصناف — product depth: list, categories, barcodes, movement, expiries.
+/// المخزون والأصناف — list, categories, barcodes, movement, expiries, bulk media.
 class ProductsSection extends StatefulWidget {
   const ProductsSection({
     super.key,
@@ -19,6 +20,8 @@ class ProductsSection extends StatefulWidget {
     ),
     this.products,
     this.admin,
+    this.media,
+    this.readMediaBytes,
     this.now,
   });
 
@@ -26,6 +29,8 @@ class ProductsSection extends StatefulWidget {
   final String apiBaseUrl;
   final CatalogProductsApi? products;
   final ProductAdminApi? admin;
+  final BulkMediaApi? media;
+  final Future<List<int>> Function(String path)? readMediaBytes;
   final DateTime? now;
 
   @override
@@ -35,6 +40,7 @@ class ProductsSection extends StatefulWidget {
 class _ProductsSectionState extends State<ProductsSection> {
   late final CatalogProductsApi _products;
   late final ProductAdminApi _admin;
+  late final BulkMediaApi _media;
 
   @override
   void initState() {
@@ -51,6 +57,8 @@ class _ProductsSectionState extends State<ProductsSection> {
           token: widget.session.token,
           tenantId: widget.session.tenantId,
         );
+    _media = widget.media ??
+        (_admin is BulkMediaApi ? _admin as BulkMediaApi : _UnwiredBulkMedia());
   }
 
   @override
@@ -58,7 +66,7 @@ class _ProductsSectionState extends State<ProductsSection> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: DefaultTabController(
-        length: 5,
+        length: 6,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -71,6 +79,7 @@ class _ProductsSectionState extends State<ProductsSection> {
                 Tab(text: 'الباركود'),
                 Tab(text: 'الحركة'),
                 Tab(text: 'الصلاحية'),
+                Tab(text: 'الوسائط'),
               ],
             ),
             Expanded(
@@ -86,12 +95,29 @@ class _ProductsSectionState extends State<ProductsSection> {
                   BarcodesPage(products: _products, admin: _admin),
                   MovementPage(products: _products, admin: _admin),
                   ExpiriesPage(products: _products, now: widget.now),
+                  BulkMediaPage(api: _media, readBytes: widget.readMediaBytes),
                 ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _UnwiredBulkMedia implements BulkMediaApi {
+  @override
+  Future<BulkMediaReport> bulkImportMedia({
+    List<int>? zipBytes,
+    String? zipFilename,
+    List<int>? csvBytes,
+    String? csvFilename,
+    required bool dryRun,
+  }) {
+    throw Mo7iApiException(
+      statusCode: 500,
+      message: 'استيراد الوسائط غير موصول',
     );
   }
 }

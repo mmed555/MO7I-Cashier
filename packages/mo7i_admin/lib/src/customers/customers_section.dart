@@ -2,11 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mo7i_api/auth.dart';
 import 'package:mo7i_api/mo7i_api.dart';
 
+import 'customer_analytics_page.dart';
 import 'customer_dormant_page.dart';
 import 'customer_dues_page.dart';
 import 'customers_page.dart';
 
-/// Customers directory, monthly dues, and dormant accounts.
+/// Customers directory, dues, dormant accounts, and analytics.
 class CustomersSection extends StatefulWidget {
   const CustomersSection({
     super.key,
@@ -17,12 +18,14 @@ class CustomersSection extends StatefulWidget {
     ),
     this.client,
     this.ledger,
+    this.openWhatsApp,
   });
 
   final SanctumSession session;
   final String apiBaseUrl;
   final CustomersApi? client;
   final CustomersLedgerApi? ledger;
+  final Future<bool> Function(Uri uri)? openWhatsApp;
 
   @override
   State<CustomersSection> createState() => _CustomersSectionState();
@@ -52,7 +55,7 @@ class _CustomersSectionState extends State<CustomersSection> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: DefaultTabController(
-        length: 3,
+        length: 4,
         child: Column(
           children: [
             const TabBar(
@@ -62,6 +65,7 @@ class _CustomersSectionState extends State<CustomersSection> {
                 Tab(text: 'الدليل'),
                 Tab(text: 'المستحقات'),
                 Tab(text: 'الخاملون'),
+                Tab(text: 'التحليلات'),
               ],
             ),
             Expanded(
@@ -75,6 +79,11 @@ class _CustomersSectionState extends State<CustomersSection> {
                   ),
                   CustomerDuesPage(api: _ledger),
                   CustomerDormantPage(api: _ledger),
+                  CustomerAnalyticsPage(
+                    customers: _client,
+                    ledger: _ledger,
+                    openUri: widget.openWhatsApp,
+                  ),
                 ],
               ),
             ),
