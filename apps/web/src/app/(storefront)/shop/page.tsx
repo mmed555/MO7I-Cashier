@@ -3,9 +3,10 @@
 import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Check, Heart, LayoutGrid, List, Plus, Scale, Search, ShoppingBag } from "lucide-react";
+import { LayoutGrid, List, Search, ShoppingBag } from "lucide-react";
 import PageGuard from "@/components/PageGuard";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
+import StorefrontProductCard from "@/components/storefront/StorefrontProductCard";
 
 const ITEMS_PER_PAGE = 12;
 
@@ -20,14 +21,7 @@ function ShopCatalogView({
     products,
     categories,
     loading,
-    store,
     currencyLabel,
-    formatPrice,
-    addToCart,
-    toggleWishlist,
-    isWishlisted,
-    toggleCompare,
-    compareIds,
     storeHref,
   } = useStorefront();
 
@@ -39,7 +33,6 @@ function ShopCatalogView({
   const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<"default" | "price_asc" | "price_desc" | "name_asc">("default");
   const [currentPage, setCurrentPage] = useState(1);
-  const [addedId, setAddedId] = useState<number | null>(null);
   const [customMaxPrice, setCustomMaxPrice] = useState<number | null>(null);
 
   const maxCatalogPrice = useMemo(() => {
@@ -78,7 +71,10 @@ function ShopCatalogView({
         return false;
       }
       if (q) {
-        const hay = `${p.name} ${p.category || ""} ${p.brand || ""} ${p.sku || ""}`.toLowerCase();
+        const unitTokens = (p.units || [])
+          .map((u) => `${u.name || ""} ${u.barcode || ""}`)
+          .join(" ");
+        const hay = `${p.name} ${p.category || ""} ${p.brand || ""} ${p.sku || ""} ${p.barcode || ""} ${unitTokens}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -118,17 +114,8 @@ function ShopCatalogView({
     setCurrentPage(1);
   };
 
-  const handleAdd = (product: (typeof products)[number]) => {
-    addToCart(product, 1);
-    setAddedId(product.id);
-    setTimeout(() => {
-      setAddedId((prev) => (prev === product.id ? null : prev));
-    }, 1200);
-  };
-
   const startIndex = filteredProducts.length === 0 ? 0 : (safePage - 1) * ITEMS_PER_PAGE + 1;
   const endIndex = Math.min(safePage * ITEMS_PER_PAGE, filteredProducts.length);
-  const storeName = store?.name || "المتجر";
 
   return (
     <div className="bg-[#f9fafb] min-h-screen pb-16">
@@ -337,149 +324,15 @@ function ShopCatalogView({
             </div>
           ) : viewMode === "grid" ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {paginatedProducts.map((product) => {
-                const wished = isWishlisted(product.id);
-                const compared = compareIds.includes(product.id);
-                const justAdded = addedId === product.id;
-
-                return (
-                  <div
-                    key={product.id}
-                    className="bg-white rounded-2xl p-4 border border-gray-100 hover:border-[#0F4C3A] hover:shadow-md transition-all flex flex-col"
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-xs font-semibold text-gray-500 truncate">
-                        {product.category || storeName}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => toggleWishlist(product.id)}
-                          aria-label="المفضلة"
-                          className={`p-1.5 rounded-lg ${
-                            wished
-                              ? "bg-rose-50 text-rose-500"
-                              : "bg-gray-50 text-gray-400 hover:text-rose-500"
-                          }`}
-                        >
-                          <Heart size={15} className={wished ? "fill-rose-500" : ""} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleCompare(product.id)}
-                          aria-label="مقارنة"
-                          className={`p-1.5 rounded-lg ${
-                            compared
-                              ? "bg-emerald-50 text-[#0F4C3A]"
-                              : "bg-gray-50 text-gray-400 hover:text-[#0F4C3A]"
-                          }`}
-                        >
-                          <Scale size={15} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="h-44 bg-[#f9fafb] rounded-xl flex items-center justify-center mb-4 overflow-hidden">
-                      {product.image_url ? (
-                        <img
-                          src={product.image_url}
-                          alt={product.name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <span className="text-5xl">📦</span>
-                      )}
-                    </div>
-
-                    <div className="flex-1 flex flex-col">
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-lg font-black text-[#0F4C3A]">
-                          {formatPrice(product.price)}
-                        </span>
-                        <span className="text-xs text-gray-500">/ {product.unit || "قطعة"}</span>
-                      </div>
-                      <h4 className="font-bold text-gray-800 text-sm mb-3 line-clamp-2">
-                        {product.name}
-                      </h4>
-                      <button
-                        type="button"
-                        onClick={() => handleAdd(product)}
-                        className={`mt-auto w-full font-bold py-2.5 rounded-xl transition-colors flex items-center justify-center gap-1.5 text-sm ${
-                          justAdded
-                            ? "bg-[#0F4C3A] text-white"
-                            : "bg-[#ECFDF5] text-[#0F4C3A] hover:bg-[#0F4C3A] hover:text-white"
-                        }`}
-                      >
-                        {justAdded ? (
-                          <>
-                            <Check size={16} />
-                            <span>تمت الإضافة</span>
-                          </>
-                        ) : (
-                          <>
-                            <Plus size={16} />
-                            <span>إضافة للسلة</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+              {paginatedProducts.map((product) => (
+                <StorefrontProductCard key={product.id} product={product} variant="grid" />
+              ))}
             </div>
           ) : (
             <div className="space-y-4">
-              {paginatedProducts.map((product) => {
-                const wished = isWishlisted(product.id);
-                const justAdded = addedId === product.id;
-
-                return (
-                  <div
-                    key={product.id}
-                    className="bg-white rounded-2xl p-4 border border-gray-100 hover:border-[#0F4C3A] transition-all flex flex-col sm:flex-row items-center gap-4"
-                  >
-                    <div className="w-24 h-24 bg-[#f9fafb] rounded-xl flex items-center justify-center shrink-0 overflow-hidden">
-                      {product.image_url ? (
-                        <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
-                      ) : (
-                        <span className="text-4xl">📦</span>
-                      )}
-                    </div>
-                    <div className="flex-1 text-center sm:text-right min-w-0">
-                      <span className="text-xs text-gray-500">{product.category}</span>
-                      <h4 className="font-bold text-gray-900 text-base truncate">{product.name}</h4>
-                      <p className="text-sm font-black text-[#0F4C3A] mt-1">
-                        {formatPrice(product.price)}{" "}
-                        <span className="text-xs font-normal text-gray-500">
-                          / {product.unit || "قطعة"}
-                        </span>
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => toggleWishlist(product.id)}
-                        aria-label="المفضلة"
-                        className={`p-2.5 rounded-xl border ${
-                          wished
-                            ? "border-rose-200 bg-rose-50 text-rose-500"
-                            : "border-gray-200 text-gray-400 hover:text-rose-500"
-                        }`}
-                      >
-                        <Heart size={18} className={wished ? "fill-rose-500" : ""} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleAdd(product)}
-                        className="bg-[#0F4C3A] text-white px-5 py-2.5 rounded-xl text-sm font-bold hover:bg-[#0D3F31] transition-colors flex items-center gap-1.5"
-                      >
-                        {justAdded ? <Check size={16} /> : <Plus size={16} />}
-                        <span>{justAdded ? "تمت الإضافة" : "إضافة للسلة"}</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+              {paginatedProducts.map((product) => (
+                <StorefrontProductCard key={product.id} product={product} variant="list" />
+              ))}
             </div>
           )}
 

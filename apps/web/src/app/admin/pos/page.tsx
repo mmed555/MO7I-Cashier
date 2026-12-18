@@ -39,11 +39,16 @@ import {
   Lock,
   Ticket,
   Award,
-  Tag
+  Tag,
+  Package,
+  Image as ImageIcon,
+  ZoomIn
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
+import { warmPosMediaCache } from "@/lib/offline-media-cache";
 import {
   useStoreCurrency,
   formatCurrency,
@@ -51,6 +56,30 @@ import {
   formatArNumber,
   getCurrencyDenominations,
 } from "@/lib/store-currency";
+
+interface PosProductImage {
+  id?: number;
+  product_unit_id?: number | null;
+  url: string;
+  thumbnail_url?: string | null;
+  alt_text?: string | null;
+  is_primary?: boolean;
+}
+
+interface PosProductUnit {
+  id?: number | null;
+  name: string;
+  unit_type?: string;
+  factor: number;
+  barcode?: string | null;
+  is_default_sale?: boolean;
+  selling_price: number;
+  wholesale_price?: number | null;
+  image_url?: string | null;
+  thumbnail_url?: string | null;
+  images?: PosProductImage[];
+  available_stock?: number;
+}
 
 interface Product {
   id: number;
@@ -64,19 +93,28 @@ interface Product {
   stock?: number;
   unit?: string;
   is_scale_item?: boolean;
+  image_url?: string | null;
+  thumbnail_url?: string | null;
+  images?: PosProductImage[];
+  units?: PosProductUnit[];
 }
 
 interface CartItem {
+  cart_key: string;
   product_id: number;
+  product_unit_id?: number | null;
   name: string;
   barcode: string;
   unit_price: number;
   original_price: number;
   quantity: number;
   unit: string;
+  conversion_factor: number;
   discount_amount: number;
   subtotal: number;
   is_scale?: boolean;
+  image_url?: string | null;
+  available_units?: PosProductUnit[];
 }
 
 function parseSuspendedItems(held: any): any[] {
@@ -105,6 +143,9 @@ function PosPageContent() {
   const [activeCategory, setActiveCategory] = useState("الكل");
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
+  const [selectedUnitKeyByProduct, setSelectedUnitKeyByProduct] = useState<Record<number, string>>({});
+  const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
+  const [previewUnitKey, setPreviewUnitKey] = useState<string>("all");
 
   // Cart & State
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -205,6 +246,70 @@ function PosPageContent() {
     }
   };
 
+  const getUnitKey = (u: Pick<PosProductUnit, "id" | "name">) =>
+    u.id !== undefined && u.id !== null ? String(u.id) : u.name;
+
+  const getDefaultUnit = (product: Product): PosProductUnit => {
+    if (product.units && product.units.length > 0) {
+      return product.units.find((u) => u.is_default_sale) ?? product.units[0];
+    }
+    return {
+      id: null,
+      name: product.unit || "قطعة",
+      unit_type: "base",
+      factor: 1,
+      barcode: product.barcode,
+      is_default_sale: true,
+      selling_price: product.sale_price,
+      wholesale_price: product.wholesale_price ?? product.sale_price,
+      image_url: product.image_url ?? null,
+      thumbnail_url: product.thumbnail_url ?? product.image_url ?? null,
+      images: product.images ?? [],
+      available_stock: product.stock ?? product.stock_quantity ?? 0,
+    };
+  };
+
+  const getActiveUnitForProduct = (product: Product): PosProductUnit => {
+    const selectedKey = selectedUnitKeyByProduct[product.id];
+    if (selectedKey && product.units && product.units.length > 0) {
+      const found = product.units.find((u) => getUnitKey(u) === selectedKey);
+      if (found) return found;
+    }
+    return getDefaultUnit(product);
+  };
+
+  const resolveUnitImage = (product: Product, unit?: PosProductUnit | null): string | null => {
+    const unitFirstImg =
+      unit?.thumbnail_url ||
+      unit?.image_url ||
+      unit?.images?.[0]?.thumbnail_url ||
+      unit?.images?.[0]?.url ||
+      null;
+    const productFallbackImg =
+      product.thumbnail_url ||
+      product.image_url ||
+      product.images?.[0]?.thumbnail_url ||
+      product.images?.[0]?.url ||
+      null;
+    return resolveMediaPreviewUrl(unitFirstImg || productFallbackImg);
+  };
+
+  const getUnitPrice = (
+    product: Product,
+    unit: PosProductUnit,
+    type: "retail" | "wholesale" | "delivery" = invoiceType,
+  ): number => {
+    if (type === "wholesale") {
+      if (unit.wholesale_price !== undefined && unit.wholesale_price !== null && unit.wholesale_price > 0) {
+        return Number(unit.wholesale_price);
+      }
+      if (product.wholesale_price && product.wholesale_price > 0) {
+        return Number((product.wholesale_price * (unit.factor || 1)).toFixed(2));
+      }
+    }
+    return Number(unit.selling_price ?? product.sale_price ?? 0);
+  };
+
   // Fetch Products
   const fetchProducts = async () => {
     setIsLoadingProducts(true);
@@ -220,27 +325,68 @@ function PosPageContent() {
           : data?.data?.data ?? [];
 
       if (Array.isArray(rawList)) {
-        const fetched = rawList.map((p: any) => ({
-          id: p.id,
-          name: p.name,
-          barcode: p.barcode || "",
-          sale_price:
+        const fetched: Product[] = rawList.map((p: any) => {
+          const baseSale =
             Number(p.sale_price) ||
             Number(p.selling_price) ||
             Number(p.price) ||
-            0,
-          wholesale_price:
-            Number(p.wholesale_price) ||
-            Number(p.sale_price) ||
-            Number(p.selling_price) ||
-            Number(p.price) ||
-            0,
-          category: (typeof p.category === "object" ? p.category?.name : p.category) || "عام",
-          stock: p.stock_quantity ?? p.stock ?? 50,
-          unit: p.unit || "حبة",
-          is_scale_item: Boolean(p.is_scale_item),
-        }));
+            0;
+          const baseWholesale =
+            Number(p.wholesale_price) || baseSale;
+          const baseStock = Number(p.stock_quantity ?? p.stock ?? 0);
+          const rawUnits = Array.isArray(p.units) ? p.units : [];
+          const normalizedUnits: PosProductUnit[] = rawUnits.map((u: any) => {
+            const factor = Math.max(0.0001, Number(u.factor ?? 1));
+            return {
+              id: u.id ?? null,
+              name: String(u.name || p.unit || "قطعة"),
+              unit_type: u.unit_type || "base",
+              factor,
+              barcode: u.barcode || null,
+              is_default_sale: Boolean(u.is_default_sale),
+              selling_price: Number(u.selling_price ?? baseSale * factor),
+              wholesale_price:
+                u.wholesale_price !== null && u.wholesale_price !== undefined
+                  ? Number(u.wholesale_price)
+                  : null,
+              image_url: u.image_url || u.image || null,
+              thumbnail_url: u.thumbnail_url || u.image_url || u.image || null,
+              images: Array.isArray(u.images) ? u.images : [],
+              available_stock:
+                u.available_stock !== undefined
+                  ? Number(u.available_stock)
+                  : Number((baseStock / factor).toFixed(2)),
+            };
+          });
+
+          return {
+            id: p.id,
+            name: p.name,
+            barcode: p.barcode || "",
+            sale_price: baseSale,
+            wholesale_price: baseWholesale,
+            category: (typeof p.category === "object" ? p.category?.name : p.category) || "عام",
+            stock: baseStock,
+            stock_quantity: baseStock,
+            unit: p.unit || "قطعة",
+            is_scale_item: Boolean(p.is_scale_item),
+            image_url: p.image_url || p.image || null,
+            thumbnail_url: p.thumbnail_url || p.image_url || p.image || null,
+            images: Array.isArray(p.images) ? p.images : [],
+            units: normalizedUnits,
+          };
+        });
         setProducts(fetched);
+        void warmPosMediaCache(fetched);
+
+        const defaultUnitSelections: Record<number, string> = {};
+        for (const prod of fetched) {
+          if (prod.units && prod.units.length > 0) {
+            const def = prod.units.find((u) => u.is_default_sale) ?? prod.units[0];
+            defaultUnitSelections[prod.id] = getUnitKey(def);
+          }
+        }
+        setSelectedUnitKeyByProduct((prev) => ({ ...defaultUnitSelections, ...prev }));
 
         const cats = Array.from(new Set(fetched.map((p: any) => p.category as string))) as string[];
         setCategories(["الكل", ...cats]);
@@ -379,16 +525,30 @@ function PosPageContent() {
     const items: CartItem[] = rawItems.map((i: any) => {
       const qty = Number(i.quantity ?? i.qty) || 1;
       const unitPrice = Number(i.price ?? i.unit_price) || 0;
+      const pid = Number(i.product_id || i.id);
+      const matchedProduct = products.find((p) => p.id === pid);
+      const unitName = String(i.unit_name || i.unit || matchedProduct?.unit || "قطعة");
+      const matchedUnit = matchedProduct?.units?.find(
+        (u) => (i.product_unit_id && u.id === Number(i.product_unit_id)) || u.name === unitName,
+      );
+      const unitKey = matchedUnit ? getUnitKey(matchedUnit) : String(i.product_unit_id ?? unitName);
       return {
-        product_id: Number(i.product_id || i.id),
+        cart_key: `${pid}::${unitKey}`,
+        product_id: pid,
+        product_unit_id: matchedUnit?.id ?? (i.product_unit_id ? Number(i.product_unit_id) : null),
         name: i.product_name || i.name || "صنف",
-        barcode: i.barcode || "",
+        barcode: i.barcode || matchedUnit?.barcode || matchedProduct?.barcode || "",
         unit_price: unitPrice,
         original_price: unitPrice,
         quantity: qty,
-        unit: i.unit || "حبة",
+        unit: unitName,
+        conversion_factor: Number(i.conversion_factor ?? matchedUnit?.factor ?? 1) || 1,
         discount_amount: Number(i.discount_amount) || 0,
         subtotal: qty * unitPrice - (Number(i.discount_amount) || 0),
+        image_url:
+          resolveMediaPreviewUrl(i.image_url) ||
+          (matchedProduct ? resolveUnitImage(matchedProduct, matchedUnit) : null),
+        available_units: matchedProduct?.units ?? [],
       };
     });
     setCart(items);
@@ -505,6 +665,7 @@ function PosPageContent() {
         setReceiptModalOpen(false);
         setShortcutsModalOpen(false);
         setHeldInvoicesModalOpen(false);
+        setPreviewProduct(null);
       }
     };
 
@@ -512,7 +673,7 @@ function PosPageContent() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   });
 
-  // Decode Scale Barcode or Regular Barcode
+  // Decode Scale Barcode, Unit Barcode, or Product Barcode
   const parseBarcode = (code: string) => {
     const trimmed = code.trim();
     if (!trimmed) return null;
@@ -525,26 +686,56 @@ function PosPageContent() {
 
       // Match product by PLU or partial barcode
       const matched = products.find(
-        (p) => p.barcode.includes(plu) || String(p.id).padStart(4, "0") === plu || p.name.includes(plu)
+        (p) =>
+          p.barcode.includes(plu) ||
+          String(p.id).padStart(4, "0") === plu ||
+          p.name.includes(plu) ||
+          p.units?.some((u) => (u.barcode || "").includes(plu)),
       );
 
       if (matched) {
         return {
           product: matched,
+          unit: getDefaultUnit(matched),
           qty: val,
           isScale: true,
         };
       }
     }
 
-    // Standard barcode match
-    const directMatch = products.find(
-      (p) => p.barcode === trimmed || p.name.toLowerCase().includes(trimmed.toLowerCase())
-    );
+    // 1. Exact unit-level barcode match (e.g. carton vs piece barcode)
+    for (const p of products) {
+      if (p.units && p.units.length > 0) {
+        const matchedUnit = p.units.find((u) => (u.barcode || "").trim() === trimmed);
+        if (matchedUnit) {
+          return {
+            product: p,
+            unit: matchedUnit,
+            qty: 1,
+            isScale: false,
+          };
+        }
+      }
+    }
 
-    if (directMatch) {
+    // 2. Exact product barcode match
+    const exactProductMatch = products.find((p) => p.barcode === trimmed);
+    if (exactProductMatch) {
       return {
-        product: directMatch,
+        product: exactProductMatch,
+        unit: getDefaultUnit(exactProductMatch),
+        qty: 1,
+        isScale: false,
+      };
+    }
+
+    // 3. Name partial fallback
+    const lower = trimmed.toLowerCase();
+    const nameMatch = products.find((p) => p.name.toLowerCase().includes(lower));
+    if (nameMatch) {
+      return {
+        product: nameMatch,
+        unit: getActiveUnitForProduct(nameMatch),
         qty: 1,
         isScale: false,
       };
@@ -553,15 +744,25 @@ function PosPageContent() {
     return null;
   };
 
-  // Add to cart
-  const addToCart = (product: Product, customQty = 1, isScale = false) => {
-    const price = invoiceType === "wholesale" && product.wholesale_price ? product.wholesale_price : product.sale_price;
+  // Add to cart (unit-aware)
+  const addToCart = (
+    product: Product,
+    customQty = 1,
+    isScale = false,
+    explicitUnit?: PosProductUnit,
+  ) => {
+    const unit = explicitUnit ?? getActiveUnitForProduct(product);
+    const unitKey = getUnitKey(unit);
+    const cartKey = `${product.id}::${unitKey}`;
+    const price = getUnitPrice(product, unit, invoiceType);
+    const unitImage = resolveUnitImage(product, unit);
+
     setCart((prev) => {
-      const existing = prev.find((i) => i.product_id === product.id);
+      const existing = prev.find((i) => i.cart_key === cartKey);
       if (existing) {
         const newQty = isScale ? existing.quantity + customQty : existing.quantity + 1;
         return prev.map((item) =>
-          item.product_id === product.id
+          item.cart_key === cartKey
             ? {
                 ...item,
                 quantity: newQty,
@@ -573,18 +774,77 @@ function PosPageContent() {
       return [
         ...prev,
         {
+          cart_key: cartKey,
           product_id: product.id,
+          product_unit_id: unit.id ?? null,
           name: product.name,
-          barcode: product.barcode,
+          barcode: unit.barcode || product.barcode || "",
           unit_price: price,
           original_price: price,
           quantity: customQty,
-          unit: product.unit || "حبة",
+          unit: unit.name || product.unit || "قطعة",
+          conversion_factor: Number(unit.factor || 1),
           discount_amount: 0,
           subtotal: customQty * price,
           is_scale: isScale,
+          image_url: unitImage,
+          available_units: product.units && product.units.length > 0 ? product.units : [unit],
         },
       ];
+    });
+  };
+
+  // Switch unit directly inside cart row
+  const switchCartItemUnit = (cartKey: string, nextUnitKey: string) => {
+    setCart((prev) => {
+      const current = prev.find((i) => i.cart_key === cartKey);
+      if (!current) return prev;
+      const prod = products.find((p) => p.id === current.product_id);
+      const candidates = prod?.units?.length ? prod.units : current.available_units ?? [];
+      const nextUnit = candidates.find((u) => getUnitKey(u) === nextUnitKey);
+      if (!nextUnit) return prev;
+
+      const targetKey = `${current.product_id}::${getUnitKey(nextUnit)}`;
+      if (targetKey === cartKey) return prev;
+
+      const nextPrice = prod
+        ? getUnitPrice(prod, nextUnit, invoiceType)
+        : Number(nextUnit.selling_price ?? current.unit_price);
+      const nextImage = prod
+        ? resolveUnitImage(prod, nextUnit)
+        : resolveMediaPreviewUrl(nextUnit.thumbnail_url || nextUnit.image_url) || current.image_url;
+
+      const existingTarget = prev.find((i) => i.cart_key === targetKey);
+      if (existingTarget) {
+        return prev
+          .filter((i) => i.cart_key !== cartKey)
+          .map((i) =>
+            i.cart_key === targetKey
+              ? {
+                  ...i,
+                  quantity: i.quantity + current.quantity,
+                  subtotal: (i.quantity + current.quantity) * i.unit_price - i.discount_amount,
+                }
+              : i
+          );
+      }
+
+      return prev.map((i) =>
+        i.cart_key === cartKey
+          ? {
+              ...i,
+              cart_key: targetKey,
+              product_unit_id: nextUnit.id ?? null,
+              unit: nextUnit.name,
+              conversion_factor: Number(nextUnit.factor || 1),
+              barcode: nextUnit.barcode || prod?.barcode || i.barcode,
+              unit_price: nextPrice,
+              original_price: nextPrice,
+              image_url: nextImage,
+              subtotal: i.quantity * nextPrice - i.discount_amount,
+            }
+          : i
+      );
     });
   };
 
@@ -598,7 +858,7 @@ function PosPageContent() {
 
     const parsed = parseBarcode(searchQuery);
     if (parsed) {
-      addToCart(parsed.product, parsed.qty, parsed.isScale);
+      addToCart(parsed.product, parsed.qty, parsed.isScale, parsed.unit);
       setSearchQuery("");
     } else {
       const createNew = window.confirm(
@@ -611,11 +871,11 @@ function PosPageContent() {
   };
 
   // Update Cart Quantity
-  const updateQuantity = (productId: number, delta: number) => {
+  const updateQuantity = (cartKey: string, delta: number) => {
     setCart((prev) =>
       prev
         .map((item) => {
-          if (item.product_id === productId) {
+          if (item.cart_key === cartKey) {
             const newQty = item.quantity + delta;
             if (newQty <= 0) return null;
             return {
@@ -631,8 +891,8 @@ function PosPageContent() {
   };
 
   // Remove Item
-  const removeFromCart = (productId: number) => {
-    setCart((prev) => prev.filter((item) => item.product_id !== productId));
+  const removeFromCart = (cartKey: string) => {
+    setCart((prev) => prev.filter((item) => item.cart_key !== cartKey));
   };
 
   // Suspend Invoice (F9)
@@ -645,11 +905,15 @@ function PosPageContent() {
     try {
       const normalizedItems = cart.map((i) => ({
         product_id: i.product_id,
+        product_unit_id: i.product_unit_id ?? null,
         product_name: i.name,
         barcode: i.barcode,
         price: i.unit_price,
         quantity: i.quantity,
         unit: i.unit,
+        unit_name: i.unit,
+        conversion_factor: i.conversion_factor,
+        image_url: i.image_url ?? null,
       }));
       const holdNote = `تعليق كاشير سريع (${cart.length} صنف)`;
       const payload = {
@@ -918,10 +1182,13 @@ function PosPageContent() {
         change_amount: changeAmount,
         items: cart.map((i) => ({
           product_id: i.product_id,
+          product_unit_id: i.product_unit_id ?? null,
           product_name: i.name,
           barcode: i.barcode,
           quantity: i.quantity,
           unit: i.unit,
+          unit_name: i.unit,
+          conversion_factor: i.conversion_factor,
           unit_price: i.unit_price,
           discount_amount: i.discount_amount,
           subtotal: i.subtotal,
@@ -985,23 +1252,30 @@ function PosPageContent() {
           }).catch(() => {});
         }
 
-        // Keep POS catalog stock aligned with backend inventory after sale.
-        const soldQuantities = new Map<number, number>();
+        // Keep POS catalog stock aligned with backend inventory after sale (in base units).
+        const soldBaseQuantities = new Map<number, number>();
         for (const item of cart) {
           if (!item.product_id) continue;
-          soldQuantities.set(
+          const baseSold = item.quantity * (item.conversion_factor || 1);
+          soldBaseQuantities.set(
             item.product_id,
-            (soldQuantities.get(item.product_id) ?? 0) + item.quantity,
+            (soldBaseQuantities.get(item.product_id) ?? 0) + baseSold,
           );
         }
-        if (soldQuantities.size > 0) {
+        if (soldBaseQuantities.size > 0) {
           setProducts((prev) =>
             prev.map((product) => {
-              const soldQty = soldQuantities.get(product.id);
-              if (!soldQty) return product;
+              const soldBaseQty = soldBaseQuantities.get(product.id);
+              if (!soldBaseQty) return product;
+              const nextStock = Math.max(0, Number(((product.stock ?? 0) - soldBaseQty).toFixed(3)));
               return {
                 ...product,
-                stock: (product.stock ?? 0) - soldQty,
+                stock: nextStock,
+                stock_quantity: nextStock,
+                units: product.units?.map((u) => ({
+                  ...u,
+                  available_stock: Number((nextStock / Math.max(0.0001, u.factor || 1)).toFixed(2)),
+                })),
               };
             }),
           );
@@ -1030,9 +1304,11 @@ function PosPageContent() {
 
   const filteredProducts = products.filter((p) => {
     const matchesCategory = activeCategory === "الكل" || p.category === activeCategory;
+    const q = searchQuery.toLowerCase();
     const matchesSearch =
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.barcode.includes(searchQuery);
+      p.name.toLowerCase().includes(q) ||
+      p.barcode.includes(searchQuery) ||
+      Boolean(p.units?.some((u) => (u.barcode || "").includes(searchQuery)));
     return matchesCategory && matchesSearch;
   });
 
@@ -1288,35 +1564,126 @@ function PosPageContent() {
               </div>
             ) : (
               filteredProducts.map((p) => {
-                const price = invoiceType === "wholesale" && p.wholesale_price ? p.wholesale_price : p.sale_price;
+                const activeUnit = getActiveUnitForProduct(p);
+                const price = getUnitPrice(p, activeUnit, invoiceType);
+                const cardImage = resolveUnitImage(p, activeUnit);
+                const unitStock =
+                  activeUnit.available_stock !== undefined
+                    ? activeUnit.available_stock
+                    : Number(((p.stock ?? 0) / Math.max(0.0001, activeUnit.factor || 1)).toFixed(2));
+                const unitCount = p.units?.length ?? 0;
+
                 return (
-                  <button
+                  <div
                     key={p.id}
-                    type="button"
-                    onClick={() => addToCart(p)}
-                    className="p-3 bg-slate-50/70 hover:bg-[#ECFDF5]/50 hover:border-[#86EFAC] border border-border rounded-xl text-right flex flex-col justify-between transition-all cursor-pointer group active:scale-95"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => addToCart(p, 1, false, activeUnit)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        addToCart(p, 1, false, activeUnit);
+                      }
+                    }}
+                    className="p-2.5 bg-slate-50/70 hover:bg-[#ECFDF5]/60 hover:border-[#86EFAC] border border-border rounded-xl text-right flex flex-col justify-between transition-all cursor-pointer group active:scale-[0.98]"
                   >
                     <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] text-slate-400 font-mono">{p.barcode || `#${p.id}`}</span>
+                      {/* Thumbnail Banner */}
+                      <div className="relative h-20 rounded-lg bg-white border border-border/80 mb-2 overflow-hidden flex items-center justify-center">
+                        {cardImage ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={cardImage}
+                            alt={`${p.name} - ${activeUnit.name}`}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          />
+                        ) : (
+                          <Package className="w-7 h-7 text-slate-300" />
+                        )}
+
                         {p.is_scale_item && (
-                          <span className="p-0.5 bg-blue-50 text-blue-600 rounded text-[9px] font-bold">
+                          <span className="absolute top-1 right-1 p-1 bg-blue-600 text-white rounded-md text-[9px] font-bold shadow-xs">
                             <Scale className="w-3 h-3" />
                           </span>
                         )}
+
+                        <button
+                          type="button"
+                          title="معاينة صور الصنف والوحدات"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewProduct(p);
+                            setPreviewUnitKey(getUnitKey(activeUnit));
+                          }}
+                          className="absolute top-1 left-1 p-1 rounded-md bg-white/90 hover:bg-primary text-slate-600 hover:text-white border border-border/70 opacity-0 group-hover:opacity-100 transition-all shadow-xs cursor-pointer"
+                        >
+                          <ZoomIn className="w-3 h-3" />
+                        </button>
+
+                        <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/65 text-white text-[9px] font-bold">
+                          متاح: {formatArNumber(unitStock)}
+                        </span>
                       </div>
+
+                      <div className="flex items-center justify-between mb-1 gap-1">
+                        <span className="text-[10px] text-slate-400 font-mono truncate">
+                          {activeUnit.barcode || p.barcode || `#${p.id}`}
+                        </span>
+                        {unitCount > 1 && (
+                          <span className="text-[9px] font-bold text-[#0F4C3A] bg-[#ECFDF5] px-1.5 py-0.5 rounded">
+                            {unitCount} وحدات
+                          </span>
+                        )}
+                      </div>
+
                       <p className="font-bold text-xs text-slate-800 line-clamp-2 group-hover:text-[#0F4C3A]">
                         {p.name}
                       </p>
+
+                      {/* Unit Switcher Pills (Piece / Box / Carton) */}
+                      {p.units && p.units.length > 1 && (
+                        <div
+                          className="flex flex-wrap gap-1 mt-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {p.units.map((u) => {
+                            const uKey = getUnitKey(u);
+                            const isSelected = getUnitKey(activeUnit) === uKey;
+                            return (
+                              <button
+                                key={uKey}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedUnitKeyByProduct((prev) => ({
+                                    ...prev,
+                                    [p.id]: uKey,
+                                  }));
+                                }}
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer border ${
+                                  isSelected
+                                    ? "bg-[#0F4C3A] text-white border-[#0F4C3A] shadow-2xs"
+                                    : "bg-white text-slate-600 border-border hover:border-[#4ADE80]"
+                                }`}
+                              >
+                                {u.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
 
-                    <div className="mt-3 pt-2 border-t border-border flex items-baseline justify-between">
-                      <span className="text-[10px] text-slate-400">{p.unit || "حبة"}</span>
+                    <div className="mt-2.5 pt-2 border-t border-border flex items-baseline justify-between">
+                      <span className="text-[10px] font-bold text-slate-500">
+                        {activeUnit.name}
+                        {activeUnit.factor > 1 ? ` (${activeUnit.factor})` : ""}
+                      </span>
                       <span className="font-black text-xs text-primary font-mono">
                         {price.toFixed(2)} {currencySymbol}
                       </span>
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -1335,7 +1702,7 @@ function PosPageContent() {
                   isRestoringSuspended ? "animate-pulse" : ""
                 }`}
               >
-                {isRestoringSuspended ? "جارٍ التحميل..." : `${totalItemsCount} قطعة`}
+                {isRestoringSuspended ? "جارٍ التحميل..." : `${totalItemsCount} وحدة`}
               </span>
             </div>
 
@@ -1445,12 +1812,47 @@ function PosPageContent() {
                 <p className="text-[11px] text-slate-400 mt-0.5">امسح الباركود أو اضغط على الأصناف لإضافتها</p>
               </div>
             ) : (
-              cart.map((item) => (
-                <div key={item.product_id} className="p-3 hover:bg-slate-50/60 transition-colors flex items-center justify-between gap-2">
+              cart.map((item) => {
+                const liveProduct = products.find((p) => p.id === item.product_id);
+                const unitOptions = liveProduct?.units?.length ? liveProduct.units : item.available_units ?? [];
+                const currentUnitKey =
+                  item.product_unit_id !== undefined && item.product_unit_id !== null
+                    ? String(item.product_unit_id)
+                    : item.unit;
+
+                return (
+                <div key={item.cart_key} className="p-2.5 hover:bg-slate-50/60 transition-colors flex items-center justify-between gap-2">
+                  {/* Unit Thumbnail */}
+                  <div className="w-10 h-10 rounded-lg bg-slate-100 border border-border overflow-hidden shrink-0 flex items-center justify-center">
+                    {item.image_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={item.image_url} alt={item.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <Package className="w-4 h-4 text-slate-400" />
+                    )}
+                  </div>
+
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-xs text-slate-800 truncate">{item.name}</p>
-                    <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-500">
-                      <span>{item.unit_price.toFixed(2)} {currencySymbol} / {item.unit}</span>
+                    <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 flex-wrap">
+                      <span>{item.unit_price.toFixed(2)} {currencySymbol}</span>
+                      <span>/</span>
+                      {unitOptions.length > 1 ? (
+                        <select
+                          aria-label={`تغيير وحدة ${item.name}`}
+                          value={currentUnitKey}
+                          onChange={(e) => switchCartItemUnit(item.cart_key, e.target.value)}
+                          className="bg-slate-100 border border-border rounded px-1.5 py-0.5 text-[10px] font-bold text-[#0F4C3A] focus:outline-hidden cursor-pointer"
+                        >
+                          {unitOptions.map((u) => (
+                            <option key={getUnitKey(u)} value={getUnitKey(u)}>
+                              {u.name} ({Number(u.selling_price || 0).toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="font-bold text-[#0F4C3A]">{item.unit}</span>
+                      )}
                       {item.is_scale && <span className="text-blue-600 font-bold">• ميزان</span>}
                     </div>
                   </div>
@@ -1460,7 +1862,7 @@ function PosPageContent() {
                     <button
                       type="button"
                       aria-label={`إنقاص كمية ${item.name}`}
-                      onClick={() => updateQuantity(item.product_id, -1)}
+                      onClick={() => updateQuantity(item.cart_key, -1)}
                       className="w-7 h-7 shrink-0 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs transition-colors cursor-pointer select-none"
                     >
                       -
@@ -1471,7 +1873,7 @@ function PosPageContent() {
                     <button
                       type="button"
                       aria-label={`زيادة كمية ${item.name}`}
-                      onClick={() => updateQuantity(item.product_id, 1)}
+                      onClick={() => updateQuantity(item.cart_key, 1)}
                       className="w-7 h-7 shrink-0 rounded-lg bg-white hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs transition-colors cursor-pointer select-none"
                     >
                       +
@@ -1489,13 +1891,14 @@ function PosPageContent() {
                   <button
                     type="button"
                     aria-label={`حذف ${item.name}`}
-                    onClick={() => removeFromCart(item.product_id)}
+                    onClick={() => removeFromCart(item.cart_key)}
                     className="p-1 text-slate-300 hover:text-rose-600 transition-colors shrink-0 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
 
@@ -2246,6 +2649,172 @@ function PosPageContent() {
           }
         }}
       />
+      {/* Product & Per-Unit Gallery Modal */}
+      {previewProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+          onClick={() => setPreviewProduct(null)}
+        >
+          <div
+            className="bg-white rounded-3xl p-5 max-w-lg w-full border border-border shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <ImageIcon className="w-5 h-5 text-primary" />
+                <div>
+                  <h3 className="font-bold text-slate-800 text-sm">{previewProduct.name}</h3>
+                  <p className="text-[11px] text-slate-500">معرض صور الصنف والوحدات</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewProduct(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {(() => {
+              const allUnits = previewProduct.units?.length
+                ? previewProduct.units
+                : [getDefaultUnit(previewProduct)];
+              const activeUnit =
+                previewUnitKey === "all"
+                  ? null
+                  : allUnits.find((u) => getUnitKey(u) === previewUnitKey) ?? allUnits[0];
+              const generalImgs = (previewProduct.images ?? []).map((img) => ({
+                url: img.url,
+                thumb: img.thumbnail_url || img.url,
+                label: "عام",
+              }));
+              const unitImgs = allUnits.flatMap((u) => {
+                if (u.images && u.images.length > 0) {
+                  return u.images.map((img) => ({
+                    unitKey: getUnitKey(u),
+                    url: img.url,
+                    thumb: img.thumbnail_url || img.url,
+                    label: u.name,
+                  }));
+                }
+                if (u.image_url) {
+                  return [
+                    {
+                      unitKey: getUnitKey(u),
+                      url: u.image_url,
+                      thumb: u.thumbnail_url || u.image_url,
+                      label: u.name,
+                    },
+                  ];
+                }
+                return [];
+              });
+
+              const visible =
+                previewUnitKey === "all"
+                  ? [...generalImgs, ...unitImgs]
+                  : unitImgs.filter((img) => img.unitKey === previewUnitKey);
+
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewUnitKey("all")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                        previewUnitKey === "all"
+                          ? "bg-primary text-white"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
+                    >
+                      كل الصور ({generalImgs.length + unitImgs.length})
+                    </button>
+                    {allUnits.map((u) => {
+                      const uKey = getUnitKey(u);
+                      const count = u.images?.length || (u.image_url ? 1 : 0);
+                      return (
+                        <button
+                          key={uKey}
+                          type="button"
+                          onClick={() => setPreviewUnitKey(uKey)}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                            previewUnitKey === uKey
+                              ? "bg-[#0F4C3A] text-white"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          }`}
+                        >
+                          {u.name} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {visible.length > 0 ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {visible.map((img, idx) => {
+                        const src = resolveMediaPreviewUrl(img.thumb || img.url) || img.url;
+                        return (
+                          <div
+                            key={`${img.url}-${idx}`}
+                            className="relative aspect-square rounded-xl overflow-hidden border border-border bg-slate-50"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={src} alt={img.label} className="w-full h-full object-cover" />
+                            <span className="absolute bottom-1 right-1 bg-black/65 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
+                              {img.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-border">
+                      لا توجد صور مضافة لهذا الاختيار
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5 pt-2 border-t border-border">
+                    <p className="text-[11px] font-bold text-slate-600">إضافة سريعة للسلة حسب الوحدة:</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {allUnits.map((u) => {
+                        const uPrice = getUnitPrice(previewProduct, u, invoiceType);
+                        const uKey = getUnitKey(u);
+                        return (
+                          <button
+                            key={uKey}
+                            type="button"
+                            onClick={() => {
+                              setSelectedUnitKeyByProduct((prev) => ({
+                                ...prev,
+                                [previewProduct.id]: uKey,
+                              }));
+                              addToCart(previewProduct, 1, false, u);
+                              setPreviewProduct(null);
+                            }}
+                            className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                              activeUnit && getUnitKey(activeUnit) === uKey
+                                ? "bg-[#ECFDF5] border-[#22C55E] text-[#0A3A2C]"
+                                : "bg-slate-50 border-border hover:bg-[#ECFDF5]"
+                            }`}
+                          >
+                            <span>
+                              + {u.name} {u.factor > 1 ? `(${u.factor})` : ""}
+                            </span>
+                            <span className="font-mono text-primary">
+                              {uPrice.toFixed(2)} {currencySymbol}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

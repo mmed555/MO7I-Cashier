@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from "react";
 import { authFetch, getStoredUser } from "@/lib/api";
 import { resolveStoreNameFromSettings } from "@/lib/round7-helpers";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
+import { buildBarcodeSvgSpec, buildCompactMatrix } from "@/lib/barcode-svg";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import Link from "next/link";
 import {
   Barcode,
@@ -12,27 +14,31 @@ import {
   Settings,
   Plus,
   Trash2,
-  CheckCircle2,
   ArrowRight,
   Sparkles,
   Search,
   Eye,
   Download,
-  FileSpreadsheet,
-  Upload,
   RefreshCw,
-  Copy,
   Layers,
-  Sliders,
-  Calendar,
   AlertCircle,
-  Building2,
-  Tag,
-  QrCode
+  QrCode,
 } from "lucide-react";
 
+interface QueueUnitOption {
+  id: number | null;
+  name: string;
+  factor: number;
+  barcode: string;
+  price: number;
+  thumbnailUrl?: string | null;
+}
+
 interface PrintQueueItem {
+  queueKey: string;
   id: number;
+  unitId?: number | null;
+  factor: number;
   name: string;
   nameEn: string;
   barcode: string;
@@ -41,13 +47,14 @@ interface PrintQueueItem {
   oldPrice?: number;
   unit: string;
   category: string;
+  thumbnailUrl?: string | null;
   count: number;
   batchNo?: string;
   productionDate?: string;
   expiryDate?: string;
   isWeighed?: boolean;
+  units: QueueUnitOption[];
 }
-
 
 export default function BarcodesAndScalesMasterPage() {
   const { symbol: currencySymbol } = useStoreCurrency();
@@ -63,10 +70,9 @@ export default function BarcodesAndScalesMasterPage() {
   const [showPrice, setShowPrice] = useState(true);
   const [showOldPrice, setShowOldPrice] = useState(true);
   const [showUnit, setShowUnit] = useState(true);
-  const [showSku, setShowSku] = useState(true);
+  const [showUnitFactor, setShowUnitFactor] = useState(true);
   const [showExpiry, setShowExpiry] = useState(true);
   const [showBarcodeText, setShowBarcodeText] = useState(true);
-  const [fontSize, setFontSize] = useState<"small" | "medium" | "large">("medium");
 
   // Print Queue State (Section 04)
   const [queue, setQueue] = useState<PrintQueueItem[]>([]);
@@ -77,7 +83,6 @@ export default function BarcodesAndScalesMasterPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const fetchCatalog = useCallback(async () => {
-    setIsCatalogLoading(true);
     try {
       const [res, settingsRes] = await Promise.all([
         authFetch("/api/products?per_page=500"),
@@ -94,17 +99,71 @@ export default function BarcodesAndScalesMasterPage() {
       if (data.status === "success") {
         const rows = (data.data?.data ?? data.data ?? []) as Array<Record<string, unknown>>;
         setCatalogProducts(
-          rows.map((p) => ({
-            id: Number(p.id ?? 0),
-            name: String(p.name ?? ""),
-            nameEn: String(p.name_en ?? p.english_name ?? ""),
-            barcode: String(p.barcode ?? ""),
-            sku: String(p.sku ?? `PRD-${String(p.id ?? 0).padStart(4, "0")}`),
-            price: Number(p.sale_price ?? p.selling_price ?? p.price ?? 0),
-            unit: String(p.unit ?? "قطعة"),
-            category: String(p.category ?? ""),
-            count: 1,
-          })),
+          rows.map((p) => {
+            const productId = Number(p.id ?? 0);
+            const sku = String(p.sku ?? `PRD-${String(productId).padStart(4, "0")}`);
+            const basePrice = Number(p.sale_price ?? p.selling_price ?? p.price ?? 0);
+            const baseUnitName = String(p.unit ?? "قطعة");
+            const rawBarcode = String(p.barcode ?? "");
+            const rawUnits = Array.isArray(p.units)
+              ? (p.units as Array<Record<string, unknown>>)
+              : [];
+
+            const units: QueueUnitOption[] =
+              rawUnits.length > 0
+                ? rawUnits.map((u, idx) => ({
+                    id: u.id != null ? Number(u.id) : null,
+                    name: String(u.name ?? (idx === 0 ? baseUnitName : `وحدة ${idx + 1}`)),
+                    factor: Math.max(0.0001, Number(u.factor ?? 1) || 1),
+                    barcode: String(u.barcode ?? (idx === 0 ? rawBarcode : "")),
+                    price: Number(u.selling_price ?? u.price ?? basePrice),
+                    thumbnailUrl:
+                      typeof u.thumbnail_url === "string"
+                        ? u.thumbnail_url
+                        : typeof u.image_url === "string"
+                        ? u.image_url
+                        : typeof p.thumbnail_url === "string"
+                        ? p.thumbnail_url
+                        : typeof p.image_url === "string"
+                        ? p.image_url
+                        : null,
+                  }))
+                : [
+                    {
+                      id: null,
+                      name: baseUnitName,
+                      factor: 1,
+                      barcode: rawBarcode,
+                      price: basePrice,
+                      thumbnailUrl:
+                        typeof p.thumbnail_url === "string"
+                          ? p.thumbnail_url
+                          : typeof p.image_url === "string"
+                          ? p.image_url
+                          : null,
+                    },
+                  ];
+
+            const defaultUnit =
+              units.find((_, idx) => Boolean(rawUnits[idx]?.is_default_sale)) ?? units[0];
+
+            return {
+              queueKey: `${productId}::${defaultUnit.id ?? defaultUnit.name}`,
+              id: productId,
+              unitId: defaultUnit.id,
+              factor: defaultUnit.factor,
+              name: String(p.name ?? ""),
+              nameEn: String(p.name_en ?? p.english_name ?? ""),
+              barcode: defaultUnit.barcode || rawBarcode || sku,
+              sku,
+              price: defaultUnit.price,
+              unit: defaultUnit.name,
+              category: String(p.category ?? ""),
+              thumbnailUrl: defaultUnit.thumbnailUrl,
+              count: 1,
+              units,
+            };
+          }),
         );
       } else {
         setCatalogProducts([]);
@@ -118,7 +177,10 @@ export default function BarcodesAndScalesMasterPage() {
   }, []);
 
   useEffect(() => {
-    fetchCatalog();
+    const timer = setTimeout(() => {
+      void fetchCatalog();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [fetchCatalog]);
 
   // Electronic Scale Barcode Settings (Section 02)
@@ -196,25 +258,119 @@ export default function BarcodesAndScalesMasterPage() {
     setGeneratedBarcode(fullEan);
   };
 
-  // Add Item to Queue
+  // Helper to build a PrintQueueItem for a specific unit
+  const buildItemForUnit = (
+    product: PrintQueueItem,
+    unitOpt: QueueUnitOption,
+    count = 1
+  ): PrintQueueItem => ({
+    ...product,
+    queueKey: `${product.id}::${unitOpt.id ?? unitOpt.name}`,
+    unitId: unitOpt.id,
+    factor: unitOpt.factor,
+    unit: unitOpt.name,
+    barcode: unitOpt.barcode || product.barcode || product.sku,
+    price: unitOpt.price,
+    thumbnailUrl: unitOpt.thumbnailUrl ?? product.thumbnailUrl ?? null,
+    count,
+  });
+
+  // Add Item to Queue (matches product name, SKU, product barcode, or specific unit barcode)
   const handleAddToQueue = (e: React.FormEvent) => {
     e.preventDefault();
     const query = searchToAdd.trim();
     if (!query) return;
-    const match = catalogProducts.find(
-      (p) =>
-        p.name.includes(query) ||
-        p.barcode.includes(query) ||
-        p.sku.toLowerCase().includes(query.toLowerCase()),
-    );
-    if (!match) {
-      setNotice(isCatalogLoading ? "جاري تحميل كتالوج الأصناف..." : "لم يُعثر على صنف مطابق في كتالوج المنتجات");
+    const lowerQuery = query.toLowerCase();
+
+    let matchedProduct: PrintQueueItem | undefined;
+    let matchedUnit: QueueUnitOption | undefined;
+
+    for (const p of catalogProducts) {
+      const exactUnitMatch = p.units.find(
+        (u) => u.barcode && u.barcode.toLowerCase() === lowerQuery
+      );
+      if (exactUnitMatch) {
+        matchedProduct = p;
+        matchedUnit = exactUnitMatch;
+        break;
+      }
+    }
+
+    if (!matchedProduct) {
+      for (const p of catalogProducts) {
+        const partialUnitMatch = p.units.find(
+          (u) => u.barcode && u.barcode.toLowerCase().includes(lowerQuery)
+        );
+        if (
+          partialUnitMatch ||
+          p.name.toLowerCase().includes(lowerQuery) ||
+          p.barcode.toLowerCase().includes(lowerQuery) ||
+          p.sku.toLowerCase().includes(lowerQuery)
+        ) {
+          matchedProduct = p;
+          matchedUnit = partialUnitMatch ?? p.units[0];
+          break;
+        }
+      }
+    }
+
+    if (!matchedProduct) {
+      setNotice(isCatalogLoading ? "جاري تحميل كتالوج الأصناف..." : "لم يُعثر على صنف أو وحدة مطابقة في كتالوج المنتجات");
       return;
     }
-    setNotice(null);
-    setQueue([{ ...match, count: 1 }, ...queue.filter((q) => q.id !== match.id)]);
+
+    const nextItem = matchedUnit
+      ? buildItemForUnit(matchedProduct, matchedUnit, 1)
+      : { ...matchedProduct, count: 1 };
+
+    setNotice(
+      matchedUnit && matchedProduct.units.length > 1
+        ? `تمت إضافة «${matchedProduct.name}» بوحدة (${matchedUnit.name}) إلى طابور الطباعة.`
+        : null
+    );
+    setQueue((prev) => [nextItem, ...prev.filter((q) => q.queueKey !== nextItem.queueKey)]);
     setSearchToAdd("");
     setSelectedPreviewIndex(0);
+  };
+
+  const handleSwitchQueueUnit = (queueKey: string, unitKey: string) => {
+    setQueue((prev) => {
+      const current = prev.find((q) => q.queueKey === queueKey);
+      if (!current) return prev;
+      const targetUnit = current.units.find(
+        (u) => String(u.id ?? u.name) === unitKey
+      );
+      if (!targetUnit) return prev;
+      const replacement = buildItemForUnit(current, targetUnit, current.count);
+      const alreadyExists = prev.some(
+        (q) => q.queueKey === replacement.queueKey && q.queueKey !== queueKey
+      );
+      if (alreadyExists) {
+        return prev
+          .filter((q) => q.queueKey !== queueKey)
+          .map((q) =>
+            q.queueKey === replacement.queueKey
+              ? { ...q, count: q.count + replacement.count }
+              : q
+          );
+      }
+      return prev.map((q) => (q.queueKey === queueKey ? replacement : q));
+    });
+  };
+
+  const handleAddAllUnitsForProduct = (item: PrintQueueItem) => {
+    if (!item.units || item.units.length <= 1) return;
+    setQueue((prev) => {
+      const next = [...prev];
+      for (const u of item.units) {
+        const key = `${item.id}::${u.id ?? u.name}`;
+        if (!next.some((q) => q.queueKey === key)) {
+          next.push(buildItemForUnit(item, u, 1));
+        }
+      }
+      return next;
+    });
+    setNotice(`تمت إضافة جميع وحدات «${item.name}» (${formatArNumber(item.units.length)} وحدات) إلى الطابور.`);
   };
 
   // Bulk Set Copies
@@ -247,17 +403,42 @@ export default function BarcodesAndScalesMasterPage() {
       }
       const mapped: PrintQueueItem[] = latest.items.map((it: Record<string, unknown>, idx: number) => {
         const prod = (it.product as Record<string, unknown> | undefined) ?? {};
-        const matched = catalogProducts.find((c) => c.id === Number(it.product_id ?? prod.id));
+        const productId = Number(it.product_id ?? prod.id ?? idx + 1);
+        const matched = catalogProducts.find((c) => c.id === productId);
+        const poUnitId = it.product_unit_id != null ? Number(it.product_unit_id) : null;
+        const poUnitName = typeof it.unit_name === "string" ? it.unit_name : undefined;
+        const matchedUnit = matched?.units.find(
+          (u) => (poUnitId !== null && u.id === poUnitId) || (poUnitName && u.name === poUnitName)
+        );
+        const unitName = String(matchedUnit?.name ?? poUnitName ?? prod.unit ?? matched?.unit ?? "قطعة");
+        const factor = matchedUnit?.factor ?? Math.max(1, Number(it.conversion_factor ?? matched?.factor ?? 1));
+        const sku = String(prod.sku ?? matched?.sku ?? `PRD-${String(productId).padStart(4, "0")}`);
+        const fallbackUnits: QueueUnitOption[] = matched?.units ?? [
+          {
+            id: poUnitId,
+            name: unitName,
+            factor,
+            barcode: String(matchedUnit?.barcode ?? prod.barcode ?? matched?.barcode ?? sku),
+            price: Number(matchedUnit?.price ?? prod.sale_price ?? prod.selling_price ?? prod.price ?? matched?.price ?? 0),
+            thumbnailUrl: matched?.thumbnailUrl ?? null,
+          },
+        ];
+
         return {
-          id: Number(it.product_id ?? prod.id ?? idx + 1),
+          queueKey: `${productId}::${poUnitId ?? matchedUnit?.id ?? unitName}-${idx}`,
+          id: productId,
+          unitId: poUnitId ?? matchedUnit?.id ?? null,
+          factor,
           name: String(prod.name ?? matched?.name ?? it.product_name ?? `صنف #${idx + 1}`),
           nameEn: String(prod.name_en ?? matched?.nameEn ?? ""),
-          barcode: String(prod.barcode ?? matched?.barcode ?? ""),
-          sku: String(prod.sku ?? matched?.sku ?? `PRD-${String(it.product_id ?? idx + 1).padStart(4, "0")}`),
-          price: Number(prod.sale_price ?? prod.selling_price ?? prod.price ?? matched?.price ?? 0),
-          unit: String(prod.unit ?? matched?.unit ?? "قطعة"),
+          barcode: String(matchedUnit?.barcode ?? prod.barcode ?? matched?.barcode ?? sku),
+          sku,
+          price: Number(matchedUnit?.price ?? prod.sale_price ?? prod.selling_price ?? prod.price ?? matched?.price ?? 0),
+          unit: unitName,
           category: String(prod.category ?? matched?.category ?? ""),
+          thumbnailUrl: matchedUnit?.thumbnailUrl ?? matched?.thumbnailUrl ?? null,
           count: Math.max(1, Math.round(Number(it.quantity ?? 1))),
+          units: fallbackUnits,
         };
       });
       setQueue(mapped);
@@ -283,8 +464,130 @@ export default function BarcodesAndScalesMasterPage() {
     setNotice(`تم تصدير ملف PLU المتوافق مع ميزان ${scaleBrand.toUpperCase()} (${formatArNumber(catalogProducts.length)} صنف).`);
   };
 
+  const renderBarcodeGraphic = (value: string, compact = false) => {
+    if (barcodeType === "qr") {
+      const matrix = buildCompactMatrix(value);
+      return (
+        <svg
+          className={compact ? "w-10 h-10 mx-auto my-0.5" : "w-14 h-14 mx-auto my-1"}
+          viewBox={`0 0 ${matrix.length} ${matrix.length}`}
+          shapeRendering="crispEdges"
+        >
+          <rect width={matrix.length} height={matrix.length} fill="#ffffff" />
+          {matrix.map((row, r) =>
+            row.map((filled, c) =>
+              filled ? <rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#000000" /> : null
+            )
+          )}
+        </svg>
+      );
+    }
+
+    const spec = buildBarcodeSvgSpec(value, barcodeType);
+    return (
+      <svg
+        className={compact ? "w-full h-7" : "w-52 h-10"}
+        viewBox={`0 0 ${spec.totalModules} 28`}
+        preserveAspectRatio="none"
+        shapeRendering="crispEdges"
+      >
+        <rect x="0" y="0" width={spec.totalModules} height="28" fill="#ffffff" />
+        {spec.bars.map((b, i) => (
+          <rect key={i} x={b.x} y="0" width={b.w} height="28" fill="#000000" />
+        ))}
+      </svg>
+    );
+  };
+
+  const renderLabelSticker = (item: PrintQueueItem, isPrint = false) => {
+    const sizeClasses = isPrint
+      ? labelSize === "38x25"
+        ? "w-[38mm] h-[25mm] p-1.5"
+        : labelSize === "50x25"
+        ? "w-[50mm] h-[25mm] p-1.5"
+        : labelSize === "50x30"
+        ? "w-[50mm] h-[30mm] p-2"
+        : labelSize === "40x30"
+        ? "w-[40mm] h-[30mm] p-1.5"
+        : "w-full min-h-[34mm] p-2.5 border border-gray-300 rounded-md"
+      : labelSize === "38x25"
+      ? "w-72 min-h-[160px] p-4 rounded-xl shadow-md border border-gray-200"
+      : labelSize === "50x25"
+      ? "w-88 min-h-[170px] p-4 rounded-xl shadow-md border border-gray-200"
+      : labelSize === "50x30"
+      ? "w-88 min-h-[190px] p-4 rounded-xl shadow-md border border-gray-200"
+      : "w-80 min-h-[180px] p-4 rounded-xl shadow-md border border-gray-200";
+
+    return (
+      <div
+        className={`bg-white text-black flex flex-col justify-between transition-all duration-200 ${sizeClasses}`}
+      >
+        {showStoreName && (
+          <div className="text-center border-b border-gray-200 pb-0.5">
+            <span className={`${isPrint ? "text-[8px]" : "text-[11px]"} font-black tracking-tight text-gray-800 block truncate`}>
+              {storeNameAr || "اسم المتجر"}
+            </span>
+          </div>
+        )}
+
+        <div className="my-0.5 text-center">
+          <h5 className={`${isPrint ? "text-[9px]" : "text-xs"} font-black text-black leading-tight line-clamp-1`}>
+            {item.name}
+          </h5>
+          {!isPrint && item.nameEn && (
+            <span className="text-[10px] text-gray-500 font-mono block truncate">
+              {item.nameEn}
+            </span>
+          )}
+        </div>
+
+        {showPrice && (
+          <div className={`flex items-center justify-center gap-1.5 flex-wrap ${isPrint ? "py-0.5" : "my-1 bg-gray-50 py-1 px-2 rounded-lg border border-gray-100"}`}>
+            {showOldPrice && item.oldPrice && (
+              <span className={`${isPrint ? "text-[8px]" : "text-xs"} text-gray-400 line-through font-bold`}>
+                {formatArNumber(item.oldPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            )}
+            <span className={`${isPrint ? "text-[11px]" : "text-base"} font-black text-black tracking-tight`}>
+              {`${formatArNumber(item.price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`}
+            </span>
+            {showUnit && (
+              <span className={`${isPrint ? "text-[8px]" : "text-[10px]"} font-bold text-gray-700`}>
+                {`/ ${item.unit}`}
+              </span>
+            )}
+            {showUnitFactor && item.factor > 1 && (
+              <span className={`${isPrint ? "text-[7px]" : "text-[10px]"} font-mono font-bold px-1 py-0.2 rounded bg-emerald-100 text-emerald-900`}>
+                {`×${formatArNumber(item.factor)}`}
+              </span>
+            )}
+          </div>
+        )}
+
+        {showExpiry && item.expiryDate && (
+          <div className="flex items-center justify-between text-[8px] text-gray-600 font-mono border-t border-gray-100 pt-0.5">
+            <span>إنتاج: {item.productionDate || "—"}</span>
+            <span>انتهاء: {item.expiryDate}</span>
+          </div>
+        )}
+
+        <div className="text-center pt-0.5 border-t border-gray-200 flex flex-col items-center">
+          <div className="w-full flex justify-center items-center">
+            {renderBarcodeGraphic(item.barcode, isPrint)}
+          </div>
+          {showBarcodeText && (
+            <span className={`${isPrint ? "text-[8px]" : "text-[10px]"} font-mono tracking-widest text-black font-bold leading-none mt-0.5`}>
+              {item.barcode}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6">
+      <div className="print:hidden space-y-6">
       {notice && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 flex items-center justify-between">
           <span>{notice}</span>
@@ -312,15 +615,17 @@ export default function BarcodesAndScalesMasterPage() {
               </span>
             </div>
             <p className="text-xs text-text-muted mt-0.5">
-              مصمم ملصقات الرفوف، طابور الطباعة الجماعية، تفكيك باركود الميزان وتصدير ملفات الميزان
+              مصمم ملصقات الرفوف، طابور الطباعة الجماعية لكل وحدة، تفكيك باركود الميزان وتصدير ملفات الميزان
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
+            type="button"
             onClick={() => window.print()}
-            className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105"
+            disabled={queue.length === 0}
+            className="flex items-center gap-2 bg-primary disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105"
           >
             <Printer className="w-4 h-4" />
             <span>{`طباعة الملصقات (${formatArNumber(totalLabelsToPrint)} ملصق)`}</span>
@@ -340,7 +645,7 @@ export default function BarcodesAndScalesMasterPage() {
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => setActiveTab(tab.id as "designer" | "scales" | "generator")}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                 isActive
                   ? "bg-primary text-white shadow-sm"
@@ -388,7 +693,7 @@ export default function BarcodesAndScalesMasterPage() {
                   ].map((size) => (
                     <div
                       key={size.id}
-                      onClick={() => setLabelSize(size.id as any)}
+                      onClick={() => setLabelSize(size.id as "38x25" | "50x25" | "50x30" | "40x30" | "a4")}
                       className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between ${
                         labelSize === size.id
                           ? "bg-primary/10 border-primary shadow-xs"
@@ -404,7 +709,7 @@ export default function BarcodesAndScalesMasterPage() {
                       <input
                         type="radio"
                         checked={labelSize === size.id}
-                        onChange={() => setLabelSize(size.id as any)}
+                        onChange={() => setLabelSize(size.id as "38x25" | "50x25" | "50x30" | "40x30" | "a4")}
                         className="w-4 h-4 text-primary"
                       />
                     </div>
@@ -424,7 +729,7 @@ export default function BarcodesAndScalesMasterPage() {
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => setBarcodeType(t.id as any)}
+                      onClick={() => setBarcodeType(t.id as "ean13" | "code128" | "qr")}
                       className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all ${
                         barcodeType === t.id
                           ? "bg-primary text-white border-primary"
@@ -489,7 +794,17 @@ export default function BarcodesAndScalesMasterPage() {
                       onChange={(e) => setShowUnit(e.target.checked)}
                       className="w-4 h-4 rounded text-primary"
                     />
-                    <span>إظهار اسم الوحدة (كيس / علبة / كجم)</span>
+                    <span>إظهار اسم الوحدة (قطعة / كرتونة / كجم)</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={showUnitFactor}
+                      onChange={(e) => setShowUnitFactor(e.target.checked)}
+                      className="w-4 h-4 rounded text-primary"
+                    />
+                    <span>إظهار معامل العبوة للوحدات الكبيرة (×12)</span>
                   </label>
 
                   <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
@@ -530,114 +845,14 @@ export default function BarcodesAndScalesMasterPage() {
                   </h4>
                 </div>
                 <span className="text-[11px] text-text-muted font-mono">
-                  {activeItem ? activeItem.name : "لم يتم اختيار صنف"}
+                  {activeItem ? `${activeItem.name} (${activeItem.unit})` : "لم يتم اختيار صنف"}
                 </span>
               </div>
 
               {/* Interactive Render Container */}
               <div className="flex items-center justify-center p-8 bg-slate-50 border border-border/80 rounded-2xl">
                 {activeItem ? (
-                  <div
-                    className={`bg-white text-black p-4 rounded-xl shadow-md border border-gray-200 flex flex-col justify-between transition-all duration-200 ${
-                      labelSize === "38x25"
-                        ? "w-72 min-h-[160px]"
-                        : labelSize === "50x25"
-                        ? "w-88 min-h-[170px]"
-                        : labelSize === "50x30"
-                        ? "w-88 min-h-[190px]"
-                        : "w-80 min-h-[180px]"
-                    }`}
-                  >
-                    {/* Header */}
-                    {showStoreName && (
-                      <div className="text-center border-b border-gray-200 pb-1">
-                        <span className="text-[11px] font-black tracking-tight text-gray-800 block">
-                          {storeNameAr || "اسم المتجر"}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Product Name & SKU */}
-                    <div className="my-1 text-center">
-                      <h5 className="text-xs font-black text-black leading-tight">
-                        {activeItem.name}
-                      </h5>
-                      <span className="text-[10px] text-gray-500 font-mono block">
-                        {activeItem.nameEn}
-                      </span>
-                    </div>
-
-                    {/* Price Section */}
-                    {showPrice && (
-                      <div className="flex items-center justify-center gap-2 my-1 bg-gray-50 py-1 px-2 rounded-lg border border-gray-100">
-                        {showOldPrice && activeItem.oldPrice && (
-                          <span className="text-xs text-gray-400 line-through font-bold">
-                            {formatArNumber(activeItem.oldPrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                        )}
-                        <span className="text-base font-black text-black tracking-tight">
-                          {`${formatArNumber(activeItem.price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`}
-                        </span>
-                        {showUnit && (
-                          <span className="text-[10px] font-bold text-gray-600">
-                            / {activeItem.unit}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Expiry Details */}
-                    {showExpiry && activeItem.expiryDate && (
-                      <div className="flex items-center justify-between text-[9px] text-gray-600 font-mono border-t border-gray-100 pt-1">
-                        <span>إنتاج: {activeItem.productionDate || "—"}</span>
-                        <span>انتهاء: {activeItem.expiryDate}</span>
-                      </div>
-                    )}
-
-                    {/* Barcode Graphic */}
-                    <div className="text-center pt-1 mt-1 border-t border-gray-200 flex flex-col items-center">
-                      {barcodeType === "qr" ? (
-                        <div className="w-12 h-12 bg-black text-white flex items-center justify-center rounded p-1 mx-auto my-1">
-                          <QrCode className="w-10 h-10 text-white" />
-                        </div>
-                      ) : (
-                        <div className="w-full flex justify-center items-center py-1">
-                          {/* Realistic barcode SVG simulation */}
-                          <svg className="w-48 h-8" viewBox="0 0 100 24" preserveAspectRatio="none">
-                            <rect x="0" y="0" width="2" height="24" fill="#000" />
-                            <rect x="4" y="0" width="1" height="24" fill="#000" />
-                            <rect x="7" y="0" width="3" height="24" fill="#000" />
-                            <rect x="12" y="0" width="1" height="24" fill="#000" />
-                            <rect x="15" y="0" width="2" height="24" fill="#000" />
-                            <rect x="19" y="0" width="4" height="24" fill="#000" />
-                            <rect x="25" y="0" width="1" height="24" fill="#000" />
-                            <rect x="28" y="0" width="2" height="24" fill="#000" />
-                            <rect x="32" y="0" width="3" height="24" fill="#000" />
-                            <rect x="37" y="0" width="2" height="24" fill="#000" />
-                            <rect x="41" y="0" width="1" height="24" fill="#000" />
-                            <rect x="44" y="0" width="4" height="24" fill="#000" />
-                            <rect x="50" y="0" width="2" height="24" fill="#000" />
-                            <rect x="54" y="0" width="1" height="24" fill="#000" />
-                            <rect x="57" y="0" width="3" height="24" fill="#000" />
-                            <rect x="62" y="0" width="2" height="24" fill="#000" />
-                            <rect x="66" y="0" width="4" height="24" fill="#000" />
-                            <rect x="72" y="0" width="1" height="24" fill="#000" />
-                            <rect x="75" y="0" width="3" height="24" fill="#000" />
-                            <rect x="80" y="0" width="2" height="24" fill="#000" />
-                            <rect x="84" y="0" width="1" height="24" fill="#000" />
-                            <rect x="87" y="0" width="4" height="24" fill="#000" />
-                            <rect x="93" y="0" width="2" height="24" fill="#000" />
-                            <rect x="97" y="0" width="3" height="24" fill="#000" />
-                          </svg>
-                        </div>
-                      )}
-                      {showBarcodeText && (
-                        <span className="text-[10px] font-mono tracking-widest text-black font-bold">
-                          {activeItem.barcode}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  renderLabelSticker(activeItem, false)
                 ) : (
                   <p className="text-xs text-slate-400">لا يوجد صنف محدد للمعاينة</p>
                 )}
@@ -681,7 +896,7 @@ export default function BarcodesAndScalesMasterPage() {
                   <Search className="w-4 h-4 text-text-muted absolute right-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    placeholder="بحث سريع باسم الصنف أو الباركود لإضافته لطابور الطباعة..."
+                    placeholder="بحث باسم الصنف، SKU، أو باركود القطعة/الكرتونة لإضافته لطابور الطباعة..."
                     value={searchToAdd}
                     onChange={(e) => setSearchToAdd(e.target.value)}
                     className="w-full bg-gray-50 border border-border rounded-xl pr-10 pl-3 py-2 text-xs font-semibold outline-none focus:border-primary text-foreground"
@@ -702,6 +917,7 @@ export default function BarcodesAndScalesMasterPage() {
                   <thead className="bg-gray-50 text-text-muted font-bold">
                     <tr>
                       <th className="py-2.5 px-3">الصنف</th>
+                      <th className="py-2.5 px-3">الوحدة</th>
                       <th className="py-2.5 px-3">الباركود</th>
                       <th className="py-2.5 px-3">سعر البيع</th>
                       <th className="py-2.5 px-3 text-center">عدد النسخ</th>
@@ -712,22 +928,63 @@ export default function BarcodesAndScalesMasterPage() {
                   <tbody className="divide-y divide-border font-medium">
                     {queue.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-10 text-center text-text-muted">
+                        <td colSpan={7} className="py-10 text-center text-text-muted">
                           <Barcode className="w-8 h-8 mx-auto text-border mb-2" />
-                          <p className="font-bold text-xs">طابور الطباعة فارغ — ابحث عن صنف من كتالوج المنتجات لإضافته</p>
+                          <p className="font-bold text-xs">طابور الطباعة فارغ — ابحث عن صنف أو باركود وحدة لإضافته</p>
                         </td>
                       </tr>
                     ) : (
-                    queue.map((item, idx) => (
+                    queue.map((item, idx) => {
+                      const thumbUrl = resolveMediaPreviewUrl(item.thumbnailUrl);
+                      return (
                       <tr
-                        key={item.id}
+                        key={item.queueKey}
                         className={`hover:bg-gray-50 transition-colors ${
                           selectedPreviewIndex === idx ? "bg-primary/5 font-bold" : ""
                         }`}
                       >
                         <td className="py-2.5 px-3">
-                          <span className="font-bold text-foreground block">{item.name}</span>
-                          <span className="text-[10px] text-text-muted">{item.category}</span>
+                          <div className="flex items-center gap-2">
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt={item.name}
+                                className="w-8 h-8 rounded-lg object-cover border border-border shrink-0"
+                              />
+                            ) : null}
+                            <div>
+                              <span className="font-bold text-foreground block">{item.name}</span>
+                              <span className="text-[10px] text-text-muted">{item.category || item.sku}</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="flex flex-col gap-1">
+                            {item.units.length > 1 ? (
+                              <select
+                                value={String(item.unitId ?? item.unit)}
+                                onChange={(e) => handleSwitchQueueUnit(item.queueKey, e.target.value)}
+                                className="bg-white border border-border rounded-lg px-2 py-1 text-[11px] font-bold text-foreground"
+                              >
+                                {item.units.map((u) => (
+                                  <option key={String(u.id ?? u.name)} value={String(u.id ?? u.name)}>
+                                    {u.factor > 1 ? `${u.name} (×${formatArNumber(u.factor)})` : u.name}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-xs font-semibold text-foreground">{item.unit}</span>
+                            )}
+                            {item.units.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleAddAllUnitsForProduct(item)}
+                                className="text-[10px] text-primary hover:underline text-right font-bold"
+                              >
+                                + كل الوحدات
+                              </button>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3 font-mono text-text-muted">{item.barcode}</td>
                         <td className="py-2.5 px-3 font-bold text-foreground">
@@ -740,9 +997,12 @@ export default function BarcodesAndScalesMasterPage() {
                             max="1000"
                             value={item.count}
                             onChange={(e) => {
-                              const updated = [...queue];
-                              updated[idx].count = parseInt(e.target.value) || 1;
-                              setQueue(updated);
+                              const nextCount = Math.max(1, parseInt(e.target.value, 10) || 1);
+                              setQueue((prev) =>
+                                prev.map((q) =>
+                                  q.queueKey === item.queueKey ? { ...q, count: nextCount } : q
+                                )
+                              );
                             }}
                             className="w-16 bg-white border border-border rounded-lg p-1.5 text-center font-mono font-bold text-xs"
                           />
@@ -770,7 +1030,8 @@ export default function BarcodesAndScalesMasterPage() {
                           </button>
                         </td>
                       </tr>
-                    )))}
+                      );
+                    }))}
                   </tbody>
                 </table>
               </div>
@@ -898,7 +1159,7 @@ export default function BarcodesAndScalesMasterPage() {
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     value={scaleBrand}
-                    onChange={(e) => setScaleBrand(e.target.value as any)}
+                    onChange={(e) => setScaleBrand(e.target.value as "dibal" | "cas" | "rongta" | "bizerba")}
                     className="bg-white border border-border rounded-xl p-2 text-xs font-semibold"
                   >
                     <option value="cas">موازين CAS (CL-5000 / CL-5200)</option>
@@ -1048,8 +1309,11 @@ export default function BarcodesAndScalesMasterPage() {
 
             <div className="p-5 bg-[#ECFDF5]/70 border border-[#BBF7D0] text-foreground rounded-2xl text-center space-y-3">
               <span className="text-xs text-[#0F4C3A] font-bold block">الباركود المولد الجاهز للاستخدام:</span>
-              <div className="text-2xl font-mono font-black tracking-widest text-primary bg-white py-2 px-4 rounded-xl border border-[#BBF7D0] inline-block shadow-xs">
-                {generatedBarcode}
+              <div className="bg-white py-3 px-5 rounded-xl border border-[#BBF7D0] inline-flex flex-col items-center gap-2 shadow-xs">
+                {renderBarcodeGraphic(generatedBarcode, false)}
+                <div className="text-xl font-mono font-black tracking-widest text-primary">
+                  {generatedBarcode}
+                </div>
               </div>
               <div>
                 <button
@@ -1063,6 +1327,31 @@ export default function BarcodesAndScalesMasterPage() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+      </div>
+
+      {/* PRINT-ONLY STICKER SHEET */}
+      {queue.length > 0 && (
+        <div
+          className={`hidden print:block bg-white ${
+            labelSize === "a4" ? "grid grid-cols-3 gap-2 p-2" : "space-y-1"
+          }`}
+        >
+          {queue.flatMap((item) =>
+            Array.from({ length: Math.max(1, Math.min(1000, item.count)) }, (_, copyIdx) => (
+              <div
+                key={`${item.queueKey}-copy-${copyIdx}`}
+                className={
+                  labelSize === "a4"
+                    ? "break-inside-avoid"
+                    : "break-after-page break-inside-avoid flex items-center justify-center"
+                }
+              >
+                {renderLabelSticker(item, true)}
+              </div>
+            ))
+          )}
         </div>
       )}
     </div>

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
+import ProductImageGalleryUploader from "@/components/ProductImageGalleryUploader";
+import type { UploadedGalleryImage } from "@/lib/image-compression";
 import {
   Package,
   Layers,
@@ -24,6 +26,7 @@ import {
 
 interface ProductUnit {
   id: string;
+  dbId?: number | null;
   name: string;
   type: "base" | "large";
   parentUnit: string;
@@ -31,11 +34,13 @@ interface ProductUnit {
   barcode: string;
   isDefaultSale: boolean;
   isDefaultPurchase: boolean;
+  showInStore: boolean;
   costPrice: number;
   salePriceRetail: number;
   salePriceSemiWholesale: string;
   salePriceWholesale: string;
   minSalePrice: string;
+  images: UploadedGalleryImage[];
 }
 
 interface CategoryItem {
@@ -69,6 +74,7 @@ export default function EditProductPage() {
   const [minStockLimit, setMinStockLimit] = useState(0);
   const [expiryDate, setExpiryDate] = useState("");
   const [isScaleItem, setIsScaleItem] = useState(false);
+  const [productImages, setProductImages] = useState<UploadedGalleryImage[]>([]);
 
   const [units, setUnits] = useState<ProductUnit[]>([
     {
@@ -80,11 +86,13 @@ export default function EditProductPage() {
       barcode: "",
       isDefaultSale: true,
       isDefaultPurchase: true,
+      showInStore: true,
       costPrice: 0,
       salePriceRetail: 0,
       salePriceSemiWholesale: "",
       salePriceWholesale: "",
       minSalePrice: "",
+      images: [],
     },
   ]);
 
@@ -143,23 +151,93 @@ export default function EditProductPage() {
         setProductType("standard");
       }
 
-      setUnits([
-        {
-          id: "u1",
-          name: unitName,
-          type: "base",
-          parentUnit: "مرجعية أساسية",
-          factor: 1,
-          barcode,
-          isDefaultSale: true,
-          isDefaultPurchase: true,
-          costPrice: cost,
-          salePriceRetail: retail,
-          salePriceSemiWholesale: p.half_wholesale_price != null ? String(p.half_wholesale_price) : "",
-          salePriceWholesale: p.wholesale_price != null ? String(p.wholesale_price) : "",
-          minSalePrice: p.min_price != null ? String(p.min_price) : "",
-        },
-      ]);
+      const apiImages = Array.isArray(p.images)
+        ? (p.images as UploadedGalleryImage[])
+        : [];
+      if (apiImages.length > 0) {
+        setProductImages(apiImages);
+      } else if (typeof p.image_url === "string" && p.image_url.trim() !== "") {
+        setProductImages([
+          {
+            url: p.image_url,
+            thumbnail_url: (typeof p.thumbnail_url === "string" ? p.thumbnail_url : null) || p.image_url,
+            is_primary: true,
+            sort_order: 0,
+          },
+        ]);
+      } else {
+        setProductImages([]);
+      }
+
+      const apiUnits = Array.isArray(p.units)
+        ? (p.units as Array<Record<string, unknown>>)
+        : [];
+
+      if (apiUnits.length > 0) {
+        setUnits(
+          apiUnits.map((u, idx) => {
+            const unitImgs = Array.isArray(u.images)
+              ? (u.images as UploadedGalleryImage[])
+              : [];
+            const hydratedImgs =
+              unitImgs.length > 0
+                ? unitImgs
+                : typeof u.image_url === "string" && u.image_url.trim() !== ""
+                  ? [
+                      {
+                        url: u.image_url,
+                        thumbnail_url:
+                          (typeof u.thumbnail_url === "string" ? u.thumbnail_url : null) ||
+                          u.image_url,
+                        is_primary: true,
+                        sort_order: 0,
+                      },
+                    ]
+                  : [];
+
+            return {
+              id: u.id ? `db_${u.id}` : `u_${idx}_${Date.now()}`,
+              dbId: typeof u.id === "number" ? u.id : null,
+              name: String(u.name || (idx === 0 ? unitName : `وحدة ${idx + 1}`)),
+              type: (u.unit_type === "base" || idx === 0) ? "base" : "large",
+              parentUnit: String(u.parent_unit_name || (idx === 0 ? "مرجعية أساسية" : unitName)),
+              factor: Number(u.factor ?? 1) || 1,
+              barcode: String(u.barcode ?? ""),
+              isDefaultSale: Boolean(u.is_default_sale ?? idx === 0),
+              isDefaultPurchase: Boolean(u.is_default_purchase ?? idx === 0),
+              showInStore: u.show_in_store !== false,
+              costPrice: Number(u.purchase_price ?? cost) || 0,
+              salePriceRetail: Number(u.selling_price ?? retail) || 0,
+              salePriceSemiWholesale:
+                u.half_wholesale_price != null ? String(u.half_wholesale_price) : "",
+              salePriceWholesale:
+                u.wholesale_price != null ? String(u.wholesale_price) : "",
+              minSalePrice: u.min_price != null ? String(u.min_price) : "",
+              images: hydratedImgs,
+            };
+          })
+        );
+      } else {
+        setUnits([
+          {
+            id: "u1",
+            name: unitName,
+            type: "base",
+            parentUnit: "مرجعية أساسية",
+            factor: 1,
+            barcode,
+            isDefaultSale: true,
+            isDefaultPurchase: true,
+            showInStore: true,
+            costPrice: cost,
+            salePriceRetail: retail,
+            salePriceSemiWholesale: p.half_wholesale_price != null ? String(p.half_wholesale_price) : "",
+            salePriceWholesale: p.wholesale_price != null ? String(p.wholesale_price) : "",
+            minSalePrice: p.min_price != null ? String(p.min_price) : "",
+            images: [],
+          },
+        ]);
+      }
     } catch {
       setNotFoundError("تعذر تحميل بيانات الصنف من الخادم.");
     } finally {
@@ -176,25 +254,28 @@ export default function EditProductPage() {
     ? categories.filter((c) => String(c.parent_id ?? "") === categoryId)
     : [];
 
-  const handleAddUnit = () => {
-    const newId = `u_${Date.now()}`;
-    const baseUnitName = units[0]?.name || "قطعة";
+  const handleAddUnit = (presetName = "كرتونة", presetFactor = 12) => {
+    const newId = `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const baseUnit = units[0];
+    const baseUnitName = baseUnit?.name || "قطعة";
     setUnits([
       ...units,
       {
         id: newId,
-        name: "علبة",
+        name: presetName,
         type: "large",
         parentUnit: baseUnitName,
-        factor: 1,
+        factor: presetFactor,
         barcode: "",
         isDefaultSale: false,
         isDefaultPurchase: false,
-        costPrice: 0,
-        salePriceRetail: 0,
+        showInStore: true,
+        costPrice: Number(((baseUnit?.costPrice || 0) * presetFactor).toFixed(2)),
+        salePriceRetail: Number(((baseUnit?.salePriceRetail || 0) * presetFactor).toFixed(2)),
         salePriceSemiWholesale: "",
         salePriceWholesale: "",
         minSalePrice: "",
+        images: [],
       },
     ]);
   };
@@ -223,6 +304,11 @@ export default function EditProductPage() {
     const retailPrice = Number(baseUnit?.salePriceRetail) || 0;
     const costPrice = Number(baseUnit?.costPrice) || 0;
 
+    const primaryProductImg = productImages.find((img) => img.is_primary) ?? productImages[0];
+    const primarySaleUnitImg =
+      baseUnit?.images.find((img) => img.is_primary) ?? baseUnit?.images[0];
+    const fallbackImgUrl = primaryProductImg?.url ?? primarySaleUnitImg?.url ?? null;
+
     setIsSaving(true);
     try {
       const selectedCat = categories.find((c) => String(c.id) === (subCategory || categoryId));
@@ -247,6 +333,33 @@ export default function EditProductPage() {
         expiry_date: expiryDate || null,
         is_scale_item: productType === "weighted" || productType === "weighted_expiry" || isScaleItem,
         show_in_store: showInStore,
+        image: fallbackImgUrl,
+        image_url: fallbackImgUrl,
+        images: productImages.map((img, idx) => ({
+          ...img,
+          sort_order: idx,
+        })),
+        units: units.map((u, idx) => ({
+          id: u.dbId ?? undefined,
+          name: u.name.trim() || (idx === 0 ? "قطعة" : `وحدة ${idx + 1}`),
+          unit_type: u.type === "base" ? "base" : "large",
+          parent_unit_name: u.type === "base" ? null : (units[0]?.name || "قطعة"),
+          factor: u.type === "base" ? 1 : Math.max(0.0001, Number(u.factor) || 1),
+          barcode: u.barcode.trim() || null,
+          is_default_sale: u.isDefaultSale,
+          is_default_purchase: u.isDefaultPurchase,
+          show_in_store: u.showInStore,
+          purchase_price: Number(u.costPrice) || 0,
+          selling_price: Number(u.salePriceRetail) || 0,
+          half_wholesale_price: u.salePriceSemiWholesale !== "" ? Number(u.salePriceSemiWholesale) : null,
+          wholesale_price: u.salePriceWholesale !== "" ? Number(u.salePriceWholesale) : null,
+          min_price: u.minSalePrice !== "" ? Number(u.minSalePrice) : null,
+          sort_order: idx,
+          images: u.images.map((img, imgIdx) => ({
+            ...img,
+            sort_order: imgIdx,
+          })),
+        })),
       };
 
       const res = await authFetch(`/api/products/${productId}`, {
@@ -347,8 +460,8 @@ export default function EditProductPage() {
 
       <div className="flex items-center gap-2 border-b border-border bg-white p-2 rounded-2xl shadow-sm overflow-x-auto">
         {[
-          { id: "basic", name: "1. البيانات الأساسية والنوع", icon: Package },
-          { id: "units", name: "2. الوحدات والباركود", icon: Layers, badge: `${units.length}` },
+          { id: "basic", name: "1. البيانات الأساسية والصور", icon: Package },
+          { id: "units", name: "2. الوحدات والباركود والصور", icon: Layers, badge: `${units.length}` },
           { id: "pricing", name: "3. هيكل الأسعار", icon: Coins },
           { id: "suppliers", name: "4. الرصيد وحدود المخزون", icon: Truck },
           { id: "store", name: "5. العرض بالمتجر الإلكتروني", icon: Globe },
@@ -475,6 +588,16 @@ export default function EditProductPage() {
                 />
               </div>
             )}
+
+            <div className="pt-2">
+              <ProductImageGalleryUploader
+                title="معرض الصور العام للمنتج"
+                subtitle="الصورة الرئيسية تُعرض كصورة افتراضية في الكتالوج والمتجر إذا لم تُخصص صورة للوحدة"
+                images={productImages}
+                onChange={setProductImages}
+                maxImages={10}
+              />
+            </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
@@ -523,27 +646,37 @@ export default function EditProductPage() {
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-[#052E1C]">وحدة الصنف الأساسية والباركود</h4>
+              <h4 className="text-xs font-bold text-[#052E1C]">وحدات الصنف والصور المنفصلة لكل وحدة</h4>
               <p className="text-[11px] text-[#0F4C3A] mt-1 leading-relaxed">
-                يُحفظ رصيد المخزن على الوحدة الأساسية للصنف مع إمكانية ربط الباركود ووحدات قياس إضافية.
+                يُحفظ رصيد المخزن بالوحدة الأساسية للصنف، ويمكنك إضافة وحدات كبرى (علبة / كرتونة) وتخصيص صور وأسعار وباركود مستقل لكل وحدة.
               </p>
             </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
               <div>
                 <h3 className="text-sm font-bold text-foreground">وحدات الصنف والباركود</h3>
-                <p className="text-xs text-text-muted">تعديل اسم الوحدة الأساسية والباركود</p>
+                <p className="text-xs text-text-muted">تعديل الوحدات ومعاملات التحويل والباركود وإظهارها في المتجر</p>
               </div>
-              <button
-                type="button"
-                onClick={handleAddUnit}
-                className="flex items-center gap-1.5 bg-primary/10 hover:bg-primary/20 text-primary px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إضافة وحدة كبرى</span>
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => handleAddUnit("علبة", 6)}
+                  className="flex items-center gap-1 bg-gray-100 hover:bg-gray-200 text-foreground px-3 py-2 rounded-xl text-xs font-bold transition-all"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ علبة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddUnit("كرتونة", 12)}
+                  className="flex items-center gap-1.5 bg-primary/10 hover:bg-primary/20 text-primary px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة وحدة كبرى (كرتونة)</span>
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto border border-border rounded-2xl">
@@ -552,9 +685,11 @@ export default function EditProductPage() {
                   <tr>
                     <th className="py-3 px-3">اسم الوحدة</th>
                     <th className="py-3 px-3">النوع</th>
-                    <th className="py-3 px-3">معامل التحويل</th>
+                    <th className="py-3 px-3">معامل التحويل للأساسية</th>
                     <th className="py-3 px-3">باركود الوحدة</th>
                     <th className="py-3 px-3 text-center">افتراضي بيع</th>
+                    <th className="py-3 px-3 text-center">افتراضي شراء</th>
+                    <th className="py-3 px-3 text-center">عرض بالمتجر</th>
                     <th className="py-3 px-3 text-center">حذف</th>
                   </tr>
                 </thead>
@@ -583,17 +718,26 @@ export default function EditProductPage() {
                         )}
                       </td>
                       <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          disabled={unit.type === "base"}
-                          value={unit.factor}
-                          onChange={(e) => {
-                            const updated = [...units];
-                            updated[idx].factor = parseFloat(e.target.value) || 1;
-                            setUnits(updated);
-                          }}
-                          className="w-20 bg-white border border-border rounded-lg p-2 text-xs font-mono font-bold"
-                        />
+                        {unit.type === "base" ? (
+                          <span className="font-bold text-text-muted">1 (المرجع)</span>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <span>1 {unit.name} =</span>
+                            <input
+                              type="number"
+                              min="0.001"
+                              step="any"
+                              value={unit.factor}
+                              onChange={(e) => {
+                                const updated = [...units];
+                                updated[idx].factor = parseFloat(e.target.value) || 1;
+                                setUnits(updated);
+                              }}
+                              className="w-20 bg-white border border-border rounded-lg p-2 text-xs font-mono font-bold text-center"
+                            />
+                            <span>{units[0]?.name || "قطعة"}</span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3">
                         <input
@@ -619,6 +763,29 @@ export default function EditProductPage() {
                         />
                       </td>
                       <td className="py-3 px-3 text-center">
+                        <input
+                          type="radio"
+                          name="default_purchase"
+                          checked={unit.isDefaultPurchase}
+                          onChange={() => {
+                            setUnits(units.map((u, i) => ({ ...u, isDefaultPurchase: i === idx })));
+                          }}
+                          className="w-4 h-4 text-primary"
+                        />
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={unit.showInStore}
+                          onChange={(e) => {
+                            const updated = [...units];
+                            updated[idx].showInStore = e.target.checked;
+                            setUnits(updated);
+                          }}
+                          className="w-4 h-4 rounded text-primary"
+                        />
+                      </td>
+                      <td className="py-3 px-3 text-center">
                         {unit.type !== "base" && (
                           <button
                             type="button"
@@ -633,6 +800,38 @@ export default function EditProductPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          {/* Per-unit Image Galleries */}
+          <div className="space-y-3">
+            <div>
+              <h3 className="text-sm font-black text-foreground">صور منفصلة لكل وحدة (قطعة / كرتونة / ...)</h3>
+              <p className="text-xs text-text-muted">
+                خصص معرض صور مستقل لكل وحدة ليظهر مباشرة عند التبديل بين الوحدات في الكاشير والمتجر
+              </p>
+            </div>
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {units.map((unit) => (
+                <ProductImageGalleryUploader
+                  key={`gallery-${unit.id}`}
+                  compact
+                  title={`صور وحدة: ${unit.name || "وحدة"}`}
+                  subtitle={
+                    unit.type === "base"
+                      ? "الصور الخاصة بالوحدة الأساسية (قطعة / فردي)"
+                      : `1 ${unit.name} = ${formatArNumber(unit.factor)} ${units[0]?.name || "قطعة"}`
+                  }
+                  badgeLabel={unit.type === "base" ? "أساسية" : "وحدة كبرى"}
+                  images={unit.images}
+                  onChange={(nextImages) => {
+                    setUnits((prev) =>
+                      prev.map((u) => (u.id === unit.id ? { ...u, images: nextImages } : u))
+                    );
+                  }}
+                  maxImages={8}
+                />
+              ))}
             </div>
           </div>
         </div>

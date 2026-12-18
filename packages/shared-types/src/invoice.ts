@@ -1,6 +1,9 @@
 export interface InvoiceItem {
   id?: number;
   productId: number;
+  productUnitId?: number | null;
+  unitName?: string;
+  conversionFactor?: number;
   productName: string;
   barcode: string;
   quantity: number;

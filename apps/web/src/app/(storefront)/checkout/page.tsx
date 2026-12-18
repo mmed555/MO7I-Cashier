@@ -5,7 +5,7 @@ import { useState } from "react";
 import { MapPin, CreditCard, Banknote, Building2, CheckCircle2, ShoppingBag, Loader2 } from "lucide-react";
 import PageGuard from "@/components/PageGuard";
 import { API_BASE } from "@/lib/api";
-import { useStorefront } from "@/components/storefront/StorefrontProvider";
+import { getStorefrontCartKey, useStorefront } from "@/components/storefront/StorefrontProvider";
 
 type PublicPaymentMethod = "cod" | "card" | "bank_transfer";
 
@@ -90,6 +90,8 @@ export default function CheckoutPage() {
           notes: notes.trim() || undefined,
           items: cartItems.map((item) => ({
             product_id: item.productId,
+            product_unit_id: item.productUnitId ?? undefined,
+            unit_name: item.unit,
             quantity: item.qty,
           })),
         }),
@@ -483,9 +485,12 @@ export default function CheckoutPage() {
 
               <div className="space-y-3 mb-5 max-h-56 overflow-y-auto">
                 {cartItems.map((item) => (
-                  <div key={item.productId} className="flex justify-between text-xs sm:text-sm gap-2">
+                  <div
+                    key={getStorefrontCartKey(item)}
+                    className="flex justify-between text-xs sm:text-sm gap-2"
+                  >
                     <span className="text-gray-700 truncate">
-                      {item.name} × {item.qty}
+                      {item.name} ({item.unit}) × {item.qty}
                     </span>
                     <span className="font-bold text-gray-900 shrink-0">
                       {formatPrice(item.price * item.qty)}

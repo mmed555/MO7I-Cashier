@@ -8,11 +8,14 @@ Route::get('/user', function (Request $request) {
 })->middleware('auth:sanctum');
 
 // Public catalog for storefront / X-Tenant-ID; writes require a store manager.
+Route::get('/media/{path}', [\App\Http\Controllers\Api\MediaController::class, 'show'])->where('path', '.*');
 Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
 Route::get('/products/{id}', [\App\Http\Controllers\ProductController::class, 'show'])->whereNumber('id');
 Route::get('/product-categories', [\App\Http\Controllers\ProductController::class, 'indexCategories']);
 
 Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
+    Route::post('/media/upload', [\App\Http\Controllers\Api\MediaController::class, 'upload']);
+    Route::post('/products/media/bulk-import', [\App\Http\Controllers\ProductController::class, 'bulkImportMedia']);
     Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store']);
     Route::put('/products/{id}', [\App\Http\Controllers\ProductController::class, 'update'])->whereNumber('id');
     Route::patch('/products/{id}', [\App\Http\Controllers\ProductController::class, 'update'])->whereNumber('id');

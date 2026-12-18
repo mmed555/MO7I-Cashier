@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
+import ProductImageGalleryUploader from "@/components/ProductImageGalleryUploader";
+import type { UploadedGalleryImage } from "@/lib/image-compression";
 
 interface ProductUnit {
   id: string;
@@ -30,11 +32,13 @@ interface ProductUnit {
   barcode: string;
   isDefaultSale: boolean;
   isDefaultPurchase: boolean;
+  showInStore: boolean;
   costPrice: number;
   salePriceRetail: number;
   salePriceSemiWholesale: number;
   salePriceWholesale: number;
   minSalePrice: number;
+  images: UploadedGalleryImage[];
 }
 
 interface ApiCategory {
@@ -53,11 +57,13 @@ function emptyBaseUnit(): ProductUnit {
     barcode: "",
     isDefaultSale: true,
     isDefaultPurchase: true,
+    showInStore: true,
     costPrice: 0,
     salePriceRetail: 0,
     salePriceSemiWholesale: 0,
     salePriceWholesale: 0,
     minSalePrice: 0,
+    images: [],
   };
 }
 
@@ -84,6 +90,7 @@ export default function NewProductPage() {
   const [minStockLimit, setMinStockLimit] = useState(0);
   const [reorderQuantity, setReorderQuantity] = useState(0);
   const [status, setStatus] = useState<"active" | "inactive" | "archived">("active");
+  const [productImages, setProductImages] = useState<UploadedGalleryImage[]>([]);
 
   // Expiry / Batch
   const [batchNumber, setBatchNumber] = useState("");
@@ -126,25 +133,28 @@ export default function NewProductPage() {
     ? apiCategories.filter((c) => String(c.parent_id ?? "") === categoryId)
     : [];
 
-  const handleAddUnit = () => {
-    const newId = `u_${Date.now()}`;
-    const baseUnitName = units[0]?.name || "قطعة";
+  const handleAddUnit = (presetName = "كرتونة", presetFactor = 12) => {
+    const newId = `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const baseUnit = units[0];
+    const baseUnitName = baseUnit?.name || "قطعة";
     setUnits([
       ...units,
       {
         id: newId,
-        name: "علبة",
+        name: presetName,
         type: "large",
         parentUnit: baseUnitName,
-        factor: 1,
+        factor: presetFactor,
         barcode: "",
         isDefaultSale: false,
         isDefaultPurchase: false,
-        costPrice: 0,
-        salePriceRetail: 0,
+        showInStore: true,
+        costPrice: Number(((baseUnit?.costPrice || 0) * presetFactor).toFixed(2)),
+        salePriceRetail: Number(((baseUnit?.salePriceRetail || 0) * presetFactor).toFixed(2)),
         salePriceSemiWholesale: 0,
         salePriceWholesale: 0,
         minSalePrice: 0,
+        images: [],
       },
     ]);
   };
@@ -179,6 +189,11 @@ export default function NewProductPage() {
       return;
     }
 
+    const primaryProductImg = productImages.find((img) => img.is_primary) ?? productImages[0];
+    const primarySaleUnitImg =
+      saleUnit?.images.find((img) => img.is_primary) ?? saleUnit?.images[0];
+    const fallbackImgUrl = primaryProductImg?.url ?? primarySaleUnitImg?.url ?? null;
+
     setIsSubmitting(true);
     try {
       const selectedCatObj = apiCategories.find((c) => String(c.id) === categoryId);
@@ -205,9 +220,36 @@ export default function NewProductPage() {
         reorder_quantity: Number(reorderQuantity) || 0,
         unit: saleUnit?.name?.trim() || "قطعة",
         expiry_date: expiryDate || undefined,
+        is_scale_item: productType === "weighted" || productType === "weighted_expiry",
         show_in_store: showInStore,
         is_active: status === "active",
         is_taxable: true,
+        image: fallbackImgUrl,
+        image_url: fallbackImgUrl,
+        images: productImages.map((img, idx) => ({
+          ...img,
+          sort_order: idx,
+        })),
+        units: units.map((u, idx) => ({
+          name: u.name.trim() || (idx === 0 ? "قطعة" : `وحدة ${idx + 1}`),
+          unit_type: u.type === "base" ? "base" : "large",
+          parent_unit_name: u.type === "base" ? null : (units[0]?.name || "قطعة"),
+          factor: u.type === "base" ? 1 : Math.max(0.0001, Number(u.factor) || 1),
+          barcode: u.barcode.trim() || null,
+          is_default_sale: u.isDefaultSale,
+          is_default_purchase: u.isDefaultPurchase,
+          show_in_store: u.showInStore,
+          purchase_price: Number(u.costPrice) || 0,
+          selling_price: Number(u.salePriceRetail) || 0,
+          half_wholesale_price: Number(u.salePriceSemiWholesale) || null,
+          wholesale_price: Number(u.salePriceWholesale) || null,
+          min_price: Number(u.minSalePrice) || null,
+          sort_order: idx,
+          images: u.images.map((img, imgIdx) => ({
+            ...img,
+            sort_order: imgIdx,
+          })),
+        })),
       };
 
       const res = await authFetch("/api/products", {
@@ -287,8 +329,8 @@ export default function NewProductPage() {
       {/* Tabs Navigation */}
       <div className="flex items-center gap-2 border-b border-border bg-white p-2 rounded-2xl shadow-sm overflow-x-auto">
         {[
-          { id: "basic", name: "1. البيانات الأساسية والنوع", icon: Package },
-          { id: "units", name: "2. الوحدات والباركود", icon: Layers, badge: `${formatArNumber(units.length)} وحدات` },
+          { id: "basic", name: "1. البيانات الأساسية والصور", icon: Package },
+          { id: "units", name: "2. الوحدات والباركود والصور", icon: Layers, badge: `${formatArNumber(units.length)} وحدات` },
           { id: "pricing", name: "3. هيكل الأسعار والضرائب", icon: Coins },
           { id: "suppliers", name: "4. الموردون والمخزون", icon: Truck },
           { id: "store", name: "5. المتجر الإلكتروني", icon: Globe },
@@ -436,6 +478,16 @@ export default function NewProductPage() {
                 </select>
               </div>
             </div>
+
+            <div className="pt-2">
+              <ProductImageGalleryUploader
+                title="معرض الصور العام للمنتج"
+                subtitle="الصورة الرئيسية تُعرض كصورة افتراضية في الكتالوج والمتجر إذا لم تُخصص صورة للوحدة"
+                images={productImages}
+                onChange={setProductImages}
+                maxImages={10}
+              />
+            </div>
           </div>
 
           {/* Product Type Selector (Right Col) */}
@@ -526,28 +578,38 @@ export default function NewProductPage() {
             </div>
             <div>
               <h4 className="text-xs font-bold text-[#052E1C]">
-                نظام الوحدات المتعددة
+                نظام الوحدات المتعددة والصور المنفصلة لكل وحدة
               </h4>
               <p className="text-[11px] text-[#0F4C3A] mt-1 leading-relaxed">
-                يتم احتساب رصيد المخزون دائماً بالوحدة الأساسية الصغرى. عند البيع أو الشراء بوحدة أكبر يقوم النظام بالتحويل التلقائي وفق معامل التحويل المحدد.
+                يتم احتساب رصيد المخزون دائماً بالوحدة الأساسية الصغرى. عند البيع أو الشراء بوحدة أكبر (مثل الكرتونة أو العلبة) يقوم النظام بالتحويل التلقائي وفق معامل التحويل المحدد، مع عرض صور وأسعار وباركود كل وحدة بشكل مستقل في الكاشير والمتجر.
               </p>
             </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
               <div>
                 <h3 className="text-sm font-bold text-foreground">شجرة وحدات الصنف والتحويلات</h3>
                 <p className="text-xs text-text-muted">أضف الوحدات الكبرى (علبة، كرتونة، باكت) وحدد معامل التحويل والباركود المستقل</p>
               </div>
-              <button
-                type="button"
-                onClick={handleAddUnit}
-                className="flex items-center gap-1.5 bg-primary/10 hover:bg-primary/20 text-primary px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إضافة وحدة كبرى جديدة</span>
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => handleAddUnit("علبة", 6)}
+                  className="flex items-center gap-1 bg-gray-100 hover:bg-gray-200 text-foreground px-3 py-2 rounded-xl text-xs font-bold transition-all"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ علبة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddUnit("كرتونة", 12)}
+                  className="flex items-center gap-1.5 bg-primary/10 hover:bg-primary/20 text-primary px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة وحدة كبرى (كرتونة)</span>
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -556,15 +618,16 @@ export default function NewProductPage() {
                   <tr>
                     <th className="py-3 px-3">اسم الوحدة</th>
                     <th className="py-3 px-3">نوع الوحدة</th>
-                    <th className="py-3 px-3">معامل التحويل</th>
+                    <th className="py-3 px-3">معامل التحويل للأساسية</th>
                     <th className="py-3 px-3">باركود الوحدة المستقل</th>
-                    <th className="py-3 px-3">افتراضي للبيع</th>
-                    <th className="py-3 px-3">افتراضي للشراء</th>
+                    <th className="py-3 px-3 text-center">افتراضي للبيع</th>
+                    <th className="py-3 px-3 text-center">افتراضي للشراء</th>
+                    <th className="py-3 px-3 text-center">عرض بالمتجر</th>
                     <th className="py-3 px-3 text-center">إجراء</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border font-medium">
-                  {units.map((unit, idx) => (
+                  {units.map((unit) => (
                     <tr key={unit.id} className="hover:bg-gray-50/80">
                       <td className="py-3 px-3">
                         <input
@@ -596,6 +659,8 @@ export default function NewProductPage() {
                             <span>1 {unit.name} =</span>
                             <input
                               type="number"
+                              min="0.001"
+                              step="any"
                               value={unit.factor}
                               onChange={(e) => {
                                 const val = parseFloat(e.target.value) || 1;
@@ -603,7 +668,7 @@ export default function NewProductPage() {
                               }}
                               className="bg-gray-50 border border-border rounded-lg p-1 text-xs font-bold w-16 text-center text-foreground"
                             />
-                            <span>{units[idx - 1]?.name || units[0].name}</span>
+                            <span>{units[0]?.name || "قطعة"}</span>
                           </div>
                         )}
                       </td>
@@ -618,7 +683,7 @@ export default function NewProductPage() {
                           className="bg-gray-50 border border-border rounded-lg p-1.5 text-xs font-mono font-bold w-36 text-foreground"
                         />
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 text-center">
                         <input
                           type="radio"
                           name="defaultSale"
@@ -629,7 +694,7 @@ export default function NewProductPage() {
                           className="w-4 h-4 text-primary"
                         />
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 text-center">
                         <input
                           type="radio"
                           name="defaultPurchase"
@@ -641,8 +706,20 @@ export default function NewProductPage() {
                         />
                       </td>
                       <td className="py-3 px-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={unit.showInStore}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setUnits(units.map((u) => (u.id === unit.id ? { ...u, showInStore: checked } : u)));
+                          }}
+                          className="w-4 h-4 rounded text-primary"
+                        />
+                      </td>
+                      <td className="py-3 px-3 text-center">
                         {unit.type !== "base" && (
                           <button
+                            type="button"
                             onClick={() => handleRemoveUnit(unit.id)}
                             className="p-1.5 text-text-muted hover:text-danger hover:bg-red-50 rounded-lg"
                           >
@@ -662,9 +739,43 @@ export default function NewProductPage() {
                 {units.length <= 1
                   ? `الوحدة الأساسية: 1 ${units[0]?.name || "قطعة"}`
                   : units
-                      .map((u, i) => (i === 0 ? `1 ${u.name}` : `1 ${u.name} = ${formatArNumber(u.factor)} ${units[i - 1]?.name || units[0].name}`))
+                      .map((u, i) => (i === 0 ? `1 ${u.name}` : `1 ${u.name} = ${formatArNumber(u.factor)} ${units[0]?.name || "قطعة"}`))
                       .join(" • ")}
               </span>
+            </div>
+          </div>
+
+          {/* Per-unit Image Galleries */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-foreground">صور منفصلة لكل وحدة (قطعة / كرتونة / ...)</h3>
+                <p className="text-xs text-text-muted">
+                  ارفع صوراً خاصة لكل وحدة على حدة لتظهر مباشرة في الكاشير والمتجر الإلكتروني عند اختيار الوحدة
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {units.map((unit) => (
+                <ProductImageGalleryUploader
+                  key={`gallery-${unit.id}`}
+                  compact
+                  title={`صور وحدة: ${unit.name || "وحدة"}`}
+                  subtitle={
+                    unit.type === "base"
+                      ? "الصور الخاصة بالوحدة الأساسية (قطعة / فردي)"
+                      : `1 ${unit.name} = ${formatArNumber(unit.factor)} ${units[0]?.name || "قطعة"}`
+                  }
+                  badgeLabel={unit.type === "base" ? "أساسية" : "وحدة كبرى"}
+                  images={unit.images}
+                  onChange={(nextImages) => {
+                    setUnits((prev) =>
+                      prev.map((u) => (u.id === unit.id ? { ...u, images: nextImages } : u))
+                    );
+                  }}
+                  maxImages={8}
+                />
+              ))}
             </div>
           </div>
         </div>

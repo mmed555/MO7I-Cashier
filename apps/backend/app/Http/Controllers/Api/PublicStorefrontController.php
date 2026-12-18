@@ -7,6 +7,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductImage;
+use App\Models\ProductUnit;
 use App\Models\Promotion;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
@@ -16,6 +18,7 @@ use App\Support\VatCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PublicStorefrontController extends Controller
 {
@@ -63,6 +66,7 @@ class PublicStorefrontController extends Controller
             ->get(['id', 'name', 'name_en', 'slug']);
 
         $productsQuery = Product::query()
+            ->with(['images', 'units.images'])
             ->where('tenant_id', $tenant->id)
             ->where('is_active', true)
             ->where('show_in_store', true);
@@ -83,32 +87,121 @@ class PublicStorefrontController extends Controller
             $productsQuery->where(function ($q) use ($term) {
                 $q->whereRaw('LOWER(name) LIKE ?', ["%{$term}%"])
                     ->orWhereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$term}%"])
-                    ->orWhereRaw('LOWER(COALESCE(sku, \'\')) LIKE ?', ["%{$term}%"]);
+                    ->orWhereRaw('LOWER(COALESCE(sku, \'\')) LIKE ?', ["%{$term}%"])
+                    ->orWhereHas('units', function ($uq) use ($term) {
+                        $uq->whereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$term}%"]);
+                    });
             });
         }
+
+        $formatImage = static fn (ProductImage $img): array => [
+            'id' => $img->id,
+            'product_id' => $img->product_id,
+            'product_unit_id' => $img->product_unit_id,
+            'url' => $img->url,
+            'thumbnail_url' => $img->thumbnail_url ?: $img->url,
+            'alt_text' => $img->alt_text,
+            'is_primary' => (bool) $img->is_primary,
+            'sort_order' => (int) $img->sort_order,
+        ];
 
         $products = $productsQuery
             ->orderBy('id', 'asc')
             ->limit(200)
             ->get()
-            ->map(function (Product $p): array {
-                $salePrice = (float) ($p->selling_price ?? $p->price ?? 0);
+            ->map(function (Product $p) use ($formatImage): array {
+                $baseSalePrice = (float) ($p->selling_price ?? $p->price ?? 0);
+                $stockQty = (float) ($p->stock_quantity ?? 0);
+
+                $productImages = $p->images
+                    ->map($formatImage)
+                    ->values()
+                    ->all();
+
+                $storeUnits = $p->units->filter(fn (ProductUnit $u) => (bool) $u->show_in_store)->values();
+                if ($storeUnits->isEmpty() && $p->units->isNotEmpty()) {
+                    $fallbackUnit = $p->units->firstWhere('is_default_sale', true) ?? $p->units->first();
+                    $storeUnits = $fallbackUnit ? collect([$fallbackUnit]) : collect();
+                }
+
+                $formattedUnits = $storeUnits->map(function (ProductUnit $u) use ($stockQty, $formatImage): array {
+                    $factor = max(0.0001, (float) ($u->factor ?? 1));
+                    $unitImages = $u->images->map($formatImage)->values()->all();
+                    $primaryUnitImg = $u->images->firstWhere('is_primary', true) ?? $u->images->first();
+                    $unitUrl = $primaryUnitImg?->url ?? ($u->image ?: null);
+                    $unitThumb = $primaryUnitImg?->thumbnail_url ?? $unitUrl;
+                    $unitStock = round($stockQty / $factor, 3);
+
+                    return [
+                        'id' => $u->id,
+                        'product_id' => $u->product_id,
+                        'name' => $u->name,
+                        'unit_type' => $u->unit_type ?: 'base',
+                        'factor' => (float) ($u->factor ?? 1),
+                        'barcode' => $u->barcode,
+                        'is_default_sale' => (bool) $u->is_default_sale,
+                        'show_in_store' => (bool) $u->show_in_store,
+                        'price' => (float) $u->selling_price,
+                        'selling_price' => (float) $u->selling_price,
+                        'available_stock' => $unitStock,
+                        'stock_in_unit' => $unitStock,
+                        'image_url' => $unitUrl,
+                        'thumbnail_url' => $unitThumb,
+                        'images' => $unitImages,
+                    ];
+                })->values()->all();
+
+                if ($formattedUnits === []) {
+                    $formattedUnits = [[
+                        'id' => null,
+                        'product_id' => $p->id,
+                        'name' => $p->unit ?? 'قطعة',
+                        'unit_type' => 'base',
+                        'factor' => 1.0,
+                        'barcode' => $p->barcode,
+                        'is_default_sale' => true,
+                        'show_in_store' => true,
+                        'price' => $baseSalePrice,
+                        'selling_price' => $baseSalePrice,
+                        'available_stock' => round($stockQty, 3),
+                        'stock_in_unit' => round($stockQty, 3),
+                        'image_url' => $p->image_url ?? $p->image ?? null,
+                        'thumbnail_url' => $p->image_url ?? $p->image ?? null,
+                        'images' => [],
+                    ]];
+                }
+
+                $defaultUnit = collect($formattedUnits)->firstWhere('is_default_sale', true) ?? $formattedUnits[0];
+                $primaryProductImg = $p->images->firstWhere('is_primary', true) ?? $p->images->first();
+                $resolvedImage = $primaryProductImg?->url
+                    ?? ($p->image_url ?? $p->image ?? null)
+                    ?? ($defaultUnit['image_url'] ?? null)
+                    ?? collect($formattedUnits)->pluck('image_url')->filter()->first();
+                $resolvedThumb = $primaryProductImg?->thumbnail_url
+                    ?? $primaryProductImg?->url
+                    ?? ($defaultUnit['thumbnail_url'] ?? null)
+                    ?? $resolvedImage;
+
+                $salePrice = (float) ($defaultUnit['selling_price'] ?? $baseSalePrice);
 
                 return [
                     'id' => $p->id,
                     'name' => $p->name,
                     'sku' => $p->sku ?: ('PRD-' . str_pad((string) $p->id, 4, '0', STR_PAD_LEFT)),
-                    'barcode' => $p->barcode,
+                    'barcode' => $defaultUnit['barcode'] ?? $p->barcode,
                     'category' => $p->category ?? 'عام',
                     'category_id' => $p->category_id,
                     'price' => $salePrice,
                     'sale_price' => $salePrice,
                     'selling_price' => $salePrice,
-                    'stock_quantity' => (float) ($p->stock_quantity ?? 0),
-                    'unit' => $p->unit ?? 'قطعة',
+                    'stock_quantity' => $stockQty,
+                    'unit' => $defaultUnit['name'] ?? ($p->unit ?? 'قطعة'),
                     'brand' => $p->brand,
                     'description' => $p->description,
-                    'image_url' => $p->image_url ?? $p->image ?? null,
+                    'image_url' => $resolvedImage,
+                    'thumbnail_url' => $resolvedThumb,
+                    'images' => $productImages,
+                    'units' => $formattedUnits,
                 ];
             })
             ->values();
@@ -177,6 +270,8 @@ class PublicStorefrontController extends Controller
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer'],
+            'items.*.product_unit_id' => ['nullable', 'integer'],
+            'items.*.unit_name' => ['nullable', 'string', 'max:50'],
             'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
         ]);
 
@@ -191,23 +286,60 @@ class PublicStorefrontController extends Controller
 
             foreach ($validated['items'] as $entry) {
                 $product = Product::query()
+                    ->with('units')
                     ->where('tenant_id', $tenant->id)
                     ->whereKey((int) $entry['product_id'])
                     ->firstOrFail();
 
+                $matchedUnit = null;
+                if (!empty($entry['product_unit_id'])) {
+                    $matchedUnit = $product->units->firstWhere('id', (int) $entry['product_unit_id']);
+                    if (!$matchedUnit) {
+                        throw ValidationException::withMessages([
+                            'items' => ['وحدة المنتج المحددة غير صالحة أو لا تنتمي لهذا المنتج.'],
+                        ]);
+                    }
+                } elseif (!empty($entry['unit_name'])) {
+                    $matchedUnit = $product->units->firstWhere('name', (string) $entry['unit_name']);
+                }
+
+                if (!$matchedUnit && $product->units->isNotEmpty()) {
+                    $matchedUnit = $product->units->firstWhere('is_default_sale', true) ?? $product->units->first();
+                }
+
                 $qty = (float) $entry['quantity'];
-                $unitPrice = (float) ($product->selling_price ?? $product->price ?? 0);
-                $costPrice = (float) ($product->purchase_price ?? $product->cost_price ?? 0);
+                $factor = $matchedUnit ? max(0.0001, (float) $matchedUnit->factor) : 1.0;
+                $unitPrice = $matchedUnit
+                    ? (float) $matchedUnit->selling_price
+                    : (float) ($product->selling_price ?? $product->price ?? 0);
+
+                $baseUnit = $product->units->firstWhere('unit_type', 'base') ?? $product->units->first();
+                $baseCost = $baseUnit && (float) $baseUnit->purchase_price > 0
+                    ? ((float) $baseUnit->purchase_price / max(0.0001, (float) $baseUnit->factor))
+                    : (float) ($product->purchase_price ?? $product->cost_price ?? 0);
+
+                $unitCost = $matchedUnit && (float) $matchedUnit->purchase_price > 0
+                    ? (float) $matchedUnit->purchase_price
+                    : round($baseCost * $factor, 4);
+
+                $baseQty = round($qty * $factor, 3);
                 $lineTotal = round($qty * $unitPrice, 2);
+                $lineCost = round($qty * $unitCost, 2);
 
                 $subtotal += $lineTotal;
-                $totalCost += round($qty * $costPrice, 2);
+                $totalCost += $lineCost;
 
                 $resolvedItems[] = [
                     'product' => $product,
+                    'unit' => $matchedUnit,
+                    'unit_name' => $matchedUnit?->name ?? ($product->unit ?? 'قطعة'),
+                    'barcode' => $matchedUnit?->barcode ?: $product->barcode,
+                    'factor' => $factor,
                     'qty' => $qty,
+                    'base_qty' => $baseQty,
                     'unit_price' => $unitPrice,
-                    'cost_price' => $costPrice,
+                    'base_cost' => round($baseCost, 2),
+                    'line_cost' => $lineCost,
                     'line_total' => $lineTotal,
                 ];
             }
@@ -254,16 +386,17 @@ class PublicStorefrontController extends Controller
                     'product_id' => $p->id,
                     'product_name' => $p->name,
                     'sku' => $p->sku ?: ('PRD-' . str_pad((string) $p->id, 4, '0', STR_PAD_LEFT)),
-                    'barcode' => $p->barcode,
-                    'unit_name' => $p->unit ?? 'قطعة',
+                    'barcode' => $row['barcode'],
+                    'unit_name' => $row['unit_name'],
+                    'conversion_factor' => $row['factor'],
                     'quantity' => $row['qty'],
                     'unit_price' => $row['unit_price'],
-                    'cost_price' => $row['cost_price'],
+                    'cost_price' => $row['base_cost'],
                     'total_price' => $row['line_total'],
-                    'profit_amount' => round($row['line_total'] - ($row['qty'] * $row['cost_price']), 2),
+                    'profit_amount' => round($row['line_total'] - $row['line_cost'], 2),
                 ]);
 
-                $p->decrement('stock_quantity', $row['qty']);
+                $p->decrement('stock_quantity', $row['base_qty']);
             }
 
             return $invoice;
@@ -283,10 +416,6 @@ class PublicStorefrontController extends Controller
 
     private function resolvePublicTenant(Request $request): ?Tenant
     {
-        if (app()->bound('current_tenant') && app('current_tenant') instanceof Tenant) {
-            return app('current_tenant');
-        }
-
         $identifier = $request->query('tenant')
             ?? $request->query('slug')
             ?? $request->header('X-Tenant-Slug')
@@ -301,6 +430,10 @@ class PublicStorefrontController extends Controller
             return Tenant::where('slug', $val)
                 ->orWhere('subdomain', $val)
                 ->first();
+        }
+
+        if (app()->bound('current_tenant') && app('current_tenant') instanceof Tenant) {
+            return app('current_tenant');
         }
 
         return null;

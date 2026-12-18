@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { Scale, Plus, X } from "lucide-react";
+import { useState } from "react";
+import { Scale, Plus, X, Check } from "lucide-react";
 import PageGuard from "@/components/PageGuard";
-import { useStorefront } from "@/components/storefront/StorefrontProvider";
+import { useStorefront, type StorefrontProductUnit } from "@/components/storefront/StorefrontProvider";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 
 export default function ComparePage() {
   const {
@@ -15,7 +17,21 @@ export default function ComparePage() {
     storeHref,
   } = useStorefront();
 
+  const [selectedUnitByProduct, setSelectedUnitByProduct] = useState<Record<number, string>>({});
+  const [addedProductId, setAddedProductId] = useState<number | null>(null);
+
   const comparedProducts = products.filter((p) => compareIds.includes(p.id));
+
+  const getActiveUnit = (p: (typeof comparedProducts)[number]): StorefrontProductUnit | null => {
+    const units = p.units || [];
+    if (units.length === 0) return null;
+    const picked = selectedUnitByProduct[p.id];
+    if (picked) {
+      const found = units.find((u, idx) => String(u.id ?? u.name ?? idx) === picked);
+      if (found) return found;
+    }
+    return units.find((u) => u.is_default_sale) ?? units[0];
+  };
 
   return (
     <PageGuard pageKey="storefront_compare">
@@ -60,42 +76,88 @@ export default function ComparePage() {
                         المنتجات التي اخترتها للمقارنة.
                       </p>
                     </th>
-                    {comparedProducts.map((p) => (
-                      <td
-                        key={p.id}
-                        className="p-6 border-l border-gray-100 last:border-l-0 text-center relative"
-                      >
-                        <button
-                          type="button"
-                          aria-label="إزالة من المقارنة"
-                          onClick={() => removeFromCompare(p.id)}
-                          className="absolute top-3 left-3 w-7 h-7 rounded-full bg-red-50 text-red-500 flex items-center justify-center hover:bg-red-500 hover:text-white transition-colors"
+                    {comparedProducts.map((p) => {
+                      const activeUnit = getActiveUnit(p);
+                      const imgSrc = resolveMediaPreviewUrl(
+                        activeUnit?.thumbnail_url ||
+                          activeUnit?.image_url ||
+                          activeUnit?.images?.[0]?.url ||
+                          p.thumbnail_url ||
+                          p.image_url
+                      );
+                      const activePrice = Number(activeUnit?.price ?? activeUnit?.selling_price ?? p.price);
+                      const justAdded = addedProductId === p.id;
+                      return (
+                        <td
+                          key={p.id}
+                          className="p-6 border-l border-gray-100 last:border-l-0 text-center relative align-top"
                         >
-                          <X size={14} />
-                        </button>
-                        <div className="h-36 bg-[#f9fafb] rounded-xl flex items-center justify-center mb-4 mx-auto w-full max-w-[180px] overflow-hidden">
-                          {p.image_url ? (
-                            <img src={p.image_url} alt={p.name} className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="text-5xl">📦</span>
+                          <button
+                            type="button"
+                            aria-label="إزالة من المقارنة"
+                            onClick={() => removeFromCompare(p.id)}
+                            className="absolute top-3 left-3 w-7 h-7 rounded-full bg-red-50 text-red-500 flex items-center justify-center hover:bg-red-500 hover:text-white transition-colors"
+                          >
+                            <X size={14} />
+                          </button>
+                          <div className="h-36 bg-[#f9fafb] rounded-xl flex items-center justify-center mb-4 mx-auto w-full max-w-[180px] overflow-hidden">
+                            {imgSrc ? (
+                              <img src={imgSrc} alt={p.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <span className="text-5xl">📦</span>
+                            )}
+                          </div>
+                          <h4 className="font-bold text-gray-900 text-base mb-1 line-clamp-2">
+                            {p.name}
+                          </h4>
+                          <p className="text-[#0F4C3A] font-black text-lg mb-2">
+                            {formatPrice(activePrice)}{" "}
+                            <span className="text-xs font-normal text-gray-500">
+                              / {activeUnit?.name || p.unit || "قطعة"}
+                            </span>
+                          </p>
+                          {(p.units || []).length > 1 && (
+                            <div className="flex flex-wrap justify-center gap-1 mb-3">
+                              {(p.units || []).map((u, idx) => {
+                                const uKey = String(u.id ?? u.name ?? idx);
+                                const isSel = activeUnit && String(activeUnit.id ?? activeUnit.name ?? 0) === uKey;
+                                return (
+                                  <button
+                                    key={uKey}
+                                    type="button"
+                                    onClick={() =>
+                                      setSelectedUnitByProduct((prev) => ({ ...prev, [p.id]: uKey }))
+                                    }
+                                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                                      isSel
+                                        ? "bg-[#0F4C3A] text-white border-[#0F4C3A]"
+                                        : "bg-gray-50 text-gray-600 border-gray-200"
+                                    }`}
+                                  >
+                                    {u.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           )}
-                        </div>
-                        <h4 className="font-bold text-gray-900 text-base mb-1 line-clamp-2">
-                          {p.name}
-                        </h4>
-                        <p className="text-[#0F4C3A] font-black text-lg mb-4">
-                          {formatPrice(p.price)}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => addToCart(p, 1)}
-                          className="bg-[#ECFDF5] text-[#0F4C3A] font-bold py-2 px-5 rounded-xl hover:bg-[#0F4C3A] hover:text-white transition-colors inline-flex items-center gap-1.5 text-sm"
-                        >
-                          <Plus size={15} />
-                          <span>إضافة للسلة</span>
-                        </button>
-                      </td>
-                    ))}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              addToCart(p, 1, activeUnit);
+                              setAddedProductId(p.id);
+                              setTimeout(
+                                () => setAddedProductId((prev) => (prev === p.id ? null : prev)),
+                                1200
+                              );
+                            }}
+                            className="bg-[#ECFDF5] text-[#0F4C3A] font-bold py-2 px-5 rounded-xl hover:bg-[#0F4C3A] hover:text-white transition-colors inline-flex items-center gap-1.5 text-sm"
+                          >
+                            {justAdded ? <Check size={15} /> : <Plus size={15} />}
+                            <span>{justAdded ? "تمت الإضافة" : "إضافة للسلة"}</span>
+                          </button>
+                        </td>
+                      );
+                    })}
                   </tr>
 
                   <tr className="border-b border-gray-100">
@@ -122,11 +184,25 @@ export default function ComparePage() {
 
                   <tr>
                     <th className="p-4 bg-gray-50 border-l border-gray-100 text-gray-700 font-bold text-sm">
-                      الوحدة
+                      الوحدات المتاحة
                     </th>
                     {comparedProducts.map((p) => (
-                      <td key={p.id} className="p-4 border-l border-gray-100 text-center text-gray-600 text-sm">
-                        {p.unit || "قطعة"}
+                      <td key={p.id} className="p-4 border-l border-gray-100 text-center text-gray-600 text-xs">
+                        {(p.units || []).length > 0 ? (
+                          <div className="flex flex-col gap-1 items-center">
+                            {(p.units || []).map((u, idx) => (
+                              <span key={u.id ?? idx} className="bg-gray-50 px-2 py-0.5 rounded-md">
+                                {u.name}
+                                {Number(u.factor) > 1 ? ` (×${u.factor})` : ""} —{" "}
+                                <strong className="text-[#0F4C3A]">
+                                  {formatPrice(u.price ?? u.selling_price)}
+                                </strong>
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          p.unit || "قطعة"
+                        )}
                       </td>
                     ))}
                   </tr>

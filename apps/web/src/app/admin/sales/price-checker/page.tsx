@@ -17,9 +17,11 @@ import {
   Package,
   ShoppingBag,
   RefreshCw,
+  Layers,
   X
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import { useStoreCurrency } from "@/lib/store-currency";
 
 export default function PriceCheckerPage() {
@@ -316,32 +318,119 @@ export default function PriceCheckerPage() {
                 </div>
               </div>
 
-              <div>
-                <h2 className="text-2xl sm:text-3xl font-black text-slate-800 leading-tight">
-                  {productData.name}
-                </h2>
-                <div className="flex flex-wrap items-center gap-2.5 mt-2.5 text-slate-500 text-xs font-medium">
-                  <span className="bg-slate-100 text-slate-700 px-3 py-1 rounded-lg">
-                    القسم: {typeof productData.category === "object" ? productData.category?.name : (productData.category || "عام")}
-                  </span>
-                  <span>•</span>
-                  <span className="font-mono bg-slate-100 text-slate-700 px-3 py-1 rounded-lg">
-                    الباركود: {productData.barcode}
-                  </span>
-                  <span>•</span>
-                  <span className="bg-slate-100 text-slate-700 px-3 py-1 rounded-lg">
-                    الوحدة: {productData.unit || "حبة"}
-                  </span>
-                  {productData.stock !== undefined && (
-                    <>
-                      <span>•</span>
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                {(() => {
+                  const previewImg = resolveMediaPreviewUrl(productData.image_url);
+                  return previewImg ? (
+                    <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 shrink-0 shadow-xs">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={previewImg}
+                        alt={productData.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-20 h-20 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300 shrink-0">
+                      <Package className="w-9 h-9" />
+                    </div>
+                  );
+                })()}
+                <div className="flex-1 min-w-0">
+                  <h2 className="text-2xl sm:text-3xl font-black text-slate-800 leading-tight">
+                    {productData.name}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2 mt-2.5 text-slate-500 text-xs font-medium">
+                    <span className="bg-slate-100 text-slate-700 px-3 py-1 rounded-lg">
+                      القسم: {typeof productData.category === "object" ? productData.category?.name : (productData.category || "عام")}
+                    </span>
+                    <span className="font-mono bg-slate-100 text-slate-700 px-3 py-1 rounded-lg">
+                      الباركود: {productData.barcode}
+                    </span>
+                    <span className="bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0] px-3 py-1 rounded-lg font-bold">
+                      الوحدة: {productData.unit || "قطعة"}
+                      {Number(productData.conversion_factor || 1) > 1
+                        ? ` (${productData.conversion_factor} وحدة أساسية)`
+                        : ""}
+                    </span>
+                    {productData.stock !== undefined && (
                       <span className="bg-[#ECFDF5] text-[#0A3A2C] px-3 py-1 rounded-lg font-medium">
-                        المتوفر: {productData.stock}
+                        المتوفر:{" "}
+                        {Number(
+                          ((Number(productData.stock) || 0) / Math.max(0.0001, Number(productData.conversion_factor || 1))).toFixed(2)
+                        )}{" "}
+                        {productData.unit || "قطعة"}
                       </span>
-                    </>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
+
+              {/* Multi-unit tiers strip if more than 1 unit */}
+              {Array.isArray(productData.units) && productData.units.length > 1 && (
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                    <Layers className="w-4 h-4 text-primary" />
+                    <span>الأسعار والوحدات المتوفرة لهذا الصنف</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {productData.units.map((u: any) => {
+                      const isMatched =
+                        (productData.product_unit_id && u.id === productData.product_unit_id) ||
+                        u.name === productData.unit;
+                      const uImg = resolveMediaPreviewUrl(u.thumbnail_url || u.image_url);
+                      return (
+                        <button
+                          key={`${u.id ?? u.name}`}
+                          type="button"
+                          onClick={() => {
+                            if (u.barcode) {
+                              handleScanOrSearch(u.barcode);
+                            } else {
+                              setProductData((prev: any) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      unit: u.name,
+                                      product_unit_id: u.id,
+                                      conversion_factor: u.factor ?? 1,
+                                      sale_price: u.selling_price,
+                                      price: u.selling_price,
+                                      wholesale_price: u.wholesale_price ?? prev.wholesale_price,
+                                      image_url: u.image_url ?? prev.image_url,
+                                      barcode: u.barcode ?? prev.barcode,
+                                    }
+                                  : prev
+                              );
+                              setCountdown(15);
+                            }
+                          }}
+                          className={`flex items-center gap-2.5 p-2 rounded-xl border text-right transition-all cursor-pointer ${
+                            isMatched
+                              ? "bg-[#ECFDF5] border-[#22C55E] ring-1 ring-[#22C55E]"
+                              : "bg-white border-slate-200 hover:border-[#4ADE80]"
+                          }`}
+                        >
+                          <div className="w-10 h-10 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+                            {uImg ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={uImg} alt={u.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <Package className="w-4 h-4 text-slate-400" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-slate-800 truncate">{u.name}</div>
+                            <div className="text-[11px] font-black text-[#0A3A2C] font-mono">
+                              {Number(u.selling_price || 0).toFixed(2)} {currencySymbol}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Special Offer Alert if active */}
               {productData.has_offer && (

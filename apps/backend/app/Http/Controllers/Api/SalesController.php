@@ -12,6 +12,7 @@ use App\Models\SuspendedInvoice;
 use App\Models\SalesReturnsInvoice;
 use App\Models\SalesReturnItem;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\Safe;
 use App\Models\StockTransaction;
 use App\Models\Tenant;
@@ -199,7 +200,7 @@ class SalesController extends Controller
                 ->unique()
                 ->values();
             $productsMap = $productIds->isNotEmpty()
-                ? Product::whereIn('id', $productIds)->get()->keyBy('id')
+                ? Product::with('units')->whereIn('id', $productIds)->get()->keyBy('id')
                 : collect();
 
             $subtotal = 0.0;
@@ -212,13 +213,29 @@ class SalesController extends Controller
                 $price = (float) ($item['unit_price'] ?? 0);
                 $product = isset($item['product_id']) ? $productsMap->get((int) $item['product_id']) : null;
 
+                $matchedUnit = null;
+                if ($product) {
+                    if (!empty($item['product_unit_id'])) {
+                        $matchedUnit = $product->units->firstWhere('id', (int) $item['product_unit_id']);
+                    } elseif (!empty($item['unit_name'])) {
+                        $matchedUnit = $product->units->firstWhere('name', (string) $item['unit_name']);
+                    }
+                }
+
+                $baseUnitModel = $product?->units?->firstWhere('unit_type', 'base') ?? $product?->units?->first();
+                $defaultBaseCost = $baseUnitModel && (float) $baseUnitModel->purchase_price > 0
+                    ? ((float) $baseUnitModel->purchase_price / max(0.0001, (float) $baseUnitModel->factor))
+                    : (float) ($product?->purchase_price ?? $product?->cost_price ?? 0.0);
+
                 $cost = array_key_exists('cost_price', $item) && $item['cost_price'] !== null
                     ? (float) $item['cost_price']
-                    : (float) ($product?->purchase_price ?? $product?->cost_price ?? 0.0);
+                    : $defaultBaseCost;
 
                 $lineDiscount = (float) ($item['discount_amount'] ?? 0);
                 $lineTotal = max(0.0, ($qty * $price) - $lineDiscount);
-                $conversionFactor = (float) ($item['conversion_factor'] ?? 1);
+                $conversionFactor = array_key_exists('conversion_factor', $item) && $item['conversion_factor'] !== null
+                    ? (float) $item['conversion_factor']
+                    : (float) ($matchedUnit?->factor ?? 1);
                 if ($conversionFactor <= 0) {
                     $conversionFactor = 1.0;
                 }
@@ -231,7 +248,9 @@ class SalesController extends Controller
                 $totalProfit += $lineProfit;
 
                 $normalizedItems[] = [
-                    'raw' => $item,
+                    'raw' => array_merge($item, [
+                        'unit_name' => $item['unit_name'] ?? $matchedUnit?->name ?? $product?->unit ?? 'قطعة',
+                    ]),
                     'product' => $product,
                     'qty' => $qty,
                     'base_qty' => $baseQty,
@@ -1092,23 +1111,32 @@ class SalesController extends Controller
         }
 
         $trimmed = trim((string)$code);
-        $product = Product::where('barcode', $trimmed)->first();
+        $matchedUnit = ProductUnit::with(['product.images', 'product.units.images', 'images'])
+            ->where('barcode', $trimmed)
+            ->first();
+        $product = $matchedUnit?->product;
+
+        if (!$product) {
+            $product = Product::with(['images', 'units.images'])->where('barcode', $trimmed)->first();
+        }
 
         // Support PLU for scale items (e.g. 210001000000 or 13-digit scale barcodes starting with 20 or 21)
         if (!$product && strlen($trimmed) === 13 && (str_starts_with($trimmed, '20') || str_starts_with($trimmed, '21') || str_starts_with($trimmed, '99'))) {
             $plu = substr($trimmed, 0, 6);
-            $product = Product::where('barcode', 'like', "{$plu}%")->first();
+            $product = Product::with(['images', 'units.images'])->where('barcode', 'like', "{$plu}%")->first();
         }
 
         // Also check by ID if numeric
         if (!$product && is_numeric($trimmed)) {
-            $product = Product::find((int) $trimmed);
+            $product = Product::with(['images', 'units.images'])->find((int) $trimmed);
         }
 
         // Also check by name partial match (portable across SQLite/MySQL/Postgres)
         if (!$product) {
             $term = mb_strtolower($trimmed, 'UTF-8');
-            $product = Product::whereRaw("LOWER(COALESCE(name, '')) LIKE ?", ["%{$term}%"])->first();
+            $product = Product::with(['images', 'units.images'])
+                ->whereRaw("LOWER(COALESCE(name, '')) LIKE ?", ["%{$term}%"])
+                ->first();
         }
 
         if (!$product) {
@@ -1129,16 +1157,46 @@ class SalesController extends Controller
             ? (string) $tenant->vat_mode
             : $vatDefaults['vat_mode'];
 
-        $salePrice = (float) ($product->sale_price ?? $product->price ?? 0);
-        $wholesalePrice = (float) ($product->wholesale_price ?? 0);
+        $salePrice = $matchedUnit
+            ? (float) $matchedUnit->selling_price
+            : (float) ($product->sale_price ?? $product->price ?? 0);
+        $wholesalePrice = $matchedUnit && $matchedUnit->wholesale_price !== null
+            ? (float) $matchedUnit->wholesale_price
+            : (float) ($product->wholesale_price ?? 0);
         $breakdown = VatCalculator::breakdown($salePrice, $vatRate, $vatMode);
+
+        $productPrimaryImg = $product->images->firstWhere('is_primary', true)?->url
+            ?? $product->images->first()?->url
+            ?? ($product->image ?: null);
+        $unitPrimaryImg = $matchedUnit
+            ? ($matchedUnit->images->firstWhere('is_primary', true)?->url ?? $matchedUnit->images->first()?->url ?? $matchedUnit->image ?? $productPrimaryImg)
+            : $productPrimaryImg;
+
+        $unitsPayload = $product->units->map(function (ProductUnit $u) use ($product, $productPrimaryImg) {
+            $uPrimary = $u->images->firstWhere('is_primary', true) ?? $u->images->first();
+            $uImg = $uPrimary?->url ?? $u->image ?? $productPrimaryImg;
+            $uThumb = $uPrimary?->thumbnail_url ?? $uImg;
+            $factor = max(0.0001, (float) ($u->factor ?? 1));
+            return [
+                'id' => $u->id,
+                'name' => $u->name,
+                'unit_type' => $u->unit_type,
+                'factor' => (float) $u->factor,
+                'barcode' => $u->barcode,
+                'selling_price' => (float) $u->selling_price,
+                'wholesale_price' => $u->wholesale_price !== null ? (float) $u->wholesale_price : null,
+                'image_url' => $uImg,
+                'thumbnail_url' => $uThumb,
+                'available_stock' => round(((float) ($product->stock_quantity ?? 0)) / $factor, 3),
+            ];
+        })->values()->all();
 
         return response()->json([
             'status' => 'success',
             'data' => [
                 'id' => $product->id,
                 'name' => $product->name,
-                'barcode' => $product->barcode ?? '',
+                'barcode' => $matchedUnit?->barcode ?? $product->barcode ?? '',
                 'sku' => $product->sku ?: ($product->id ? sprintf('PRD-%04d', $product->id) : ''),
                 'price' => $salePrice,
                 'sale_price' => $salePrice,
@@ -1150,7 +1208,20 @@ class SalesController extends Controller
                 'category' => (object)['name' => $product->category ?? 'عام'],
                 'stock' => (float) ($product->stock_quantity ?? 0),
                 'stock_quantity' => (float) ($product->stock_quantity ?? 0),
-                'unit' => $product->unit ?? 'قطعة',
+                'unit' => $matchedUnit?->name ?? $product->unit ?? 'قطعة',
+                'product_unit_id' => $matchedUnit?->id,
+                'conversion_factor' => (float) ($matchedUnit?->factor ?? 1),
+                'matched_unit' => $matchedUnit ? [
+                    'id' => $matchedUnit->id,
+                    'name' => $matchedUnit->name,
+                    'unit_type' => $matchedUnit->unit_type ?: 'base',
+                    'factor' => (float) ($matchedUnit->factor ?? 1),
+                    'barcode' => $matchedUnit->barcode,
+                    'selling_price' => (float) $matchedUnit->selling_price,
+                    'image_url' => $unitPrimaryImg,
+                ] : null,
+                'image_url' => $unitPrimaryImg,
+                'units' => $unitsPayload,
                 'is_scale_item' => (bool) $product->is_scale_item,
                 'has_offer' => false,
                 'active_discount' => 0,
