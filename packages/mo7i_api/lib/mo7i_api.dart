@@ -19,3 +19,5 @@ export 'src/employees/employee.dart';
 export 'src/employees/employees_client.dart';
 export 'src/reports/dashboard_summary.dart';
 export 'src/reports/reports_client.dart';
+export 'src/promotions/promotion.dart';
+export 'src/promotions/promotions_client.dart';
