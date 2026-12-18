@@ -1,9 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mo7i_admin/mo7i_admin.dart';
 import 'package:mo7i_mobile/auth/sanctum_auth.dart';
-import 'package:mo7i_mobile/pos/pos_page.dart';
-import 'package:mo7i_mobile/theme/muqtaren_theme.dart';
 import 'package:mo7i_pos/mo7i_pos.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
 

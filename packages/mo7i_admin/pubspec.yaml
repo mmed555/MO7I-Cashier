@@ -1,0 +1,26 @@
+name: mo7i_admin
+description: Shared merchant admin screens for MO7I mobile and desktop clients.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  mo7i_api:
+    path: ../mo7i_api
+  mo7i_pos:
+    path: ../mo7i_pos
+  mo7i_sync:
+    path: ../mo7i_sync
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:

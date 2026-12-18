@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:mo7i_admin/mo7i_admin.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
-
-import '../theme/muqtaren_theme.dart';
 
 /// Shell control: online / offline, pending count, and a manual flush.
 class MerchantSyncStatusButton extends StatelessWidget {

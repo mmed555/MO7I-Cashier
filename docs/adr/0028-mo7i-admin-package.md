@@ -1,0 +1,27 @@
+# ADR 0028 — Shared Flutter admin package `mo7i_admin`
+
+## Context
+
+Merchant Client Apps (ADR 0025) duplicated the same admin screens under `apps/mobile/lib` and `apps/desktop/lib`. Wave 1 of map [#154](https://github.com/mmed555/MO7I-Cashier/issues/154) needs one `/admin` dashboard hub on both clients. Decisions [#159](https://github.com/mmed555/MO7I-Cashier/issues/159) and [#160](https://github.com/mmed555/MO7I-Cashier/issues/160) froze the package boundary and the sidebar-group order. Issue [#163](https://github.com/mmed555/MO7I-Cashier/issues/163).
+
+## Options considered
+
+1. Keep copying screens into both apps.
+2. Split each sidebar group into its own package now.
+3. One shared Flutter package, `packages/mo7i_admin`, and move the existing duplicated screens into it on this wave. Shell, auth/session storage, Drift open, and the sync badge stay in each app. Desktop print and drawer stay in `apps/desktop`.
+
+## Decision
+
+Option 3.
+
+- Both apps depend on `mo7i_admin`.
+- POS mode opens **لوحة القيادة** first. The hub reads `GET /api/reports/dashboard-summary` through the existing `ReportsClient`. No new Laravel route.
+- Quick actions open screens that already exist (POS, products, warehouses, sales, treasury, reports).
+- Nova streaming stays a defer note on the hub. Inventory and sales depth stay in later waves.
+- Callers move, then the duplicate app files are deleted in the same change.
+
+## Consequences
+
+- Later parity waves add screens to this package until size becomes a real problem.
+- `SanctumSession` is imported from `package:mo7i_api/auth.dart` inside the package. Secure storage stays app-local.
+- Light and dark MUQTAREN themes live with the package. Apps apply both on `MaterialApp`.
