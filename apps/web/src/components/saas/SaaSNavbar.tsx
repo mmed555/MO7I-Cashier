@@ -21,6 +21,7 @@ export default function SaaSNavbar() {
     { label: "لماذا مقترن", href: "#features" },
     { label: "كيف يعمل", href: "#steps" },
     { label: "المنصات", href: "#platforms" },
+    { label: "التحميل", href: "#downloads" },
     { label: "القطاعات", href: "#solutions" },
     { label: "الأسعار", href: "#pricing" },
     { label: "الأسئلة الشائعة", href: "#faq" },

@@ -30,6 +30,7 @@ import {
   TiltCard3D,
   UiverseLiveDot,
 } from "./motion-primitives";
+import SaaSAppDownloads from "./SaaSAppDownloads";
 
 interface CartItem {
   id: string;
@@ -505,6 +506,8 @@ export default function SaaSPlatformShowcase() {
           </MotionReveal>
         </div>
       </section>
+
+      <SaaSAppDownloads />
 
       {/* 2. Two-Card Deep Sync & Animated Data Flow Beam */}
       <section className="py-16 lg:py-24 bg-[#F8FAFC] border-t border-slate-200/70 text-slate-900">
