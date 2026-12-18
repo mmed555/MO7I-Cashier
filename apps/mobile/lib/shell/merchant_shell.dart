@@ -1,22 +1,26 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:mo7i_sync/mo7i_sync.dart';
 
 import '../auth/sanctum_auth.dart';
+import '../pos/pos_page.dart';
 import '../theme/muqtaren_theme.dart';
 
 enum MerchantMode { pos, storefront }
 
-/// Dual-mode merchant shell: POS | storefront, empty nav for later modules.
+/// Dual-mode merchant shell: POS | storefront.
 class MerchantShell extends StatefulWidget {
   const MerchantShell({
     super.key,
     required this.session,
     required this.onLogout,
     this.platformLabel = 'جوال',
+    this.syncQueue,
   });
 
   final SanctumSession session;
   final VoidCallback onLogout;
   final String platformLabel;
+  final SyncQueueManager? syncQueue;
 
   @override
   State<MerchantShell> createState() => _MerchantShellState();
@@ -25,6 +29,7 @@ class MerchantShell extends StatefulWidget {
 class _MerchantShellState extends State<MerchantShell> {
   MerchantMode _mode = MerchantMode.pos;
   int _selectedIndex = 0;
+  late final SyncQueueManager _syncQueue;
 
   static const _posModules = <_NavModule>[
     _NavModule('نقطة البيع', Icons.point_of_sale_outlined),
@@ -42,6 +47,16 @@ class _MerchantShellState extends State<MerchantShell> {
     _NavModule('العروض', Icons.local_offer_outlined),
     _NavModule('الإعدادات', Icons.settings_outlined),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _syncQueue = widget.syncQueue ??
+        SyncQueueManager(
+          tenantId: widget.session.tenantId,
+          terminalId: 'MOB-${widget.session.tenantId}',
+        );
+  }
 
   List<_NavModule> get _modules =>
       _mode == MerchantMode.pos ? _posModules : _storefrontModules;
@@ -102,12 +117,17 @@ class _MerchantShellState extends State<MerchantShell> {
             ),
             const VerticalDivider(width: 1),
             Expanded(
-              child: _EmptyModulePane(
-                title: selected.label,
-                mode: _mode,
-                userName: widget.session.userName,
-                tenantId: widget.session.tenantId,
-              ),
+              child: _mode == MerchantMode.pos && _selectedIndex == 0
+                  ? PosPage(
+                      session: widget.session,
+                      syncQueue: _syncQueue,
+                    )
+                  : _EmptyModulePane(
+                      title: selected.label,
+                      mode: _mode,
+                      userName: widget.session.userName,
+                      tenantId: widget.session.tenantId,
+                    ),
             ),
           ],
         ),

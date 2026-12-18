@@ -1,22 +1,33 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:mo7i_pos/mo7i_pos.dart';
+import 'package:mo7i_print/mo7i_print.dart';
+import 'package:mo7i_sync/mo7i_sync.dart';
 
 import '../auth/sanctum_auth.dart';
+import '../pos/pos_page.dart';
+import '../settings/printer_settings.dart';
 import '../theme/muqtaren_theme.dart';
 
 enum MerchantMode { pos, storefront }
 
-/// Dual-mode merchant shell: POS | storefront, empty nav for later modules.
+/// Dual-mode merchant shell: POS | storefront + desktop print/drawer on cash.
 class MerchantShell extends StatefulWidget {
   const MerchantShell({
     super.key,
     required this.session,
     required this.onLogout,
-    this.platformLabel = 'جوال',
+    this.platformLabel = 'سطح المكتب',
+    this.syncQueue,
+    this.printerTransport,
+    this.printerSettings,
   });
 
   final SanctumSession session;
   final VoidCallback onLogout;
   final String platformLabel;
+  final SyncQueueManager? syncQueue;
+  final PrinterTransport? printerTransport;
+  final PrinterSettingsController? printerSettings;
 
   @override
   State<MerchantShell> createState() => _MerchantShellState();
@@ -25,6 +36,9 @@ class MerchantShell extends StatefulWidget {
 class _MerchantShellState extends State<MerchantShell> {
   MerchantMode _mode = MerchantMode.pos;
   int _selectedIndex = 0;
+  late final SyncQueueManager _syncQueue;
+  late final PrinterTransport _printer;
+  late final PrinterSettingsController _printerSettings;
 
   static const _posModules = <_NavModule>[
     _NavModule('نقطة البيع', Icons.point_of_sale_outlined),
@@ -43,8 +57,81 @@ class _MerchantShellState extends State<MerchantShell> {
     _NavModule('الإعدادات', Icons.settings_outlined),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    _syncQueue = widget.syncQueue ??
+        SyncQueueManager(
+          tenantId: widget.session.tenantId,
+          terminalId: 'DESK-${widget.session.tenantId}',
+        );
+    _printer = widget.printerTransport ?? PrinterTransport();
+    _printerSettings = widget.printerSettings ?? PrinterSettingsController();
+  }
+
   List<_NavModule> get _modules =>
       _mode == MerchantMode.pos ? _posModules : _storefrontModules;
+
+  Future<void> _onCashSale(PosCheckoutResult result) async {
+    final target = _printerSettings.target;
+    final items = <ReceiptItem>[];
+    final rawItems = result.payload['items'];
+    if (rawItems is List) {
+      for (final row in rawItems) {
+        if (row is! Map) continue;
+        final map = Map<String, dynamic>.from(row);
+        items.add(
+          ReceiptItem(
+            name: (map['product_name'] ?? map['productName'] ?? 'منتج').toString(),
+            quantity: (map['quantity'] as num?)?.toDouble() ?? 1,
+            price: (map['unit_price'] as num?)?.toDouble() ??
+                (map['unitPrice'] as num?)?.toDouble() ??
+                0,
+            total: (map['total'] as num?)?.toDouble() ??
+                (map['total_price'] as num?)?.toDouble() ??
+                0,
+          ),
+        );
+      }
+    }
+
+    final receipt = ReceiptPayload(
+      storeName: 'مُقْتَرِن',
+      invoiceNumber: result.invoiceNumber,
+      date: DateTime.now().toIso8601String(),
+      cashierName: widget.session.userName,
+      items: items,
+      subtotal: result.totals.subtotal,
+      tax: result.totals.taxTotal,
+      grandTotal: result.totals.grandTotal,
+      paymentMethod: result.paymentMethod.wire,
+      footerMessage: 'شكراً لتسوقكم',
+    );
+
+    await _printer.printReceipt(target, receipt);
+    await _printer.openCashDrawer(target);
+  }
+
+  Widget _bodyForSelection(_NavModule selected) {
+    if (_mode == MerchantMode.pos && _selectedIndex == 0) {
+      return PosPage(
+        session: widget.session,
+        syncQueue: _syncQueue,
+        onCashSaleSuccess: _onCashSale,
+      );
+    }
+    // POS settings index = last module (الإعدادات)
+    if (_mode == MerchantMode.pos &&
+        _selectedIndex == _posModules.length - 1) {
+      return PrinterSettingsPane(controller: _printerSettings);
+    }
+    return _EmptyModulePane(
+      title: selected.label,
+      mode: _mode,
+      userName: widget.session.userName,
+      tenantId: widget.session.tenantId,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -101,14 +188,7 @@ class _MerchantShellState extends State<MerchantShell> {
               ],
             ),
             const VerticalDivider(width: 1),
-            Expanded(
-              child: _EmptyModulePane(
-                title: selected.label,
-                mode: _mode,
-                userName: widget.session.userName,
-                tenantId: widget.session.tenantId,
-              ),
-            ),
+            Expanded(child: _bodyForSelection(selected)),
           ],
         ),
       ),
