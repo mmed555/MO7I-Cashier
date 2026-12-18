@@ -235,4 +235,74 @@ void main() {
       expect(DashboardSummary.fromJson(map!).todaySalesTotal, 10);
     });
   });
+
+  group('SalesInvoice storefront detection', () {
+    test('marks Website source and WEB- invoice numbers as storefront', () {
+      final web = SalesInvoice.fromJson({
+        'id': 9,
+        'invoice_no': 'WEB-20260418-A1',
+        'status': 'completed',
+        'payment_method': 'cash',
+        'source': 'Website',
+        'invoice_type': 'delivery',
+        'total_net': 40,
+        'items': [],
+      });
+      expect(web.isStorefrontOrder, isTrue);
+      expect(web.source, 'Website');
+
+      final pos = SalesInvoice.fromJson({
+        'id': 10,
+        'invoice_no': 'INV-1',
+        'status': 'completed',
+        'payment_method': 'cash',
+        'source': 'POS',
+        'invoice_type': 'pos_quick',
+        'total_net': 20,
+        'items': [],
+      });
+      expect(pos.isStorefrontOrder, isFalse);
+    });
+  });
+
+  group('Promotion.fromJson', () {
+    test('parses promotion fields and rules payload', () {
+      final promo = Promotion.fromJson({
+        'id': 3,
+        'name': 'خصم رمضان',
+        'type': 'percentage',
+        'is_active': true,
+        'description': 'خصم 10%',
+        'min_purchase_amount': '100',
+        'priority': 5,
+        'rules_payload': {'discount_percentage': 10},
+        'start_date': '2026-03-01T00:00:00.000000Z',
+      });
+      expect(promo.id, 3);
+      expect(promo.name, 'خصم رمضان');
+      expect(promo.type, 'percentage');
+      expect(promo.isActive, isTrue);
+      expect(promo.minPurchaseAmount, 100);
+      expect(promo.rulesPayload['discount_percentage'], 10);
+    });
+
+    test('unwrapObjectList reads paginated promotions envelope', () {
+      final rows = unwrapObjectList({
+        'success': true,
+        'data': {
+          'data': [
+            {
+              'id': 1,
+              'name': 'عرض',
+              'type': 'fixed_amount',
+              'is_active': false,
+            },
+          ],
+          'total': 1,
+        },
+      });
+      expect(rows, hasLength(1));
+      expect(Promotion.fromJson(rows.first).isActive, isFalse);
+    });
+  });
 }
