@@ -77,6 +77,7 @@ class _MerchantShellState extends State<MerchantShell> {
     _NavModule('المشتريات', Icons.shopping_cart_outlined),
     _NavModule('الخزينة', Icons.account_balance_wallet_outlined),
     _NavModule('المحاسبة', Icons.account_balance_outlined),
+    _NavModule('التسويق', Icons.campaign_outlined),
     _NavModule('الموظفين', Icons.badge_outlined),
     _NavModule('التقارير', Icons.bar_chart_outlined),
     _NavModule('الإعدادات', Icons.settings_outlined),
@@ -219,7 +220,7 @@ class _MerchantShellState extends State<MerchantShell> {
       AdminModule.warehouses => 3,
       AdminModule.sales => 4,
       AdminModule.treasury => 7,
-      AdminModule.reports => 10,
+      AdminModule.reports => 11,
     };
     setState(() => _selectedIndex = index);
   }
@@ -331,9 +332,12 @@ class _MerchantShellState extends State<MerchantShell> {
       return AccountingSection(session: widget.session);
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 9) {
-      return EmployeesPage(session: widget.session);
+      return MarketingSection(session: widget.session);
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 10) {
+      return EmployeesPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.pos && _selectedIndex == 11) {
       return ReportsHubPage(session: widget.session);
     }
     if (_mode == MerchantMode.pos && _selectedIndex == _posModules.length - 1) {
@@ -434,6 +438,7 @@ class _MerchantShellState extends State<MerchantShell> {
               selectedIndex: _selectedIndex.clamp(0, modules.length - 1),
               onDestinationSelected: (i) => setState(() => _selectedIndex = i),
               labelType: NavigationRailLabelType.all,
+              scrollable: true,
               selectedIconTheme: const IconThemeData(color: MqColors.pine),
               unselectedIconTheme: const IconThemeData(color: MqColors.steel),
               destinations: [

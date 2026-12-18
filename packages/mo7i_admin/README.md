@@ -8,6 +8,7 @@ Shared Flutter merchant admin UI for `apps/mobile` and `apps/desktop` (ADR 0028)
 - Inventory section: مؤشرات النواقص والتسوية, المخازن وأرصدتها, التحويلات, الجرد, الهدر.
 - Sales section: فواتير، فاتورة إدارية، وردية، معلقة، مرتجعات، فحص سعر، مطبخ، خدمات رقمية.
 - Delivery, purchases, treasury depth (مصروفات، درج، إغلاق وردية), and accounting (دليل، يومية، قوائم) use the existing Laravel APIs.
+- Marketing section: العروض (إنشاء وتفعيل واحتساب)، الكوبونات، الولاء، عروض الأسعار، واتساب (إعدادات، حملات، قوالب، سجل).
 - App-local: `main`, auth/session storage, Drift open + sync badge. Desktop print and drawer stay in `apps/desktop`.
 
 ```bash
