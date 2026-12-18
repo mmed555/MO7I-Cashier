@@ -1,22 +1,28 @@
 #Requires -Version 5.1
-# MO7I / MUQTAREN Cashier POS - Windows build + GitHub release (+ optional catalog)
+# MO7I / MUQTAREN Cashier POS - Windows and/or Android build + CDN publish
 # ASCII-only script for Windows PowerShell 5.1 compatibility.
 #
 # Usage:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\build-and-publish.ps1 -DiscoverOnly
-#   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\build-and-publish.ps1
 #   build-windows-release.bat
+#   build-windows-release.bat -Target Both
+#   build-windows-release.bat -Target Windows
+#   build-windows-release.bat -Target Android
+#   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\build-and-publish.ps1 -DiscoverOnly
 #
 # Credentials: copy publish.env.example to publish.env (gitignored).
-# Catalog API registration is optional; omit ADMIN_* to skip that step.
+# Primary publish target: releases.muqtaren.com (SSH). GitHub Releases optional (-PublishGitHub).
 
 [CmdletBinding()]
 param(
+  [ValidateSet('Both', 'Windows', 'Android')]
+  [string]$Target = 'Both',
   [switch]$DiscoverOnly,
   [switch]$SkipGit,
   [switch]$SkipPublish,
+  [switch]$SkipCdn,
   [switch]$SkipInno,
-  [switch]$SkipCatalog
+  [switch]$SkipCatalog,
+  [switch]$PublishGitHub
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,22 +51,40 @@ $RepoRoot = (Resolve-Path (Join-Path $ScriptDir '..\..')).Path
 Set-Location $RepoRoot
 
 $DesktopDir = Join-Path $RepoRoot 'apps\desktop'
+$MobileDir = Join-Path $RepoRoot 'apps\mobile'
 $ReleaseDir = Join-Path $DesktopDir 'build\windows\x64\runner\Release'
+$ApkPath = Join-Path $MobileDir 'build\app\outputs\flutter-apk\app-release.apk'
 $DistDir = Join-Path $RepoRoot 'dist\app-releases'
 $BundledIss = Join-Path $ScriptDir 'mo7i-cashier.iss'
 $PublishEnv = Join-Path $ScriptDir 'publish.env'
 $ExeName = 'mo7i_cashier.exe'
 $GhRepo = 'mmed555/MO7I-Cashier'
 $ProductName = 'MUQTAREN Cashier POS'
+$DefaultCdnBase = 'https://releases.muqtaren.com'
+$DefaultCdnRemoteRoot = '/www/wwwroot/releases.muqtaren.com'
+
+function Get-PubspecInfo([string]$AppDir, [string]$Label) {
+  $pubspec = Join-Path $AppDir 'pubspec.yaml'
+  if (-not (Test-Path -LiteralPath $pubspec)) {
+    Die ("Missing {0}. Flutter {1} scaffold must land first." -f $pubspec, $Label)
+  }
+  $line = Select-String -Path $pubspec -Pattern '^\s*version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+(\d+))?' | Select-Object -First 1
+  if (-not $line) { Die ("Could not parse version from {0}" -f $pubspec) }
+  $version = $line.Matches[0].Groups[1].Value
+  $build = 0
+  if ($line.Matches[0].Groups[2].Success -and $line.Matches[0].Groups[2].Value) {
+    $build = [int]$line.Matches[0].Groups[2].Value
+  }
+  return @{
+    Version = $version
+    Build   = $build
+    Label   = ('{0}+{1}' -f $version, $build)
+    AppDir  = $AppDir
+  }
+}
 
 function Get-PubspecVersion {
-  $pubspec = Join-Path $DesktopDir 'pubspec.yaml'
-  if (-not (Test-Path $pubspec)) {
-    Die ("Missing {0}. Flutter desktop scaffold must land at apps\desktop first." -f $pubspec)
-  }
-  $line = Select-String -Path $pubspec -Pattern '^\s*version:\s*([0-9]+\.[0-9]+\.[0-9]+)' | Select-Object -First 1
-  if (-not $line) { Die 'Could not parse version from pubspec.yaml' }
-  return $line.Matches[0].Groups[1].Value
+  return (Get-PubspecInfo -AppDir $DesktopDir -Label 'desktop').Version
 }
 
 function Find-InnoCompiler {
@@ -169,9 +193,16 @@ function Invoke-DiscoverRemnants {
   }
 
   if (Test-Path -LiteralPath $PublishEnv) {
-    Write-Ok 'publish.env present (optional credentials / FLUTTER_ROOT)'
+    Write-Ok 'publish.env present (CDN SSH / FLUTTER_ROOT / optional catalog)'
   } else {
-    Write-WarnLine 'publish.env missing - optional; copy publish.env.example for FLUTTER_ROOT or catalog API'
+    Write-WarnLine 'publish.env missing - copy publish.env.example (RELEASES_HOST + SSH required for CDN publish)'
+  }
+  if (Get-Command scp -ErrorAction SilentlyContinue) {
+    Write-Ok 'scp (OpenSSH) available for CDN upload'
+  } elseif (Get-Command pscp -ErrorAction SilentlyContinue) {
+    Write-Ok 'pscp (PuTTY) available for CDN upload'
+  } else {
+    Write-WarnLine 'scp/pscp not found - install OpenSSH Client or PuTTY for CDN upload'
   }
 
   $pubspec = Join-Path $DesktopDir 'pubspec.yaml'
@@ -369,6 +400,33 @@ function Update-FromMain {
   Write-Ok ("HEAD = {0} on {1} (includes origin/main)" -f $headShort, $branch)
 }
 
+function Build-FlutterAndroid {
+  Write-Step 'flutter pub get + build apk --release (Android)'
+  $flutter = Find-Flutter
+  if (-not $flutter) {
+    Die 'flutter not found. Install Flutter, add bin to PATH, or set FLUTTER_ROOT in publish.env'
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $MobileDir 'pubspec.yaml'))) {
+    Die ("Missing apps\mobile scaffold at {0}" -f $MobileDir)
+  }
+
+  Push-Location $MobileDir
+  try {
+    & $flutter pub get
+    if ($LASTEXITCODE -ne 0) { Die 'flutter pub get failed (mobile)' }
+    & $flutter build apk --release
+    if ($LASTEXITCODE -ne 0) { Die 'flutter build apk --release failed' }
+  } finally {
+    Pop-Location
+  }
+
+  if (-not (Test-Path -LiteralPath $ApkPath)) {
+    Die ("APK missing after build: {0}" -f $ApkPath)
+  }
+  Write-Ok $ApkPath
+  return ,$ApkPath
+}
+
 function Build-FlutterWindows {
   Write-Step 'flutter pub get + build windows --release'
   $flutter = Find-Flutter
@@ -504,13 +562,153 @@ function Import-PublishEnvSoft {
   }
 }
 
+function Get-CdnConfig {
+  Import-PublishEnvSoft
+  $hostName = $env:RELEASES_HOST
+  if (-not $hostName) { $hostName = $env:CDN_HOST }
+  $user = $env:RELEASES_USER
+  if (-not $user) { $user = 'root' }
+  $remoteRoot = $env:RELEASES_REMOTE_ROOT
+  if (-not $remoteRoot) { $remoteRoot = $DefaultCdnRemoteRoot }
+  $baseUrl = $env:RELEASES_BASE_URL
+  if (-not $baseUrl) { $baseUrl = $DefaultCdnBase }
+  $key = $env:RELEASES_SSH_KEY
+  $pass = $env:RELEASES_PASSWORD
+  return @{
+    Host       = $hostName
+    User       = $user
+    RemoteRoot = $remoteRoot.TrimEnd('/').TrimEnd('\')
+    BaseUrl    = $baseUrl.TrimEnd('/')
+    SshKey     = $key
+    Password   = $pass
+  }
+}
+
+function Invoke-RemoteCopy([string]$LocalPath, [string]$RemoteRelPath, $Cdn) {
+  if (-not (Test-Path -LiteralPath $LocalPath)) {
+    Die ("Local file missing for CDN upload: {0}" -f $LocalPath)
+  }
+  $remoteSpec = ('{0}@{1}:{2}/{3}' -f $Cdn.User, $Cdn.Host, $Cdn.RemoteRoot, ($RemoteRelPath -replace '\\', '/'))
+
+  if ($Cdn.Password -and (Get-Command pscp -ErrorAction SilentlyContinue)) {
+    Write-Step ('pscp -> {0}' -f $remoteSpec)
+    $args = @('-batch')
+    if ($Cdn.SshKey) { $args += @('-i', $Cdn.SshKey) }
+    $args += @('-pw', $Cdn.Password, $LocalPath, $remoteSpec)
+    & pscp @args
+    if ($LASTEXITCODE -ne 0) { Die 'pscp upload failed' }
+    return
+  }
+
+  $scp = Get-Command scp -ErrorAction SilentlyContinue
+  if (-not $scp) {
+    Die 'scp not found. Install OpenSSH Client (Windows Optional Feature) or PuTTY pscp, and set RELEASES_SSH_KEY (preferred) or RELEASES_PASSWORD + pscp.'
+  }
+
+  Write-Step ('scp -> {0}' -f $remoteSpec)
+  $scpArgs = @('-o', 'StrictHostKeyChecking=accept-new')
+  if ($Cdn.SshKey) { $scpArgs += @('-i', $Cdn.SshKey) }
+  $scpArgs += @($LocalPath, $remoteSpec)
+  & scp @scpArgs
+  if ($LASTEXITCODE -ne 0) {
+    Die 'scp upload failed. Prefer RELEASES_SSH_KEY in publish.env (password prompts may hang under this launcher).'
+  }
+}
+
+function Write-UpdateManifestFile {
+  param(
+    [Parameter(Mandatory = $true)][string]$OutPath,
+    [Parameter(Mandatory = $true)][string]$Channel,
+    [Parameter(Mandatory = $true)][string]$Version,
+    [Parameter(Mandatory = $true)][int]$Build,
+    [Parameter(Mandatory = $true)][string]$Tag,
+    [Parameter(Mandatory = $true)][string]$AssetName,
+    [Parameter(Mandatory = $true)][string]$DownloadUrl,
+    [Parameter(Mandatory = $true)][string]$Sha256,
+    [string]$Notes
+  )
+  if (-not $Notes) {
+    $Notes = ('MUQTAREN Cashier {0} {1}' -f $Channel, $Version)
+  }
+  $published = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+  $obj = [ordered]@{
+    schema       = 1
+    channel      = $Channel
+    version      = $Version
+    build        = $Build
+    tag          = $Tag
+    asset_name   = $AssetName
+    download_url = $DownloadUrl
+    sha256       = $Sha256
+    published_at = $published
+    notes        = $Notes
+  }
+  $json = $obj | ConvertTo-Json -Depth 5
+  $dir = Split-Path -Parent $OutPath
+  if (-not (Test-Path -LiteralPath $dir)) {
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+  }
+  # UTF-8 without BOM for the Flutter JSON parser.
+  $utf8 = New-Object System.Text.UTF8Encoding $false
+  [System.IO.File]::WriteAllText($OutPath, $json, $utf8)
+  Write-Ok $OutPath
+}
+
+function Publish-CdnChannel {
+  param(
+    [Parameter(Mandatory = $true)][ValidateSet('android', 'windows')][string]$Channel,
+    [Parameter(Mandatory = $true)][string]$LocalBinary,
+    [Parameter(Mandatory = $true)][string]$Version,
+    [Parameter(Mandatory = $true)][int]$Build,
+    [Parameter(Mandatory = $true)][string]$AssetName,
+    [string]$Notes
+  )
+
+  $cdn = Get-CdnConfig
+  if (-not $cdn.Host) {
+    Die 'RELEASES_HOST missing in scripts\windows\publish.env (e.g. RELEASES_HOST=187.126.11.41). See publish.env.example.'
+  }
+
+  Write-Step ('CDN publish ({0}) -> {1}' -f $Channel, $cdn.BaseUrl)
+
+  $sha = Get-FileSha256 $LocalBinary
+  $tag = if ($Channel -eq 'android') { ('mobile-v{0}' -f $Version) } else { ('desktop-v{0}' -f $Version) }
+  $downloadUrl = ('{0}/{1}/{2}' -f $cdn.BaseUrl, $Channel, $AssetName)
+  $remoteBinary = ('{0}/{1}' -f $Channel, $AssetName)
+  $remoteJson = ('{0}/update.json' -f $Channel)
+
+  $stagingDir = Join-Path $DistDir 'cdn-staging'
+  if (-not (Test-Path -LiteralPath $stagingDir)) {
+    New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
+  }
+  $localJson = Join-Path $stagingDir ('{0}-update.json' -f $Channel)
+
+  Write-UpdateManifestFile `
+    -OutPath $localJson `
+    -Channel $Channel `
+    -Version $Version `
+    -Build $Build `
+    -Tag $tag `
+    -AssetName $AssetName `
+    -DownloadUrl $downloadUrl `
+    -Sha256 $sha `
+    -Notes $Notes
+
+  Invoke-RemoteCopy -LocalPath $LocalBinary -RemoteRelPath $remoteBinary -Cdn $cdn
+  Invoke-RemoteCopy -LocalPath $localJson -RemoteRelPath $remoteJson -Cdn $cdn
+
+  Write-Ok $downloadUrl
+  Write-Ok ('{0}/{1}' -f $cdn.BaseUrl, $remoteJson)
+  return ,$downloadUrl
+}
+
 function Publish-AppReleaseCatalog([string]$Version, [string]$DownloadUrl, [string]$SetupPath) {
   # OPTIONAL: register the Windows installer with a future catalog API.
   # Stubbed for MO7I-Cashier - skip unless ADMIN_USER + ADMIN_PASSWORD are set.
   Write-Step 'Optional catalog API registration (AppRelease / platform=windows)'
 
   if ($SkipCatalog) {
-    Write-WarnLine 'SkipCatalog: leaving GitHub release only'
+    Write-WarnLine 'SkipCatalog: leaving CDN / GitHub publish only'
     return
   }
 
@@ -595,7 +793,11 @@ function Publish-AppReleaseCatalog([string]$Version, [string]$DownloadUrl, [stri
 
 # -------------------- main --------------------
 Write-Host ('Repo: {0}' -f $RepoRoot)
+Write-Host ('Target: {0}' -f $Target)
 Import-PublishEnvSoft
+
+$doWindows = ($Target -eq 'Both' -or $Target -eq 'Windows')
+$doAndroid = ($Target -eq 'Both' -or $Target -eq 'Android')
 
 $remnants = Invoke-DiscoverRemnants
 if ($DiscoverOnly) {
@@ -614,34 +816,121 @@ if (-not $SkipGit) {
   Write-WarnLine ('SkipGit: using current tree ({0} @ {1})' -f $b, $h)
 }
 
-$Version = Get-PubspecVersion
-Write-Step ('Version from pubspec.yaml = {0}' -f $Version)
+$summary = New-Object System.Collections.Generic.List[string]
+$notes = $env:RELEASES_NOTES
 
-Build-FlutterWindows
+if ($doWindows) {
+  $winInfo = Get-PubspecInfo -AppDir $DesktopDir -Label 'desktop'
+  Write-Step ('Windows version from pubspec.yaml = {0}' -f $winInfo.Label)
 
-if ($SkipInno) {
-  Die 'SkipInno set but setup.exe is required for publish - unset SkipInno'
+  Build-FlutterWindows
+
+  if ($SkipInno) {
+    Die 'SkipInno set but setup.exe is required for Windows publish - unset SkipInno (or use -Target Android)'
+  }
+
+  $setup = Build-InnoSetup -Version $winInfo.Version
+  $sha = Get-FileSha256 $setup
+  $sizeMb = '{0:N1}' -f ((Get-Item -LiteralPath $setup).Length / 1MB)
+  Write-Ok ('SHA-256: {0}' -f $sha)
+  Write-Ok ('Size: {0} MB' -f $sizeMb)
+
+  $winUrl = $null
+  if ($SkipPublish) {
+    Write-WarnLine ('SkipPublish: Windows installer left at {0}' -f $setup)
+  } else {
+    if (-not $SkipCdn) {
+      $asset = Split-Path $setup -Leaf
+      $winUrl = Publish-CdnChannel `
+        -Channel 'windows' `
+        -LocalBinary $setup `
+        -Version $winInfo.Version `
+        -Build $winInfo.Build `
+        -AssetName $asset `
+        -Notes $notes
+    } else {
+      Write-WarnLine 'SkipCdn: not uploading Windows to releases.muqtaren.com'
+    }
+
+    if ($PublishGitHub) {
+      $ghUrl = Publish-GitHubRelease -Version $winInfo.Version -SetupPath $setup
+      if (-not $winUrl) { $winUrl = $ghUrl }
+      Publish-AppReleaseCatalog -Version $winInfo.Version -DownloadUrl $winUrl -SetupPath $setup
+    } else {
+      Write-WarnLine 'GitHub Releases skipped (pass -PublishGitHub to also upload to private MO7I-Cashier).'
+    }
+  }
+
+  if ($winUrl) {
+    [void]$summary.Add(('Windows {0} -> {1}' -f $winInfo.Label, $winUrl))
+  } else {
+    [void]$summary.Add(('Windows {0} built: {1}' -f $winInfo.Label, $setup))
+  }
 }
 
-$setup = Build-InnoSetup -Version $Version
-$sha = Get-FileSha256 $setup
-$sizeMb = '{0:N1}' -f ((Get-Item -LiteralPath $setup).Length / 1MB)
-Write-Ok ('SHA-256: {0}' -f $sha)
-Write-Ok ('Size: {0} MB' -f $sizeMb)
+if ($doAndroid) {
+  $mobInfo = Get-PubspecInfo -AppDir $MobileDir -Label 'mobile'
+  Write-Step ('Android version from pubspec.yaml = {0}' -f $mobInfo.Label)
 
-if ($SkipPublish) {
-  Write-WarnLine ('SkipPublish: installer left at {0}' -f $setup)
-  exit 0
+  $apk = Build-FlutterAndroid
+  $sha = Get-FileSha256 $apk
+  $sizeMb = '{0:N1}' -f ((Get-Item -LiteralPath $apk).Length / 1MB)
+  Write-Ok ('SHA-256: {0}' -f $sha)
+  Write-Ok ('Size: {0} MB' -f $sizeMb)
+
+  # Keep a dated copy under dist\ for the operator archive.
+  if (-not (Test-Path -LiteralPath $DistDir)) {
+    New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
+  }
+  $apkCopy = Join-Path $DistDir ('app-release-{0}.apk' -f $mobInfo.Version)
+  Copy-Item -LiteralPath $apk -Destination $apkCopy -Force
+
+  $apkUrl = $null
+  if ($SkipPublish) {
+    Write-WarnLine ('SkipPublish: APK left at {0}' -f $apk)
+  } else {
+    if (-not $SkipCdn) {
+      $apkUrl = Publish-CdnChannel `
+        -Channel 'android' `
+        -LocalBinary $apk `
+        -Version $mobInfo.Version `
+        -Build $mobInfo.Build `
+        -AssetName 'app-release.apk' `
+        -Notes $notes
+    } else {
+      Write-WarnLine 'SkipCdn: not uploading Android to releases.muqtaren.com'
+    }
+
+    if ($PublishGitHub) {
+      if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+        Die 'gh CLI not on PATH (required for -PublishGitHub)'
+      }
+      $tag = ('mobile-v{0}' -f $mobInfo.Version)
+      Write-Step ('GitHub Releases upload {0}' -f $tag)
+      $exists = $false
+      cmd /c "gh release view `"$tag`" --repo $GhRepo >nul 2>&1" | Out-Null
+      if ($LASTEXITCODE -eq 0) { $exists = $true }
+      if ($exists) {
+        gh release upload $tag $apk --repo $GhRepo --clobber | Out-Null
+      } else {
+        gh release create $tag $apk --repo $GhRepo --title ("Mobile {0}" -f $mobInfo.Version) --notes 'Android APK' | Out-Null
+      }
+      if ($LASTEXITCODE -ne 0) { Die 'gh mobile release failed' }
+    }
+  }
+
+  if ($apkUrl) {
+    [void]$summary.Add(('Android {0} -> {1}' -f $mobInfo.Label, $apkUrl))
+  } else {
+    [void]$summary.Add(('Android {0} built: {1}' -f $mobInfo.Label, $apk))
+  }
 }
-
-$url = Publish-GitHubRelease -Version $Version -SetupPath $setup
-Publish-AppReleaseCatalog -Version $Version -DownloadUrl $url -SetupPath $setup
 
 Write-Host ''
 Write-Host '========================================' -ForegroundColor Green
-Write-Host (' Windows {0} published' -f $Version) -ForegroundColor Green
-Write-Host (' Installer: {0}' -f $setup)
-Write-Host (' Download:  {0}' -f $url)
-Write-Host (' Tag:       desktop-v{0}' -f $Version)
-Write-Host ' Catalog API update is optional (see docs/ops/windows-desktop-release.md)'
+Write-Host ' Publish summary' -ForegroundColor Green
+foreach ($line in $summary) {
+  Write-Host ('  - {0}' -f $line)
+}
+Write-Host ' In-app checker reads https://releases.muqtaren.com/{android|windows}/update.json'
 Write-Host '========================================' -ForegroundColor Green

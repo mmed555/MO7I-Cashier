@@ -76,6 +76,19 @@ The app requests:
 
 ## 5. Publish a ship
 
+### Preferred (Windows operator PC)
+
+1. Copy `scripts/windows/publish.env.example` → `scripts/windows/publish.env` and set `RELEASES_HOST` + `RELEASES_SSH_KEY` (or password + PuTTY `pscp`).
+2. From the repo root:
+
+```bat
+build-windows-release.bat -Target Both
+```
+
+This builds Windows and/or Android (`-Target Windows` / `-Target Android`), uploads the binary to the VPS, and rewrites `update.json` with the new `download_url`. Details: [windows-desktop-release.md](./windows-desktop-release.md).
+
+### Manual (any OS with scp)
+
 ```bash
 # Android example. VERSION has no plus. BUILD is the pubspec +N.
 VERSION=0.2.0
@@ -84,7 +97,6 @@ APK=apps/mobile/build/app/outputs/flutter-apk/app-release.apk
 SHA=$(sha256sum "$APK" | awk '{print $1}')
 PUB_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-# Copy binary to the VPS (example with scp)
 scp "$APK" root@187.126.11.41:/www/wwwroot/releases.muqtaren.com/android/app-release.apk
 
 ssh root@187.126.11.41 "cat > /www/wwwroot/releases.muqtaren.com/android/update.json" <<EOF
