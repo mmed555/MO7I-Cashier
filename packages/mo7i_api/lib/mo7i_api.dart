@@ -15,3 +15,7 @@ export 'src/customers/customer.dart';
 export 'src/customers/customers_client.dart';
 export 'src/treasury/safe.dart';
 export 'src/treasury/treasury_client.dart';
+export 'src/employees/employee.dart';
+export 'src/employees/employees_client.dart';
+export 'src/reports/dashboard_summary.dart';
+export 'src/reports/reports_client.dart';

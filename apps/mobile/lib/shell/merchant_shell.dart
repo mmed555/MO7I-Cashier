@@ -5,8 +5,11 @@ import '../auth/sanctum_auth.dart';
 import '../catalog/products_page.dart';
 import '../catalog/warehouses_page.dart';
 import '../customers/customers_page.dart';
+import '../employees/employees_page.dart';
 import '../pos/pos_page.dart';
+import '../reports/reports_hub_page.dart';
 import '../sales/sales_invoices_page.dart';
+import '../settings/settings_page.dart';
 import '../theme/muqtaren_theme.dart';
 import '../treasury/treasury_page.dart';
 
@@ -42,6 +45,7 @@ class _MerchantShellState extends State<MerchantShell> {
     _NavModule('المخازن', Icons.warehouse_outlined),
     _NavModule('المبيعات', Icons.receipt_long_outlined),
     _NavModule('الخزينة', Icons.account_balance_wallet_outlined),
+    _NavModule('الموظفين', Icons.badge_outlined),
     _NavModule('التقارير', Icons.bar_chart_outlined),
     _NavModule('الإعدادات', Icons.settings_outlined),
   ];
@@ -86,8 +90,30 @@ class _MerchantShellState extends State<MerchantShell> {
     if (_mode == MerchantMode.pos && _selectedIndex == 4) {
       return TreasuryPage(session: widget.session);
     }
+    if (_mode == MerchantMode.pos && _selectedIndex == 5) {
+      return EmployeesPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.pos && _selectedIndex == 6) {
+      return ReportsHubPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.pos &&
+        _selectedIndex == _posModules.length - 1) {
+      return SettingsPage(
+        session: widget.session,
+        syncQueue: _syncQueue,
+        onLogout: widget.onLogout,
+      );
+    }
     if (_mode == MerchantMode.storefront && _selectedIndex == 2) {
       return CustomersPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.storefront &&
+        _selectedIndex == _storefrontModules.length - 1) {
+      return SettingsPage(
+        session: widget.session,
+        syncQueue: _syncQueue,
+        onLogout: widget.onLogout,
+      );
     }
     return _EmptyModulePane(
       title: selected.label,

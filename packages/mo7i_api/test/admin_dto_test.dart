@@ -132,6 +132,64 @@ void main() {
     });
   });
 
+  group('Employee.fromJson', () {
+    test('parses role nest, job title, and status', () {
+      final employee = Employee.fromJson({
+        'id': 4,
+        'code': 'EMP-0004',
+        'name': 'نور',
+        'phone': '01012345678',
+        'job_title': 'كاشير',
+        'department': 'المبيعات',
+        'status': 'active',
+        'base_salary': '3500.00',
+        'hire_date': '2025-01-10',
+        'role': {'id': 2, 'name_ar': 'كاشير', 'name': 'Cashier'},
+      });
+
+      expect(employee.id, 4);
+      expect(employee.code, 'EMP-0004');
+      expect(employee.jobTitle, 'كاشير');
+      expect(employee.roleName, 'كاشير');
+      expect(employee.baseSalary, 3500);
+      expect(employee.isActive, isTrue);
+    });
+  });
+
+  group('DashboardSummary.fromJson', () {
+    test('parses KPI strip and recent invoices', () {
+      final summary = DashboardSummary.fromJson({
+        'today_sales_total': '1250.5',
+        'today_invoices_count': 8,
+        'treasury_balance': 900,
+        'low_stock_count': 2,
+        'recent_invoices': [
+          {
+            'id': 11,
+            'invoice_number': 'INV-11',
+            'total_amount': 40,
+            'cashier_name': 'أحمد',
+          },
+        ],
+        'low_stock_items': [
+          {
+            'id': 3,
+            'name': 'شاي',
+            'stock_quantity': 1,
+            'min_stock_level': 5,
+          },
+        ],
+      });
+
+      expect(summary.todaySalesTotal, 1250.5);
+      expect(summary.todayInvoicesCount, 8);
+      expect(summary.lowStockCount, 2);
+      expect(summary.recentInvoices, hasLength(1));
+      expect(summary.recentInvoices.first.invoiceNumber, 'INV-11');
+      expect(summary.lowStockItems.first.name, 'شاي');
+    });
+  });
+
   group('admin envelopes', () {
     test('unwrapObjectList reads paginated sales index', () {
       final rows = unwrapObjectList({
@@ -160,6 +218,21 @@ void main() {
       });
       expect(map?['id'], 9);
       expect(Customer.fromJson(map!).name, 'سارة');
+    });
+
+    test('unwrapObject reads dashboard-summary envelope', () {
+      final map = unwrapObject({
+        'status': 'success',
+        'data': {
+          'today_sales_total': 10,
+          'today_invoices_count': 1,
+          'treasury_balance': 0,
+          'low_stock_count': 0,
+          'recent_invoices': [],
+          'low_stock_items': [],
+        },
+      });
+      expect(DashboardSummary.fromJson(map!).todaySalesTotal, 10);
     });
   });
 }
