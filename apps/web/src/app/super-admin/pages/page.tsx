@@ -38,6 +38,17 @@ import Dropdown from "../../../components/Dropdown";
 import Alert from "../../../components/Alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { authFetch } from "@/lib/api";
+import {
+  SaPageHeader,
+  SaPanel,
+  SaPanelHeader,
+  SaSection,
+  SaField,
+  SaInput,
+  SaSelect,
+  SaChip,
+  SaButton,
+} from "@/components/super-admin";
 
 // Map string icon names to Lucide icon components
 const iconComponentMap: any = {
@@ -322,122 +333,105 @@ export default function PagesManagementPage() {
       <div key={page.id} className="w-full">
         {/* Node Bar */}
         <div 
-          style={{ paddingRight: `${depth * 2}rem` }}
-          className={`flex items-center justify-between p-4 border-b border-border hover:bg-gray-50/50 transition-colors ${
-            depth === 0 ? "bg-white font-extrabold" : "bg-gray-50/20 font-bold"
+          style={{ paddingRight: `${depth * 1.5}rem` }}
+          className={`flex flex-wrap items-center justify-between gap-2 py-2 px-3 border-b border-[var(--mq-pine,#0F4C3A)]/10 hover:bg-[var(--mq-canvas,#F8FAFC)] transition-colors ${
+            depth === 0 ? "bg-white font-extrabold" : "bg-[var(--mq-canvas,#F8FAFC)]/50 font-bold"
           }`}
         >
           {/* Right info (Title, collapse toggler, icons) */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             {depth === 0 && (
               <button 
+                type="button"
                 onClick={() => toggleExpand(page.id)}
-                className={`p-1 rounded hover:bg-gray-200 text-gray-400 cursor-pointer ${
+                className={`p-0.5 rounded-[var(--mq-radius,8px)] hover:bg-[var(--mq-pine,#0F4C3A)]/10 text-[var(--mq-text-muted,#4B5563)] cursor-pointer ${
                   hasChildren ? "opacity-100" : "opacity-0 pointer-events-none"
                 }`}
               >
-                {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
               </button>
             )}
             
-            <div className={`p-2 rounded-lg ${depth === 0 ? "bg-primary/10 text-primary" : "bg-gray-100 text-gray-500"}`}>
-              <IconComponent className="w-4.5 h-4.5" />
+            <div className={`p-1.5 rounded-[var(--mq-radius,8px)] ${depth === 0 ? "bg-[var(--mq-pine,#0F4C3A)]/10 text-[var(--mq-pine,#0F4C3A)]" : "bg-[var(--mq-canvas,#F8FAFC)] text-[var(--mq-text-muted,#4B5563)] border border-[var(--mq-pine,#0F4C3A)]/10"}`}>
+              <IconComponent className="w-4 h-4" />
             </div>
 
-            <div>
-              <span className="text-foreground text-sm">{page.name_ar}</span>
-              <span className="text-text-muted text-xs mr-2 font-mono">({page.name_en})</span>
+            <div className="min-w-0">
+              <span className="text-[var(--mq-text,#1F2937)] text-xs">{page.name_ar}</span>
+              <span className="text-[var(--mq-text-muted,#4B5563)] text-[10px] ms-1.5 font-mono">({page.name_en})</span>
             </div>
             
-            {/* Slug Tag */}
-            <span className="text-[10px] font-mono font-black bg-gray-100 text-gray-500 border border-gray-200 px-2 py-0.5 rounded">
+            <SaChip tone="muted" className="font-mono font-black">
               {page.page_key}
-            </span>
+            </SaChip>
 
-            {/* Path Tag if available */}
             {page.route_path && (
-              <span className="text-[10px] font-mono font-bold bg-blue-50 text-blue-600 border border-blue-100 px-2 py-0.5 rounded">
+              <SaChip tone="pine" className="font-mono">
                 {page.route_path}
-              </span>
+              </SaChip>
             )}
           </div>
 
           {/* Left details (Switches, Sort order, Actions) */}
-          <div className="flex items-center gap-6">
-            
-            {/* Sort order badge */}
-            <div className="text-xs text-text-muted">
-              الترتيب: <span className="font-bold text-foreground font-mono">{page.sort_order}</span>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
+            <div className="text-[10px] text-[var(--mq-text-muted,#4B5563)]">
+              الترتيب: <span className="font-bold text-[var(--mq-text,#1F2937)] font-mono">{page.sort_order}</span>
             </div>
 
-            {/* Menu item toggle state badge */}
-            <div>
-              {page.is_menu_item ? (
-                <span className="bg-purple-50 text-purple-600 border border-purple-100 text-[10px] px-2.5 py-1 rounded-full font-bold">
-                  في القائمة
-                </span>
-              ) : (
-                <span className="bg-gray-100 text-gray-500 text-[10px] px-2.5 py-1 rounded-full font-bold">
-                  فرعي داخلي
-                </span>
-              )}
-            </div>
+            {page.is_menu_item ? (
+              <SaChip tone="pine">في القائمة</SaChip>
+            ) : (
+              <SaChip tone="muted">فرعي داخلي</SaChip>
+            )}
 
-            {/* Active Status Badge */}
-            <div>
-              {page.is_active ? (
-                <span className="bg-[var(--success-color,#10b981)] text-white text-[10px] px-2.5 py-1 rounded-full font-bold">
-                  نشط
-                </span>
-              ) : (
-                <span className="bg-[var(--danger-color,#ef4444)] text-white text-[10px] px-2.5 py-1 rounded-full font-bold">
-                  معطل
-                </span>
-              )}
-            </div>
+            {page.is_active ? (
+              <SaChip tone="solidPine">نشط</SaChip>
+            ) : (
+              <SaChip tone="solidDanger">معطل</SaChip>
+            )}
 
-            {/* Inner Actions Count */}
-            <div>
-              <span className="bg-orange-50 text-orange-700 border border-orange-200 text-[10px] px-2.5 py-1 rounded-full font-black flex items-center gap-1">
-                <Shield className="w-3 h-3" />
-                {page.actions?.length || 0} عمليات
-              </span>
-            </div>
+            <SaChip tone="gold">
+              <Shield className="w-3 h-3" />
+              {page.actions?.length || 0} عمليات
+            </SaChip>
 
-            {/* Operations buttons */}
-            <div className="flex gap-2">
+            <div className="flex gap-1">
               {depth === 0 && (
-                <button 
+                <SaButton
+                  type="button"
+                  variant="secondary"
+                  className="min-h-8 px-2 py-1.5"
                   onClick={() => handleOpenAddForm(String(page.id))}
-                  className="bg-white border border-border hover:bg-gray-50 text-primary p-2 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5"
                   title="إضافة صفحة فرعية"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>إضافة فرع</span>
-                </button>
+                </SaButton>
               )}
-              <button 
+              <SaButton
+                type="button"
+                variant="secondary"
+                className="min-h-8 w-8 px-0"
                 onClick={() => handleOpenEditForm(page)}
-                className="bg-white border border-border hover:bg-gray-50 text-gray-600 p-2 rounded-xl text-xs font-bold transition-all shadow-xs"
                 title="تعديل الصفحة"
               >
                 <Edit className="w-3.5 h-3.5" />
-              </button>
-              <button 
+              </SaButton>
+              <SaButton
+                type="button"
+                variant="danger"
+                className="min-h-8 w-8 px-0"
                 onClick={() => handleDeletePage(page.id, page.name_ar)}
-                className="bg-white border border-[var(--danger-color,#ef4444)] text-[var(--danger-color,#ef4444)] hover:bg-[var(--danger-color,#ef4444)] hover:text-white p-2 rounded-xl text-xs font-bold transition-all shadow-xs"
                 title="حذف الصفحة"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              </SaButton>
             </div>
-
           </div>
         </div>
 
-        {/* Children Render */}
         {hasChildren && isExpanded && (
-          <div className="w-full bg-gray-50/20 animate-in fade-in duration-200">
+          <div className="w-full bg-[var(--mq-canvas,#F8FAFC)]/40 animate-in fade-in duration-200">
             {page.children.map((child: any) => renderTreeNode(child, depth + 1))}
           </div>
         )}
@@ -460,36 +454,25 @@ export default function PagesManagementPage() {
         </div>
       )}
 
-      {/* Navigation Headers */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
-        <div>
-          <h2 className="text-3xl font-black text-foreground flex items-center gap-3">
-            <Settings className="w-8 h-8 text-primary" />
-            <span>إدارة وتأمين صفحات النظام (Pages Manager)</span>
-          </h2>
-          <p className="text-text-muted mt-2 text-sm">
-            تنظيم شجرة التنقل الجانبية والأزرار الداخلية وتعيين مفاتيح الصلاحيات ديناميكياً للشركات والوظائف.
-          </p>
-        </div>
+      <SaPageHeader
+        icon={Settings}
+        title="إدارة صفحات النظام"
+        description="تنظيم شجرة التنقل والصلاحيات الداخلية للشركات والوظائف."
+        actions={
+          <SaButton type="button" onClick={() => handleOpenAddForm("null")}>
+            <Plus className="w-4 h-4" />
+            <span>إضافة مجلد / صفحة رئيسية</span>
+          </SaButton>
+        }
+      />
 
-        <button 
-          onClick={() => handleOpenAddForm("null")}
-          className="bg-primary text-white px-6 py-2.5 rounded-xl font-bold text-sm hover:bg-primary/95 transition-all flex items-center gap-2 shadow-md hover:shadow-lg"
-        >
-          <Plus className="w-4 h-4" />
-          <span>إضافة مجلد / صفحة رئيسية</span>
-        </button>
-      </div>
+      <SaPanel flush className="min-h-[500px]">
+        <SaPanelHeader
+          title="شجرة صفحات MUQTAREN Cashier"
+          description="يُبنى السايد بار للكاشير والمدير آلياً من هذه الشجرة."
+        />
 
-      {/* Main Pages List */}
-      <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden min-h-[500px]">
-        <div className="p-5 border-b border-border bg-gray-50/50 flex justify-between items-center">
-          <h3 className="font-extrabold text-base text-foreground">شجرة شاشات وصفحات منصة MUQTAREN Cashier</h3>
-          <span className="text-xs text-text-muted">يتم بناء السايد بار للكاشير والمدير آلياً وفقاً لهيكلة هذه الشجرة.</span>
-        </div>
-
-        {/* Tree List */}
-        <div className="w-full divide-y divide-border">
+        <div className="w-full">
           {pages.map((p: any) => renderTreeNode(p))}
           
           {pages.length === 0 && !loading && (
@@ -503,15 +486,15 @@ export default function PagesManagementPage() {
           )}
 
           {loading && (
-            <div className="p-16 text-center text-gray-500">
-              <div className="animate-pulse flex flex-col items-center">
-                <div className="w-10 h-10 border-4 border-gray-200 border-t-primary rounded-full animate-spin mb-3"></div>
+            <div className="py-12 text-center text-[var(--mq-text-muted,#4B5563)] text-sm">
+              <div className="flex flex-col items-center gap-2">
+                <div className="w-8 h-8 border-2 border-[var(--mq-pine,#0F4C3A)]/15 border-t-[var(--mq-pine,#0F4C3A)] rounded-full animate-spin" />
                 جاري تحميل شجرة صفحات النظام...
               </div>
             </div>
           )}
         </div>
-      </div>
+      </SaPanel>
 
       {/* Add/Edit Drawer Overlay */}
       {drawerOpen && (
@@ -520,35 +503,32 @@ export default function PagesManagementPage() {
           {/* Form Panel Container */}
           <form 
             onSubmit={handleSavePage}
-            className="w-[700px] max-w-full bg-white h-full shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-left duration-300"
+            className="w-[min(700px,100%)] bg-white h-full shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-left duration-300 border-s border-[var(--mq-pine,#0F4C3A)]/10"
           >
-            {/* Drawer Header */}
-            <div className="p-6 border-b border-border bg-gray-50/50 flex justify-between items-center">
-              <div>
-                <h4 className="text-xl font-extrabold text-foreground flex items-center gap-2">
-                  <Sparkles className="w-6 h-6 text-primary" />
-                  <span>{editingPage ? "تعديل صفحة النظام" : "إضافة صفحة/مجلد جديد"}</span>
+            <div className="px-5 py-3.5 border-b border-[var(--mq-pine,#0F4C3A)]/10 bg-[var(--mq-canvas,#F8FAFC)] flex justify-between items-start gap-3">
+              <div className="min-w-0">
+                <h4 className="text-base font-extrabold text-[var(--mq-text,#1F2937)] flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[var(--mq-pine,#0F4C3A)] shrink-0" />
+                  <span>{editingPage ? "تعديل صفحة النظام" : "إضافة صفحة/مجلد"}</span>
                 </h4>
-                <p className="text-text-muted text-xs mt-1">
-                  قم بتعيين الهيكل الشجري ومعرفات الصلاحيات الخاصة بالصفحة.
+                <p className="text-[var(--mq-text-muted,#4B5563)] text-[11px] mt-0.5">
+                  الهيكل الشجري ومعرفات الصلاحيات.
                 </p>
               </div>
-              <button 
+              <SaButton
                 type="button"
+                variant="ghost"
+                className="min-h-8 w-8 px-0 shrink-0"
                 onClick={() => setDrawerOpen(false)}
-                className="w-10 h-10 border border-border bg-white rounded-full flex items-center justify-center text-gray-400 hover:text-gray-700 hover:border-gray-300 transition-colors shadow-xs"
+                aria-label="إغلاق"
               >
-                <X className="w-5 h-5" />
-              </button>
+                <X className="w-4 h-4" />
+              </SaButton>
             </div>
 
-            {/* Drawer Scrollable Body */}
-            <div className="flex-1 overflow-y-auto p-8 space-y-6">
-              
-              {/* Parent Category & Sorting */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="col-span-2">
-                  <label className="block text-xs text-text-muted font-bold mb-2">المجلد الأب / القسم الرئيسي</label>
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <SaField label="المجلد الأب / القسم الرئيسي" className="col-span-2">
                   <Dropdown 
                     options={parentDropdownOptions}
                     value={parentId}
@@ -556,266 +536,237 @@ export default function PagesManagementPage() {
                       setParentId(val);
                       if (val === "null") setIconClass("Folder");
                     }}
-                    buttonClassName="bg-gray-50 border border-border rounded-xl hover:border-primary py-2.5 text-xs font-bold"
+                    buttonClassName="bg-[var(--mq-canvas,#F8FAFC)] border border-[var(--mq-pine,#0F4C3A)]/20 rounded-[var(--mq-radius,8px)] hover:border-[var(--mq-emerald,#22C55E)] py-2 text-xs font-bold w-full"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs text-text-muted font-bold mb-1.5">أيقونة الصفحة</label>
+                </SaField>
+                <SaField label="أيقونة الصفحة">
                   <Dropdown 
                     options={iconOptions}
                     value={iconClass}
                     onChange={(val) => setIconClass(val)}
-                    buttonClassName="bg-gray-50 border border-border rounded-xl hover:border-primary py-2.5 text-xs font-bold"
+                    buttonClassName="bg-[var(--mq-canvas,#F8FAFC)] border border-[var(--mq-pine,#0F4C3A)]/20 rounded-[var(--mq-radius,8px)] hover:border-[var(--mq-emerald,#22C55E)] py-2 text-xs font-bold w-full"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs text-text-muted font-bold mb-1.5">ترتيب العرض (تصاعدياً)</label>
-                  <input 
+                </SaField>
+                <SaField label="ترتيب العرض (تصاعدياً)">
+                  <SaInput 
                     type="number" 
                     value={sortOrder}
                     onChange={(e) => setSortOrder(Number(e.target.value))}
-                    className="w-full border border-border rounded-xl px-4 py-2.5 text-xs font-bold focus:border-primary outline-none bg-gray-50" 
                   />
-                </div>
+                </SaField>
               </div>
 
-              {/* AR/EN Titles & route key */}
-              <div className="space-y-4">
-                <h5 className="font-extrabold text-sm text-gray-700 border-b border-gray-100 pb-2">بيانات التعريف والروابط</h5>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs text-text-muted font-bold mb-1.5">الاسم بالعربية</label>
-                    <input 
+              <SaSection title="بيانات التعريف والروابط">
+                <div className="grid grid-cols-2 gap-3">
+                  <SaField label="الاسم بالعربية">
+                    <SaInput 
                       type="text" 
                       value={nameAr}
                       onChange={(e) => setNameAr(e.target.value)}
                       placeholder="مثال: فاتورة مبيعات جديدة"
-                      className="w-full border border-border rounded-xl px-4 py-2.5 text-xs font-bold focus:border-primary outline-none bg-gray-50" 
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-text-muted font-bold mb-1.5">الاسم بالإنجليزية</label>
-                    <input 
+                  </SaField>
+                  <SaField label="الاسم بالإنجليزية">
+                    <SaInput 
                       type="text" 
                       value={nameEn}
                       onChange={(e) => setNameEn(e.target.value)}
                       placeholder="e.g. Sales Invoice"
-                      className="w-full border border-border rounded-xl px-4 py-2.5 text-xs font-bold focus:border-primary outline-none bg-gray-50 text-left" 
+                      className="text-left"
+                      dir="ltr"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-text-muted font-bold mb-1.5">المعرف الفرعي البرمجي (Page Slug / Key)</label>
-                    <input 
+                  </SaField>
+                  <SaField label="المعرف البرمجي (Page Key)">
+                    <SaInput 
                       type="text" 
                       value={pageKey}
                       onChange={(e) => setPageKey(e.target.value)}
                       placeholder="مثال: sales_invoice"
-                      disabled={!!editingPage} // immutable keys to prevent code breakage
-                      className="w-full border border-border rounded-xl px-4 py-2.5 text-xs font-mono font-bold focus:border-primary outline-none bg-gray-50 disabled:opacity-50" 
+                      disabled={!!editingPage}
+                      className="font-mono disabled:opacity-50"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-text-muted font-bold mb-1.5">مسار الرابط (URL Path)</label>
-                    <input 
+                  </SaField>
+                  <SaField label="مسار الرابط (URL Path)">
+                    <SaInput 
                       type="text" 
                       value={routePath}
                       onChange={(e) => setRoutePath(e.target.value)}
-                      placeholder="مثال: /sales/invoice (اختياري للمجلدات)"
-                      className="w-full border border-border rounded-xl px-4 py-2.5 text-xs font-mono font-bold focus:border-primary outline-none bg-gray-50 text-left" 
+                      placeholder="مثال: /sales/invoice"
+                      className="font-mono text-left"
+                      dir="ltr"
                     />
-                  </div>
+                  </SaField>
                 </div>
-              </div>
+              </SaSection>
 
-              {/* Toggles (Active state / menu state) */}
-              <div className="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-xl border border-border">
-                <div className="flex items-center justify-between">
+              <div className="grid grid-cols-2 gap-3 bg-[var(--mq-canvas,#F8FAFC)] p-3 rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/10">
+                <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-bold text-gray-700">تنشيط وتشغيل الصفحة</p>
-                    <p className="text-[10px] text-gray-400 mt-0.5">تعطيل الصفحة يحجبها عن كافة المنشآت.</p>
+                    <p className="text-[11px] font-bold text-[var(--mq-text,#1F2937)]">تنشيط الصفحة</p>
+                    <p className="text-[10px] text-[var(--mq-text-muted,#4B5563)]">تعطيلها يحجبها عن المنشآت.</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setIsActive(!isActive)}
-                    className="text-primary hover:opacity-90"
+                    className="shrink-0"
                   >
                     {isActive ? (
-                      <ToggleRight className="w-12 h-8 text-primary" />
+                      <ToggleRight className="w-10 h-6 text-[var(--mq-emerald,#22C55E)]" />
                     ) : (
-                      <ToggleLeft className="w-12 h-8 text-gray-400" />
+                      <ToggleLeft className="w-10 h-6 text-[var(--mq-text-muted,#4B5563)]" />
                     )}
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between border-r border-border pr-4">
+                <div className="flex items-center justify-between gap-2 border-s border-[var(--mq-pine,#0F4C3A)]/10 ps-3">
                   <div>
-                    <p className="text-xs font-bold text-gray-700">ظهور في القائمة الجانبية</p>
-                    <p className="text-[10px] text-gray-400 mt-0.5">الصفحات الداخلية لا تظهر بالسايد بار.</p>
+                    <p className="text-[11px] font-bold text-[var(--mq-text,#1F2937)]">ظهور في القائمة</p>
+                    <p className="text-[10px] text-[var(--mq-text-muted,#4B5563)]">الصفحات الداخلية لا تظهر بالسايد بار.</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setIsMenuItem(!isMenuItem)}
-                    className="text-primary hover:opacity-90"
+                    className="shrink-0"
                   >
                     {isMenuItem ? (
-                      <ToggleRight className="w-12 h-8 text-primary" />
+                      <ToggleRight className="w-10 h-6 text-[var(--mq-emerald,#22C55E)]" />
                     ) : (
-                      <ToggleLeft className="w-12 h-8 text-gray-400" />
+                      <ToggleLeft className="w-10 h-6 text-[var(--mq-text-muted,#4B5563)]" />
                     )}
                   </button>
                 </div>
               </div>
 
-              {/* Status & Plan-Gating (Required Feature) */}
-              <div className="space-y-4 bg-gray-50/80 p-4 rounded-xl border border-border">
-                <h5 className="font-extrabold text-sm text-gray-700 border-b border-gray-200 pb-2">
-                  حالة التشغيل وربط ميزات الباقات (Plan-Gating)
-                </h5>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs text-text-muted font-bold mb-1.5">حالة تشغيل الصفحة</label>
-                    <select
-                      value={status}
-                      onChange={(e) => setStatus(e.target.value as any)}
-                      className="w-full border border-border rounded-xl px-3 py-2 text-xs font-bold bg-white focus:border-primary outline-none"
-                    >
-                      <option value="active">نشطة ومتاحة (Active)</option>
-                      <option value="maintenance">تحت الصيانة (Maintenance)</option>
-                      <option value="disabled">معطلة تماماً (Disabled)</option>
-                      <option value="coming_soon">قريباً (Coming Soon)</option>
-                    </select>
+              <SaSection title="حالة التشغيل وربط الباقات (Plan-Gating)">
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <SaField label="حالة تشغيل الصفحة">
+                      <SaSelect
+                        value={status}
+                        onChange={(e) => setStatus(e.target.value as typeof status)}
+                      >
+                        <option value="active">نشطة ومتاحة (Active)</option>
+                        <option value="maintenance">تحت الصيانة (Maintenance)</option>
+                        <option value="disabled">معطلة تماماً (Disabled)</option>
+                        <option value="coming_soon">قريباً (Coming Soon)</option>
+                      </SaSelect>
+                    </SaField>
+                    <SaField label="الميزة المشروطة (Required Feature)">
+                      <SaSelect
+                        value={requiredFeature}
+                        onChange={(e) => setRequiredFeature(e.target.value)}
+                      >
+                        <option value="">متاحة للجميع (بدون قيد)</option>
+                        <option value="whatsapp">واتساب ذكي (whatsapp)</option>
+                        <option value="ai">مساعد الذكاء الاصطناعي (ai)</option>
+                        <option value="kds">شاشات المطبخ (kds)</option>
+                        <option value="delivery">مناديب التوصيل (delivery)</option>
+                        <option value="maintenance">الصيانة والضمان (maintenance)</option>
+                        <option value="loyalty">برامج الولاء (loyalty)</option>
+                        <option value="multi_warehouse">المخازن المتعددة (multi_warehouse)</option>
+                        <option value="reports">التقارير المتقدمة (reports)</option>
+                      </SaSelect>
+                    </SaField>
                   </div>
-                  <div>
-                    <label className="block text-xs text-text-muted font-bold mb-1.5">الميزة المشروطة في الباقة (Required Feature)</label>
-                    <select
-                      value={requiredFeature}
-                      onChange={(e) => setRequiredFeature(e.target.value)}
-                      className="w-full border border-border rounded-xl px-3 py-2 text-xs font-bold bg-white focus:border-primary outline-none"
-                    >
-                      <option value="">متاحة للجميع (بدون قيد)</option>
-                      <option value="whatsapp">واتساب ذكي (whatsapp)</option>
-                      <option value="ai">مساعد الذكاء الاصطناعي (ai)</option>
-                      <option value="kds">شاشات المطبخ (kds)</option>
-                      <option value="delivery">مناديب التوصيل (delivery)</option>
-                      <option value="maintenance">الصيانة والضمان (maintenance)</option>
-                      <option value="loyalty">برامج الولاء (loyalty)</option>
-                      <option value="multi_warehouse">المخازن المتعددة (multi_warehouse)</option>
-                      <option value="reports">التقارير المتقدمة (reports)</option>
-                    </select>
-                  </div>
+
+                  {status !== "active" && (
+                    <SaField label="رسالة عند الحجب">
+                      <SaInput
+                        type="text"
+                        placeholder="هذه الصفحة تخضع لأعمال التطوير..."
+                        value={statusMessage}
+                        onChange={(e) => setStatusMessage(e.target.value)}
+                        className="font-medium"
+                      />
+                    </SaField>
+                  )}
                 </div>
+              </SaSection>
 
-                {status !== "active" && (
-                  <div>
-                    <label className="block text-xs text-text-muted font-bold mb-1.5">رسالة مخصصة تظهر للمستخدمين عند الحجب</label>
-                    <input
-                      type="text"
-                      placeholder="هذه الصفحة تخضع لأعمال التطوير وسنعود قريباً..."
-                      value={statusMessage}
-                      onChange={(e) => setStatusMessage(e.target.value)}
-                      className="w-full border border-border rounded-xl px-3 py-2 text-xs font-medium bg-white focus:border-primary outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Actions Meta Manager (Nested operations) */}
-              <div className="space-y-4">
-                <h5 className="font-extrabold text-sm text-gray-700 border-b border-gray-100 pb-2 flex items-center gap-1.5">
-                  <Shield className="w-4.5 h-4.5 text-primary" />
-                  <span>العمليات الخاصة والصلاحيات المتقدمة بالصفحة (Actions Meta)</span>
-                </h5>
-                
-                {/* Seeded/Added actions list */}
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              <SaSection title="العمليات والصلاحيات (Actions Meta)" icon={Shield}>
+                <div className="space-y-2 max-h-40 overflow-y-auto pe-0.5">
                   {actions.map((act) => (
-                    <div key={act.action_key} className="flex justify-between items-center bg-gray-50 border border-border p-3 rounded-lg text-xs">
-                      <div className="flex items-center gap-3">
-                        <span className="font-mono font-black text-gray-500 bg-gray-200 px-2 py-0.5 rounded border border-gray-300">
+                    <div key={act.action_key} className="flex justify-between items-center gap-2 bg-[var(--mq-canvas,#F8FAFC)] border border-[var(--mq-pine,#0F4C3A)]/10 px-2.5 py-2 rounded-[var(--mq-radius,8px)] text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <SaChip tone="muted" className="font-mono font-black">
                           {act.action_key}
-                        </span>
-                        <span className="font-bold text-gray-700">{act.name_ar}</span>
-                        <span className="text-[10px] text-gray-400 font-mono">({act.name_en})</span>
+                        </SaChip>
+                        <span className="font-bold text-[var(--mq-text,#1F2937)]">{act.name_ar}</span>
+                        <span className="text-[10px] text-[var(--mq-text-muted,#4B5563)] font-mono">({act.name_en})</span>
                       </div>
-                      <button
+                      <SaButton
                         type="button"
+                        variant="ghost"
+                        className="min-h-7 w-7 px-0 shrink-0"
                         onClick={() => handleRemoveActionRow(act.action_key)}
-                        className="text-gray-400 hover:text-[var(--danger-color,#ef4444)] p-1 rounded hover:bg-red-50 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      </SaButton>
                     </div>
                   ))}
 
                   {actions.length === 0 && (
-                    <p className="text-[10px] text-gray-400 text-center py-2 italic">
-                      لا يوجد أي عمليات فرعية لهذه الشاشة حالياً.
+                    <p className="text-[10px] text-[var(--mq-text-muted,#4B5563)] text-center py-1.5 italic">
+                      لا توجد عمليات فرعية لهذه الشاشة.
                     </p>
                   )}
                 </div>
 
-                {/* Inline form to add new action */}
-                <div className="bg-gray-50/50 p-4 border border-dashed border-gray-200 rounded-xl space-y-3">
-                  <p className="text-[10px] text-gray-400 font-bold">إضافة عملية فرعية جديدة:</p>
-                  <div className="grid grid-cols-3 gap-2.5">
-                    <div>
-                      <input 
+                <div className="mt-3 bg-[var(--mq-canvas,#F8FAFC)] p-3 border border-dashed border-[var(--mq-pine,#0F4C3A)]/20 rounded-[var(--mq-radius,8px)] space-y-2">
+                  <p className="text-[10px] font-bold text-[var(--mq-text-muted,#4B5563)]">إضافة عملية فرعية:</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <SaInput 
+                      type="text" 
+                      placeholder="edit_price"
+                      value={newActionKey}
+                      onChange={(e) => setNewActionKey(e.target.value)}
+                      className="font-mono text-[11px] py-1.5"
+                    />
+                    <SaInput 
+                      type="text" 
+                      placeholder="تعديل سعر"
+                      value={newActionAr}
+                      onChange={(e) => setNewActionAr(e.target.value)}
+                      className="text-[11px] py-1.5"
+                    />
+                    <div className="flex gap-1.5">
+                      <SaInput 
                         type="text" 
-                        placeholder="كود الإجراء: edit_price"
-                        value={newActionKey}
-                        onChange={(e) => setNewActionKey(e.target.value)}
-                        className="w-full border border-border rounded-lg px-2.5 py-1.5 text-[11px] font-mono outline-none focus:border-primary"
-                      />
-                    </div>
-                    <div>
-                      <input 
-                        type="text" 
-                        placeholder="الاسم بالعربية: تعديل سعر"
-                        value={newActionAr}
-                        onChange={(e) => setNewActionAr(e.target.value)}
-                        className="w-full border border-border rounded-lg px-2.5 py-1.5 text-[11px] font-bold outline-none focus:border-primary"
-                      />
-                    </div>
-                    <div className="flex gap-2">
-                      <input 
-                        type="text" 
-                        placeholder="الاسم بالإنجليزية"
+                        placeholder="Edit price"
                         value={newActionEn}
                         onChange={(e) => setNewActionEn(e.target.value)}
-                        className="w-full border border-border rounded-lg px-2.5 py-1.5 text-[11px] font-bold outline-none focus:border-primary text-left"
+                        className="text-[11px] py-1.5 text-left"
+                        dir="ltr"
                       />
-                      <button
+                      <SaButton
                         type="button"
+                        variant="secondary"
+                        className="min-h-8 w-8 px-0 shrink-0"
                         onClick={handleAddActionRow}
-                        className="bg-primary/10 hover:bg-primary hover:text-white text-primary p-2 rounded-lg transition-colors border border-primary/20 shrink-0"
                       >
                         <Check className="w-4 h-4" />
-                      </button>
+                      </SaButton>
                     </div>
                   </div>
                 </div>
-
-              </div>
-
+              </SaSection>
             </div>
 
-            {/* Drawer Actions footer */}
-            <div className="p-6 border-t border-border bg-gray-50 flex justify-end gap-3 shadow-inner">
-              <button 
+            <div className="px-5 py-3 border-t border-[var(--mq-pine,#0F4C3A)]/10 bg-[var(--mq-canvas,#F8FAFC)] flex justify-end gap-2">
+              <SaButton 
                 type="button"
+                variant="secondary"
                 onClick={() => setDrawerOpen(false)}
-                className="bg-white border border-border text-gray-700 px-6 py-2.5 rounded-xl font-bold text-sm hover:bg-gray-100 transition-colors"
               >
                 إلغاء
-              </button>
-              <button 
+              </SaButton>
+              <SaButton 
                 type="submit"
                 disabled={saving}
-                className="bg-primary text-white px-8 py-2.5 rounded-xl font-bold text-sm hover:bg-primary/95 transition-all shadow-md hover:shadow-lg flex items-center gap-2 disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
                 <span>{saving ? "جاري الحفظ..." : "حفظ صفحة النظام"}</span>
-              </button>
+              </SaButton>
             </div>
 
           </form>
