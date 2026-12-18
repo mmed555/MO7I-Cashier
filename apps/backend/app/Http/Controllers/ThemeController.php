@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\SystemSetting;
 use App\Models\Theme;
 use App\Services\AuditLogService;
 use Illuminate\Http\JsonResponse;
