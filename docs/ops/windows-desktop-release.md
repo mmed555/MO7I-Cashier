@@ -26,12 +26,22 @@ Copy [`scripts/windows/publish.env.example`](../../scripts/windows/publish.env.e
 
 `publish.env` is gitignored. See also [client-update-releases.md](./client-update-releases.md).
 
-## One-click
+## First-time PC setup
 
-From the repo root on Windows:
+Full clone + `publish.env` + tool install: **[windows-operator-setup.md](./windows-operator-setup.md)** (Arabic steps included).
+
+## One-click (interactive)
+
+From the repo root on Windows, double-click or run:
 
 ```bat
 build-windows-release.bat
+```
+
+A menu asks whether to pull `main`, build phone / Windows / both, and whether to publish.  
+You can still pass switches directly (skips the menu):
+
+```bat
 build-windows-release.bat -Target Both
 build-windows-release.bat -Target Windows
 build-windows-release.bat -Target Android
@@ -50,7 +60,7 @@ What it does (default `-Target Both`):
 3. **Windows:** `flutter build windows --release` + Inno → `dist\app-releases\mo7i-cashier-{version}-windows-x64-setup.exe`  
 4. **Android:** `flutter build apk --release` → also copies under `dist\app-releases\`  
 5. **CDN:** `scp`/`pscp` binary + rewritten `update.json` to `/www/wwwroot/releases.muqtaren.com/{windows\|android}/`  
-6. Optional `-PublishGitHub` → private `mmed555/MO7I-Cashier` Releases  
+6. **GitHub backup (default ON):** private `mmed555/MO7I-Cashier` Releases (`-SkipGitHub` to disable)  
 7. Optional catalog API (only if `ADMIN_*` set)
 
 ## Useful switches
@@ -62,7 +72,7 @@ What it does (default `-Target Both`):
 | `-SkipGit` | Do not fetch/merge `origin/main` |
 | `-SkipPublish` | Build only; no CDN / GitHub |
 | `-SkipCdn` | Do not upload to `releases.muqtaren.com` |
-| `-PublishGitHub` | Also upload to private GitHub Releases |
+| `-SkipGitHub` | Skip private GitHub Releases backup (CDN still runs) |
 | `-SkipCatalog` | Skip optional catalog POST |
 | `-SkipInno` | Not supported for Windows publish (installer required) |
 

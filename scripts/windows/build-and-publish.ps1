@@ -3,14 +3,15 @@
 # ASCII-only script for Windows PowerShell 5.1 compatibility.
 #
 # Usage:
-#   build-windows-release.bat
+#   build-windows-release.bat                  (interactive menu)
 #   build-windows-release.bat -Target Both
 #   build-windows-release.bat -Target Windows
 #   build-windows-release.bat -Target Android
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\build-and-publish.ps1 -DiscoverOnly
 #
 # Credentials: copy publish.env.example to publish.env (gitignored).
-# Primary publish target: releases.muqtaren.com (SSH). GitHub Releases optional (-PublishGitHub).
+# Primary publish: releases.muqtaren.com (SSH). GitHub Releases is also ON by default
+# as a private backup (-SkipGitHub to disable).
 
 [CmdletBinding()]
 param(
@@ -20,9 +21,9 @@ param(
   [switch]$SkipGit,
   [switch]$SkipPublish,
   [switch]$SkipCdn,
+  [switch]$SkipGitHub,
   [switch]$SkipInno,
-  [switch]$SkipCatalog,
-  [switch]$PublishGitHub
+  [switch]$SkipCatalog
 )
 
 $ErrorActionPreference = 'Stop'
@@ -852,12 +853,12 @@ if ($doWindows) {
       Write-WarnLine 'SkipCdn: not uploading Windows to releases.muqtaren.com'
     }
 
-    if ($PublishGitHub) {
+    if (-not $SkipGitHub) {
       $ghUrl = Publish-GitHubRelease -Version $winInfo.Version -SetupPath $setup
       if (-not $winUrl) { $winUrl = $ghUrl }
       Publish-AppReleaseCatalog -Version $winInfo.Version -DownloadUrl $winUrl -SetupPath $setup
     } else {
-      Write-WarnLine 'GitHub Releases skipped (pass -PublishGitHub to also upload to private MO7I-Cashier).'
+      Write-WarnLine 'SkipGitHub: private GitHub backup upload skipped.'
     }
   }
 
@@ -901,9 +902,9 @@ if ($doAndroid) {
       Write-WarnLine 'SkipCdn: not uploading Android to releases.muqtaren.com'
     }
 
-    if ($PublishGitHub) {
+    if (-not $SkipGitHub) {
       if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-        Die 'gh CLI not on PATH (required for -PublishGitHub)'
+        Die 'gh CLI not on PATH (needed for private GitHub backup). Install GitHub CLI, run gh auth login, or pass -SkipGitHub.'
       }
       $tag = ('mobile-v{0}' -f $mobInfo.Version)
       Write-Step ('GitHub Releases upload {0}' -f $tag)
@@ -916,6 +917,8 @@ if ($doAndroid) {
         gh release create $tag $apk --repo $GhRepo --title ("Mobile {0}" -f $mobInfo.Version) --notes 'Android APK' | Out-Null
       }
       if ($LASTEXITCODE -ne 0) { Die 'gh mobile release failed' }
+    } else {
+      Write-WarnLine 'SkipGitHub: private GitHub backup upload skipped.'
     }
   }
 
