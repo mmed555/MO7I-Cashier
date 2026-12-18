@@ -1,0 +1,5 @@
+# mo7i_updates
+
+Soft update discovery for Merchant Client Apps. One unauthenticated GET of a public channel `update.json`. No GitHub token, no private `MO7I-Cashier` API, no in-app installer.
+
+Operator steps: [`docs/ops/client-update-releases.md`](../../docs/ops/client-update-releases.md). Decision: ADR 0027.

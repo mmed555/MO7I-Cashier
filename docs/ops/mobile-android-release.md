@@ -70,6 +70,10 @@ gh release view mobile-v0.1.1 --repo mmed555/MO7I-Cashier
 
 Confirm the `app-release.apk` asset is listed.
 
+## In-app update checker
+
+The merchant app does not read this private release. Mirror `app-release.apk` to public `mmed555/MO7I-Cashier-releases` and refresh `channel-android/update.json`. Tags for that mirror are `mobile-vX.Y.Z` with no `+` and no prerelease. Steps: [client-update-releases.md](./client-update-releases.md).
+
 ## Play and App Store
 
 Homepage APK tags are not a Play or App Store publish. Listing copy, the App Bundle command, and internal-testing versus production steps are in [mobile-store-listings.md](./mobile-store-listings.md). That publish stays with the operator.
