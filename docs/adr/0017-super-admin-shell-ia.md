@@ -18,4 +18,6 @@ Option 2 for this change set. Navigation lives in `SUPER_ADMIN_NAV_GROUPS` with 
 
 - Support/billing roles see a shorter nav.
 - Settings nested routes (`nova`, `media-search`) stay under Integrations while `/super-admin/settings` uses `exact` matching so it does not stay active on children.
-- Command palette and Wasender provider ship in later PRs.
+- Wasender provider shipped in ADR 0019 / PR #94.
+- Settings/pages density shipped in ADR 0020.
+- Command palette remains a follow-up.
