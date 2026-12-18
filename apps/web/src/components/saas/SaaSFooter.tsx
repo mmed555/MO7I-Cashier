@@ -90,9 +90,9 @@ export default function SaaSFooter() {
             <div className="space-y-3">
               <h4 className="text-xs font-extrabold text-white uppercase tracking-wider">المنصات</h4>
               <ul className="space-y-2 text-xs sm:text-sm">
-                <li><a href="#platforms" className="hover:text-[#22C55E] transition-colors">تطبيق سطح المكتب (Windows / Mac)</a></li>
+                <li><a href="#downloads" className="hover:text-[#22C55E] transition-colors">تطبيق سطح المكتب (Windows)</a></li>
                 <li><a href="#platforms" className="hover:text-[#22C55E] transition-colors">لوحة التحكم السحابية</a></li>
-                <li><a href="#platforms" className="hover:text-[#22C55E] transition-colors">تطبيق الموبايل والمناديب</a></li>
+                <li><a href="#downloads" className="hover:text-[#22C55E] transition-colors">تطبيق الموبايل (أندرويد)</a></li>
                 <li><a href="#features" className="hover:text-[#22C55E] transition-colors">العمل بدون إنترنت والحفظ المحلي</a></li>
               </ul>
             </div>
