@@ -1,0 +1,176 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../auth/sanctum_auth.dart';
+import '../theme/muqtaren_theme.dart';
+
+enum MerchantMode { pos, storefront }
+
+/// Dual-mode merchant shell: POS | storefront, empty nav for later modules.
+class MerchantShell extends StatefulWidget {
+  const MerchantShell({
+    super.key,
+    required this.session,
+    required this.onLogout,
+    this.platformLabel = 'جوال',
+  });
+
+  final SanctumSession session;
+  final VoidCallback onLogout;
+  final String platformLabel;
+
+  @override
+  State<MerchantShell> createState() => _MerchantShellState();
+}
+
+class _MerchantShellState extends State<MerchantShell> {
+  MerchantMode _mode = MerchantMode.pos;
+  int _selectedIndex = 0;
+
+  static const _posModules = <_NavModule>[
+    _NavModule('نقطة البيع', Icons.point_of_sale_outlined),
+    _NavModule('المنتجات', Icons.inventory_2_outlined),
+    _NavModule('المبيعات', Icons.receipt_long_outlined),
+    _NavModule('الخزينة', Icons.account_balance_wallet_outlined),
+    _NavModule('التقارير', Icons.bar_chart_outlined),
+    _NavModule('الإعدادات', Icons.settings_outlined),
+  ];
+
+  static const _storefrontModules = <_NavModule>[
+    _NavModule('واجهة المتجر', Icons.storefront_outlined),
+    _NavModule('الطلبات', Icons.shopping_bag_outlined),
+    _NavModule('العملاء', Icons.people_outline),
+    _NavModule('العروض', Icons.local_offer_outlined),
+    _NavModule('الإعدادات', Icons.settings_outlined),
+  ];
+
+  List<_NavModule> get _modules =>
+      _mode == MerchantMode.pos ? _posModules : _storefrontModules;
+
+  @override
+  Widget build(BuildContext context) {
+    final modules = _modules;
+    final selected = modules[_selectedIndex.clamp(0, modules.length - 1)];
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text('مُقْتَرِن · ${widget.platformLabel}'),
+          actions: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: SegmentedButton<MerchantMode>(
+                segments: const [
+                  ButtonSegment(value: MerchantMode.pos, label: Text('نقطة البيع')),
+                  ButtonSegment(
+                    value: MerchantMode.storefront,
+                    label: Text('المتجر'),
+                  ),
+                ],
+                selected: {_mode},
+                onSelectionChanged: (next) {
+                  setState(() {
+                    _mode = next.first;
+                    _selectedIndex = 0;
+                  });
+                },
+              ),
+            ),
+            IconButton(
+              tooltip: 'تسجيل الخروج',
+              onPressed: widget.onLogout,
+              icon: const Icon(Icons.logout),
+            ),
+          ],
+        ),
+        body: Row(
+          children: [
+            NavigationRail(
+              backgroundColor: Colors.white,
+              selectedIndex: _selectedIndex.clamp(0, modules.length - 1),
+              onDestinationSelected: (i) => setState(() => _selectedIndex = i),
+              labelType: NavigationRailLabelType.all,
+              selectedIconTheme: const IconThemeData(color: MqColors.pine),
+              unselectedIconTheme: const IconThemeData(color: MqColors.steel),
+              destinations: [
+                for (final m in modules)
+                  NavigationRailDestination(
+                    icon: Icon(m.icon),
+                    label: Text(m.label),
+                  ),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: _EmptyModulePane(
+                title: selected.label,
+                mode: _mode,
+                userName: widget.session.userName,
+                tenantId: widget.session.tenantId,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavModule {
+  const _NavModule(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+class _EmptyModulePane extends StatelessWidget {
+  const _EmptyModulePane({
+    required this.title,
+    required this.mode,
+    required this.userName,
+    required this.tenantId,
+  });
+
+  final String title;
+  final MerchantMode mode;
+  final String userName;
+  final int tenantId;
+
+  @override
+  Widget build(BuildContext context) {
+    final modeLabel = mode == MerchantMode.pos ? 'نقطة البيع' : 'واجهة المتجر';
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'مُقْتَرِن',
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                  color: MqColors.pine,
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  color: MqColors.text,
+                ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'وضع $modeLabel · المستأجر #$tenantId · $userName',
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  color: MqColors.steel,
+                ),
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'هذه شاشة فارغة للوحدة. ستُبنى وحدات الإدارة عبر موجات لاحقة.',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ],
+      ),
+    );
+  }
+}

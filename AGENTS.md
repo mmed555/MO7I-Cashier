@@ -61,12 +61,11 @@ This file is the single source of truth for how agents work in this repository. 
 
 ### 2.4 Local Verification Before Opening a PR
 Run and verify all relevant checks across the monorepo:
-- **Monorepo Typecheck:** `npm run typecheck` (verifies `@mo7i/web`, `@mo7i/desktop`, `@mo7i/mobile`, `@mo7i/shared-types`, `@mo7i/sync-engine`).
-- **Sync & Hardware Tests:**
+- **Monorepo Typecheck:** `npm run typecheck` (verifies `@mo7i/web`, `@mo7i/shared-types`, `@mo7i/sync-engine`).
+- **Flutter Merchant Clients:** `flutter analyze` on `apps/mobile`, `apps/desktop`, `packages/mo7i_*`; `dart test` / `flutter test` in those packages/apps.
+- **Sync & Hardware Tests (TS reference):**
   - `npx tsx packages/sync-engine/src/index.test.ts`
-  - `npx tsx apps/desktop/src/index.test.ts`
-  - `npx tsx apps/desktop/src/printer.test.ts`
-  - `npx tsx apps/mobile/src/index.test.ts`
+- **Legacy Tauri printer reference:** `reference/legacy-tauri-desktop/src-tauri/src/printer.rs` (do not delete casually).
 - **Backend Tests & Migrations:** Verify Eloquent scopes, middleware isolation, and webhook handlers.
 - **Frontend Build:** `npm --workspace=@mo7i/web run build` when web frontend is modified.
 - Report actual command outputs in the PR. Never claim a check passed without executing it.
@@ -132,7 +131,7 @@ All commit messages, PR descriptions, Arabic interface strings, and documentatio
    - `.github/workflows/`
    - Authentication & Sanctum configurations (`apps/backend/config/sanctum.php`, `AuthController.php`)
    - Direct payment webhook verification logic
-   - Hardware printer driver core (Flutter desktop print/drawer plugins once landed; until then legacy `apps/desktop/src-tauri/src/printer.rs` remains a behaviour reference — do not casually delete)
+   - Hardware printer driver core (Flutter desktop print/drawer plugins once landed; until then legacy `reference/legacy-tauri-desktop/src-tauri/src/printer.rs` remains a behaviour reference — do not casually delete)
 4. **Single Responsibility:**
    - Each service, controller, and component must have a single clear responsibility.
 5. **Direct File Editing (No Temporary Patch Scripts):**
