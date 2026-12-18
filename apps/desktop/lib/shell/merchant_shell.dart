@@ -6,9 +6,12 @@ import 'package:mo7i_sync/mo7i_sync.dart';
 import '../auth/sanctum_auth.dart';
 import '../catalog/products_page.dart';
 import '../catalog/warehouses_page.dart';
+import '../customers/customers_page.dart';
 import '../pos/pos_page.dart';
+import '../sales/sales_invoices_page.dart';
 import '../settings/printer_settings.dart';
 import '../theme/muqtaren_theme.dart';
+import '../treasury/treasury_page.dart';
 
 enum MerchantMode { pos, storefront }
 
@@ -128,6 +131,15 @@ class _MerchantShellState extends State<MerchantShell> {
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 2) {
       return WarehousesPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.pos && _selectedIndex == 3) {
+      return SalesInvoicesPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.pos && _selectedIndex == 4) {
+      return TreasuryPage(session: widget.session);
+    }
+    if (_mode == MerchantMode.storefront && _selectedIndex == 2) {
+      return CustomersPage(session: widget.session);
     }
     // POS settings index = last module (الإعدادات)
     if (_mode == MerchantMode.pos &&
