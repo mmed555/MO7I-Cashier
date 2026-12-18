@@ -41,7 +41,8 @@ class _EmployeesPageState extends State<EmployeesPage> {
   @override
   void initState() {
     super.initState();
-    _client = widget.client ??
+    _client =
+        widget.client ??
         EmployeesClient.fromSession(
           baseUrl: widget.apiBaseUrl,
           token: widget.session.token,
@@ -97,7 +98,8 @@ class _EmployeesPageState extends State<EmployeesPage> {
     } catch (e) {
       if (!mounted) return;
       final text = e.toString();
-      final looksOffline = text.contains('SocketException') ||
+      final looksOffline =
+          text.contains('SocketException') ||
           text.contains('Failed host lookup') ||
           text.contains('Connection refused') ||
           text.contains('ClientException');
@@ -138,10 +140,8 @@ class _EmployeesPageState extends State<EmployeesPage> {
         children: [
           Text(
             'الموظفين',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: MqColors.pine,
-                  fontWeight: FontWeight.w800,
-                ),
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(color: MqColors.pine, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -168,13 +168,13 @@ class _EmployeesPageState extends State<EmployeesPage> {
         icon: _forbidden
             ? Icons.lock_outline
             : _offline
-                ? Icons.wifi_off_outlined
-                : Icons.error_outline,
+            ? Icons.wifi_off_outlined
+            : Icons.error_outline,
         title: _forbidden
             ? 'غير مصرح'
             : _offline
-                ? 'غير متصل'
-                : 'تعذر تحميل الموظفين',
+            ? 'غير متصل'
+            : 'تعذر تحميل الموظفين',
         subtitle: _offline
             ? 'تحقق من الاتصال بالخادم ثم أعد المحاولة.'
             : _error!,
@@ -288,89 +288,84 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(employee?.name ?? 'تفاصيل الموظف'),
-        ),
+        appBar: AppBar(title: Text(employee?.name ?? 'تفاصيل الموظف')),
         body: _loading && employee == null
             ? const Center(child: CircularProgressIndicator())
             : employee == null
-                ? _StatePane(
-                    icon: Icons.error_outline,
-                    title: 'تعذر تحميل الموظف',
-                    subtitle: _error ?? 'غير موجود',
-                    actionLabel: 'إعادة المحاولة',
-                    onAction: _load,
-                  )
-                : ListView(
-                    padding: const EdgeInsets.all(16),
+            ? _StatePane(
+                icon: Icons.error_outline,
+                title: 'تعذر تحميل الموظف',
+                subtitle: _error ?? 'غير موجود',
+                actionLabel: 'إعادة المحاولة',
+                onAction: _load,
+              )
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        'تعذر التحديث من الخادم — عرض آخر بيانات متاحة.',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: MqColors.steel),
+                      ),
+                    ),
+                  Text(
+                    employee.name,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      color: MqColors.pine,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Text(
-                            'تعذر التحديث من الخادم — عرض آخر بيانات متاحة.',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: MqColors.steel),
-                          ),
+                      if (employee.code != null)
+                        Chip(label: Text(employee.code!)),
+                      if (employee.roleName != null)
+                        Chip(label: Text(employee.roleName!)),
+                      Chip(
+                        label: Text(
+                          employee.isActive ? 'نشط' : employee.status,
                         ),
-                      Text(
-                        employee.name,
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineSmall
-                            ?.copyWith(
-                              color: MqColors.pine,
-                              fontWeight: FontWeight.w800,
-                            ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          if (employee.code != null)
-                            Chip(label: Text(employee.code!)),
-                          if (employee.roleName != null)
-                            Chip(label: Text(employee.roleName!)),
-                          Chip(
-                            label: Text(
-                              employee.isActive ? 'نشط' : employee.status,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _DetailRow(
-                        label: 'المسمى',
-                        value: employee.jobTitle?.isNotEmpty == true
-                            ? employee.jobTitle!
-                            : '—',
-                      ),
-                      _DetailRow(
-                        label: 'القسم',
-                        value: employee.department?.isNotEmpty == true
-                            ? employee.department!
-                            : '—',
-                      ),
-                      _DetailRow(
-                        label: 'الهاتف',
-                        value: employee.phone?.isNotEmpty == true
-                            ? employee.phone!
-                            : '—',
-                      ),
-                      if (employee.hireDate != null)
-                        _DetailRow(label: 'تاريخ التعيين', value: employee.hireDate!),
-                      const SizedBox(height: 24),
-                      Text(
-                        'عرض أساسي — الحضور والرواتب والسلف خارج نطاق هذه الموجة.',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: MqColors.steel,
-                            ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  _DetailRow(
+                    label: 'المسمى',
+                    value: employee.jobTitle?.isNotEmpty == true
+                        ? employee.jobTitle!
+                        : '—',
+                  ),
+                  _DetailRow(
+                    label: 'القسم',
+                    value: employee.department?.isNotEmpty == true
+                        ? employee.department!
+                        : '—',
+                  ),
+                  _DetailRow(
+                    label: 'الهاتف',
+                    value: employee.phone?.isNotEmpty == true
+                        ? employee.phone!
+                        : '—',
+                  ),
+                  if (employee.hireDate != null)
+                    _DetailRow(
+                      label: 'تاريخ التعيين',
+                      value: employee.hireDate!,
+                    ),
+                  const SizedBox(height: 24),
+                  Text(
+                    'الحضور والسلف والرواتب متاحة من تبويبات الموظفين.',
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: MqColors.steel),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -392,17 +387,15 @@ class _DetailRow extends StatelessWidget {
             width: 120,
             child: Text(
               label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: MqColors.steel,
-                  ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: MqColors.steel),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+              style: Theme.of(context).textTheme.bodyLarge
+                  ?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -442,17 +435,16 @@ class _StatePane extends StatelessWidget {
                 title,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: MqColors.pine,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  color: MqColors.pine,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 subtitle,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: MqColors.steel,
-                    ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: MqColors.steel),
               ),
               const SizedBox(height: 20),
               FilledButton(onPressed: onAction, child: Text(actionLabel)),

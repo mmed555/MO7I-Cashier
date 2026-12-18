@@ -1,5 +1,5 @@
 name: mo7i_api
-description: Hand-maintained Dart wire DTOs and codecs for MO7I Laravel APIs (auth, sync, catalog, inventory, sales, customers, treasury, employees, reports, promotions, coupons, loyalty, quotations, WhatsApp, maintenance, warranty).
+description: Hand-maintained Dart wire DTOs and codecs for MO7I Laravel APIs (auth, sync, catalog, inventory, sales, customers, treasury, employees, HR, reports, RBAC, store settings, promotions, coupons, loyalty, quotations, WhatsApp, maintenance, warranty).
 version: 0.1.1
 publish_to: none
 

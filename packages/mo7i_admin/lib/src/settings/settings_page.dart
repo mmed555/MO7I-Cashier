@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:mo7i_api/auth.dart';
+import 'package:mo7i_api/mo7i_api.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
 
 import '../theme/muqtaren_theme.dart';
+import 'roles_page.dart';
+import 'store_settings_page.dart';
 
 /// Merchant settings: API base (dart-define), tenant/session, pending sync.
 class SettingsPage extends StatefulWidget {
@@ -16,6 +19,8 @@ class SettingsPage extends StatefulWidget {
       defaultValue: 'http://127.0.0.1:8000/api',
     ),
     this.extraSections = const [],
+    this.storeSettings,
+    this.rbac,
   });
 
   final SanctumSession session;
@@ -23,6 +28,8 @@ class SettingsPage extends StatefulWidget {
   final VoidCallback? onLogout;
   final String apiBaseUrl;
   final List<Widget> extraSections;
+  final StoreSettingsApi? storeSettings;
+  final RbacApi? rbac;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -69,18 +76,14 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           Text(
             'الإعدادات',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: MqColors.pine,
-                  fontWeight: FontWeight.w800,
-                ),
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(color: MqColors.pine, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 16),
           Text(
             'الاتصال',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: MqColors.pine,
-                ),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700, color: MqColors.pine),
           ),
           const SizedBox(height: 8),
           ListTile(
@@ -91,22 +94,22 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           Text(
             'يُضبط عبر --dart-define=MO7I_API_BASE=… عند البناء/التشغيل.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: MqColors.steel,
-                ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: MqColors.steel),
           ),
           const SizedBox(height: 20),
           Text(
             'المستأجر والجلسة',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: MqColors.pine,
-                ),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700, color: MqColors.pine),
           ),
           const SizedBox(height: 8),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.storefront_outlined, color: MqColors.pine),
+            leading: const Icon(
+              Icons.storefront_outlined,
+              color: MqColors.pine,
+            ),
             title: const Text('معرّف المستأجر'),
             subtitle: Text('#${widget.session.tenantId}'),
           ),
@@ -123,9 +126,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: Text(
                   'المزامنة غير المتصلة',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: MqColors.pine,
-                      ),
+                    fontWeight: FontWeight.w700,
+                    color: MqColors.pine,
+                  ),
                 ),
               ),
               IconButton(
@@ -138,9 +141,8 @@ class _SettingsPageState extends State<SettingsPage> {
           if (widget.syncQueue == null)
             Text(
               'مدير قائمة المزامنة غير موصول بهذه الشاشة.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: MqColors.steel,
-                  ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: MqColors.steel),
             )
           else if (_loadingStats)
             const Padding(
@@ -150,7 +152,10 @@ class _SettingsPageState extends State<SettingsPage> {
           else ...[
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.cloud_queue_outlined, color: MqColors.pine),
+              leading: const Icon(
+                Icons.cloud_queue_outlined,
+                color: MqColors.pine,
+              ),
               title: const Text('أحداث بانتظار المزامنة'),
               subtitle: Text('${_stats?.pending ?? 0}'),
             ),
@@ -163,6 +168,53 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ],
+          const SizedBox(height: 20),
+          Text(
+            'المتجر',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: mqHeading(context),
+            ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.store_outlined, color: MqColors.pine),
+            title: const Text('إعدادات المتجر والاشتراك'),
+            subtitle: const Text('الاسم، الضريبة، العملة، وتغيير الباقة'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => StoreSettingsPage(
+                    session: widget.session,
+                    api: widget.storeSettings,
+                    apiBaseUrl: widget.apiBaseUrl,
+                  ),
+                ),
+              );
+            },
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(
+              Icons.admin_panel_settings_outlined,
+              color: MqColors.pine,
+            ),
+            title: const Text('الأدوار والصلاحيات'),
+            subtitle: const Text('أدوار المتجر ومصفوفة الإجراءات'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => RolesPage(
+                    session: widget.session,
+                    api: widget.rbac,
+                    apiBaseUrl: widget.apiBaseUrl,
+                  ),
+                ),
+              );
+            },
+          ),
           for (final section in widget.extraSections) ...[
             const SizedBox(height: 24),
             section,
