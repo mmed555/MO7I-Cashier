@@ -4,6 +4,7 @@ library;
 export 'src/sync_queue_item.dart';
 export 'src/sync_storage_adapter.dart';
 export 'src/memory_sync_storage_adapter.dart';
+export 'src/drift/mo7i_sync_database.dart';
 export 'src/drift_sync_storage_adapter.dart';
 export 'src/sync_queue_manager.dart';
 export 'src/sync_client.dart';
