@@ -1,14 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/muqtaren_theme.dart';
+import 'otp_page.dart';
 import 'sanctum_auth.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({
-    super.key,
-    required this.auth,
-    required this.onLoggedIn,
-  });
+  const LoginPage({super.key, required this.auth, required this.onLoggedIn});
 
   final SanctumAuthService auth;
   final VoidCallback onLoggedIn;
@@ -22,6 +19,7 @@ class _LoginPageState extends State<LoginPage> {
   final _password = TextEditingController();
   bool _loading = false;
   String? _error;
+  AuthOtpRequired? _otp;
 
   @override
   void dispose() {
@@ -39,6 +37,9 @@ class _LoginPageState extends State<LoginPage> {
       await widget.auth.login(email: _email.text, password: _password.text);
       if (!mounted) return;
       widget.onLoggedIn();
+    } on AuthOtpRequired catch (e) {
+      if (!mounted) return;
+      setState(() => _otp = e);
     } on AuthFailure catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
@@ -52,6 +53,21 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final challenge = _otp;
+    if (challenge != null) {
+      return OtpPage(
+        auth: widget.auth,
+        email: challenge.email ?? _email.text.trim(),
+        channel: challenge.channel,
+        notice: challenge.message,
+        onVerified: widget.onLoggedIn,
+        onBack: () => setState(() {
+          _otp = null;
+          _error = null;
+        }),
+      );
+    }
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -68,17 +84,16 @@ class _LoginPageState extends State<LoginPage> {
                     'مُقْتَرِن',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                          color: MqColors.pine,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      color: MqColors.pine,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     'دخول التاجر',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          color: MqColors.steel,
-                        ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(color: MqColors.steel),
                   ),
                   const SizedBox(height: 32),
                   TextField(
@@ -93,9 +108,7 @@ class _LoginPageState extends State<LoginPage> {
                   const SizedBox(height: 16),
                   TextField(
                     controller: _password,
-                    decoration: const InputDecoration(
-                      labelText: 'كلمة المرور',
-                    ),
+                    decoration: const InputDecoration(labelText: 'كلمة المرور'),
                     obscureText: true,
                     autofillHints: const [AutofillHints.password],
                     onSubmitted: (_) => _submit(),

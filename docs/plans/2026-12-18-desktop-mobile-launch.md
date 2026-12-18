@@ -8,7 +8,7 @@
 | # | Decision | Answer |
 |---|----------|--------|
 | D1 | Scope | Full merchant admin pages on phone + desktop (platform-adapted) |
-| D5 | Distribution | Internal testing **and** public stores in parallel |
+| D5 | Distribution | Internal testing **and** public stores in parallel. Play / App Store upload is **operator-owned** (see [`docs/ops/mobile-store-listings.md`](../ops/mobile-store-listings.md)), same as the Windows installer. |
 | D6 | Audience | Merchant clients only; SuperAdmin stays web |
 | D7 | Design | Same MUQTAREN identity; platform-adapted UI |
 | D8 | Stack | **Flutter (Dart)** for phone + desktop; web + backend unchanged |

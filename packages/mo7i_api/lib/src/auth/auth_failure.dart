@@ -1,4 +1,4 @@
-/// Typed failure from `POST /auth/login` or `/auth/logout`.
+/// Typed failure from `POST /auth/login`, `/auth/verify-otp`, or `/auth/logout`.
 class AuthFailure implements Exception {
   const AuthFailure({required this.message, this.statusCode});
 
@@ -21,7 +21,14 @@ class AuthNetworkFailure extends AuthFailure {
   const AuthNetworkFailure({required super.message});
 }
 
-/// Laravel returned `requires_otp: true`. Merchant clients do not complete 2FA.
+/// Laravel returned `requires_otp: true` from login. Submit the code with
+/// [AuthClient.verifyOtp]; this is not a stored session.
 class AuthOtpRequired extends AuthFailure {
-  const AuthOtpRequired({required super.message});
+  const AuthOtpRequired({required super.message, this.channel, this.email});
+
+  /// `email`, `whatsapp`, or `both` when the server sent `channel`.
+  final String? channel;
+
+  /// Address that must be resent with the code.
+  final String? email;
 }

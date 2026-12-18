@@ -8,7 +8,7 @@ import '../json_helpers.dart';
 import 'auth_failure.dart';
 import 'sanctum_session.dart';
 
-/// `POST /auth/login` and `POST /auth/logout` against a Laravel `/api` root.
+/// `POST /auth/login`, `POST /auth/verify-otp`, and `POST /auth/logout`.
 class AuthClient {
   AuthClient({
     required this.baseUrl,
@@ -68,15 +68,47 @@ class AuthClient {
       throw const AuthNetworkFailure(message: 'تعذر الاتصال بالخادم');
     }
 
-    return _parseLogin(response);
+    return _parseLogin(response, email: trimmed);
+  }
+
+  /// Completes a login that returned `requires_otp`. Same session JSON as login.
+  Future<SanctumSession> verifyOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final trimmed = email.trim();
+    final code = otp.trim();
+    if (trimmed.isEmpty) {
+      throw const AuthFailure(message: 'البريد الإلكتروني مطلوب');
+    }
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      throw const AuthFailure(message: 'أدخل رمز التحقق المكوّن من 6 أرقام');
+    }
+
+    final http.Response response;
+    try {
+      response = await _guest().post(
+        '/auth/verify-otp',
+        jsonBody: {'email': trimmed, 'otp': code, 'device_name': deviceName},
+      );
+    } on TimeoutException {
+      throw const AuthNetworkFailure(message: 'انتهت مهلة الاتصال بالخادم');
+    } on AuthFailure {
+      rethrow;
+    } catch (_) {
+      throw const AuthNetworkFailure(message: 'تعذر الاتصال بالخادم');
+    }
+
+    return _parseSession(
+      response,
+      unauthorizedFallback: 'الرمز غير صحيح أو منتهي الصلاحية',
+      failureFallback: 'تعذر التحقق من الرمز',
+    );
   }
 
   /// Best-effort server revoke. Network failures surface as [AuthNetworkFailure];
   /// HTTP error statuses are ignored so the caller can still clear local storage.
-  Future<void> logout({
-    required String token,
-    required int tenantId,
-  }) async {
+  Future<void> logout({required String token, required int tenantId}) async {
     try {
       await _authed(token: token, tenantId: tenantId).post('/auth/logout');
     } on TimeoutException {
@@ -88,28 +120,33 @@ class AuthClient {
   }
 }
 
-SanctumSession _parseLogin(http.Response response) {
-  final raw = response.bodyBytes.isEmpty
-      ? ''
-      : utf8.decode(response.bodyBytes);
-  Map<String, dynamic>? json;
-  if (raw.isNotEmpty) {
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        json = Map<String, dynamic>.from(decoded);
-      }
-    } catch (_) {
-      json = null;
-    }
+SanctumSession _parseLogin(http.Response response, {required String email}) {
+  final json = _decodeBody(response);
+  final serverMessage = _serverMessage(json);
+  if (response.statusCode >= 200 &&
+      response.statusCode < 300 &&
+      json != null &&
+      asBool(json['requires_otp'])) {
+    final channel = json['channel']?.toString().trim();
+    throw AuthOtpRequired(
+      message: serverMessage ?? 'تم إرسال رمز التحقق',
+      channel: (channel == null || channel.isEmpty) ? null : channel,
+      email: email,
+    );
   }
+  return _parseSession(response);
+}
 
+SanctumSession _parseSession(
+  http.Response response, {
+  String unauthorizedFallback = 'بيانات الدخول غير صحيحة',
+  String failureFallback = 'تعذر تسجيل الدخول',
+}) {
+  final json = _decodeBody(response);
   final serverMessage = _serverMessage(json);
 
   if (response.statusCode == 401) {
-    throw AuthUnauthorized(
-      message: serverMessage ?? 'بيانات الدخول غير صحيحة',
-    );
+    throw AuthUnauthorized(message: serverMessage ?? unauthorizedFallback);
   }
   if (response.statusCode == 403) {
     throw AuthForbidden(
@@ -118,15 +155,8 @@ SanctumSession _parseLogin(http.Response response) {
   }
   if (response.statusCode < 200 || response.statusCode >= 300) {
     throw AuthFailure(
-      message: serverMessage ?? 'تعذر تسجيل الدخول',
+      message: serverMessage ?? failureFallback,
       statusCode: response.statusCode,
-    );
-  }
-
-  if (json != null && asBool(json['requires_otp'])) {
-    throw const AuthOtpRequired(
-      message:
-          'التحقق بخطوتين غير مدعوم في تطبيق التاجر بعد. استخدم لوحة الويب أو عطّل المصادقة الثنائية.',
     );
   }
 
@@ -164,6 +194,16 @@ SanctumSession _parseLogin(http.Response response) {
     userName: userName,
     userEmail: email,
   );
+}
+
+Map<String, dynamic>? _decodeBody(http.Response response) {
+  final raw = response.bodyBytes.isEmpty ? '' : utf8.decode(response.bodyBytes);
+  if (raw.isEmpty) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+  } catch (_) {}
+  return null;
 }
 
 String? _serverMessage(Map<String, dynamic>? json) {
