@@ -72,15 +72,7 @@ class Mo7iHttpClient {
     Map<String, String>? query,
   }) async {
     final response = await get(path, query: query);
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Mo7iApiException(
-        statusCode: response.statusCode,
-        message: 'HTTP ${response.statusCode}',
-        body: response.body,
-      );
-    }
-    if (response.body.isEmpty) return null;
-    return jsonDecode(response.body);
+    return decode(response);
   }
 
   /// JSON POST. Returns the raw response so callers can map 401/403 bodies.
@@ -97,6 +89,89 @@ class Mo7iHttpClient {
         )
         .timeout(timeout);
   }
+
+  Future<http.Response> put(
+    String path, {
+    Object? jsonBody,
+    Map<String, String>? query,
+  }) {
+    return _http
+        .put(
+          uri(path, query),
+          headers: headers(),
+          body: jsonBody == null ? null : jsonEncode(jsonBody),
+        )
+        .timeout(timeout);
+  }
+
+  Future<http.Response> delete(
+    String path, {
+    Object? jsonBody,
+    Map<String, String>? query,
+  }) {
+    return _http
+        .delete(
+          uri(path, query),
+          headers: headers(),
+          body: jsonBody == null ? null : jsonEncode(jsonBody),
+        )
+        .timeout(timeout);
+  }
+
+  /// JSON write that throws [Mo7iApiException] and returns the decoded body.
+  Future<Object?> sendJson(
+    String method,
+    String path, {
+    Object? jsonBody,
+    Map<String, String>? query,
+  }) async {
+    final http.Response response;
+    switch (method) {
+      case 'POST':
+        response = await post(path, jsonBody: jsonBody, query: query);
+      case 'PUT':
+        response = await put(path, jsonBody: jsonBody, query: query);
+      case 'DELETE':
+        response = await delete(path, jsonBody: jsonBody, query: query);
+      default:
+        throw ArgumentError('Unsupported method $method');
+    }
+    return decode(response);
+  }
+
+  /// Decodes a Laravel JSON response. Prefers `errors` then `message`.
+  Object? decode(http.Response response) {
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Mo7iApiException(
+        statusCode: response.statusCode,
+        message: messageFromBody(response.body, response.statusCode),
+        body: response.body,
+      );
+    }
+    if (response.body.isEmpty) return null;
+    return jsonDecode(response.body);
+  }
+}
+
+String messageFromBody(String body, int statusCode) {
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is Map) {
+      final errors = decoded['errors'];
+      if (errors is Map && errors.isNotEmpty) {
+        final first = errors.values.first;
+        if (first is List && first.isNotEmpty) {
+          return first.first.toString();
+        }
+        if (first != null) return first.toString();
+      }
+      final message = decoded['message']?.toString();
+      if (message != null && message.isNotEmpty) return message;
+    }
+  } catch (_) {
+    // Non-JSON error bodies fall through to the status line.
+  }
+  return 'HTTP $statusCode';
 }
 
 class Mo7iApiException implements Exception {

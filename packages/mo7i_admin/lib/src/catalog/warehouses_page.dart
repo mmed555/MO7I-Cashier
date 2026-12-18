@@ -6,8 +6,10 @@ import 'package:mo7i_api/auth.dart';
 import 'package:mo7i_api/mo7i_api.dart';
 
 import '../theme/muqtaren_theme.dart';
+import 'admin_format.dart';
+import 'admin_state_pane.dart';
 
-/// Inventory warehouses overview from `GET /api/inventory/warehouses`.
+/// Inventory warehouses: list, create, and on-hand stock.
 class WarehousesPage extends StatefulWidget {
   const WarehousesPage({
     super.key,
@@ -17,11 +19,13 @@ class WarehousesPage extends StatefulWidget {
       defaultValue: 'http://127.0.0.1:8000/api',
     ),
     this.client,
+    this.inventory,
   });
 
   final SanctumSession session;
   final String apiBaseUrl;
   final CatalogWarehousesApi? client;
+  final InventoryApi? inventory;
 
   @override
   State<WarehousesPage> createState() => _WarehousesPageState();
@@ -29,6 +33,7 @@ class WarehousesPage extends StatefulWidget {
 
 class _WarehousesPageState extends State<WarehousesPage> {
   late final CatalogWarehousesApi _client;
+  late final InventoryApi _inventory;
   final _search = TextEditingController();
   Timer? _debounce;
 
@@ -43,6 +48,12 @@ class _WarehousesPageState extends State<WarehousesPage> {
     super.initState();
     _client = widget.client ??
         CatalogWarehousesClient.fromSession(
+          baseUrl: widget.apiBaseUrl,
+          token: widget.session.token,
+          tenantId: widget.session.tenantId,
+        );
+    _inventory = widget.inventory ??
+        InventoryClient.fromSession(
           baseUrl: widget.apiBaseUrl,
           token: widget.session.token,
           tenantId: widget.session.tenantId,
@@ -116,6 +127,134 @@ class _WarehousesPageState extends State<WarehousesPage> {
     });
   }
 
+  Future<void> _create() async {
+    final name = TextEditingController();
+    final code = TextEditingController();
+    final address = TextEditingController();
+    final phone = TextEditingController();
+    final saved = await showRtlDialog<bool>(
+      context,
+      (ctx) => AlertDialog(
+        title: const Text('مخزن جديد'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'اسم المخزن'),
+                autofocus: true,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: code,
+                decoration: const InputDecoration(labelText: 'الرمز'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: address,
+                decoration: const InputDecoration(labelText: 'العنوان'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: phone,
+                decoration: const InputDecoration(labelText: 'الهاتف'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    final draft = WarehouseDraft(
+      name: name.text,
+      code: code.text,
+      address: address.text,
+      phone: phone.text,
+    );
+    name.dispose();
+    code.dispose();
+    address.dispose();
+    phone.dispose();
+    if (saved != true || !mounted) return;
+    if (draft.name.trim().isEmpty) {
+      showAdminMessage(context, 'اسم المخزن مطلوب');
+      return;
+    }
+    try {
+      await _inventory.createWarehouse(draft);
+      await _load(_search.text);
+    } catch (error) {
+      if (!mounted) return;
+      showAdminMessage(context, explainAdminError(error).message);
+    }
+  }
+
+  Future<void> _openStock(CatalogWarehouse warehouse) async {
+    try {
+      final lines = await _inventory.warehouseStock(warehouse.id);
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    warehouse.name,
+                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                          color: mqHeading(ctx),
+                          fontWeight: FontWeight.w800,
+                        ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (lines.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Text('لا أرصدة في هذا المخزن.'),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: lines.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final line = lines[index];
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(line.productName),
+                            subtitle: Text(
+                              line.barcode.isEmpty
+                                  ? 'متاح ${formatQty(line.available)}'
+                                  : '${line.barcode} · متاح ${formatQty(line.available)}',
+                            ),
+                            trailing: Text(formatQty(line.quantity)),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showAdminMessage(context, explainAdminError(error).message);
+    }
+  }
+
   String _statusLabel(String status) {
     switch (status) {
       case 'active':
@@ -136,12 +275,23 @@ class _WarehousesPageState extends State<WarehousesPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'المخازن',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: MqColors.pine,
-                  fontWeight: FontWeight.w800,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'المخازن',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        color: mqHeading(context),
+                        fontWeight: FontWeight.w800,
+                      ),
                 ),
+              ),
+              FilledButton.icon(
+                onPressed: _create,
+                icon: const Icon(Icons.add),
+                label: const Text('مخزن جديد'),
+              ),
+            ],
           ),
           const SizedBox(height: 4),
           Text(
@@ -298,6 +448,7 @@ class _WarehousesPageState extends State<WarehousesPage> {
                 ),
               ],
             ),
+            onTap: () => _openStock(warehouse),
           );
         },
       ),

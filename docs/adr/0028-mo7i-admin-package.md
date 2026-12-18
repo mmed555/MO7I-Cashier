@@ -23,5 +23,6 @@ Option 3.
 ## Consequences
 
 - Later parity waves add screens to this package until size becomes a real problem.
+- Wave 2 (issue #165) deepens المخزون والأصناف in this package: product create/edit, categories, barcodes, movement, expiries, warehouse stock, transfers, audits, and waste. Calls stay on the Laravel routes already mapped in #157. No new backend route.
 - `SanctumSession` is imported from `package:mo7i_api/auth.dart` inside the package. Secure storage stays app-local.
 - Light and dark MUQTAREN themes live with the package. Apps apply both on `MaterialApp`.

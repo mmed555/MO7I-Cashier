@@ -47,6 +47,28 @@ void main() {
       expect(product.units.last.barcode, '622300000012');
     });
 
+    test('reads expiry, category id, scale flag, and purchase price', () {
+      final product = CatalogProduct.fromJson({
+        'id': 9,
+        'name': 'لبن',
+        'barcode': '',
+        'category_id': 4,
+        'category_name': 'ألبان',
+        'selling_price': 12,
+        'purchase_price': 8,
+        'expiry_date': '2026-12-01',
+        'is_scale_item': 1,
+        'is_active': false,
+        'stock_quantity': 3,
+      });
+
+      expect(product.categoryId, 4);
+      expect(product.purchasePrice, 8);
+      expect(product.expiryDate, '2026-12-01');
+      expect(product.isScaleItem, isTrue);
+      expect(product.isActive, isFalse);
+    });
+
     test('synthesizes a base unit when units[] is missing', () {
       final product = CatalogProduct.fromJson({
         'id': 3,

@@ -6,8 +6,12 @@ import 'package:mo7i_api/auth.dart';
 import 'package:mo7i_api/mo7i_api.dart';
 
 import '../theme/muqtaren_theme.dart';
+import 'admin_format.dart';
+import 'admin_state_pane.dart';
+import 'movement_page.dart';
+import 'product_form_page.dart';
 
-/// Products admin: search, list, detail (create/edit stub).
+/// Products admin: search, list, create, edit, and detail.
 class ProductsPage extends StatefulWidget {
   const ProductsPage({
     super.key,
@@ -17,11 +21,13 @@ class ProductsPage extends StatefulWidget {
       defaultValue: 'http://127.0.0.1:8000/api',
     ),
     this.client,
+    this.admin,
   });
 
   final SanctumSession session;
   final String apiBaseUrl;
   final CatalogProductsApi? client;
+  final ProductAdminApi? admin;
 
   @override
   State<ProductsPage> createState() => _ProductsPageState();
@@ -29,6 +35,7 @@ class ProductsPage extends StatefulWidget {
 
 class _ProductsPageState extends State<ProductsPage> {
   late final CatalogProductsApi _client;
+  late final ProductAdminApi _admin;
   final _search = TextEditingController();
   Timer? _debounce;
 
@@ -42,6 +49,12 @@ class _ProductsPageState extends State<ProductsPage> {
     super.initState();
     _client = widget.client ??
         CatalogProductsClient.fromSession(
+          baseUrl: widget.apiBaseUrl,
+          token: widget.session.token,
+          tenantId: widget.session.tenantId,
+        );
+    _admin = widget.admin ??
+        ProductAdminClient.fromSession(
           baseUrl: widget.apiBaseUrl,
           token: widget.session.token,
           tenantId: widget.session.tenantId,
@@ -113,38 +126,28 @@ class _ProductsPageState extends State<ProductsPage> {
     });
   }
 
-  void _openDetail(CatalogProduct product) {
-    Navigator.of(context).push(
+  Future<void> _openDetail(CatalogProduct product) async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ProductDetailPage(
           session: widget.session,
           productId: product.id,
           initial: product,
           client: _client,
+          admin: _admin,
         ),
       ),
     );
+    if (mounted) await _load(_search.text);
   }
 
-  void _showCreateStub() {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('إضافة منتج'),
-          content: const Text(
-            'نموذج الإنشاء/التعديل الكامل سيُضاف لاحقاً. حالياً هذه شاشة عرض وبحث فقط.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('حسناً'),
-            ),
-          ],
-        ),
+  Future<void> _openCreate() async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => ProductFormPage(admin: _admin),
       ),
     );
+    if (saved == true && mounted) await _load(_search.text);
   }
 
   @override
@@ -160,13 +163,13 @@ class _ProductsPageState extends State<ProductsPage> {
                 child: Text(
                   'المنتجات',
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        color: MqColors.pine,
+                        color: mqHeading(context),
                         fontWeight: FontWeight.w800,
                       ),
                 ),
               ),
               FilledButton.icon(
-                onPressed: _showCreateStub,
+                onPressed: _openCreate,
                 icon: const Icon(Icons.add),
                 label: const Text('منتج جديد'),
               ),
@@ -265,12 +268,14 @@ class ProductDetailPage extends StatefulWidget {
     required this.session,
     required this.productId,
     required this.client,
+    required this.admin,
     this.initial,
   });
 
   final SanctumSession session;
   final int productId;
   final CatalogProductsApi client;
+  final ProductAdminApi admin;
   final CatalogProduct? initial;
 
   @override
@@ -312,20 +317,58 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     }
   }
 
-  void _showEditStub() {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('تعديل منتج'),
-          content: const Text('نموذج التعديل الكامل خارج نطاق هذه الموجة.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('حسناً'),
+  Future<void> _edit() async {
+    final product = _product;
+    if (product == null) return;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => ProductFormPage(admin: widget.admin, initial: product),
+      ),
+    );
+    if (saved == true) await _load();
+  }
+
+  Future<void> _delete() async {
+    final product = _product;
+    if (product == null) return;
+    final confirmed = await showRtlDialog<bool>(
+      context,
+      (ctx) => AlertDialog(
+        title: const Text('حذف المنتج'),
+        content: Text('حذف «${product.name}» من دليل الأصناف.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.admin.deleteProduct(product.id);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (!mounted) return;
+      showAdminMessage(context, explainAdminError(error).message);
+    }
+  }
+
+  void _openMovement() {
+    final product = _product;
+    if (product == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            appBar: AppBar(title: Text('حركة ${product.name}')),
+            body: MovementPage(
+              products: widget.client,
+              admin: widget.admin,
+              initialProductId: product.id,
+              showTitle: false,
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -342,9 +385,19 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
           title: Text(product?.name ?? 'تفاصيل المنتج'),
           actions: [
             IconButton(
+              tooltip: 'حركة',
+              onPressed: product == null ? null : _openMovement,
+              icon: const Icon(Icons.swap_vert),
+            ),
+            IconButton(
               tooltip: 'تعديل',
-              onPressed: product == null ? null : _showEditStub,
+              onPressed: product == null ? null : _edit,
               icon: const Icon(Icons.edit_outlined),
+            ),
+            IconButton(
+              tooltip: 'حذف',
+              onPressed: product == null ? null : _delete,
+              icon: const Icon(Icons.delete_outline),
             ),
           ],
         ),
@@ -374,7 +427,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
                       Text(
                         product.name,
                         style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                              color: MqColors.pine,
+                              color: mqHeading(context),
                               fontWeight: FontWeight.w800,
                             ),
                       ),
@@ -412,6 +465,21 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
                         label: 'ضريبة',
                         value: product.isTaxable ? 'خاضع' : 'معفى',
                       ),
+                      if (product.purchasePrice > 0)
+                        _DetailRow(
+                          label: 'سعر الشراء',
+                          value: formatMoney(product.purchasePrice),
+                        ),
+                      if (parseExpiryDate(product.expiryDate) != null)
+                        _DetailRow(
+                          label: 'الصلاحية',
+                          value: parseExpiryDate(product.expiryDate)!
+                              .toIso8601String()
+                              .split('T')
+                              .first,
+                        ),
+                      if (product.isScaleItem)
+                        const _DetailRow(label: 'الميزان', value: 'صنف ميزان'),
                       const SizedBox(height: 24),
                       Text(
                         'الوحدات والأسعار',
