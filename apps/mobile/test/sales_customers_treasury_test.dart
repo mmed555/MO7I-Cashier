@@ -1,11 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mo7i_admin/mo7i_admin.dart';
 import 'package:mo7i_api/mo7i_api.dart';
 import 'package:mo7i_mobile/auth/sanctum_auth.dart';
-import 'package:mo7i_mobile/customers/customers_page.dart';
-import 'package:mo7i_mobile/sales/sales_invoices_page.dart';
-import 'package:mo7i_mobile/theme/muqtaren_theme.dart';
-import 'package:mo7i_mobile/treasury/treasury_page.dart';
 
 class _FakeSalesClient implements SalesInvoicesApi {
   _FakeSalesClient(this._invoices);

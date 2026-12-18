@@ -365,6 +365,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.0"
+  mo7i_admin:
+    dependency: "direct main"
+    description:
+      path: "../../packages/mo7i_admin"
+      relative: true
+    source: path
+    version: "0.1.0"
   mo7i_api:
     dependency: "direct main"
     description:

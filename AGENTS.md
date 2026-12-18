@@ -154,6 +154,7 @@ The platform consists of:
 - **`apps/backend`**: Laravel 11 SaaS Core, PostgreSQL row-level tenancy, Sanctum tokens, Stripe/Paymob webhooks, dunning command.
 - **`apps/web`**: Next.js 16 (App Router), Tailwind CSS, Storefronts, Tenant Admin, Super-Admin portal. Full RTL (`dir="rtl"`) with **Tajawal / Cairo** typography.
 - **`apps/desktop`** / **`apps/mobile`**: **Flutter (Dart)** Merchant Client Apps (ADR 0025) — dedicated UIs for merchant admin/POS (+ storefront modes), offline-first sync, desktop ESC/POS print + drawer kick. Legacy Tauri/Expo scaffolds are superseded for shipping UI; treat them as behaviour references until removed.
+- **`packages/mo7i_admin`**: Shared Flutter merchant admin screens (dashboard hub and migrated admin pages) for mobile and desktop. ADR 0028. Auth storage, Drift/sync badge, and desktop print/drawer stay in the apps.
 - **`packages/shared-types`**: Canonical TypeScript DTOs (web + reference; Dart DTOs/OpenAPI gen for Flutter clients).
 - **`packages/sync-engine`**: TypeScript offline queue reference; Flutter clients implement equivalent Dart sync against the same batch API.
 

@@ -17,7 +17,7 @@ The high-speed cashier checkout terminal running on desktop, mobile, or web to c
 _Avoid_: Cash register, billing counter
 
 **Merchant Client Apps**:
-The installable merchant-facing applications (phone and desktop) that expose the same admin/POS/storefront capabilities as the web merchant surface, with platform-appropriate UX. Built as Flutter clients; they are not the SuperAdmin or SaaS marketing site.
+The installable merchant-facing applications (phone and desktop) that expose the same admin/POS/storefront capabilities as the web merchant surface, with platform-appropriate UX. Built as Flutter clients; they are not the SuperAdmin or SaaS marketing site. Shared admin screens live in `packages/mo7i_admin`.
 _Avoid_: Native apps, companion apps, offline app only
 
 **Storefront**:

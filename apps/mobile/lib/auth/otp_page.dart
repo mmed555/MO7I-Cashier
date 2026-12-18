@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mo7i_admin/mo7i_admin.dart';
 
-import '../theme/muqtaren_theme.dart';
 import 'sanctum_auth.dart';
 
 /// RTL one-time-code step after login returns `requires_otp`.

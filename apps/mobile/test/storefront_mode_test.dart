@@ -1,11 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mo7i_admin/mo7i_admin.dart';
 import 'package:mo7i_api/mo7i_api.dart';
 import 'package:mo7i_mobile/auth/sanctum_auth.dart';
-import 'package:mo7i_mobile/storefront/offers_page.dart';
-import 'package:mo7i_mobile/storefront/storefront_home_page.dart';
-import 'package:mo7i_mobile/storefront/storefront_orders_page.dart';
-import 'package:mo7i_mobile/theme/muqtaren_theme.dart';
 
 class _FakeCatalogClient implements CatalogProductsApi {
   _FakeCatalogClient(this._products);

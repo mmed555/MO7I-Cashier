@@ -20,6 +20,8 @@ dependencies:
   sqlite3_flutter_libs: ^0.5.28
   mo7i_api:
     path: ../../packages/mo7i_api
+  mo7i_admin:
+    path: ../../packages/mo7i_admin
   mo7i_sync:
     path: ../../packages/mo7i_sync
   mo7i_print:

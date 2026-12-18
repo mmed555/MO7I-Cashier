@@ -1,25 +1,14 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:mo7i_admin/mo7i_admin.dart';
+import 'package:mo7i_api/mo7i_api.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
 import 'package:mo7i_updates/mo7i_updates.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../auth/sanctum_auth.dart';
-import '../catalog/products_page.dart';
-import '../catalog/warehouses_page.dart';
-import '../customers/customers_page.dart';
-import '../employees/employees_page.dart';
-import '../pos/pos_page.dart';
-import '../reports/reports_hub_page.dart';
-import '../sales/sales_invoices_page.dart';
-import '../settings/settings_page.dart';
-import '../storefront/offers_page.dart';
-import '../storefront/storefront_home_page.dart';
-import '../storefront/storefront_orders_page.dart';
 import '../sync/merchant_sync_status_button.dart';
-import '../theme/muqtaren_theme.dart';
-import '../treasury/treasury_page.dart';
 
 enum MerchantMode { pos, storefront }
 
@@ -38,6 +27,7 @@ class MerchantShell extends StatefulWidget {
       'MO7I_API_BASE',
       defaultValue: 'http://127.0.0.1:8000/api',
     ),
+    this.reportsClient,
   });
 
   final SanctumSession session;
@@ -54,6 +44,7 @@ class MerchantShell extends StatefulWidget {
   final Duration autoFlushInterval;
   final int initialModuleIndex;
   final String apiBaseUrl;
+  final ReportsApi? reportsClient;
 
   @override
   State<MerchantShell> createState() => _MerchantShellState();
@@ -68,6 +59,7 @@ class _MerchantShellState extends State<MerchantShell> {
   Timer? _autoFlushTimer;
 
   static const _posModules = <_NavModule>[
+    _NavModule('لوحة القيادة', Icons.dashboard_outlined),
     _NavModule('نقطة البيع', Icons.point_of_sale_outlined),
     _NavModule('المنتجات', Icons.inventory_2_outlined),
     _NavModule('المخازن', Icons.warehouse_outlined),
@@ -206,6 +198,18 @@ class _MerchantShellState extends State<MerchantShell> {
   List<_NavModule> get _modules =>
       _mode == MerchantMode.pos ? _posModules : _storefrontModules;
 
+  void _openAdminModule(AdminModule module) {
+    final index = switch (module) {
+      AdminModule.pos => 1,
+      AdminModule.products => 2,
+      AdminModule.warehouses => 3,
+      AdminModule.sales => 4,
+      AdminModule.treasury => 5,
+      AdminModule.reports => 7,
+    };
+    setState(() => _selectedIndex = index);
+  }
+
   Widget _bodyForSelection(_NavModule selected) {
     final queue = _sync?.queue;
     if (queue == null) {
@@ -220,6 +224,14 @@ class _MerchantShellState extends State<MerchantShell> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 0) {
+      return AdminDashboardPage(
+        session: widget.session,
+        apiBaseUrl: widget.apiBaseUrl,
+        client: widget.reportsClient,
+        onOpenModule: _openAdminModule,
+      );
+    }
+    if (_mode == MerchantMode.pos && _selectedIndex == 1) {
       return PosPage(
         session: widget.session,
         syncQueue: queue,
@@ -227,22 +239,22 @@ class _MerchantShellState extends State<MerchantShell> {
         onSaleQueued: (_) => _flushAfterSale(),
       );
     }
-    if (_mode == MerchantMode.pos && _selectedIndex == 1) {
+    if (_mode == MerchantMode.pos && _selectedIndex == 2) {
       return ProductsPage(session: widget.session);
     }
-    if (_mode == MerchantMode.pos && _selectedIndex == 2) {
+    if (_mode == MerchantMode.pos && _selectedIndex == 3) {
       return WarehousesPage(session: widget.session);
     }
-    if (_mode == MerchantMode.pos && _selectedIndex == 3) {
+    if (_mode == MerchantMode.pos && _selectedIndex == 4) {
       return SalesInvoicesPage(session: widget.session);
     }
-    if (_mode == MerchantMode.pos && _selectedIndex == 4) {
+    if (_mode == MerchantMode.pos && _selectedIndex == 5) {
       return TreasuryPage(session: widget.session);
     }
-    if (_mode == MerchantMode.pos && _selectedIndex == 5) {
+    if (_mode == MerchantMode.pos && _selectedIndex == 6) {
       return EmployeesPage(session: widget.session);
     }
-    if (_mode == MerchantMode.pos && _selectedIndex == 6) {
+    if (_mode == MerchantMode.pos && _selectedIndex == 7) {
       return ReportsHubPage(session: widget.session);
     }
     if (_mode == MerchantMode.pos && _selectedIndex == _posModules.length - 1) {
@@ -331,7 +343,9 @@ class _MerchantShellState extends State<MerchantShell> {
         body: Row(
           children: [
             NavigationRail(
-              backgroundColor: Colors.white,
+              backgroundColor: Theme.of(context).brightness == Brightness.dark
+                  ? MqColors.surface
+                  : Colors.white,
               selectedIndex: _selectedIndex.clamp(0, modules.length - 1),
               onDestinationSelected: (i) => setState(() => _selectedIndex = i),
               labelType: NavigationRailLabelType.all,
