@@ -26,10 +26,7 @@ class MerchantShell extends StatefulWidget {
     this.syncController,
     this.autoFlushInterval = const Duration(seconds: 30),
     this.initialModuleIndex = 0,
-    this.apiBaseUrl = const String.fromEnvironment(
-      'MO7I_API_BASE',
-      defaultValue: 'http://127.0.0.1:8000/api',
-    ),
+    this.apiBaseUrl = kDefaultMo7iApiBase,
     this.printerTransport,
     this.printerSettings,
     this.reportsClient,

@@ -32,12 +32,12 @@ void main() {
       'merchant@example.com',
     );
     await tester.enterText(find.byType(TextField).at(1), 'wrong-password');
-    await tester.tap(find.text('تسجيل الدخول'));
+    await tester.tap(find.byKey(const Key('merchant-login-submit')));
     await tester.pump();
     await tester.pump();
 
     expect(find.text('بيانات الدخول غير صحيحة'), findsOneWidget);
-    expect(find.text('دخول التاجر'), findsOneWidget);
+    expect(find.text('حساب التاجر'), findsOneWidget);
   });
 
   testWidgets('otp screen shows the channel, a bad code, then returns', (
@@ -79,7 +79,7 @@ void main() {
       'merchant@example.com',
     );
     await tester.enterText(find.byType(TextField).at(1), 'secret');
-    await tester.tap(find.text('تسجيل الدخول'));
+    await tester.tap(find.byKey(const Key('merchant-login-submit')));
     await tester.pump();
     await tester.pump();
 
@@ -94,7 +94,7 @@ void main() {
 
     await tester.tap(find.text('العودة لتسجيل الدخول'));
     await tester.pump();
-    expect(find.text('دخول التاجر'), findsOneWidget);
+    expect(find.text('حساب التاجر'), findsOneWidget);
   });
 
   testWidgets('otp confirm stores the session and continues login', (

@@ -19,8 +19,8 @@ void main() {
     await tester.pumpWidget(Mo7iMerchantApp(auth: auth));
     await tester.pump();
     expect(find.textContaining('مُقْتَرِن'), findsWidgets);
-    expect(find.text('دخول التاجر'), findsOneWidget);
-    expect(find.text('تسجيل الدخول'), findsOneWidget);
+    expect(find.text('حساب التاجر'), findsOneWidget);
+    expect(find.text('تسجيل الدخول'), findsWidgets);
     expect(find.textContaining('تجريبي'), findsNothing);
   });
 }

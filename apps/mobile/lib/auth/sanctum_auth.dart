@@ -1,6 +1,8 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mo7i_api/auth.dart';
 
+export 'package:mo7i_api/mo7i_api.dart' show kDefaultMo7iApiBase, kMo7iProductionApiBase;
+
 export 'package:mo7i_api/auth.dart'
     show
         AuthClient,
@@ -13,11 +15,6 @@ export 'package:mo7i_api/auth.dart'
         SanctumAuthService,
         SanctumSession,
         SanctumSessionStore;
-
-const String kDefaultMo7iApiBase = String.fromEnvironment(
-  'MO7I_API_BASE',
-  defaultValue: 'http://127.0.0.1:8000/api',
-);
 
 /// Keychain / Keystore / libsecret backed session.
 class SecureSanctumSessionStore implements SanctumSessionStore {
