@@ -16,29 +16,31 @@ dependencies:
   sqlite3_flutter_libs: ^0.5.0
 ```
 
-2. Open the database under the app documents (or support) directory, then pass it into `SyncQueueManager`:
+2. On session start, open a tenant-scoped Drift file and flush with the Sanctum bearer token. `MO7I_API_BASE` includes `/api`; `MerchantSyncController` strips that so `SyncClient` still posts to `/api/sync/batch`.
 
 ```dart
 import 'package:mo7i_sync/mo7i_sync.dart';
 import 'package:path_provider/path_provider.dart';
 
-Future<SyncQueueManager> createSyncQueue({
+Future<MerchantSyncController> openMerchantSync({
   required int tenantId,
   required String terminalId,
+  required String token,
+  required String apiBaseUrl,
 }) async {
   final docs = await getApplicationDocumentsDirectory();
-  final storage = await DriftSyncStorageAdapter.openInDirectory(docs.path);
-  // Or: DriftSyncStorageAdapter.open('${docs.path}/mo7i_sync.sqlite')
-
-  return SyncQueueManager(
+  // File: {docs}/mo7i_sync_tenant_{tenantId}.sqlite
+  return MerchantSyncController.open(
+    directoryPath: docs.path,
     tenantId: tenantId,
     terminalId: terminalId,
-    storage: storage,
+    apiBaseUrl: apiBaseUrl,
+    token: token,
   );
 }
 ```
 
-3. Close the adapter on app shutdown if you own its lifecycle: `await storage.close()`.
+3. Enqueue POS `invoice_created` events on the controller's `queue`, then `flush()` (manual) or `flush(probeFirst: true)` (auto, skipped while offline). Close on shutdown: `await controller.close()`.
 
 `DriftSyncStorageAdapter.memory()` opens an in-process SQLite DB (still Drift, not durable). Prefer `MemorySyncStorageAdapter` when tests should avoid native SQLite.
 

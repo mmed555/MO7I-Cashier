@@ -1,7 +1,7 @@
 name: mo7i_mobile
 description: MO7I Merchant Client App (Flutter Android/iOS) — ADR 0025.
 publish_to: none
-version: 0.1.0+1
+version: 0.1.1+2
 
 environment:
   sdk: ^3.14.0
@@ -12,9 +12,12 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   cupertino_icons: ^1.0.8
+  flutter_secure_storage: ^9.2.4
   material_ui: ^1.1.0
   cupertino_ui: ^1.0.0
   http: ^1.2.2
+  path_provider: ^2.1.5
+  sqlite3_flutter_libs: ^0.5.28
   mo7i_api:
     path: ../../packages/mo7i_api
   mo7i_sync:
