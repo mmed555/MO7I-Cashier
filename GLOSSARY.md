@@ -29,8 +29,16 @@ An uploadable archive of template sections, static assets (images/fonts/files), 
 _Avoid_: Theme properties JSON blob, CSS variables row
 
 **Theme Marketplace**:
-The catalog where a Tenant installs a Storefront Theme — free, one-time paid, or subscription — or uploads a custom Storefront Theme Package. Pricing models are first-class from launch day.
+The catalog where a Tenant installs a Storefront Theme — free, one-time paid, or subscription — or uploads a custom Storefront Theme Package. Pricing models are first-class from launch day. At launch, MUQTAREN publishes catalog themes; third-party Theme Authors are a later marketplace expansion.
 _Avoid_: Theme Engine settings, color picker page
+
+**Theme Editor**:
+The merchant-admin UI where a Tenant customizes section content (text, images, order) of an installed Storefront Theme without editing package source.
+_Avoid_: Theme Engine, color picker, code IDE
+
+**Theme Author**:
+A party that publishes Storefront Themes to the Theme Marketplace. Launch authors are MUQTAREN only; external Theme Authors are deferred.
+_Avoid_: Theme developer (ambiguous), plugin vendor
 
 **Platform Logos**:
 Platform-level logo and favicon assets managed under SuperAdmin settings for MUQTAREN brand surfaces (not a Storefront Theme).

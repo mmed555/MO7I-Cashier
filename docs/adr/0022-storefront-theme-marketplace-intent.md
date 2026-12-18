@@ -19,8 +19,15 @@ Option 2 (grilling round 1, confirmed):
 - **Package**: Full custom template package (sections + images/files + `theme.json`), not colors/fonts alone. Custom developers follow authoring docs.
 - **Commerce**: Catalog pricing models (free / one-time / monthly) ready from launch day, even if the first published theme is free.
 
+## Round 2 (confirmed)
+
+- **Theme Editor**: After install, Tenant edits section content (copy/images/order) in a merchant Theme Editor without editing package code. Palette-only product rejected.
+- **Catalog authors at launch**: MUQTAREN (SuperAdmin) publishes marketplace themes; Tenant may upload a custom package for their own store. Third-party developer marketplace is desired product vision but deferred to a separate GitHub issue (not launch-blocking).
+- **Payments**: Theme purchase/subscription uses the same Stripe/Paymob billing path bound to the Tenant account. Additional payment gateways are a later issue.
+- **Legacy**: Replace `/super-admin/themes` + admin-binding `ThemeProvider` with the Marketplace catalog of file packages. Do not keep them as an admin color engine.
+
 ## Consequences
 
-- Legacy `/super-admin/themes` and `ThemeProvider` admin CSS binding must be redesigned or retired in follow-up wayfinder tickets.
-- Implementation blocked on remaining grilling (editor depth, authors, payments, migration of old themes table).
-- Glossary terms: Storefront Theme, Storefront Theme Package, Theme Marketplace.
+- Launch path: SA catalog + Tenant install/upload + Theme Editor + Stripe/Paymob commerce.
+- Deferred (tracker issues, not this ADR’s build): third-party theme authors marketplace; services marketplace (marketers/staff/devs); extra payment gateways.
+- Remaining fog before `/to-spec`: package contract, editor IA, preview/publish, subscription lifecycle, storage, migration of `themes` table — tracked on the wayfinder map.
