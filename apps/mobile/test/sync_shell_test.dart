@@ -59,7 +59,7 @@ void main() {
           onLogout: () {},
           syncController: sync,
           autoFlushInterval: Duration.zero,
-          initialModuleIndex: 8,
+          initialModuleIndex: 11,
         ),
       ),
     );
