@@ -1,5 +1,12 @@
-import { SyncClient, SyncQueueManager, type SyncClientConfig } from '@mo7i/sync-engine';
-import type { SalesInvoice, SyncEventPayload } from '@mo7i/shared-types';
+import {
+  MediaCacheManager,
+  SyncClient,
+  SyncQueueManager,
+  type MediaCacheManagerOptions,
+  type PrefetchMediaResult,
+  type SyncClientConfig,
+} from '@mo7i/sync-engine';
+import type { Product, SalesInvoice, SyncEventPayload } from '@mo7i/shared-types';
 
 export type PosKeyAction =
   | 'NEW_SALE'
@@ -20,6 +27,8 @@ export interface DesktopPosBridgeOptions {
   invoker?: TauriInvoker;
   syncClient?: SyncClient;
   syncConfig?: Omit<SyncClientConfig, 'tenantId' | 'terminalId'>;
+  mediaCache?: MediaCacheManager;
+  mediaCacheOptions?: MediaCacheManagerOptions;
   onTerminalLocked?: (reason: string) => void;
   onAuthRevoked?: (status: number, code?: string, message?: string) => void;
 }
@@ -31,6 +40,7 @@ export class DesktopPosBridge {
   private tenantId: number;
   private terminalId: string;
   private syncQueue: SyncQueueManager;
+  private mediaCache: MediaCacheManager;
   private shortcutListeners: Set<PosShortcutHandler> = new Set();
   private keydownHandler?: (e: KeyboardEvent) => void;
   private deviceFingerprint?: string;
@@ -49,6 +59,7 @@ export class DesktopPosBridge {
     this.tenantId = tenantId;
     this.terminalId = terminalId;
     this.syncQueue = syncQueue ?? new SyncQueueManager(tenantId, terminalId);
+    this.mediaCache = options?.mediaCache ?? new MediaCacheManager(tenantId, options?.mediaCacheOptions);
     this.options = options;
     this.deviceFingerprint = options?.deviceFingerprint;
     this.invoker = options?.invoker;
@@ -97,7 +108,7 @@ export class DesktopPosBridge {
   }
 
   /**
-   * Lock terminal session (e.g. KillSwitch or device revocation) and clear local native session state.
+   * Lock terminal session (e.g. KillSwitch or device revocation) and clear local native session state + cached media.
    */
   async lockTerminal(reason = 'KILL_SWITCH_ACTIVE'): Promise<void> {
     this.locked = true;
@@ -109,6 +120,7 @@ export class DesktopPosBridge {
       await this.invoker('lock_terminal_session', { reason });
       await this.invoker('clear_local_session_state');
     }
+    await this.mediaCache.clearTenantCache(this.tenantId);
   }
 
   /**
@@ -117,6 +129,22 @@ export class DesktopPosBridge {
   unlockTerminal(): void {
     this.locked = false;
     this.lockReason = null;
+  }
+
+  getMediaCache(): MediaCacheManager {
+    return this.mediaCache;
+  }
+
+  async prefetchProductMedia(products: Product[]): Promise<PrefetchMediaResult> {
+    if (this.locked) {
+      throw new Error(`Terminal is locked: ${this.lockReason ?? 'LOCKED'}`);
+    }
+    return this.mediaCache.prefetchCatalogThumbnails(products);
+  }
+
+  async resolveOfflineProductImage(product: Product, unitId?: number | null): Promise<string | null> {
+    if (this.locked) return null;
+    return this.mediaCache.resolveOfflineImage(product, unitId);
   }
 
   /**

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { ArrowLeft, Loader2, ShoppingBag, Trash2 } from "lucide-react";
 import PageGuard from "@/components/PageGuard";
-import { useStorefront } from "@/components/storefront/StorefrontProvider";
+import { getStorefrontCartKey, useStorefront } from "@/components/storefront/StorefrontProvider";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 
 export default function CartPage() {
   const {
@@ -69,72 +70,86 @@ export default function CartPage() {
                   <div className="col-span-2">الإجمالي</div>
                 </div>
 
-                {cartItems.map((item) => (
-                  <div
-                    key={item.productId}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-4 p-4 border-b border-gray-100 items-center text-center"
-                  >
-                    <div className="sm:col-span-5 flex items-center gap-4 text-right">
-                      <div className="w-16 h-16 bg-[#f9fafb] rounded-xl flex items-center justify-center shrink-0 overflow-hidden">
-                        {item.image_url ? (
-                          <img
-                            src={item.image_url}
-                            alt={item.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <span className="text-2xl">📦</span>
-                        )}
+                {cartItems.map((item) => {
+                  const itemKey = getStorefrontCartKey(item);
+                  const imgSrc = resolveMediaPreviewUrl(item.image_url);
+                  const factor = Number(item.factor ?? 1) || 1;
+                  return (
+                    <div
+                      key={itemKey}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-4 p-4 border-b border-gray-100 items-center text-center"
+                    >
+                      <div className="sm:col-span-5 flex items-center gap-4 text-right">
+                        <div className="w-16 h-16 bg-[#f9fafb] rounded-xl flex items-center justify-center shrink-0 overflow-hidden">
+                          {imgSrc ? (
+                            <img
+                              src={imgSrc}
+                              alt={`${item.name} - ${item.unit}`}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span className="text-2xl">📦</span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="font-bold text-gray-800 truncate">{item.name}</h4>
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <span className="text-xs font-bold text-[#0F4C3A] bg-[#ECFDF5] px-2 py-0.5 rounded-md">
+                              {item.unit}
+                            </span>
+                            {factor > 1 && (
+                              <span className="text-[11px] text-gray-500">
+                                (×{factor} قطعة)
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <h4 className="font-bold text-gray-800 truncate">{item.name}</h4>
-                        <p className="text-xs text-gray-500 mt-1">{item.unit}</p>
+
+                      <div className="sm:col-span-2 font-bold text-gray-600 text-sm">
+                        {formatPrice(item.price)}
                       </div>
-                    </div>
 
-                    <div className="sm:col-span-2 font-bold text-gray-600 text-sm">
-                      {formatPrice(item.price)}
-                    </div>
+                      <div className="sm:col-span-3 flex items-center justify-center">
+                        <div className="flex items-center bg-gray-50 rounded-full border border-gray-200">
+                          <button
+                            type="button"
+                            aria-label="إنقاص الكمية"
+                            onClick={() => updateCartQty(itemKey, -1)}
+                            className="w-8 h-8 flex items-center justify-center text-gray-600 hover:text-[#0F4C3A] font-bold"
+                          >
+                            -
+                          </button>
+                          <span className="w-8 text-center font-bold text-gray-800 text-sm">
+                            {item.qty}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="زيادة الكمية"
+                            onClick={() => updateCartQty(itemKey, 1)}
+                            className="w-8 h-8 flex items-center justify-center text-gray-600 hover:text-[#0F4C3A] font-bold"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
 
-                    <div className="sm:col-span-3 flex items-center justify-center">
-                      <div className="flex items-center bg-gray-50 rounded-full border border-gray-200">
-                        <button
-                          type="button"
-                          aria-label="إنقاص الكمية"
-                          onClick={() => updateCartQty(item.productId, -1)}
-                          className="w-8 h-8 flex items-center justify-center text-gray-600 hover:text-[#0F4C3A] font-bold"
-                        >
-                          -
-                        </button>
-                        <span className="w-8 text-center font-bold text-gray-800 text-sm">
-                          {item.qty}
+                      <div className="sm:col-span-2 flex items-center justify-between sm:justify-center gap-3">
+                        <span className="font-bold text-[#0F4C3A]">
+                          {formatPrice(item.price * item.qty)}
                         </span>
                         <button
                           type="button"
-                          aria-label="زيادة الكمية"
-                          onClick={() => updateCartQty(item.productId, 1)}
-                          className="w-8 h-8 flex items-center justify-center text-gray-600 hover:text-[#0F4C3A] font-bold"
+                          aria-label="حذف المنتج"
+                          onClick={() => removeFromCart(itemKey)}
+                          className="text-red-400 hover:text-red-600 p-1.5"
                         >
-                          +
+                          <Trash2 size={17} />
                         </button>
                       </div>
                     </div>
-
-                    <div className="sm:col-span-2 flex items-center justify-between sm:justify-center gap-3">
-                      <span className="font-bold text-[#0F4C3A]">
-                        {formatPrice(item.price * item.qty)}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="حذف المنتج"
-                        onClick={() => removeFromCart(item.productId)}
-                        className="text-red-400 hover:text-red-600 p-1.5"
-                      >
-                        <Trash2 size={17} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

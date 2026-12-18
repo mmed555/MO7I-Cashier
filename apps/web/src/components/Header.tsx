@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { Search, MapPin, Heart, ShoppingCart, User, Trash2, X, Store } from "lucide-react";
 import Dropdown from "./Dropdown";
-import { useStorefront } from "@/components/storefront/StorefrontProvider";
+import { getStorefrontCartKey, useStorefront } from "@/components/storefront/StorefrontProvider";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import { formatBusinessTypeAr } from "@/lib/round7-helpers";
 import { shouldShowCountBadge } from "@/lib/round8-helpers";
 
@@ -46,10 +47,17 @@ export default function Header() {
     if (!q) return [];
     return products
       .filter((p) => {
+        const unitMatch = (p.units || []).some(
+          (u) =>
+            (u.name || "").toLowerCase().includes(q) ||
+            (u.barcode || "").toLowerCase().includes(q)
+        );
         const matchesQuery =
           p.name.toLowerCase().includes(q) ||
           (p.category || "").toLowerCase().includes(q) ||
-          (p.brand || "").toLowerCase().includes(q);
+          (p.brand || "").toLowerCase().includes(q) ||
+          (p.barcode || "").toLowerCase().includes(q) ||
+          unitMatch;
         const matchesCat = selectedCategory === "all" || p.category === selectedCategory;
         return matchesQuery && matchesCat;
       })
@@ -258,35 +266,39 @@ export default function Header() {
                   ) : (
                     <>
                       <div className="max-h-60 overflow-y-auto p-4 flex flex-col gap-3">
-                        {cartItems.map((item) => (
-                          <div key={item.productId} className="flex items-center gap-3">
-                            <div className="w-12 h-12 bg-gray-50 rounded-lg flex items-center justify-center text-xl shrink-0 overflow-hidden">
-                              {item.image_url ? (
-                                <img
-                                  src={item.image_url}
-                                  alt={item.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                "📦"
-                              )}
+                        {cartItems.map((item) => {
+                          const itemKey = getStorefrontCartKey(item);
+                          const imgSrc = resolveMediaPreviewUrl(item.image_url);
+                          return (
+                            <div key={itemKey} className="flex items-center gap-3">
+                              <div className="w-12 h-12 bg-gray-50 rounded-lg flex items-center justify-center text-xl shrink-0 overflow-hidden">
+                                {imgSrc ? (
+                                  <img
+                                    src={imgSrc}
+                                    alt={`${item.name} - ${item.unit}`}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  "📦"
+                                )}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <h5 className="text-sm font-bold text-gray-800 truncate">{item.name}</h5>
+                                <p className="text-xs text-gray-500 mt-0.5">
+                                  {item.qty} × {formatPrice(item.price)} ({item.unit})
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => removeFromCart(itemKey)}
+                                aria-label="إزالة"
+                                className="text-red-400 hover:text-red-600 p-1.5"
+                              >
+                                <Trash2 size={15} />
+                              </button>
                             </div>
-                            <div className="flex-1 min-w-0">
-                              <h5 className="text-sm font-bold text-gray-800 truncate">{item.name}</h5>
-                              <p className="text-xs text-gray-500 mt-0.5">
-                                {item.qty} × {formatPrice(item.price)}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => removeFromCart(item.productId)}
-                              aria-label="إزالة"
-                              className="text-red-400 hover:text-red-600 p-1.5"
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
 
                       <div className="p-4 bg-gray-50 border-t border-gray-100">

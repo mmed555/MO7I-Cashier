@@ -93,3 +93,83 @@ test('MobileAppManager executes offline POS checkout and enqueues sync event', a
   assert.strictEqual(stats.pending, 1);
   assert.strictEqual(stats.total, 1);
 });
+
+test('MobileAppManager supports multi-unit cart lines, unit checkout metadata, and offline unit thumbnail cache', async () => {
+  const manager = new MobileAppManager(
+    {
+      tenantId: 3,
+      tenantSlug: 'riyadh-mart',
+      tenantName: 'Riyadh Mart',
+      currency: 'SAR',
+    },
+    'MOB-UNIT-01',
+    'MERCHANT_POS',
+    undefined,
+    {
+      fetchFn: async () =>
+        ({
+          ok: true,
+          status: 200,
+          headers: { get: () => 'image/webp' },
+          arrayBuffer: async () => new Uint8Array(128).buffer,
+        }) as unknown as Response,
+    }
+  );
+
+  const pieceUnit = {
+    id: 301,
+    name: 'قطعة',
+    factor: 1,
+    barcode: 'COLA-1',
+    purchase_price: 2,
+    selling_price: 3,
+    thumbnail_url: '/api/media/tenants/3/products/cola-piece-thumb.webp',
+  };
+  const cartonUnit = {
+    id: 302,
+    name: 'كرتونة',
+    factor: 24,
+    barcode: 'COLA-24',
+    purchase_price: 42,
+    selling_price: 60,
+    thumbnail_url: '/api/media/tenants/3/products/cola-carton-thumb.webp',
+  };
+
+  const multiUnitProduct: Product = {
+    ...mockProduct,
+    id: 202,
+    tenantId: 3,
+    name: 'كولا بارد',
+    thumbnailUrl: '/api/media/tenants/3/products/cola-thumb.webp',
+    units: [pieceUnit, cartonUnit],
+  };
+
+  const prefetch = await manager.prefetchProductMedia([multiUnitProduct]);
+  assert.strictEqual(prefetch.fetched, 3);
+  const resolvedCartonImg = await manager.resolveOfflineProductImage(multiUnitProduct, 302);
+  assert.ok(resolvedCartonImg?.startsWith('mem://media-cache/'));
+
+  manager.addToCart(multiUnitProduct, 2, pieceUnit);
+  manager.addToCart(multiUnitProduct, 1, cartonUnit);
+  assert.strictEqual(manager.getState().cart.length, 2);
+
+  const totals = manager.calculateTotals();
+  assert.strictEqual(totals.subtotal, 66); // 2*3 + 1*60
+
+  const event = await manager.checkoutMerchantSale(9, 4, 'cash');
+  assert.strictEqual(event.payload.items.length, 2);
+  assert.strictEqual(event.payload.items[0].productUnitId, 301);
+  assert.strictEqual(event.payload.items[1].productUnitId, 302);
+  assert.strictEqual(event.payload.items[1].conversionFactor, 24);
+  assert.strictEqual(event.payload.items[1].unitName, 'كرتونة');
+
+  // Switching tenant clears old tenant media cache
+  manager.setTenant({
+    tenantId: 4,
+    tenantSlug: 'jeddah-mart',
+    tenantName: 'Jeddah Mart',
+    currency: 'SAR',
+  });
+  assert.strictEqual(manager.getMediaCache().getTenantId(), 4);
+  assert.strictEqual(manager.getMediaCache().getStats().entryCount, 0);
+});

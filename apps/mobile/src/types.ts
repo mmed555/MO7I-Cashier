@@ -4,6 +4,10 @@ export type AppMode = 'STOREFRONT' | 'MERCHANT_POS';
 
 export interface MobileCartItem {
   product: Product;
+  productUnitId?: number | null;
+  unitName?: string;
+  conversionFactor?: number;
+  barcode?: string;
   quantity: number;
   unitPrice: number;
   total: number;

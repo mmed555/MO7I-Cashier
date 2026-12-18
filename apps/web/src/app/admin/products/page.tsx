@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
+import type { UploadedGalleryImage } from "@/lib/image-compression";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -33,6 +35,8 @@ import {
   RefreshCw,
   Clock,
   SlidersHorizontal,
+  BookOpen,
+  ImagePlus,
 } from "lucide-react";
 
 export interface ProductUnit {
@@ -44,11 +48,16 @@ export interface ProductUnit {
   barcode: string;
   isDefaultSale: boolean;
   isDefaultPurchase: boolean;
+  showInStore: boolean;
   costPrice: number;
   salePriceRetail: number;
   salePriceSemiWholesale: number;
   salePriceWholesale: number;
   minSalePrice: number;
+  imageUrl?: string | null;
+  thumbnailUrl?: string | null;
+  images: UploadedGalleryImage[];
+  availableStock?: number;
 }
 
 export interface ProductSupplier {
@@ -88,6 +97,9 @@ export interface FullProduct {
   minSalePrice: number;
   taxRate: number;
   allowBelowMinPrice: boolean;
+  imageUrl?: string | null;
+  thumbnailUrl?: string | null;
+  images: UploadedGalleryImage[];
   units: ProductUnit[];
   smartStockDisplay: string;
   suppliers: ProductSupplier[];
@@ -112,6 +124,86 @@ function mapApiProduct(raw: Record<string, unknown>): FullProduct {
   const unit = String(raw.unit ?? "قطعة");
   const id = Number(raw.id ?? 0);
 
+  const rawImages = Array.isArray(raw.images)
+    ? (raw.images as UploadedGalleryImage[])
+    : [];
+  const rawUnits = Array.isArray(raw.units)
+    ? (raw.units as Array<Record<string, unknown>>)
+    : [];
+
+  const mappedUnits: ProductUnit[] =
+    rawUnits.length > 0
+      ? rawUnits.map((u, idx) => {
+          const factor = Math.max(0.0001, Number(u.factor ?? 1) || 1);
+          const uImgs = Array.isArray(u.images)
+            ? (u.images as UploadedGalleryImage[])
+            : [];
+          return {
+            id: u.id ? String(u.id) : `u_${idx}`,
+            name: String(u.name ?? (idx === 0 ? unit : `وحدة ${idx + 1}`)),
+            type: u.unit_type === "base" || idx === 0 ? "base" : "large",
+            parentUnit: String(u.parent_unit_name ?? ""),
+            factor,
+            barcode: String(u.barcode ?? ""),
+            isDefaultSale: Boolean(u.is_default_sale ?? idx === 0),
+            isDefaultPurchase: Boolean(u.is_default_purchase ?? idx === 0),
+            showInStore: u.show_in_store !== false,
+            costPrice: Number(u.purchase_price ?? cost),
+            salePriceRetail: Number(u.selling_price ?? price),
+            salePriceSemiWholesale: Number(u.half_wholesale_price ?? u.selling_price ?? price),
+            salePriceWholesale: Number(u.wholesale_price ?? u.selling_price ?? price),
+            minSalePrice: Number(u.min_price ?? u.selling_price ?? price),
+            imageUrl: typeof u.image_url === "string" ? u.image_url : (typeof u.image === "string" ? u.image : null),
+            thumbnailUrl: typeof u.thumbnail_url === "string" ? u.thumbnail_url : null,
+            images: uImgs,
+            availableStock:
+              typeof u.available_stock === "number"
+                ? u.available_stock
+                : Number((stock / factor).toFixed(2)),
+          };
+        })
+      : [
+          {
+            id: "u1",
+            name: unit,
+            type: "base",
+            parentUnit: "",
+            factor: 1,
+            barcode,
+            isDefaultSale: true,
+            isDefaultPurchase: true,
+            showInStore: true,
+            costPrice: cost,
+            salePriceRetail: price,
+            salePriceSemiWholesale: Number(raw.half_wholesale_price ?? raw.semi_wholesale_price ?? price),
+            salePriceWholesale: Number(raw.wholesale_price ?? price),
+            minSalePrice: Number(raw.min_price ?? raw.min_sale_price ?? price),
+            imageUrl: typeof raw.image_url === "string" ? raw.image_url : (typeof raw.image === "string" ? raw.image : null),
+            thumbnailUrl: typeof raw.thumbnail_url === "string" ? raw.thumbnail_url : null,
+            images: [],
+            availableStock: stock,
+          },
+        ];
+
+  const baseUnitObj = mappedUnits.find((u) => u.type === "base") ?? mappedUnits[0];
+  const largerUnitObj = mappedUnits.find((u) => u.factor > 1);
+  const smartStock = largerUnitObj
+    ? `${formatArNumber(Math.floor(stock / largerUnitObj.factor))} ${largerUnitObj.name} + ${formatArNumber(Number((stock % largerUnitObj.factor).toFixed(2)))} ${baseUnitObj.name}`
+    : `${formatArNumber(stock)} ${baseUnitObj?.name || unit}`;
+
+  const imageUrl =
+    (typeof raw.image_url === "string" ? raw.image_url : null) ??
+    (typeof raw.image === "string" ? raw.image : null) ??
+    rawImages.find((i) => i.is_primary)?.url ??
+    rawImages[0]?.url ??
+    mappedUnits.find((u) => u.imageUrl)?.imageUrl ??
+    null;
+
+  const thumbnailUrl =
+    (typeof raw.thumbnail_url === "string" ? raw.thumbnail_url : null) ??
+    rawImages.find((i) => i.is_primary)?.thumbnail_url ??
+    imageUrl;
+
   return {
     id,
     name: String(raw.name ?? ""),
@@ -123,7 +215,7 @@ function mapApiProduct(raw: Record<string, unknown>): FullProduct {
     brand: String(raw.brand ?? ""),
     productType: (raw.product_type as FullProduct["productType"]) ?? "standard",
     stockBaseQuantity: stock,
-    baseUnit: unit,
+    baseUnit: baseUnitObj?.name || unit,
     minStockLimit: Number(raw.min_stock ?? raw.min_stock_level ?? raw.reorder_level ?? 0),
     reorderQuantity: Number(raw.reorder_quantity ?? 0),
     initialStock: stock,
@@ -140,24 +232,11 @@ function mapApiProduct(raw: Record<string, unknown>): FullProduct {
     minSalePrice: Number(raw.min_price ?? raw.min_sale_price ?? price),
     taxRate: Number(raw.tax_rate ?? 0),
     allowBelowMinPrice: false,
-    units: [
-      {
-        id: "u1",
-        name: unit,
-        type: "base",
-        parentUnit: "",
-        factor: 1,
-        barcode,
-        isDefaultSale: true,
-        isDefaultPurchase: true,
-        costPrice: cost,
-        salePriceRetail: price,
-        salePriceSemiWholesale: Number(raw.half_wholesale_price ?? raw.semi_wholesale_price ?? price),
-        salePriceWholesale: Number(raw.wholesale_price ?? price),
-        minSalePrice: Number(raw.min_price ?? raw.min_sale_price ?? price),
-      },
-    ],
-    smartStockDisplay: `${formatArNumber(stock)} ${unit}`,
+    imageUrl,
+    thumbnailUrl,
+    images: rawImages,
+    units: mappedUnits,
+    smartStockDisplay: smartStock,
     suppliers: [],
     showInStore: raw.show_in_store !== false,
     allowDelivery: true,
@@ -192,6 +271,7 @@ export default function ProductsDirectoryPage() {
   const [deleteSecurityModalOpen, setDeleteSecurityModalOpen] = useState(false);
   const [reorderSheetModalOpen, setReorderSheetModalOpen] = useState(false);
   const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
+  const [previewUnitId, setPreviewUnitId] = useState<string>("all");
 
   const fetchProducts = useCallback(async () => {
     setIsLoading(true);
@@ -403,7 +483,7 @@ export default function ProductsDirectoryPage() {
       </div>
 
       {/* 2. SUB-MODULE QUICK NAVIGATION BAR */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <Link
           href="/admin/products/categories"
           className="flex items-center gap-3 p-3.5 bg-white border border-border rounded-2xl shadow-sm hover:border-primary hover:shadow-md transition-all group"
@@ -439,7 +519,7 @@ export default function ProductsDirectoryPage() {
           </div>
           <div className="text-right">
             <h4 className="text-xs font-bold text-foreground">ملصقات الباركود والموازين</h4>
-            <p className="text-[10px] text-text-muted">طباعة وقراءة باركود الميزان</p>
+            <p className="text-[10px] text-text-muted">طباعة لكل وحدة وباركود الميزان</p>
           </div>
         </Link>
 
@@ -453,6 +533,32 @@ export default function ProductsDirectoryPage() {
           <div className="text-right">
             <h4 className="text-xs font-bold text-foreground">متابعة الصلاحيات</h4>
             <p className="text-[10px] text-text-muted">تواريخ الانتهاء والتنبيهات</p>
+          </div>
+        </Link>
+
+        <Link
+          href="/admin/products/catalog"
+          className="flex items-center gap-3 p-3.5 bg-white border border-border rounded-2xl shadow-sm hover:border-primary hover:shadow-md transition-all group"
+        >
+          <div className="p-2.5 bg-emerald-50 text-emerald-700 rounded-xl group-hover:bg-primary group-hover:text-white transition-colors">
+            <BookOpen className="w-5 h-5" />
+          </div>
+          <div className="text-right">
+            <h4 className="text-xs font-bold text-foreground">كتالوج PDF وواتساب</h4>
+            <p className="text-[10px] text-text-muted">تصدير ومشاركة أسعار التجار</p>
+          </div>
+        </Link>
+
+        <Link
+          href="/admin/products/bulk-media"
+          className="flex items-center gap-3 p-3.5 bg-white border border-border rounded-2xl shadow-sm hover:border-primary hover:shadow-md transition-all group"
+        >
+          <div className="p-2.5 bg-teal-50 text-teal-700 rounded-xl group-hover:bg-primary group-hover:text-white transition-colors">
+            <ImagePlus className="w-5 h-5" />
+          </div>
+          <div className="text-right">
+            <h4 className="text-xs font-bold text-foreground">استيراد الصور الجماعي</h4>
+            <p className="text-[10px] text-text-muted">ربط أرشيف ZIP / CSV تلقائيًا</p>
           </div>
         </Link>
       </div>
@@ -732,8 +838,16 @@ export default function ProductsDirectoryPage() {
                       {/* Product Name & Identifiers */}
                       <td className="py-3 px-4">
                         <div className="flex items-start gap-2.5">
-                          <div className="w-10 h-10 rounded-xl bg-gray-100 border border-border flex items-center justify-center text-text-muted flex-shrink-0">
-                            {item.productType === "weighted" || item.productType === "weighted_expiry" ? (
+                          <div className="w-11 h-11 rounded-xl bg-gray-100 border border-border flex items-center justify-center text-text-muted flex-shrink-0 overflow-hidden">
+                            {resolveMediaPreviewUrl(item.thumbnailUrl || item.imageUrl) ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={resolveMediaPreviewUrl(item.thumbnailUrl || item.imageUrl) || ""}
+                                alt={item.name}
+                                className="w-full h-full object-cover"
+                                loading="lazy"
+                              />
+                            ) : item.productType === "weighted" || item.productType === "weighted_expiry" ? (
                               <Scale className="w-5 h-5 text-purple-600" />
                             ) : item.productType === "service" ? (
                               <Truck className="w-5 h-5 text-blue-600" />
@@ -930,6 +1044,7 @@ export default function ProductsDirectoryPage() {
                             title="معاينة بطاقة الصنف"
                             onClick={() => {
                               setSelectedProduct(item);
+                              setPreviewUnitId("all");
                               setPreviewDrawerOpen(true);
                             }}
                             className="p-1.5 text-text-muted hover:text-purple-600 hover:bg-purple-50 rounded-lg transition-colors"
@@ -1015,9 +1130,11 @@ export default function ProductsDirectoryPage() {
                 <table className="w-full text-right text-xs">
                   <thead className="bg-gray-50 text-text-muted font-bold">
                     <tr>
+                      <th className="py-2.5 px-3">الصورة</th>
                       <th className="py-2.5 px-3">اسم الوحدة</th>
                       <th className="py-2.5 px-3">النوع</th>
                       <th className="py-2.5 px-3">معامل التحويل</th>
+                      <th className="py-2.5 px-3">الرصيد بالوحدة</th>
                       <th className="py-2.5 px-3">باركود الوحدة</th>
                       <th className="py-2.5 px-3">قطاعي</th>
                       <th className="py-2.5 px-3">جملة</th>
@@ -1025,27 +1142,50 @@ export default function ProductsDirectoryPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {selectedProduct.units.map((u) => (
-                      <tr key={u.id} className="hover:bg-gray-50">
-                        <td className="py-2.5 px-3 font-bold text-foreground">
-                          {u.name}
-                          {u.isDefaultSale && <span className="mr-1 text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.2 rounded font-bold">افتراضي بيع</span>}
-                          {u.isDefaultPurchase && <span className="mr-1 text-[9px] bg-[#DCFCE7] text-[#0A3A2C] px-1.5 py-0.2 rounded font-bold">افتراضي شراء</span>}
-                        </td>
-                        <td className="py-2.5 px-3 text-text-muted">
-                          {u.type === "base" ? "صغرى مرجعية" : "كبرى"}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono font-bold text-primary">
-                          {formatArNumber(u.factor)} {selectedProduct.baseUnit}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-[11px] text-text-muted">
-                          {u.barcode}
-                        </td>
-                        <td className="py-2.5 px-3 font-bold text-foreground">{formatArNumber(u.salePriceRetail, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td className="py-2.5 px-3 text-text-muted">{formatArNumber(u.salePriceWholesale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td className="py-2.5 px-3 text-red-600 font-bold">{formatArNumber(u.minSalePrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                      </tr>
-                    ))}
+                    {selectedProduct.units.map((u) => {
+                      const uImg = resolveMediaPreviewUrl(
+                        u.thumbnailUrl || u.imageUrl || u.images[0]?.thumbnail_url || u.images[0]?.url
+                      );
+                      return (
+                        <tr key={u.id} className="hover:bg-gray-50">
+                          <td className="py-2 px-3">
+                            <div className="w-10 h-10 rounded-lg border border-border bg-gray-100 overflow-hidden flex items-center justify-center relative">
+                              {uImg ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={uImg} alt={u.name} className="w-full h-full object-cover" />
+                              ) : (
+                                <Package className="w-4 h-4 text-gray-400" />
+                              )}
+                              {u.images.length > 0 && (
+                                <span className="absolute bottom-0 left-0 bg-black/70 text-white text-[9px] font-bold px-1 rounded-tr">
+                                  {u.images.length}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 font-bold text-foreground">
+                            {u.name}
+                            {u.isDefaultSale && <span className="mr-1 text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.2 rounded font-bold">افتراضي بيع</span>}
+                            {u.isDefaultPurchase && <span className="mr-1 text-[9px] bg-[#DCFCE7] text-[#0A3A2C] px-1.5 py-0.2 rounded font-bold">افتراضي شراء</span>}
+                          </td>
+                          <td className="py-2.5 px-3 text-text-muted">
+                            {u.type === "base" ? "صغرى مرجعية" : "كبرى"}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-bold text-primary">
+                            {formatArNumber(u.factor)} {selectedProduct.baseUnit}
+                          </td>
+                          <td className="py-2.5 px-3 font-bold text-foreground">
+                            {formatArNumber(u.availableStock ?? Number((selectedProduct.stockBaseQuantity / Math.max(0.0001, u.factor)).toFixed(2)))} {u.name}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-text-muted">
+                            {u.barcode || "—"}
+                          </td>
+                          <td className="py-2.5 px-3 font-bold text-foreground">{formatArNumber(u.salePriceRetail, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          <td className="py-2.5 px-3 text-text-muted">{formatArNumber(u.salePriceWholesale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          <td className="py-2.5 px-3 text-red-600 font-bold">{formatArNumber(u.minSalePrice, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1325,6 +1465,121 @@ export default function ProductsDirectoryPage() {
                 <h4 className="text-base font-black text-foreground">{selectedProduct.name}</h4>
                 <p className="text-xs text-text-muted">{selectedProduct.nameEn}</p>
               </div>
+
+              {/* Product & Per-Unit Image Gallery */}
+              {(() => {
+                const generalImgs = selectedProduct.images.map((img) => ({
+                  ...img,
+                  label: "عام",
+                }));
+                const unitImgsMap = selectedProduct.units.map((u) => ({
+                  unitId: u.id,
+                  unitName: u.name,
+                  price: u.salePriceRetail,
+                  stock: u.availableStock ?? Number((selectedProduct.stockBaseQuantity / Math.max(0.0001, u.factor)).toFixed(2)),
+                  imgs:
+                    u.images.length > 0
+                      ? u.images.map((img) => ({ ...img, label: u.name }))
+                      : u.imageUrl
+                        ? [{ url: u.imageUrl, thumbnail_url: u.thumbnailUrl || u.imageUrl, label: u.name }]
+                        : [],
+                }));
+
+                const visibleImgs =
+                  previewUnitId === "all"
+                    ? [
+                        ...generalImgs,
+                        ...unitImgsMap.flatMap((m) => m.imgs),
+                      ]
+                    : previewUnitId === "general"
+                      ? generalImgs
+                      : unitImgsMap.find((m) => m.unitId === previewUnitId)?.imgs ?? [];
+
+                const activeUnit =
+                  previewUnitId !== "all" && previewUnitId !== "general"
+                    ? selectedProduct.units.find((u) => u.id === previewUnitId)
+                    : null;
+
+                return (
+                  <div className="bg-gray-50 p-3 rounded-2xl border border-border space-y-2.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewUnitId("all")}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                          previewUnitId === "all"
+                            ? "bg-primary text-white"
+                            : "bg-white border border-border text-text-muted hover:text-foreground"
+                        }`}
+                      >
+                        الكل
+                      </button>
+                      {generalImgs.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewUnitId("general")}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                            previewUnitId === "general"
+                              ? "bg-primary text-white"
+                              : "bg-white border border-border text-text-muted hover:text-foreground"
+                          }`}
+                        >
+                          عام ({generalImgs.length})
+                        </button>
+                      )}
+                      {selectedProduct.units.map((u) => (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => setPreviewUnitId(u.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                            previewUnitId === u.id
+                              ? "bg-primary text-white"
+                              : "bg-white border border-border text-text-muted hover:text-foreground"
+                          }`}
+                        >
+                          {u.name} ({u.images.length || (u.imageUrl ? 1 : 0)})
+                        </button>
+                      ))}
+                    </div>
+
+                    {activeUnit && (
+                      <div className="flex items-center justify-between text-[11px] bg-white px-2.5 py-1.5 rounded-xl border border-border">
+                        <span className="font-bold text-foreground">
+                          سعر {activeUnit.name}: {formatArNumber(activeUnit.salePriceRetail, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
+                        </span>
+                        <span className="text-text-muted">
+                          المتاح: {formatArNumber(activeUnit.availableStock ?? 0)} {activeUnit.name}
+                        </span>
+                      </div>
+                    )}
+
+                    {visibleImgs.length > 0 ? (
+                      <div className="grid grid-cols-3 gap-2">
+                        {visibleImgs.map((img, i) => {
+                          const src = resolveMediaPreviewUrl(img.thumbnail_url || img.url) || img.url;
+                          return (
+                            <div
+                              key={`${img.url}-${i}`}
+                              className="relative aspect-square rounded-xl overflow-hidden border border-border bg-white"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={src} alt={img.label} className="w-full h-full object-cover" />
+                              <span className="absolute bottom-1 right-1 bg-black/65 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+                                {img.label}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="py-4 text-center text-[11px] text-text-muted bg-white rounded-xl border border-dashed border-border">
+                        لا توجد صور مضافة لهذا الاختيار بعد
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-2 gap-2 bg-gray-50 p-3 rounded-2xl border border-border">
                 <div>

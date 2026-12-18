@@ -155,3 +155,55 @@ test('DesktopPosBridge wires SyncClient to send deviceFingerprint and lock termi
   assert.strictEqual(stats.pending, 1);
 });
 
+test('DesktopPosBridge prefetches offline unit media and purges cache on KillSwitch lock', async () => {
+  const bridge = new DesktopPosBridge(5, 'POS-DESK-MEDIA', undefined, {
+    mediaCacheOptions: {
+      fetchFn: async () =>
+        ({
+          ok: true,
+          status: 200,
+          headers: { get: () => 'image/png' },
+          arrayBuffer: async () => new Uint8Array(256).buffer,
+        }) as unknown as Response,
+    },
+  });
+
+  const sampleProduct: import('@mo7i/shared-types').Product = {
+    id: 77,
+    tenantId: 5,
+    barcode: '77001',
+    name: 'Tea Box',
+    category: 'Grocery',
+    purchasePrice: 10,
+    sellingPrice: 15,
+    stockQuantity: 40,
+    minStockLevel: 5,
+    unit: 'box',
+    isTaxable: false,
+    thumbnailUrl: '/api/media/tenants/5/products/tea-thumb.png',
+    units: [
+      {
+        id: 771,
+        name: 'carton',
+        factor: 12,
+        barcode: '77012',
+        purchase_price: 110,
+        selling_price: 165,
+        thumbnail_url: '/api/media/tenants/5/products/tea-carton-thumb.png',
+      },
+    ],
+    isActive: true,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const res = await bridge.prefetchProductMedia([sampleProduct]);
+  assert.strictEqual(res.fetched, 2);
+  const localCarton = await bridge.resolveOfflineProductImage(sampleProduct, 771);
+  assert.ok(localCarton?.startsWith('mem://media-cache/'));
+
+  await bridge.lockTerminal('DEVICE_REVOKED');
+  assert.strictEqual(bridge.getMediaCache().getStats().entryCount, 0);
+  assert.strictEqual(await bridge.resolveOfflineProductImage(sampleProduct, 771), null);
+});
+

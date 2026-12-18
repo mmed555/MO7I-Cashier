@@ -10,6 +10,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { API_BASE } from "@/lib/api";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import { buildInitialCatalogKey, type InitialStorefrontCatalog } from "@/lib/storefront-server";
 import { buildTenantHref } from "@/lib/round7-helpers";
 import { calcTax, currencySymbol, formatCurrency, type VatMode } from "@/lib/store-currency";
@@ -37,6 +38,35 @@ export interface StorefrontCategory {
   slug?: string | null;
 }
 
+export interface StorefrontProductImage {
+  id?: number;
+  product_id?: number;
+  product_unit_id?: number | null;
+  url: string;
+  thumbnail_url?: string | null;
+  alt_text?: string | null;
+  is_primary?: boolean;
+  sort_order?: number;
+}
+
+export interface StorefrontProductUnit {
+  id?: number | null;
+  product_id?: number;
+  name: string;
+  unit_type?: string;
+  factor: number;
+  barcode?: string | null;
+  is_default_sale?: boolean;
+  show_in_store?: boolean;
+  price: number;
+  selling_price?: number;
+  available_stock?: number;
+  stock_in_unit?: number;
+  image_url?: string | null;
+  thumbnail_url?: string | null;
+  images?: StorefrontProductImage[];
+}
+
 export interface StorefrontProduct {
   id: number;
   name: string;
@@ -52,6 +82,9 @@ export interface StorefrontProduct {
   brand?: string | null;
   description?: string | null;
   image_url?: string | null;
+  thumbnail_url?: string | null;
+  images?: StorefrontProductImage[];
+  units?: StorefrontProductUnit[];
 }
 
 export interface StorefrontPromotion {
@@ -65,12 +98,19 @@ export interface StorefrontPromotion {
 }
 
 export interface StorefrontCartItem {
+  cartKey?: string;
   productId: number;
+  productUnitId?: number | null;
+  factor?: number;
   name: string;
   price: number;
   qty: number;
   unit: string;
   image_url?: string | null;
+}
+
+export function getStorefrontCartKey(item: Pick<StorefrontCartItem, "cartKey" | "productId" | "productUnitId" | "unit">): string {
+  return item.cartKey || `${item.productId}::${item.productUnitId ?? item.unit}`;
 }
 
 export interface CustomerAddress {
@@ -135,9 +175,9 @@ interface StorefrontContextValue {
   cartSubtotal: number;
   cartTax: { tax: number; net: number; gross: number };
   cartTotal: number;
-  addToCart: (product: StorefrontProduct, qty?: number) => void;
-  updateCartQty: (productId: number, deltaOrQty: number, mode?: "delta" | "set") => void;
-  removeFromCart: (productId: number) => void;
+  addToCart: (product: StorefrontProduct, qty?: number, unit?: StorefrontProductUnit | null) => void;
+  updateCartQty: (itemKeyOrProductId: number | string, deltaOrQty: number, mode?: "delta" | "set") => void;
+  removeFromCart: (itemKeyOrProductId: number | string) => void;
   clearCart: () => void;
   // Wishlist & Compare
   wishlistIds: number[];
@@ -571,35 +611,92 @@ export function StorefrontProvider({
     [hasQueryTenant, effectiveSlug]
   );
 
-  const addToCart = useCallback((product: StorefrontProduct, qty = 1) => {
-    const unitPrice = Number(product.price ?? product.selling_price ?? product.sale_price ?? 0);
-    setCartItems((prev) => {
-      const idx = prev.findIndex((item) => item.productId === product.id);
-      if (idx >= 0) {
-        return prev.map((item, i) =>
-          i === idx ? { ...item, qty: item.qty + qty, price: unitPrice } : item
-        );
-      }
-      return [
-        ...prev,
-        {
-          productId: product.id,
-          name: product.name,
-          price: unitPrice,
-          qty,
-          unit: product.unit || "قطعة",
-          image_url: product.image_url,
-        },
-      ];
-    });
-  }, []);
+  const addToCart = useCallback(
+    (product: StorefrontProduct, qty = 1, explicitUnit: StorefrontProductUnit | null = null) => {
+      const resolvedUnit =
+        explicitUnit ??
+        product.units?.find((u) => u.is_default_sale) ??
+        product.units?.[0] ??
+        null;
+
+      const unitName = resolvedUnit?.name || product.unit || "قطعة";
+      const productUnitId = resolvedUnit?.id ?? null;
+      const factor = Number(resolvedUnit?.factor ?? 1) || 1;
+      const cartKey = `${product.id}::${productUnitId ?? unitName}`;
+
+      const unitPrice = Number(
+        resolvedUnit?.price ??
+          resolvedUnit?.selling_price ??
+          product.price ??
+          product.selling_price ??
+          product.sale_price ??
+          0
+      );
+
+      const rawImg =
+        resolvedUnit?.thumbnail_url ||
+        resolvedUnit?.image_url ||
+        resolvedUnit?.images?.[0]?.thumbnail_url ||
+        resolvedUnit?.images?.[0]?.url ||
+        product.thumbnail_url ||
+        product.image_url ||
+        product.images?.[0]?.thumbnail_url ||
+        product.images?.[0]?.url ||
+        null;
+      const resolvedImg = resolveMediaPreviewUrl(rawImg);
+
+      setCartItems((prev) => {
+        const idx = prev.findIndex((item) => getStorefrontCartKey(item) === cartKey);
+        if (idx >= 0) {
+          return prev.map((item, i) =>
+            i === idx
+              ? {
+                  ...item,
+                  cartKey,
+                  productUnitId,
+                  factor,
+                  unit: unitName,
+                  qty: item.qty + qty,
+                  price: unitPrice,
+                  image_url: resolvedImg ?? item.image_url,
+                }
+              : item
+          );
+        }
+        return [
+          ...prev,
+          {
+            cartKey,
+            productId: product.id,
+            productUnitId,
+            factor,
+            name: product.name,
+            price: unitPrice,
+            qty,
+            unit: unitName,
+            image_url: resolvedImg,
+          },
+        ];
+      });
+    },
+    []
+  );
 
   const updateCartQty = useCallback(
-    (productId: number, deltaOrQty: number, mode: "delta" | "set" = "delta") => {
+    (
+      itemKeyOrProductId: number | string,
+      deltaOrQty: number,
+      mode: "delta" | "set" = "delta"
+    ) => {
+      const matches = (item: StorefrontCartItem) =>
+        typeof itemKeyOrProductId === "string"
+          ? getStorefrontCartKey(item) === itemKeyOrProductId
+          : item.productId === itemKeyOrProductId;
+
       setCartItems((prev) =>
         prev
           .map((item) => {
-            if (item.productId !== productId) return item;
+            if (!matches(item)) return item;
             const nextQty = mode === "set" ? deltaOrQty : item.qty + deltaOrQty;
             return { ...item, qty: Math.max(0, nextQty) };
           })
@@ -609,8 +706,14 @@ export function StorefrontProvider({
     []
   );
 
-  const removeFromCart = useCallback((productId: number) => {
-    setCartItems((prev) => prev.filter((item) => item.productId !== productId));
+  const removeFromCart = useCallback((itemKeyOrProductId: number | string) => {
+    setCartItems((prev) =>
+      prev.filter((item) =>
+        typeof itemKeyOrProductId === "string"
+          ? getStorefrontCartKey(item) !== itemKeyOrProductId
+          : item.productId !== itemKeyOrProductId
+      )
+    );
   }, []);
 
   const clearCart = useCallback(() => {

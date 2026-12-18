@@ -30,6 +30,30 @@ class Product extends Model
         });
     }
 
+    public function units(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ProductUnit::class)
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
+    public function images(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ProductImage::class)
+            ->whereNull('product_unit_id')
+            ->orderByDesc('is_primary')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
+    public function allImages(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ProductImage::class)
+            ->orderByDesc('is_primary')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
     public function getNameArAttribute(): string
     {
         return $this->attributes['name_ar'] ?? ($this->attributes['name'] ?? '');
