@@ -41,6 +41,7 @@ export function MuqtarinMark({
       width={size}
       height={size}
       className={cn("shrink-0 object-contain", className)}
+      style={{ width: size, height: "auto" }}
       aria-hidden
       priority={size >= 40}
     />
