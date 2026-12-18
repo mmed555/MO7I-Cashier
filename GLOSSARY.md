@@ -21,11 +21,15 @@ The public online e-commerce catalog and checkout portal provided for each tenan
 _Avoid_: Website, shop page
 
 **Storefront Theme**:
-A complete visual package that styles only the Tenant Storefront (layout, sections, assets). It never restyles SuperAdmin or merchant admin/POS chrome.
-_Avoid_: Admin theme, Theme Engine, dashboard skin
+A complete Storefront Theme Package that styles only the Tenant Storefront (layout, sections, images, and files). It never restyles SuperAdmin or merchant admin/POS chrome, and it is not a color/font picker.
+_Avoid_: Admin theme, Theme Engine, dashboard skin, palette-only theme
+
+**Storefront Theme Package**:
+An uploadable archive of template sections, static assets (images/fonts/files), and a `theme.json` manifest that follows platform authoring rules for custom developers.
+_Avoid_: Theme properties JSON blob, CSS variables row
 
 **Theme Marketplace**:
-The catalog where a Tenant installs a Storefront Theme — free, one-time paid, or subscription — or uploads a custom theme package built to platform template rules.
+The catalog where a Tenant installs a Storefront Theme — free, one-time paid, or subscription — or uploads a custom Storefront Theme Package. Pricing models are first-class from launch day.
 _Avoid_: Theme Engine settings, color picker page
 
 **Platform Logos**:
