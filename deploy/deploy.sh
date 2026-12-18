@@ -17,6 +17,8 @@ echo "[deploy] composer install"
   cd apps/backend
   composer install --no-dev --optimize-autoloader --no-interaction
   php artisan migrate --force --no-interaction
+  # Ensure Marketplace has a free platform-default Storefront Theme Package after migrate.
+  php artisan storefront-themes:publish-reference --no-interaction || true
   php artisan config:cache
   php artisan route:cache || true
   php artisan view:cache || true

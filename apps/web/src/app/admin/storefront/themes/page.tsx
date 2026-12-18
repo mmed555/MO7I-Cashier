@@ -19,18 +19,26 @@ export default function StorefrontThemesMarketplacePage() {
 
   const load = async () => {
     setLoading(true);
+    setMessage(null);
+    const errors: string[] = [];
     try {
-      const [c, i] = await Promise.all([
-        storefrontThemesApi.catalog(),
-        storefrontThemesApi.instances(),
-      ]);
+      const c = await storefrontThemesApi.catalog();
       setCatalog(c.data ?? []);
+    } catch (err: unknown) {
+      setCatalog([]);
+      errors.push(err instanceof Error ? err.message : "تعذر تحميل الكتالوج");
+    }
+    try {
+      const i = await storefrontThemesApi.instances();
       setInstances(i.data ?? []);
     } catch (err: unknown) {
-      setMessage(err instanceof Error ? err.message : "تعذر التحميل");
-    } finally {
-      setLoading(false);
+      setInstances([]);
+      errors.push(err instanceof Error ? err.message : "تعذر تحميل الثيمات المثبتة");
     }
+    if (errors.length > 0) {
+      setMessage(errors.join(" — "));
+    }
+    setLoading(false);
   };
 
   useEffect(() => {

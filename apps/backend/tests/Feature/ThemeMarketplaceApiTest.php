@@ -223,6 +223,35 @@ class ThemeMarketplaceApiTest extends TestCase
             ->assertJsonPath('theme', null);
     }
 
+    public function test_instances_resolve_tenant_from_authenticated_user_without_prior_container_bind(): void
+    {
+        [$tenant, $user] = $this->makeTenantUser('theme-ctx');
+        Sanctum::actingAs($user);
+        // Simulate IdentifyTenant missing bind (no X-Tenant-ID before Sanctum).
+        $this->app->forgetInstance('current_tenant');
+        $this->app->forgetInstance('current_tenant_id');
+        config(['tenant.current_id' => null]);
+
+        $this->getJson('/api/storefront-themes/instances')
+            ->assertOk()
+            ->assertJsonPath('data', []);
+    }
+
+    public function test_publish_reference_command_seeds_catalog(): void
+    {
+        $this->artisan('storefront-themes:publish-reference')
+            ->assertSuccessful();
+
+        $this->assertDatabaseHas('catalog_themes', [
+            'status' => CatalogTheme::STATUS_PUBLISHED,
+            'pricing_model' => CatalogTheme::PRICING_FREE,
+            'is_platform_default' => true,
+        ]);
+
+        $this->artisan('storefront-themes:publish-reference')
+            ->assertSuccessful();
+    }
+
     /**
      * @return array{0: Tenant, 1: User}
      */
