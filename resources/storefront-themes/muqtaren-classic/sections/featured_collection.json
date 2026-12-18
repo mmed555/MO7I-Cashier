@@ -1,0 +1,32 @@
+{
+  "type": "featured_collection",
+  "name": "مجموعة مميزة",
+  "settings": {
+    "heading": "الأكثر مبيعاً",
+    "collection": "",
+    "products_to_show": 8
+  },
+  "settings_schema": [
+    {
+      "id": "heading",
+      "type": "text",
+      "label": "العنوان",
+      "default": "الأكثر مبيعاً"
+    },
+    {
+      "id": "collection",
+      "type": "collection",
+      "label": "المجموعة",
+      "default": ""
+    },
+    {
+      "id": "products_to_show",
+      "type": "range",
+      "label": "عدد المنتجات",
+      "min": 2,
+      "max": 16,
+      "step": 1,
+      "default": 8
+    }
+  ]
+}

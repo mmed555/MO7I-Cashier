@@ -1,0 +1,42 @@
+{
+  "type": "rich_text",
+  "name": "نص غني",
+  "settings": {
+    "heading": "لماذا متجرنا؟",
+    "body": "جودة موثوقة، توصيل سريع، ودعم بالعربية."
+  },
+  "settings_schema": [
+    {
+      "id": "heading",
+      "type": "text",
+      "label": "العنوان",
+      "default": "لماذا متجرنا؟"
+    },
+    {
+      "id": "body",
+      "type": "richtext",
+      "label": "المحتوى",
+      "default": "جودة موثوقة، توصيل سريع، ودعم بالعربية."
+    }
+  ],
+  "blocks": [
+    {
+      "type": "feature",
+      "name": "ميزة",
+      "settings_schema": [
+        {
+          "id": "title",
+          "type": "text",
+          "label": "العنوان",
+          "default": "ميزة"
+        },
+        {
+          "id": "text",
+          "type": "textarea",
+          "label": "الوصف",
+          "default": ""
+        }
+      ]
+    }
+  ]
+}

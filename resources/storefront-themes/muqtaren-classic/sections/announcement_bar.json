@@ -1,0 +1,22 @@
+{
+  "type": "announcement_bar",
+  "name": "شريط الإعلان",
+  "settings": {
+    "text": "شحن مجاني للطلبات فوق 200 ر.س",
+    "link": ""
+  },
+  "settings_schema": [
+    {
+      "id": "text",
+      "type": "text",
+      "label": "نص الإعلان",
+      "default": "شحن مجاني للطلبات فوق 200 ر.س"
+    },
+    {
+      "id": "link",
+      "type": "url",
+      "label": "رابط",
+      "default": ""
+    }
+  ]
+}
