@@ -9,15 +9,22 @@ use App\Models\WhatsAppCampaign;
 use App\Models\WhatsAppMessageLog;
 use App\Models\WhatsAppSession;
 use App\Models\WhatsAppTemplate;
+use App\Services\WhatsApp\WhatsAppProviderException;
+use App\Services\WhatsApp\WhatsAppProviderFactory;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class WhatsAppController extends Controller
 {
+    public function __construct(
+        private readonly WhatsAppProviderFactory $providers,
+    ) {}
+
     // ==========================================
-    // 1. SESSIONS & QR PAIRING (Baileys / Evolution)
+    // 1. SESSIONS & QR PAIRING
     // ==========================================
 
     public function listSessions(Request $request): JsonResponse
@@ -38,17 +45,37 @@ class WhatsAppController extends Controller
         $validated = $request->validate([
             'session_name' => 'required|string|max:100',
             'phone_number' => 'nullable|string|max:30',
-            'provider' => 'nullable|string|max:50',
+            'provider' => ['nullable', 'string', Rule::in(config('whatsapp.providers', ['baileys']))],
             'is_default' => 'nullable|boolean',
         ]);
+
+        $provider = $validated['provider'] ?? config('whatsapp.default_provider', 'baileys');
+
+        if ($provider === 'wasender' && empty($validated['phone_number'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'رقم الهاتف مطلوب لجلسات WasenderAPI (بصيغة دولية)',
+            ], 422);
+        }
 
         $session = WhatsAppSession::create([
             'session_name' => $validated['session_name'],
             'phone_number' => $validated['phone_number'] ?? null,
-            'provider' => $validated['provider'] ?? 'baileys',
+            'provider' => $provider,
             'status' => 'disconnected',
             'is_default' => $validated['is_default'] ?? false,
         ]);
+
+        try {
+            $session = $this->providers->forSession($session)->provision($session);
+        } catch (WhatsAppProviderException $e) {
+            $session->delete();
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->statusCode >= 400 && $e->statusCode < 600 ? $e->statusCode : 422);
+        }
 
         return response()->json([
             'success' => true,
@@ -61,22 +88,23 @@ class WhatsAppController extends Controller
     {
         $session = WhatsAppSession::findOrFail($id);
 
-        // Generate Baileys / Evolution QR pairing string
-        $qrData = '2@' . Str::random(32) . ',' . Str::random(24) . ',' . Str::random(16);
-        $session->update([
-            'status' => 'qr_ready',
-            'qr_code' => $qrData,
-            'last_active_at' => Carbon::now(),
-        ]);
+        try {
+            $qr = $this->providers->forSession($session)->generateQr($session);
+        } catch (WhatsAppProviderException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->statusCode >= 400 && $e->statusCode < 600 ? $e->statusCode : 422);
+        }
 
         return response()->json([
             'success' => true,
             'message' => 'تم توليد رمز الاستجابة السريعة (QR Code) للاقتران',
             'data' => [
                 'session_id' => $session->id,
-                'status' => 'qr_ready',
-                'qr_code' => $qrData,
-                'expires_in_seconds' => 60,
+                'status' => $qr['status'],
+                'qr_code' => $qr['qr_code'],
+                'expires_in_seconds' => $qr['expires_in_seconds'],
             ],
         ]);
     }
@@ -84,6 +112,15 @@ class WhatsAppController extends Controller
     public function connectSession(Request $request, $id): JsonResponse
     {
         $session = WhatsAppSession::findOrFail($id);
+
+        // Wasender sessions become connected via webhook (session.status).
+        // Manual connect remains for stub providers / local simulation.
+        if ($session->provider === 'wasender') {
+            return response()->json([
+                'success' => false,
+                'message' => 'اقتران WasenderAPI يتم عبر مسح QR ثم تحديث الحالة من الـ webhook',
+            ], 422);
+        }
 
         $validated = $request->validate([
             'phone_number' => 'required|string|max:30',
@@ -108,11 +145,15 @@ class WhatsAppController extends Controller
     public function disconnectSession($id): JsonResponse
     {
         $session = WhatsAppSession::findOrFail($id);
-        $session->update([
-            'status' => 'disconnected',
-            'qr_code' => null,
-            'battery_level' => null,
-        ]);
+
+        try {
+            $session = $this->providers->forSession($session)->disconnect($session);
+        } catch (WhatsAppProviderException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->statusCode >= 400 && $e->statusCode < 600 ? $e->statusCode : 422);
+        }
 
         return response()->json([
             'success' => true,
@@ -124,6 +165,16 @@ class WhatsAppController extends Controller
     public function destroySession($id): JsonResponse
     {
         $session = WhatsAppSession::findOrFail($id);
+
+        try {
+            $this->providers->forSession($session)->destroyRemote($session);
+        } catch (WhatsAppProviderException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->statusCode >= 400 && $e->statusCode < 600 ? $e->statusCode : 422);
+        }
+
         $session->delete();
 
         return response()->json([
@@ -231,19 +282,40 @@ class WhatsAppController extends Controller
             'message_type' => 'nullable|string',
         ]);
 
-        $session = !empty($validated['session_id'])
+        $session = ! empty($validated['session_id'])
             ? WhatsAppSession::find($validated['session_id'])
             : WhatsAppSession::where('status', 'connected')->first();
 
+        if (! $session) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا توجد جلسة واتساب متصلة للإرسال',
+            ], 422);
+        }
+
+        try {
+            $dispatch = $this->providers->forSession($session)->sendText(
+                $session,
+                $validated['phone'],
+                $validated['message'],
+                $validated['media_url'] ?? null,
+            );
+        } catch (WhatsAppProviderException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->statusCode >= 400 && $e->statusCode < 600 ? $e->statusCode : 422);
+        }
+
         $log = WhatsAppMessageLog::create([
-            'session_id' => $session?->id,
+            'session_id' => $session->id,
             'recipient_phone' => $validated['phone'],
             'recipient_name' => $validated['recipient_name'] ?? null,
             'message_body' => $validated['message'],
             'media_url' => $validated['media_url'] ?? null,
             'message_type' => $validated['message_type'] ?? 'custom',
-            'status' => 'sent',
-            'external_message_id' => 'WAM-' . strtoupper(Str::random(12)),
+            'status' => $dispatch['status'],
+            'external_message_id' => $dispatch['external_message_id'],
             'sent_at' => Carbon::now(),
         ]);
 
@@ -273,6 +345,13 @@ class WhatsAppController extends Controller
 
         $session = WhatsAppSession::where('status', 'connected')->first();
 
+        if (! $session) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا توجد جلسة واتساب متصلة لإرسال الفاتورة',
+            ], 422);
+        }
+
         $sym = \App\Support\CurrencyHelper::symbol($invoice->tenant_id);
 
         // Render template or default format
@@ -282,15 +361,31 @@ class WhatsAppController extends Controller
               . "تاريخ العملية: " . Carbon::parse($invoice->created_at)->format('Y-m-d H:i') . "\n"
               . "رابط الفاتورة الإلكترونية: https://cashier.muqtaren.com/invoices/{$invoice->invoice_no}";
 
+        $mediaUrl = "https://cashier.muqtaren.com/invoices/{$invoice->invoice_no}.pdf";
+
+        try {
+            $dispatch = $this->providers->forSession($session)->sendText(
+                $session,
+                $phone,
+                $body,
+                $mediaUrl,
+            );
+        } catch (WhatsAppProviderException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->statusCode >= 400 && $e->statusCode < 600 ? $e->statusCode : 422);
+        }
+
         $log = WhatsAppMessageLog::create([
-            'session_id' => $session?->id,
+            'session_id' => $session->id,
             'recipient_phone' => $phone,
             'recipient_name' => $invoice->client_name,
             'message_body' => $body,
-            'media_url' => "https://cashier.muqtaren.com/invoices/{$invoice->invoice_no}.pdf",
+            'media_url' => $mediaUrl,
             'message_type' => 'invoice',
-            'status' => 'sent',
-            'external_message_id' => 'INV-' . strtoupper(Str::random(12)),
+            'status' => $dispatch['status'],
+            'external_message_id' => $dispatch['external_message_id'],
             'sent_at' => Carbon::now(),
         ]);
 
@@ -322,20 +417,41 @@ class WhatsAppController extends Controller
         $amount = $validated['amount_due'] ?? $customer->current_balance ?? 0;
         $dueDate = $validated['due_date'] ?? Carbon::now()->addDays(3)->format('Y-m-d');
         $session = WhatsAppSession::where('status', 'connected')->first();
+
+        if (! $session) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا توجد جلسة واتساب متصلة لإرسال التذكير',
+            ], 422);
+        }
+
         $sym = \App\Support\CurrencyHelper::symbol($customer->tenant_id);
 
         $body = "عزيزنا العميل {$customer->name}،\n"
               . "نود تذكيركم بموعد سداد الرصيد المستحق وقدره: {$amount} {$sym} والمستحق بتاريخ: {$dueDate}.\n"
               . "يرجى السداد في أقرب وقت لتفادي تعليق الحساب. شاكرين حسن تعاونكم معنا.";
 
+        try {
+            $dispatch = $this->providers->forSession($session)->sendText(
+                $session,
+                $recipientPhone,
+                $body,
+            );
+        } catch (WhatsAppProviderException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->statusCode >= 400 && $e->statusCode < 600 ? $e->statusCode : 422);
+        }
+
         $log = WhatsAppMessageLog::create([
-            'session_id' => $session?->id,
+            'session_id' => $session->id,
             'recipient_phone' => $recipientPhone,
             'recipient_name' => $customer->name,
             'message_body' => $body,
             'message_type' => 'reminder',
-            'status' => 'sent',
-            'external_message_id' => 'REM-' . strtoupper(Str::random(12)),
+            'status' => $dispatch['status'],
+            'external_message_id' => $dispatch['external_message_id'],
             'sent_at' => Carbon::now(),
         ]);
 
@@ -419,29 +535,55 @@ class WhatsAppController extends Controller
 
         $customers = $customersQuery->get();
         $sent = 0;
+        $failed = 0;
+        $session = $campaign->session_id
+            ? WhatsAppSession::find($campaign->session_id)
+            : WhatsAppSession::where('status', 'connected')->first();
+        $provider = $session ? $this->providers->forSession($session) : null;
 
         foreach ($customers as $customer) {
             $phone = $customer->phone_1 ?: $customer->phone_2;
             $personalized = str_replace('{client_name}', $customer->name, $campaign->message_body);
+
+            $externalId = 'CMP-'.strtoupper(Str::random(12));
+            $status = 'sent';
+            $error = null;
+
+            if ($session && $provider) {
+                try {
+                    $dispatch = $provider->sendText($session, $phone, $personalized);
+                    $externalId = $dispatch['external_message_id'];
+                    $status = $dispatch['status'];
+                } catch (WhatsAppProviderException $e) {
+                    $status = 'failed';
+                    $error = $e->getMessage();
+                    $failed++;
+                }
+            }
+
             WhatsAppMessageLog::create([
-                'session_id' => $campaign->session_id,
+                'session_id' => $session?->id ?? $campaign->session_id,
                 'campaign_id' => $campaign->id,
                 'recipient_phone' => $phone,
                 'recipient_name' => $customer->name,
                 'message_body' => $personalized,
                 'message_type' => 'campaign',
-                'status' => 'sent',
-                'external_message_id' => 'CMP-' . strtoupper(Str::random(12)),
+                'status' => $status,
+                'external_message_id' => $externalId,
+                'error_message' => $error,
                 'sent_at' => Carbon::now(),
             ]);
-            $sent++;
+
+            if ($status !== 'failed') {
+                $sent++;
+            }
         }
 
         $campaign->update([
             'status' => 'completed',
             'total_recipients' => $customers->count(),
             'sent_count' => $sent,
-            'failed_count' => 0,
+            'failed_count' => $failed,
         ]);
 
         return response()->json([

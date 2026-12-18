@@ -78,6 +78,8 @@ Route::post('sync/batch', [\App\Http\Controllers\Api\SyncController::class, 'bat
 // Billing & Subscription Webhooks
 Route::post('webhooks/stripe', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handleStripe']);
 Route::post('webhooks/paymob', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handlePaymob']);
+Route::post('webhooks/wasender/{sessionId}', [\App\Http\Controllers\Api\WasenderWebhookController::class, '__invoke'])
+    ->whereNumber('sessionId');
 
 // SuperAdmin Control Plane Routes
 require __DIR__ . '/super_admin.php';

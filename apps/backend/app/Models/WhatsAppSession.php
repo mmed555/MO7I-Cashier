@@ -15,10 +15,15 @@ class WhatsAppSession extends Model
 
     protected $guarded = [];
 
+    protected $hidden = [
+        'provider_meta',
+    ];
+
     protected $casts = [
         'is_default' => 'boolean',
         'battery_level' => 'integer',
         'last_active_at' => 'datetime',
+        'provider_meta' => 'array',
     ];
 
     public function campaigns(): HasMany
