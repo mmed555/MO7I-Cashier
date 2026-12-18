@@ -9,7 +9,9 @@ import 'package:mo7i_print/mo7i_print.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
 
 void main() {
-  testWidgets('desktop POS cash sale prints receipt and kicks drawer', (tester) async {
+  testWidgets('desktop POS cash sale prints receipt and kicks drawer', (
+    tester,
+  ) async {
     final queue = SyncQueueManager(
       tenantId: 1,
       terminalId: 'TEST-DESK',
@@ -17,6 +19,7 @@ void main() {
     );
     final transport = PrinterTransport();
     var printCalls = 0;
+    var queuedSales = 0;
 
     final client = ProductsClient(
       baseUrl: 'http://example.test/api',
@@ -43,6 +46,9 @@ void main() {
               ),
               syncQueue: queue,
               productsClient: client,
+              onSaleQueued: (_) async {
+                queuedSales += 1;
+              },
               onCashSaleSuccess: (result) async {
                 printCalls += 1;
                 await transport.printReceipt(
@@ -77,6 +83,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(printCalls, 1);
+    expect(queuedSales, 1);
     expect(transport.mockLog.length, 2); // receipt + drawer
     expect((await queue.getStats()).pending, 1);
   });
