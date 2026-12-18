@@ -26,7 +26,7 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "MUQTARIN-Cashier | مقترن كاشير — نقاط البيع والـ ERP السحابي",
+  title: "MUQTAREN Cashier | مُقْتَرِن كاشير — نقاط البيع والـ ERP السحابي",
   description: "منظومة مقترن كاشير السحابية لإدارة نقاط البيع، المخازن، والفوترة الإلكترونية عبر الويب وسطح المكتب والموبايل.",
 };
 

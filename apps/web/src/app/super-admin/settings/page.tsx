@@ -54,15 +54,15 @@ export default function ThemeSettingsPage() {
 
   // Global system settings state with 11 logo sizes
   const [globalSettings, setGlobalSettings] = useState({
-    systemNameAr: "مقترن كاشير",
-    systemNameEn: "MUQTARIN-Cashier",
-    copyright: "جميع الحقوق محفوظة © MUQTARIN-Cashier 2026",
+    systemNameAr: "مُقْتَرِن كاشير",
+    systemNameEn: "MUQTAREN Cashier",
+    copyright: "جميع الحقوق محفوظة © MUQTAREN 2026",
     
     // Logos
-    logoLarge: "/logo-large.png",
-    logoMedium: "/logo-medium.png",
-    logoSmall: "/logo-small.png",
-    logoHorizontal: "/logo-horizontal.png",
+    logoLarge: "/brand/logo-horizontal.png",
+    logoMedium: "/brand/logo-horizontal.png",
+    logoSmall: "/brand/muqtaren-symbol.svg",
+    logoHorizontal: "/brand/logo-horizontal.png",
     logoSquare: "/logo-square.png",
     
     // Favicons
@@ -702,7 +702,7 @@ export default function ThemeSettingsPage() {
                   onChange={(e) => handleGlobalChange("fontFamily", e.target.value)}
                   className="w-full md:max-w-md border border-border rounded-[var(--radius)] px-4 py-2.5 font-bold text-sm focus:border-primary outline-none bg-gray-50"
                 >
-                  <option value="Tajawal">Tajawal — العربي (افتراضي MUQTARIN)</option>
+                  <option value="Tajawal">Tajawal — العربي (افتراضي MUQTAREN)</option>
                   <option value="Inter">Inter — الإنجليزي / LTR</option>
                 </select>
                 <p className="text-[11px] text-text-muted mt-1.5">

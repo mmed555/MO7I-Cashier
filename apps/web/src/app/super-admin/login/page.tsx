@@ -111,7 +111,7 @@ export default function SuperAdminLogin() {
                 <ShieldCheck className="w-10 h-10" />
               </div>
             ) : (
-              <MuqtarinLogo size={72} wordmarkVariant="dark" layout="stacked" />
+              <MuqtarinLogo size={72} wordmarkVariant="dark" layout="horizontal" productName="MO7I-Cashier" />
             )}
           </div>
           <h1 className="text-3xl font-black text-foreground">
