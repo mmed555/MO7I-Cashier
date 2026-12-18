@@ -1,20 +1,30 @@
-# Windows desktop release (operator)
+# Windows / Android client release (operator)
 
-**Who runs this:** the operator on a Windows machine with Flutter + Inno Setup 6 + GitHub CLI.  
-**Agents must not** run `flutter build windows` or Inno Setup on Linux CI hosts.
+**Who runs this:** the operator on a **Windows** machine with Flutter (+ Inno Setup 6 for desktop).  
+**Agents must not** run `flutter build windows` or Inno Setup on Linux CI hosts. Android APK can also be built on Linux; this one-click launcher is Windows-oriented.
 
-Ported from the MUQTAREN VPN one-click pattern. Targets Flutter at `apps/desktop` (binary `mo7i_cashier.exe`).
+Targets:
+
+- Desktop: `apps/desktop` → Inno setup.exe  
+- Mobile: `apps/mobile` → `app-release.apk`  
+- Soft-update CDN: `https://releases.muqtaren.com` (primary)
 
 ## Prerequisites
 
 | Tool | Notes |
 |------|--------|
-| Flutter SDK (Windows desktop enabled) | On `PATH`, or set `FLUTTER_ROOT` |
-| Inno Setup 6 | Provides `ISCC.exe` |
-| GitHub CLI (`gh`) | `gh auth login` with push access to `mmed555/MO7I-Cashier` |
+| Flutter SDK | On `PATH`, or set `FLUTTER_ROOT` |
+| Inno Setup 6 | `ISCC.exe` (Windows target only) |
+| Android SDK | For `-Target Android` / `Both` |
+| OpenSSH `scp` or PuTTY `pscp` | CDN upload |
 | Clean git working tree | Script refuses to auto-stash |
 
-Optional: copy [`scripts/windows/publish.env.example`](../../scripts/windows/publish.env.example) → `scripts/windows/publish.env` for `FLUTTER_ROOT` or future catalog API credentials. `publish.env` is gitignored.
+Copy [`scripts/windows/publish.env.example`](../../scripts/windows/publish.env.example) → `scripts/windows/publish.env` and set at least:
+
+- `RELEASES_HOST` (e.g. `187.126.11.41`)
+- `RELEASES_SSH_KEY` (preferred) or `RELEASES_PASSWORD` + `pscp`
+
+`publish.env` is gitignored. See also [client-update-releases.md](./client-update-releases.md).
 
 ## One-click
 
@@ -22,56 +32,51 @@ From the repo root on Windows:
 
 ```bat
 build-windows-release.bat
+build-windows-release.bat -Target Both
+build-windows-release.bat -Target Windows
+build-windows-release.bat -Target Android
 ```
 
 Or PowerShell:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\build-and-publish.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\build-and-publish.ps1 -Target Both
 ```
 
-What it does:
+What it does (default `-Target Both`):
 
 1. Discover leftover build/packaging files and check tools  
-2. `git fetch` + fast-forward merge `origin/main` (unless `-SkipGit`)  
-3. `flutter pub get` + `flutter build windows --release` in `apps/desktop`  
-4. Inno Setup → `dist\app-releases\mo7i-cashier-{version}-windows-x64-setup.exe`  
-5. GitHub Release tag `desktop-v{version}` on `mmed555/MO7I-Cashier`  
-6. Optional catalog API registration (skipped unless `ADMIN_USER` / `ADMIN_PASSWORD` / `API_BASE` are set)
+2. `git fetch` + merge `origin/main` (unless `-SkipGit`)  
+3. **Windows:** `flutter build windows --release` + Inno → `dist\app-releases\mo7i-cashier-{version}-windows-x64-setup.exe`  
+4. **Android:** `flutter build apk --release` → also copies under `dist\app-releases\`  
+5. **CDN:** `scp`/`pscp` binary + rewritten `update.json` to `/www/wwwroot/releases.muqtaren.com/{windows\|android}/`  
+6. Optional `-PublishGitHub` → private `mmed555/MO7I-Cashier` Releases  
+7. Optional catalog API (only if `ADMIN_*` set)
 
 ## Useful switches
 
 | Switch | Effect |
 |--------|--------|
+| `-Target Both\|Windows\|Android` | What to build (default `Both`) |
 | `-DiscoverOnly` | Tool/path inventory only |
 | `-SkipGit` | Do not fetch/merge `origin/main` |
-| `-SkipPublish` | Build installer; do not upload |
-| `-SkipCatalog` | Upload to GitHub; skip catalog POST |
+| `-SkipPublish` | Build only; no CDN / GitHub |
+| `-SkipCdn` | Do not upload to `releases.muqtaren.com` |
+| `-PublishGitHub` | Also upload to private GitHub Releases |
+| `-SkipCatalog` | Skip optional catalog POST |
+| `-SkipInno` | Not supported for Windows publish (installer required) |
 
-## Output layout
+## Output / CDN URLs
 
 | Artifact | Path / URL |
 |----------|------------|
-| Flutter Release folder | `apps\desktop\build\windows\x64\runner\Release\` |
-| Installer | `dist\app-releases\mo7i-cashier-{ver}-windows-x64-setup.exe` |
-| Download URL | `https://github.com/mmed555/MO7I-Cashier/releases/download/desktop-v{ver}/…` |
+| Windows installer | `dist\app-releases\mo7i-cashier-{ver}-windows-x64-setup.exe` |
+| Android APK | `apps\mobile\build\app\outputs\flutter-apk\app-release.apk` |
+| Windows channel | `https://releases.muqtaren.com/windows/update.json` |
+| Android channel | `https://releases.muqtaren.com/android/update.json` |
 
-Version is read from `apps/desktop/pubspec.yaml` (`version: x.y.z+build`).
+Version + build come from each app `pubspec.yaml` (`version: x.y.z+build`). Bump `+build` on every ship.
 
 ## In-app update checker
 
-The script above still uploads to private `mmed555/MO7I-Cashier`. The desktop app does not read that repo. Copy `mo7i-cashier-{ver}-windows-x64-setup.exe` to `releases.muqtaren.com/windows/` and refresh `windows/update.json`. Steps: [client-update-releases.md](./client-update-releases.md).
-
-## Catalog API (optional / stub)
-
-MO7I-Cashier does **not** require live admin credentials for a Windows publish. Homepage download links can point at GitHub Releases directly.
-
-If a future `AppRelease` catalog exists (same shape as MUQTAREN VPN):
-
-1. Set in `publish.env`: `API_BASE`, `ADMIN_USER`, `ADMIN_PASSWORD`  
-2. Script POSTs to `{API_BASE}/admin/releases` after GitHub upload  
-3. Failure of that step is a warning only; the GitHub asset remains the source of truth
-
-## Scaffold note
-
-Until the Flutter desktop scaffold lands under `apps/desktop`, `-DiscoverOnly` still works; a full build fails with a clear missing-`pubspec.yaml` error. Expected Inno binary name: `mo7i_cashier.exe` (match `name:` in `pubspec.yaml`).
+Apps read the CDN manifests only (ADR 0027). After a successful CDN publish, soft-update prompts use the new `download_url` in `update.json`.
