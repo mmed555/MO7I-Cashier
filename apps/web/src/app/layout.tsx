@@ -1,18 +1,28 @@
 import type { Metadata } from "next";
-import { Inter, Tajawal } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import ThemeProvider from "../providers/ThemeProvider";
 
-const tajawal = Tajawal({
+const tajawal = localFont({
+  src: [
+    { path: "./fonts/tajawal/Tajawal-Light.ttf", weight: "300", style: "normal" },
+    { path: "./fonts/tajawal/Tajawal-Regular.ttf", weight: "400", style: "normal" },
+    { path: "./fonts/tajawal/Tajawal-Medium.ttf", weight: "500", style: "normal" },
+    { path: "./fonts/tajawal/Tajawal-Bold.ttf", weight: "700", style: "normal" },
+    { path: "./fonts/tajawal/Tajawal-ExtraBold.ttf", weight: "800", style: "normal" },
+    { path: "./fonts/tajawal/Tajawal-Black.ttf", weight: "900", style: "normal" },
+  ],
   variable: "--font-tajawal",
-  subsets: ["arabic", "latin"],
-  weight: ["300", "400", "500", "700", "800", "900"],
+  display: "swap",
+  fallback: ["system-ui", "sans-serif"],
 });
 
-const inter = Inter({
+const inter = localFont({
+  src: "./fonts/inter/inter-latin-wght-normal.woff2",
   variable: "--font-inter",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "400 800",
+  display: "swap",
+  fallback: ["ui-sans-serif", "system-ui", "sans-serif"],
 });
 
 export const metadata: Metadata = {
