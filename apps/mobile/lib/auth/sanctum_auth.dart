@@ -1,44 +1,78 @@
-/// Sanctum login stub — real HTTP lands with Laravel session wiring.
-class SanctumSession {
-  const SanctumSession({
-    required this.token,
-    required this.tenantId,
-    required this.userName,
-    required this.userEmail,
-  });
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:mo7i_api/auth.dart';
 
-  final String token;
-  final int tenantId;
-  final String userName;
-  final String userEmail;
+export 'package:mo7i_api/auth.dart'
+    show
+        AuthClient,
+        AuthFailure,
+        AuthForbidden,
+        AuthNetworkFailure,
+        AuthOtpRequired,
+        AuthUnauthorized,
+        MemorySanctumSessionStore,
+        SanctumAuthService,
+        SanctumSession,
+        SanctumSessionStore;
+
+const String kDefaultMo7iApiBase = String.fromEnvironment(
+  'MO7I_API_BASE',
+  defaultValue: 'http://127.0.0.1:8000/api',
+);
+
+/// Keychain / Keystore / libsecret backed session.
+class SecureSanctumSessionStore implements SanctumSessionStore {
+  SecureSanctumSessionStore({FlutterSecureStorage? storage})
+      : _storage = storage ?? const FlutterSecureStorage();
+
+  static const tokenKey = 'mo7i.sanctum.token';
+  static const tenantKey = 'mo7i.sanctum.tenant_id';
+  static const nameKey = 'mo7i.sanctum.user_name';
+  static const emailKey = 'mo7i.sanctum.user_email';
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<SanctumSession?> read() async {
+    final token = await _storage.read(key: tokenKey);
+    final tenantRaw = await _storage.read(key: tenantKey);
+    if (token == null || token.isEmpty || tenantRaw == null) return null;
+    final tenantId = int.tryParse(tenantRaw);
+    if (tenantId == null) return null;
+    final name = await _storage.read(key: nameKey);
+    final email = await _storage.read(key: emailKey);
+    return SanctumSession(
+      token: token,
+      tenantId: tenantId,
+      userName: name ?? '',
+      userEmail: email ?? '',
+    );
+  }
+
+  @override
+  Future<void> write(SanctumSession session) async {
+    await _storage.write(key: tokenKey, value: session.token);
+    await _storage.write(key: tenantKey, value: '${session.tenantId}');
+    await _storage.write(key: nameKey, value: session.userName);
+    await _storage.write(key: emailKey, value: session.userEmail);
+  }
+
+  @override
+  Future<void> clear() async {
+    await _storage.delete(key: tokenKey);
+    await _storage.delete(key: tenantKey);
+    await _storage.delete(key: nameKey);
+    await _storage.delete(key: emailKey);
+  }
 }
 
-class SanctumAuthStub {
-  SanctumSession? _session;
-
-  SanctumSession? get session => _session;
-  bool get isAuthenticated => _session != null;
-
-  /// Accepts any non-empty email/password and returns a stub bearer token.
-  Future<SanctumSession> login({
-    required String email,
-    required String password,
-    int tenantId = 1,
-  }) async {
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    if (email.trim().isEmpty || password.isEmpty) {
-      throw ArgumentError('البريد وكلمة المرور مطلوبان');
-    }
-    _session = SanctumSession(
-      token: 'sanctum_stub_${email.hashCode.abs()}',
-      tenantId: tenantId,
-      userName: email.split('@').first,
-      userEmail: email.trim(),
-    );
-    return _session!;
-  }
-
-  Future<void> logout() async {
-    _session = null;
-  }
+SanctumAuthService createMerchantAuth({
+  required String baseUrl,
+  required String deviceName,
+  SanctumSessionStore? store,
+  AuthClient? client,
+}) {
+  return SanctumAuthService(
+    client: client ?? AuthClient(baseUrl: baseUrl, deviceName: deviceName),
+    store: store ?? SecureSanctumSessionStore(),
+  );
 }

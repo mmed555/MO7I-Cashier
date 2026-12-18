@@ -10,21 +10,47 @@ class Mo7iHttpClient {
     required this.tenantId,
     http.Client? httpClient,
     this.timeout = const Duration(seconds: 12),
+    this.guest = false,
   }) : _http = httpClient ?? http.Client();
+
+  /// Unauthenticated client for public routes such as `POST /auth/login`.
+  /// Omits `Authorization` and `X-Tenant-ID` so a missing bearer is not sent.
+  factory Mo7iHttpClient.guest({
+    required String baseUrl,
+    http.Client? httpClient,
+    Duration timeout = const Duration(seconds: 12),
+  }) {
+    return Mo7iHttpClient(
+      baseUrl: baseUrl,
+      token: '',
+      tenantId: 0,
+      httpClient: httpClient,
+      timeout: timeout,
+      guest: true,
+    );
+  }
 
   /// API root including `/api` (e.g. `http://127.0.0.1:8000/api`).
   final String baseUrl;
   final String token;
   final int tenantId;
   final Duration timeout;
+
+  /// When true, [headers] stay anonymous (no bearer, no tenant header).
+  final bool guest;
   final http.Client _http;
 
-  Map<String, String> headers() => {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-        'X-Tenant-ID': '$tenantId',
-      };
+  Map<String, String> headers() {
+    final value = <String, String>{
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+    };
+    if (!guest) {
+      value['Authorization'] = 'Bearer $token';
+      value['X-Tenant-ID'] = '$tenantId';
+    }
+    return value;
+  }
 
   Uri uri(String path, [Map<String, String>? query]) {
     final root = baseUrl.replaceAll(RegExp(r'/+$'), '');
@@ -55,6 +81,21 @@ class Mo7iHttpClient {
     }
     if (response.body.isEmpty) return null;
     return jsonDecode(response.body);
+  }
+
+  /// JSON POST. Returns the raw response so callers can map 401/403 bodies.
+  Future<http.Response> post(
+    String path, {
+    Object? jsonBody,
+    Map<String, String>? query,
+  }) {
+    return _http
+        .post(
+          uri(path, query),
+          headers: headers(),
+          body: jsonBody == null ? null : jsonEncode(jsonBody),
+        )
+        .timeout(timeout);
   }
 }
 
