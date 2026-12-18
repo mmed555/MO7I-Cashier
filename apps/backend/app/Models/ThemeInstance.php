@@ -44,7 +44,7 @@ class ThemeInstance extends Model
 
     /**
      * Mark this Instance active and deactivate any other Instance for the same Tenant.
-     * Enforced in application layer; DB partial unique index is the backstop.
+     * DB backstop: PostgreSQL partial unique index and/or unique nullable active_tenant_key (MySQL).
      */
     public function activate(): self
     {
@@ -58,10 +58,12 @@ class ThemeInstance extends Model
                 ->whereKeyNot($this->getKey())
                 ->update([
                     'is_active' => false,
+                    'active_tenant_key' => null,
                 ]);
 
             $this->forceFill([
                 'is_active' => true,
+                'active_tenant_key' => $tenantId,
                 'activated_at' => now(),
             ])->save();
 
@@ -73,6 +75,7 @@ class ThemeInstance extends Model
     {
         $this->forceFill([
             'is_active' => false,
+            'active_tenant_key' => null,
         ])->save();
 
         return $this->refresh();
@@ -102,13 +105,16 @@ class ThemeInstance extends Model
     protected static function booted(): void
     {
         static::saving(function (ThemeInstance $instance): void {
-            if (! $instance->is_active) {
+            if ($instance->is_active) {
+                if (! $instance->tenant_id) {
+                    throw new RuntimeException('Theme Instance requires tenant_id before activation.');
+                }
+                $instance->active_tenant_key = (int) $instance->tenant_id;
+
                 return;
             }
 
-            if (! $instance->tenant_id) {
-                throw new RuntimeException('Theme Instance requires tenant_id before activation.');
-            }
+            $instance->active_tenant_key = null;
         });
     }
 }
