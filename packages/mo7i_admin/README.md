@@ -10,6 +10,7 @@ Shared Flutter merchant admin UI for `apps/mobile` and `apps/desktop` (ADR 0028)
 - Delivery, purchases, treasury depth (مصروفات، درج، إغلاق وردية), and accounting (دليل، يومية، قوائم) use the existing Laravel APIs.
 - Marketing section: العروض (إنشاء وتفعيل واحتساب)، الكوبونات، الولاء، عروض الأسعار، واتساب (إعدادات، حملات، قوالب، سجل).
 - Maintenance section: تذاكر الصيانة (قائمة وتفاصيل وحالة وقطع غيار)، استلام جهاز، فحص الضمان وتسجيل الشهادات والمطالبات وسياسات الضمان.
+- Storefront themes: سوق الثيمات (تثبيت مجاني)، النسخ المثبتة (تفعيل وتخصيص مسودة/نشر/معاينة)، رفع حزمة zip خاصة.
 - App-local: `main`, auth/session storage, Drift open + sync badge. Desktop print and drawer stay in `apps/desktop`.
 
 ```bash

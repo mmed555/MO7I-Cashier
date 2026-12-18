@@ -58,19 +58,11 @@ class Mo7iHttpClient {
     return Uri.parse('$root$normalized').replace(queryParameters: query);
   }
 
-  Future<http.Response> get(
-    String path, {
-    Map<String, String>? query,
-  }) {
-    return _http
-        .get(uri(path, query), headers: headers())
-        .timeout(timeout);
+  Future<http.Response> get(String path, {Map<String, String>? query}) {
+    return _http.get(uri(path, query), headers: headers()).timeout(timeout);
   }
 
-  Future<Object?> getJson(
-    String path, {
-    Map<String, String>? query,
-  }) async {
+  Future<Object?> getJson(String path, {Map<String, String>? query}) async {
     final response = await get(path, query: query);
     return decode(response);
   }
@@ -136,6 +128,31 @@ class Mo7iHttpClient {
       default:
         throw ArgumentError('Unsupported method $method');
     }
+    return decode(response);
+  }
+
+  /// Multipart POST. Drops the JSON content type so the zip boundary is set.
+  Future<Object?> postMultipart(
+    String path, {
+    Map<String, String> fields = const {},
+    required String fileField,
+    required String filename,
+    required List<int> bytes,
+    http.MediaType? contentType,
+  }) async {
+    final request = http.MultipartRequest('POST', uri(path));
+    request.headers.addAll(headers()..remove('Content-Type'));
+    request.fields.addAll(fields);
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        fileField,
+        bytes,
+        filename: filename,
+        contentType: contentType,
+      ),
+    );
+    final streamed = await _http.send(request).timeout(timeout);
+    final response = await http.Response.fromStream(streamed);
     return decode(response);
   }
 
