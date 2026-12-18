@@ -54,6 +54,20 @@ List<Map<String, dynamic>> unwrapObjectList(Object? decoded) {
   return out;
 }
 
+/// Name (or [field]) from a nested Laravel relation, or a plain string.
+String relationText(
+  Object? raw, {
+  String field = 'name',
+  String fallback = '',
+}) {
+  if (raw is Map) {
+    final value = raw[field] ?? raw['name_ar'] ?? raw['name'] ?? raw['title'];
+    if (value != null && value.toString().isNotEmpty) return value.toString();
+  }
+  if (raw is String && raw.isNotEmpty) return raw;
+  return fallback;
+}
+
 /// Unwrap a single Laravel resource: `{data: {...}}` or a bare map.
 Map<String, dynamic>? unwrapObject(Object? decoded) {
   if (decoded is Map) {
