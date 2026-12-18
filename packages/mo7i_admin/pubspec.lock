@@ -262,7 +262,7 @@ packages:
       path: "../mo7i_api"
       relative: true
     source: path
-    version: "0.1.1"
+    version: "0.1.2"
   mo7i_pos:
     dependency: "direct main"
     description:

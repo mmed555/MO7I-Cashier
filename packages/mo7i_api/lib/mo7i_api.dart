@@ -33,6 +33,7 @@ export 'src/promotions/promotion.dart';
 export 'src/promotions/promotions_client.dart';
 export 'src/marketing/marketing.dart';
 export 'src/maintenance/maintenance.dart';
+export 'src/storefront/themes.dart';
 export 'auth.dart'
     show
         AuthClient,

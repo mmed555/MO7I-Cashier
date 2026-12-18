@@ -27,5 +27,6 @@ Option 3.
 - Wave 3 (issue #167) deepens المبيعات والمالية: sales returns, held invoices, shift invoices, price check, admin invoice, KDS, digital services, delivery, purchases, treasury expenses/drawer/shift close, and accounting chart/journal/statements. Same existing Laravel routes. No new backend route.
 - Wave 4 (issue #168) deepens العروض والتسويق والولاء: promotion create/update/toggle/delete/evaluate, coupons, loyalty earn/redeem/adjust, price quotations, and WhatsApp settings/campaigns/templates/logs. Same existing Laravel routes from #157. No new backend route. Storefront العروض stays read-only.
 - Wave 5 (issue #172) deepens صيانة والضمان: ticket list/detail/intake, status transitions, spare parts, warranty check, certificates, claims, and policies. Same existing Laravel routes from #157 (`/maintenance-tickets`, `/warranties`). No new backend route.
+- Wave 6 (issue #174) adds ثيمات المتجر: catalog, free install, installed instances, activate, draft/publish/preview, and custom zip upload. Same existing Laravel routes from #157 (`/storefront-themes`). No new backend route. Paid checkout stays on the web.
 - `SanctumSession` is imported from `package:mo7i_api/auth.dart` inside the package. Secure storage stays app-local.
 - Light and dark MUQTAREN themes live with the package. Apps apply both on `MaterialApp`.
