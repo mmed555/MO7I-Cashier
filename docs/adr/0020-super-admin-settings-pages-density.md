@@ -19,3 +19,4 @@ Option 2. Introduce `apps/web/src/components/super-admin/` as the shared chrome.
 - Future SA pages should reuse the kit instead of inventing new gray/purple pills.
 - Settings logic is unchanged (same `/api/settings` and tenant `theme_settings` payloads).
 - Logo upload grids are shared via `logo-asset-grids.tsx` to cut duplication.
+- Superseded for scope by ADR 0021: settings keep logos only; storefront themes move to a marketplace model.
