@@ -31,6 +31,32 @@
     --canvas: #f8fafc;
     --ink: #1f2937;
     --emerald-on-light: #16a34a;
+
+    /* MUQTAREN design tokens — single source; see muqtaren-brand/references/DESIGN.md */
+    --mq-pine: #0f4c3a;
+    --mq-emerald: #22c55e;
+    --mq-gold: #f6c667;
+    --mq-canvas: #f8fafc;
+    --mq-text: #1f2937;
+    --mq-text-muted: #4b5563;
+    --mq-emerald-text: #16a34a;
+    --mq-dark-surface: #081b14;
+    --mq-obsidian: #081b14;
+    --mq-surface: #0e261d;
+    --mq-elevated: #133327;
+    --mq-steel: #8fa89e;
+    --mq-muted: #5d796f;
+    --mq-graphite: #0f2d22;
+    --mq-slate: #164233;
+    --mq-bg: var(--mq-canvas);
+    --mq-fg: var(--mq-text);
+    --mq-primary: var(--mq-pine);
+    --mq-interactive: var(--mq-emerald);
+    --mq-accent: var(--mq-gold);
+    --mq-focus: var(--mq-emerald);
+    --mq-radius: 8px;
+    --mq-radius-lg: 12px;
+
     --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 222.2 47.4% 11.2%;
     --sidebar-primary: 158 64% 42%;
@@ -39,6 +65,14 @@
     --sidebar-accent-foreground: 222.2 47.4% 11.2%;
     --sidebar-border: 214.3 31.8% 91.4%;
     --sidebar-ring: 158 64% 42%;
+  }
+
+  .dark {
+    --mq-bg: var(--mq-obsidian);
+    --mq-fg: var(--mq-canvas);
+    --mq-primary: var(--mq-elevated);
+    --mq-interactive: var(--mq-emerald);
+    --mq-accent: var(--mq-gold);
   }
 
   body {
@@ -75,6 +109,72 @@
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .mq-login-brand {
+      animation: mq-login-fade 480ms ease-out both;
+    }
+    .mq-login-form {
+      animation: mq-login-rise 520ms ease-out both;
+      animation-delay: 60ms;
+    }
+    .mq-login-gold {
+      animation: mq-login-gold 640ms ease-out both;
+      animation-delay: 180ms;
+      transform-origin: right center;
+    }
+  }
+
+  @keyframes mq-login-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes mq-login-rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes mq-login-gold {
+    from {
+      transform: scaleX(0);
+      opacity: 0;
+    }
+    to {
+      transform: scaleX(1);
+      opacity: 1;
+    }
+  }
+
+  .mq-login-cta {
+    background-color: var(--mq-emerald);
+    color: var(--mq-obsidian);
+  }
+
+  .mq-login-cta:hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+
+  .mq-login-shell {
+    border-inline-end: 4px solid var(--mq-gold);
+  }
+
+  @media (max-width: 1023px) {
+    .mq-login-shell {
+      border-inline-end: none;
+      border-block-end: 4px solid var(--mq-gold);
     }
   }
 
