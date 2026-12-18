@@ -21,3 +21,14 @@ export 'src/reports/dashboard_summary.dart';
 export 'src/reports/reports_client.dart';
 export 'src/promotions/promotion.dart';
 export 'src/promotions/promotions_client.dart';
+export 'auth.dart'
+    show
+        AuthClient,
+        AuthFailure,
+        AuthForbidden,
+        AuthNetworkFailure,
+        AuthOtpRequired,
+        AuthUnauthorized,
+        MemorySanctumSessionStore,
+        SanctumAuthService,
+        SanctumSessionStore;

@@ -10,7 +10,7 @@ class LoginPage extends StatefulWidget {
     required this.onLoggedIn,
   });
 
-  final SanctumAuthStub auth;
+  final SanctumAuthService auth;
   final VoidCallback onLoggedIn;
 
   @override
@@ -18,8 +18,8 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final _email = TextEditingController(text: 'merchant@example.com');
-  final _password = TextEditingController(text: 'password');
+  final _email = TextEditingController();
+  final _password = TextEditingController();
   bool _loading = false;
   String? _error;
 
@@ -37,9 +37,14 @@ class _LoginPageState extends State<LoginPage> {
     });
     try {
       await widget.auth.login(email: _email.text, password: _password.text);
+      if (!mounted) return;
       widget.onLoggedIn();
-    } catch (e) {
-      setState(() => _error = e.toString());
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'تعذر تسجيل الدخول');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -69,7 +74,7 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'دخول التاجر · Sanctum (تجريبي)',
+                    'دخول التاجر',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           color: MqColors.steel,
@@ -83,6 +88,7 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.email],
                   ),
                   const SizedBox(height: 16),
                   TextField(
@@ -91,6 +97,7 @@ class _LoginPageState extends State<LoginPage> {
                       labelText: 'كلمة المرور',
                     ),
                     obscureText: true,
+                    autofillHints: const [AutofillHints.password],
                     onSubmitted: (_) => _submit(),
                   ),
                   if (_error != null) ...[

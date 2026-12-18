@@ -10,20 +10,53 @@ import 'theme/muqtaren_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const Mo7iMerchantApp(platformLabel: 'سطح المكتب'));
+  runApp(
+    const Mo7iMerchantApp(
+      platformLabel: 'سطح المكتب',
+      deviceName: 'mo7i_desktop',
+    ),
+  );
 }
 
 class Mo7iMerchantApp extends StatefulWidget {
-  const Mo7iMerchantApp({super.key, this.platformLabel = 'سطح المكتب'});
+  const Mo7iMerchantApp({
+    super.key,
+    this.platformLabel = 'سطح المكتب',
+    this.deviceName = 'mo7i_desktop',
+    this.apiBaseUrl = kDefaultMo7iApiBase,
+    this.auth,
+  });
 
   final String platformLabel;
+  final String deviceName;
+  final String apiBaseUrl;
+  final SanctumAuthService? auth;
 
   @override
   State<Mo7iMerchantApp> createState() => _Mo7iMerchantAppState();
 }
 
 class _Mo7iMerchantAppState extends State<Mo7iMerchantApp> {
-  final _auth = SanctumAuthStub();
+  late final SanctumAuthService _auth;
+  bool _restoring = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _auth = widget.auth ??
+        createMerchantAuth(
+          baseUrl: widget.apiBaseUrl,
+          deviceName: widget.deviceName,
+        );
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    if (!_auth.restored) {
+      await _auth.restore();
+    }
+    if (mounted) setState(() => _restoring = false);
+  }
 
   void _refresh() => setState(() {});
 
@@ -46,16 +79,44 @@ class _Mo7iMerchantAppState extends State<Mo7iMerchantApp> {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: _auth.isAuthenticated
-          ? MerchantShell(
-              session: _auth.session!,
-              platformLabel: widget.platformLabel,
-              onLogout: () async {
-                await _auth.logout();
-                _refresh();
-              },
-            )
-          : LoginPage(auth: _auth, onLoggedIn: _refresh),
+      home: _restoring
+          ? const _SessionRestoreGate()
+          : _auth.isAuthenticated
+              ? MerchantShell(
+                  session: _auth.session!,
+                  platformLabel: widget.platformLabel,
+                  onLogout: () async {
+                    await _auth.logout();
+                    _refresh();
+                  },
+                )
+              : LoginPage(auth: _auth, onLoggedIn: _refresh),
+    );
+  }
+}
+
+class _SessionRestoreGate extends StatelessWidget {
+  const _SessionRestoreGate();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'مُقْتَرِن',
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    color: MqColors.pine,
+                    fontWeight: FontWeight.w800,
+                  ),
+            ),
+            const SizedBox(height: 12),
+            const Text('جاري استعادة الجلسة…'),
+          ],
+        ),
+      ),
     );
   }
 }
