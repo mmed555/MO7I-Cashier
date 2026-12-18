@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import PageGuard from "../../../components/PageGuard";
+import PageGuard from "@/components/PageGuard";
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,6 +13,8 @@ import {
   Printer,
   WifiOff,
 } from "lucide-react";
+
+const DEMO_LOGIN_ENABLED = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
 
 export default function MerchantLoginPage() {
   const [email, setEmail] = useState("");
@@ -60,13 +62,21 @@ export default function MerchantLoginPage() {
       if (typeof window !== "undefined") {
         localStorage.setItem("casher_token", data.token);
         localStorage.setItem("casher_user", JSON.stringify(data.user));
-        document.cookie = `casher_token=${data.token}; path=/; max-age=86400`;
-        document.cookie = `casher_role=${data.user.user_type}; path=/; max-age=86400`;
+        document.cookie = `casher_token=${data.token}; path=/; max-age=86400; SameSite=Lax`;
+        document.cookie = `casher_role=${data.user.user_type}; path=/; max-age=86400; SameSite=Lax`;
       }
+
+      const needsOnboarding =
+        data.user.user_type !== "super_admin" &&
+        data.user.user_type !== "cashier" &&
+        data.tenant &&
+        !data.tenant.onboarding_completed_at;
 
       if (data.user.user_type === "super_admin") {
         window.location.href = "/super-admin";
-      } else if (data.user.user_type === "admin") {
+      } else if (needsOnboarding) {
+        window.location.href = "/onboarding";
+      } else if (data.user.user_type === "admin" || data.user.user_type === "manager") {
         window.location.href = "/admin";
       } else if (data.user.user_type === "cashier") {
         window.location.href = "/admin/pos";
@@ -239,6 +249,46 @@ export default function MerchantLoginPage() {
                   </button>
                 </div>
               </div>
+
+              {DEMO_LOGIN_ENABLED && (
+                <div className="space-y-2 rounded-[var(--mq-radius)] border border-[var(--mq-gold)]/50 bg-[var(--mq-gold)]/15 p-3 text-xs dark:bg-[var(--mq-elevated)]">
+                  <p className="font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
+                    بيئة تطوير فقط — حسابات تجريبية
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail("manager@casher.app");
+                        setPassword("manager123456");
+                      }}
+                      className="h-8 rounded-[var(--mq-radius)] border border-[var(--mq-pine)]/20 bg-white px-2.5 text-[11px] font-bold text-[var(--mq-text)] hover:bg-[var(--mq-canvas)] dark:bg-[var(--mq-elevated)] dark:text-[var(--mq-canvas)]"
+                    >
+                      مدير المتجر
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail("cashier@casher.app");
+                        setPassword("cashier123456");
+                      }}
+                      className="h-8 rounded-[var(--mq-radius)] border border-[var(--mq-pine)]/20 bg-white px-2.5 text-[11px] font-bold text-[var(--mq-text)] hover:bg-[var(--mq-canvas)] dark:bg-[var(--mq-elevated)] dark:text-[var(--mq-canvas)]"
+                    >
+                      كاشير
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail("admin@casher.app");
+                        setPassword("admin123456");
+                      }}
+                      className="h-8 rounded-[var(--mq-radius)] border border-[var(--mq-pine)]/20 bg-white px-2.5 text-[11px] font-bold text-[var(--mq-text)] hover:bg-[var(--mq-canvas)] dark:bg-[var(--mq-elevated)] dark:text-[var(--mq-canvas)]"
+                    >
+                      سوبر أدمن
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <button
                 type="submit"
