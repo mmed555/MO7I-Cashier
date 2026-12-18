@@ -132,7 +132,7 @@ All commit messages, PR descriptions, Arabic interface strings, and documentatio
    - `.github/workflows/`
    - Authentication & Sanctum configurations (`apps/backend/config/sanctum.php`, `AuthController.php`)
    - Direct payment webhook verification logic
-   - Hardware printer driver core (`apps/desktop/src-tauri/src/printer.rs`)
+   - Hardware printer driver core (Flutter desktop print/drawer plugins once landed; until then legacy `apps/desktop/src-tauri/src/printer.rs` remains a behaviour reference — do not casually delete)
 4. **Single Responsibility:**
    - Each service, controller, and component must have a single clear responsibility.
 5. **Direct File Editing (No Temporary Patch Scripts):**
@@ -154,10 +154,9 @@ All commit messages, PR descriptions, Arabic interface strings, and documentatio
 The platform consists of:
 - **`apps/backend`**: Laravel 11 SaaS Core, PostgreSQL row-level tenancy, Sanctum tokens, Stripe/Paymob webhooks, dunning command.
 - **`apps/web`**: Next.js 16 (App Router), Tailwind CSS, Storefronts, Tenant Admin, Super-Admin portal. Full RTL (`dir="rtl"`) with **Tajawal / Cairo** typography.
-- **`apps/desktop`**: Tauri 2 (Rust + Web), offline-first POS, direct ESC/POS raw socket 9100 and USB printing, drawer kick (`0x1B 0x70`).
-- **`apps/mobile`**: Expo (React Native), dual mode (Customer Storefront + Merchant POS).
-- **`packages/shared-types`**: Canonical TypeScript DTOs.
-- **`packages/sync-engine`**: Local SQLite queue manager, optimistic offline sales, idempotent batch sync.
+- **`apps/desktop`** / **`apps/mobile`**: **Flutter (Dart)** Merchant Client Apps (ADR 0025) — dedicated UIs for merchant admin/POS (+ storefront modes), offline-first sync, desktop ESC/POS print + drawer kick. Legacy Tauri/Expo scaffolds are superseded for shipping UI; treat them as behaviour references until removed.
+- **`packages/shared-types`**: Canonical TypeScript DTOs (web + reference; Dart DTOs/OpenAPI gen for Flutter clients).
+- **`packages/sync-engine`**: TypeScript offline queue reference; Flutter clients implement equivalent Dart sync against the same batch API.
 
 ---
 

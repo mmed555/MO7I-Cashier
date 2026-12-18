@@ -16,6 +16,10 @@ _Avoid_: OrgFilter, tenant_filter
 The high-speed cashier checkout terminal running on desktop, mobile, or web to create sales invoices and manage drawer shifts.
 _Avoid_: Cash register, billing counter
 
+**Merchant Client Apps**:
+The installable merchant-facing applications (phone and desktop) that expose the same admin/POS/storefront capabilities as the web merchant surface, with platform-appropriate UX. Built as Flutter clients; they are not the SuperAdmin or SaaS marketing site.
+_Avoid_: Native apps, companion apps, offline app only
+
 **Storefront**:
 The public online e-commerce catalog and checkout portal provided for each tenant's customers.
 _Avoid_: Website, shop page
