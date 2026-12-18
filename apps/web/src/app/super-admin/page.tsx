@@ -53,21 +53,20 @@ export default function SuperAdminDashboard() {
   }, []);
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-8" dir="rtl">
-      {/* Top Welcome Bar */}
+    <div className="max-w-7xl mx-auto space-y-8" dir="rtl">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-black text-gray-900">
-            لوحة الإدارة العليا للمنصة (SuperAdmin Control Plane)
-          </h1>
-          <p className="text-gray-500 text-sm mt-1">
-            مراقبة مؤشرات النمو، صحة الخوادم، تنبيهات التجديد واشتراكات العملاء الفورية.
+          <h2 className="text-2xl md:text-3xl font-black text-[var(--mq-text,#1F2937)]">
+            ماذا يحتاج انتباهك الآن؟
+          </h2>
+          <p className="text-[var(--mq-text-muted,#4B5563)] text-sm mt-1">
+            مؤشرات النمو، صحة الخوادم، وتنبيهات تجديد الاشتراكات.
           </p>
         </div>
 
         <button
           onClick={fetchDashboardData}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-bold text-sm shadow-xs transition-colors self-start md:self-auto"
+          className="inline-flex items-center gap-2 min-h-11 px-4 py-2.5 rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/15 bg-white hover:bg-[var(--mq-canvas,#F8FAFC)] text-[var(--mq-text,#1F2937)] font-bold text-sm transition-colors self-start md:self-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           تحديث المؤشرات
