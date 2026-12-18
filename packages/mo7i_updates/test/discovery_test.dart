@@ -9,7 +9,7 @@ import 'package:mo7i_updates/src/store.dart';
 import 'package:mo7i_updates/src/version.dart';
 
 const _apk =
-    'https://github.com/mmed555/MO7I-Cashier-releases/releases/download/mobile-v0.2.0/app-release.apk';
+    'https://releases.muqtaren.com/android/app-release.apk';
 
 void main() {
   final now = DateTime.utc(2026, 12, 18, 12);

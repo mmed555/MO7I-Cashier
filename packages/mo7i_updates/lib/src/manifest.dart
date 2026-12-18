@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'channel.dart';
 import 'version.dart';
 
-const _downloadPrefix = '/mmed555/MO7I-Cashier-releases/releases/download/';
-
 class UpdateManifest {
   const UpdateManifest({
     required this.version,
@@ -103,25 +101,29 @@ int? _wholeInt(Object? value) {
   return null;
 }
 
-/// Public GitHub release asset on the assets repo, `.apk` or `.exe` only.
+/// HTTPS asset on [updateAssetsHost] only: `/android/*.apk` or `/windows/*.exe`.
 bool isAllowedDownloadUrl(Uri url, {String? assetName}) {
   if (url.scheme != 'https' || url.userInfo.isNotEmpty) return false;
-  if (url.host != 'github.com') return false;
+  if (url.host != updateAssetsHost) return false;
   if (url.hasQuery || url.fragment.isNotEmpty) return false;
   if (url.path.contains('..') || url.path.contains('\\')) return false;
-  if (!url.path.startsWith(_downloadPrefix)) return false;
 
-  final rest = url.path.substring(_downloadPrefix.length);
-  final segments = rest.split('/');
+  final segments = url.pathSegments;
   if (segments.length != 2 || segments.any((part) => part.isEmpty)) {
     return false;
   }
+  final dir = segments[0];
   final file = Uri.decodeComponent(segments[1]);
   if (file.contains('/') || file.contains('\\') || file.contains('..')) {
     return false;
   }
   final lower = file.toLowerCase();
-  if (!lower.endsWith('.apk') && !lower.endsWith('.exe')) return false;
+  final okExt = switch (dir) {
+    'android' => lower.endsWith('.apk'),
+    'windows' => lower.endsWith('.exe'),
+    _ => false,
+  };
+  if (!okExt) return false;
   if (assetName != null && assetName != file) return false;
   return true;
 }

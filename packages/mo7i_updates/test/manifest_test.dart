@@ -4,8 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mo7i_updates/src/channel.dart';
 import 'package:mo7i_updates/src/manifest.dart';
 
-const _apk =
-    'https://github.com/mmed555/MO7I-Cashier-releases/releases/download/mobile-v0.2.0/app-release.apk';
+const _apk = 'https://releases.muqtaren.com/android/app-release.apk';
 
 void main() {
   test('parses the minimal contract and ignores unknown fields', () {
@@ -35,7 +34,8 @@ void main() {
         'build': 1,
         'tag': 'desktop-v0.1.0',
         'asset_name': 'mo7i-cashier-0.1.0-windows-x64-setup.exe',
-        'download_url': 'https://github.com/mmed555/MO7I-Cashier-releases/releases/download/desktop-v0.1.0/mo7i-cashier-0.1.0-windows-x64-setup.exe',
+        'download_url':
+            'https://releases.muqtaren.com/windows/mo7i-cashier-0.1.0-windows-x64-setup.exe',
         'sha256': 'abc',
         'published_at': '2026-12-18T00:00:00Z',
       }),
@@ -87,7 +87,8 @@ void main() {
         jsonEncode({
           'version': '1.0.0',
           'build': 1,
-          'download_url': 'http://github.com/mmed555/MO7I-Cashier-releases/releases/download/mobile-v1.0.0/app-release.apk',
+          'download_url':
+              'http://releases.muqtaren.com/android/app-release.apk',
         }),
       ),
       isNull,
@@ -97,7 +98,8 @@ void main() {
         jsonEncode({
           'version': '1.0.0',
           'build': 1,
-          'download_url': 'https://github.com/mmed555/MO7I-Cashier/releases/download/mobile-v1.0.0/app-release.apk',
+          'download_url':
+              'https://github.com/mmed555/MO7I-Cashier/releases/download/mobile-v1.0.0/app-release.apk',
         }),
       ),
       isNull,
@@ -144,7 +146,7 @@ void main() {
     expect(parseManifestOverride('file:///tmp/update.json'), isNull);
   });
 
-  test('default channel urls match the public assets repo', () {
+  test('default channel urls match the MUQTAREN CDN host', () {
     expect(
       manifestUriFor(UpdateChannel.android).toString(),
       androidUpdateManifestUrl,
@@ -153,5 +155,7 @@ void main() {
       manifestUriFor(UpdateChannel.windows).toString(),
       windowsUpdateManifestUrl,
     );
+    expect(androidUpdateManifestUrl, contains(updateAssetsHost));
+    expect(windowsUpdateManifestUrl, contains(updateAssetsHost));
   });
 }

@@ -60,7 +60,7 @@ Version is read from `apps/desktop/pubspec.yaml` (`version: x.y.z+build`).
 
 ## In-app update checker
 
-The script above still uploads to private `mmed555/MO7I-Cashier`. The desktop app does not read that repo. Mirror `mo7i-cashier-{ver}-windows-x64-setup.exe` to public `mmed555/MO7I-Cashier-releases` under tag `desktop-v{ver}` and refresh `channel-windows/update.json`. Steps: [client-update-releases.md](./client-update-releases.md).
+The script above still uploads to private `mmed555/MO7I-Cashier`. The desktop app does not read that repo. Copy `mo7i-cashier-{ver}-windows-x64-setup.exe` to `releases.muqtaren.com/windows/` and refresh `windows/update.json`. Steps: [client-update-releases.md](./client-update-releases.md).
 
 ## Catalog API (optional / stub)
 

@@ -2,7 +2,8 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 
-/// Public release channel. Apps never call private `mmed555/MO7I-Cashier`.
+/// Soft-update channel. Apps never call private `mmed555/MO7I-Cashier`
+/// and never embed a GitHub token. Manifests live on the MUQTAREN CDN host.
 enum UpdateChannel {
   android,
   windows;
@@ -12,11 +13,14 @@ enum UpdateChannel {
 
 const updateManifestOverrideKey = 'MO7I_UPDATE_MANIFEST_URL';
 
+/// Operator-hosted static channel (aaPanel / nginx). Not a public GitHub repo.
+const updateAssetsHost = 'releases.muqtaren.com';
+
 const androidUpdateManifestUrl =
-    'https://github.com/mmed555/MO7I-Cashier-releases/releases/download/channel-android/update.json';
+    'https://$updateAssetsHost/android/update.json';
 
 const windowsUpdateManifestUrl =
-    'https://github.com/mmed555/MO7I-Cashier-releases/releases/download/channel-windows/update.json';
+    'https://$updateAssetsHost/windows/update.json';
 
 const playStoreInstaller = 'com.android.vending';
 
@@ -58,7 +62,7 @@ UpdateChannel? selectUpdateChannel(Set<UpdateChannel> allowed) {
   return null;
 }
 
-/// Widget tests must not GET GitHub. An explicit override opts back in.
+/// Widget tests must not GET the live channel. An explicit override opts back in.
 bool automaticCheckSuppressed() {
   const override = String.fromEnvironment(updateManifestOverrideKey);
   if (override.isNotEmpty) return false;
