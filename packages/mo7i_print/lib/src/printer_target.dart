@@ -13,7 +13,8 @@ class NetworkPrinterTarget extends PrinterTarget {
 class UsbPrinterTarget extends PrinterTarget {
   const UsbPrinterTarget(this.path);
 
-  /// Platform path / device id — FFI transport lands later.
+  /// Windows `USB001` / `\\.\USB001`, a USBPRINT interface path, or a
+  /// POSIX node such as `/dev/usb/lp0`.
   final String path;
 }
 

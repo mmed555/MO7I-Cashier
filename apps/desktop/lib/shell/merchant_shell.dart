@@ -118,8 +118,17 @@ class _MerchantShellState extends State<MerchantShell> {
       footerMessage: 'شكراً لتسوقكم',
     );
 
-    await _printer.printReceipt(target, receipt);
-    await _printer.openCashDrawer(target);
+    try {
+      await _printer.printReceipt(target, receipt);
+      await _printer.openCashDrawer(target);
+    } catch (error) {
+      if (!mounted) return;
+      final detail =
+          error is PrinterTransportException ? error.message : '$error';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذّر إرسال أمر الطابعة: $detail')),
+      );
+    }
   }
 
   Widget _bodyForSelection(_NavModule selected) {

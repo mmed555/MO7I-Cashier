@@ -73,7 +73,7 @@ The append-only local event log stored in SQLite that buffers offline transactio
 _Avoid_: Pending list, offline buffer
 
 **EscPosDriver**:
-The native hardware communication module that sends raw binary control codes directly to receipt printers and cash drawers.
+The native hardware communication module that sends raw binary control codes directly to receipt printers and cash drawers. The shipping desktop module is `packages/mo7i_print` (TCP `:9100`, owned USB write, mock). Legacy behaviour reference: `reference/legacy-tauri-desktop`.
 _Avoid_: PrintHelper, web printer
 
 **OptimisticSale**:
