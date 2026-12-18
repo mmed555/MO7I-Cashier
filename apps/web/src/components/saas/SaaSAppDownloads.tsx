@@ -3,13 +3,17 @@
 import { Download, Laptop, Smartphone } from "lucide-react";
 import { MotionReveal, UiverseLiveDot } from "./motion-primitives";
 
-const RELEASES_LATEST =
-  "https://github.com/mmed555/MO7I-Cashier/releases/latest";
+/** Soft-update / homepage CDN (ADR 0027). Not the private GitHub repo. */
+const CDN_ANDROID_APK =
+  "https://releases.muqtaren.com/android/app-release.apk";
+const CDN_WINDOWS_SETUP =
+  "https://releases.muqtaren.com/windows/mo7i-cashier-0.1.0-windows-x64-setup.exe";
+const CDN_RELEASES_HOME = "https://releases.muqtaren.com/";
 
 const mobileApkUrl =
-  process.env.NEXT_PUBLIC_MOBILE_APK_URL?.trim() || RELEASES_LATEST;
+  process.env.NEXT_PUBLIC_MOBILE_APK_URL?.trim() || CDN_ANDROID_APK;
 const desktopSetupUrl =
-  process.env.NEXT_PUBLIC_DESKTOP_SETUP_URL?.trim() || RELEASES_LATEST;
+  process.env.NEXT_PUBLIC_DESKTOP_SETUP_URL?.trim() || CDN_WINDOWS_SETUP;
 
 const downloads = [
   {
@@ -57,8 +61,11 @@ export default function SaaSAppDownloads() {
               حمّل تطبيقات نقطة البيع الآن
             </h2>
             <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-              روابط مباشرة لإصدارات أندرويد وويندوز من مستودع GitHub. عند توفر
-              رابط مباشر لملف الإصدار يُستخدم عبر متغيرات البيئة.
+              روابط مباشرة لإصدارات أندرويد وويندوز من قناة التحديث على{" "}
+              <span dir="ltr" className="font-semibold text-slate-800">
+                releases.muqtaren.com
+              </span>
+              . يمكن تجاوز الروابط عبر متغيرات البيئة عند الحاجة.
             </p>
           </div>
         </MotionReveal>
@@ -113,15 +120,15 @@ export default function SaaSAppDownloads() {
           <p className="mt-6 text-center text-xs text-slate-500">
             الإصدارات تُنشر على{" "}
             <a
-              href={RELEASES_LATEST}
+              href={CDN_RELEASES_HOME}
               target="_blank"
               rel="noopener noreferrer"
               className="font-bold text-[#0F4C3A] hover:text-[#16A34A] underline-offset-2 hover:underline"
               dir="ltr"
             >
-              GitHub Releases
+              releases.muqtaren.com
             </a>
-            . إن لم يظهر ملف مباشر بعد، ستفتح صفحة أحدث إصدار.
+            .
           </p>
         </MotionReveal>
       </div>
