@@ -210,7 +210,7 @@ export default function SuperAdminLayout({
       {/* Sidebar */}
       <aside className="w-72 bg-surface border-l border-border flex flex-col h-full shadow-sm z-10 transition-all">
         <div className="p-5 border-b border-border flex items-center justify-center bg-[#0F4C3A] text-white">
-          <MuqtarinLogo size={44} wordmarkVariant="light" layout="stacked" />
+          <MuqtarinLogo size={48} wordmarkVariant="light" layout="stacked" productName="MO7I-Cashier" />
         </div>
         <div className="p-5 bg-gray-50 border-b border-border flex items-center gap-3">
           <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center font-bold text-primary shadow-inner shrink-0">

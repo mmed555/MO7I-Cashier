@@ -77,7 +77,7 @@ export default function SaaSFooter() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10">
             <div className="lg:col-span-2 space-y-4">
-              <MuqtarinLogo size={36} wordmarkVariant="light" />
+              <MuqtarinLogo size={40} wordmarkVariant="light" layout="stacked" productName="MO7I-Cashier" />
               <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed max-w-sm">
                 منظومة سحابية متكاملة لإدارة نقاط البيع، المخازن، الفوترة الإلكترونية، والمحاسبة عبر سطح المكتب والويب والموبايل.
               </p>

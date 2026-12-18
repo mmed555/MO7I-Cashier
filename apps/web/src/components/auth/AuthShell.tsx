@@ -60,7 +60,7 @@ export function AuthShell({
 
         <div className="relative z-10">
           <Link href="/" className="inline-flex items-center gap-3 group">
-            <MuqtarinLogo size={44} wordmarkVariant="light" showWordmark />
+            <MuqtarinLogo size={48} wordmarkVariant="light" layout="stacked" productName="MO7I-Cashier" />
           </Link>
           <p className="mt-3 text-sm text-white/70 font-medium">مقترن كاشير · POS + ERP سحابي</p>
         </div>
@@ -107,7 +107,7 @@ export function AuthShell({
             <span>الرئيسية</span>
           </Link>
           <div className="lg:hidden">
-            <MuqtarinLogo size={32} wordmarkVariant="dark" showWordmark />
+            <MuqtarinLogo size={36} wordmarkVariant="dark" layout="horizontal" productName={null} />
           </div>
         </div>
 
