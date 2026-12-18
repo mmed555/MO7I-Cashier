@@ -127,24 +127,13 @@ class ThemeController extends Controller
     }
 
     /**
-     * Legacy ThemeEngine active theme.
-     *
-     * Deprecated for Admin/POS/SA chrome theming (ADR 0024 / issue #107).
-     * Web ThemeProvider no longer applies this response to document CSS.
-     * Kept for SuperAdmin themes CRUD / callers until Marketplace (#115) retires the stub.
+     * Legacy ThemeEngine active theme — deprecated stub (ADR 0024 / #115).
+     * Does not drive Admin/POS/SA chrome. Returns null so callers stop binding CSS.
      */
     public function active(): JsonResponse
     {
-        $activeThemeId = SystemSetting::where('setting_key', 'active_theme_id')->value('setting_value');
-        if ($activeThemeId && is_numeric($activeThemeId)) {
-            $theme = Theme::find((int) $activeThemeId);
-            if ($theme) {
-                return response()->json($theme);
-            }
-        }
-
-        $defaultTheme = Theme::where('is_default', true)->first() ?? Theme::orderBy('id')->first();
-
-        return response()->json($defaultTheme);
+        return response()
+            ->json(['deprecated' => true, 'theme' => null])
+            ->header('Deprecation', 'true');
     }
 }

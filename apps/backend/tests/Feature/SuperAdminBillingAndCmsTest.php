@@ -698,11 +698,12 @@ class SuperAdminBillingAndCmsTest extends TestCase
             ->postJson('/api/super-admin/settings', ['active_theme_id' => $themeId])
             ->assertStatus(200);
 
+        // Legacy chrome theming stub: no longer returns ThemeEngine rows (ADR 0024 / #115).
         $this->asGuest()
             ->getJson('/api/theme/active')
             ->assertStatus(200)
-            ->assertJsonPath('id', $themeId)
-            ->assertJsonPath('name', 'Royal Emerald');
+            ->assertJsonPath('deprecated', true)
+            ->assertJsonPath('theme', null);
 
         // Gateway settings filter does not include branding/active_theme_id
         $gatewaysOnly = $this->asBearer($token)

@@ -84,4 +84,10 @@ return [
     ],
 
     'reference_package_path' => dirname(__DIR__, 3).'/resources/storefront-themes/muqtaren-classic',
+
+    /** Filesystem disk for immutable package trees (local or s3-compatible). */
+    'storage_disk' => env('STOREFRONT_THEMES_DISK', 'local'),
+
+    /** Preview token TTL in seconds. */
+    'preview_token_ttl' => (int) env('STOREFRONT_THEME_PREVIEW_TTL', 900),
 ];

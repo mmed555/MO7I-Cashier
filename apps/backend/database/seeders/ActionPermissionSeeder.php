@@ -66,6 +66,11 @@ class ActionPermissionSeeder extends Seeder
             'name_en' => 'Manage Treasury',
             'category' => 'treasury',
         ],
+        'storefront.themes' => [
+            'name_ar' => 'إدارة ثيمات واجهة المتجر',
+            'name_en' => 'Manage Storefront Themes',
+            'category' => 'storefront',
+        ],
     ];
 
     public function run(): void
@@ -138,7 +143,7 @@ class ActionPermissionSeeder extends Seeder
         if ($roleId === 4) {
             return match ($actionCode) {
                 'reports.view', 'treasury.manage', 'products.manage', 'purchases.manage' => [true, false],
-                'settings.manage', 'roles.manage' => [false, false],
+                'settings.manage', 'roles.manage', 'storefront.themes' => [false, false],
                 default => [false, false],
             };
         }
