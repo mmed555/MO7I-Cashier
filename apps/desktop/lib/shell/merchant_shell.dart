@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:mo7i_pos/mo7i_pos.dart';
 import 'package:mo7i_print/mo7i_print.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../auth/sanctum_auth.dart';
 import '../catalog/products_page.dart';
@@ -16,6 +19,7 @@ import '../settings/settings_page.dart';
 import '../storefront/offers_page.dart';
 import '../storefront/storefront_home_page.dart';
 import '../storefront/storefront_orders_page.dart';
+import '../sync/merchant_sync_status_button.dart';
 import '../theme/muqtaren_theme.dart';
 import '../treasury/treasury_page.dart';
 
@@ -29,6 +33,13 @@ class MerchantShell extends StatefulWidget {
     required this.onLogout,
     this.platformLabel = 'سطح المكتب',
     this.syncQueue,
+    this.syncController,
+    this.autoFlushInterval = const Duration(seconds: 30),
+    this.initialModuleIndex = 0,
+    this.apiBaseUrl = const String.fromEnvironment(
+      'MO7I_API_BASE',
+      defaultValue: 'http://127.0.0.1:8000/api',
+    ),
     this.printerTransport,
     this.printerSettings,
   });
@@ -36,7 +47,17 @@ class MerchantShell extends StatefulWidget {
   final SanctumSession session;
   final VoidCallback onLogout;
   final String platformLabel;
+
+  /// When set, the shell uses this queue and does not open Drift.
   final SyncQueueManager? syncQueue;
+
+  /// Fully wired queue + client. Takes priority over [syncQueue].
+  final MerchantSyncController? syncController;
+
+  /// [Duration.zero] disables the periodic flush (widget tests).
+  final Duration autoFlushInterval;
+  final int initialModuleIndex;
+  final String apiBaseUrl;
   final PrinterTransport? printerTransport;
   final PrinterSettingsController? printerSettings;
 
@@ -46,8 +67,11 @@ class MerchantShell extends StatefulWidget {
 
 class _MerchantShellState extends State<MerchantShell> {
   MerchantMode _mode = MerchantMode.pos;
-  int _selectedIndex = 0;
-  late final SyncQueueManager _syncQueue;
+  late int _selectedIndex;
+  MerchantSyncController? _sync;
+  bool _ownsSync = false;
+  String? _syncError;
+  Timer? _autoFlushTimer;
   late final PrinterTransport _printer;
   late final PrinterSettingsController _printerSettings;
 
@@ -73,13 +97,111 @@ class _MerchantShellState extends State<MerchantShell> {
   @override
   void initState() {
     super.initState();
-    _syncQueue = widget.syncQueue ??
-        SyncQueueManager(
-          tenantId: widget.session.tenantId,
-          terminalId: 'DESK-${widget.session.tenantId}',
-        );
+    _selectedIndex = widget.initialModuleIndex;
     _printer = widget.printerTransport ?? PrinterTransport();
     _printerSettings = widget.printerSettings ?? PrinterSettingsController();
+    final injected = widget.syncController;
+    if (injected != null) {
+      _arm(injected, owns: false);
+    } else if (widget.syncQueue != null) {
+      _arm(
+        MerchantSyncController.attach(
+          queue: widget.syncQueue!,
+          apiBaseUrl: widget.apiBaseUrl,
+          token: widget.session.token,
+        ),
+        owns: true,
+      );
+    } else {
+      _openDrift();
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoFlushTimer?.cancel();
+    final sync = _sync;
+    if (_ownsSync && sync != null) {
+      unawaited(sync.close());
+    }
+    super.dispose();
+  }
+
+  void _arm(MerchantSyncController sync, {required bool owns}) {
+    _sync = sync;
+    _ownsSync = owns;
+    _startAutoFlush();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_refreshBadge());
+    });
+  }
+
+  Future<void> _openDrift() async {
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final sync = await MerchantSyncController.open(
+        directoryPath: docs.path,
+        tenantId: widget.session.tenantId,
+        terminalId: 'DESK-${widget.session.tenantId}',
+        apiBaseUrl: widget.apiBaseUrl,
+        token: widget.session.token,
+      );
+      if (!mounted) {
+        await sync.close();
+        return;
+      }
+      setState(() => _arm(sync, owns: true));
+      await _refreshBadge();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _syncError = '$error');
+    }
+  }
+
+  void _startAutoFlush() {
+    _autoFlushTimer?.cancel();
+    if (widget.autoFlushInterval == Duration.zero) return;
+    _autoFlushTimer = Timer.periodic(widget.autoFlushInterval, (_) {
+      unawaited(_flush(manual: false));
+    });
+  }
+
+  Future<void> _refreshBadge() async {
+    final sync = _sync;
+    if (sync == null) return;
+    await sync.refreshPending();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _flush({required bool manual}) async {
+    final sync = _sync;
+    if (sync == null || sync.flushing) return;
+    if (mounted) setState(() {});
+    final result = await sync.flush(probeFirst: !manual);
+    if (!mounted) return;
+    setState(() {});
+    if (!manual) return;
+    final message = !result.online
+        ? 'غير متصل — ستُعاد المزامنة لاحقاً'
+        : result.pendingAfter == 0
+        ? 'تمت المزامنة'
+        : 'بقيت ${result.pendingAfter} عمليات معلّقة';
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _flushAfterSale() => _flush(manual: false);
+
+  Widget _syncSettingsExtra() {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: FilledButton.icon(
+        onPressed: _sync == null ? null : () => _flush(manual: true),
+        icon: const Icon(Icons.sync),
+        label: const Text('مزامنة الآن'),
+      ),
+    );
   }
 
   List<_NavModule> get _modules =>
@@ -126,11 +248,25 @@ class _MerchantShellState extends State<MerchantShell> {
   }
 
   Widget _bodyForSelection(_NavModule selected) {
+    final queue = _sync?.queue;
+    if (queue == null) {
+      if (_syncError != null) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('تعذر فتح قاعدة المزامنة\n$_syncError'),
+          ),
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
     if (_mode == MerchantMode.pos && _selectedIndex == 0) {
       return PosPage(
         session: widget.session,
-        syncQueue: _syncQueue,
+        syncQueue: queue,
+        apiBaseUrl: widget.apiBaseUrl,
         onCashSaleSuccess: _onCashSale,
+        onSaleQueued: (_) => _flushAfterSale(),
       );
     }
     if (_mode == MerchantMode.pos && _selectedIndex == 1) {
@@ -151,13 +287,14 @@ class _MerchantShellState extends State<MerchantShell> {
     if (_mode == MerchantMode.pos && _selectedIndex == 6) {
       return ReportsHubPage(session: widget.session);
     }
-    if (_mode == MerchantMode.pos &&
-        _selectedIndex == _posModules.length - 1) {
+    if (_mode == MerchantMode.pos && _selectedIndex == _posModules.length - 1) {
       return SettingsPage(
         session: widget.session,
-        syncQueue: _syncQueue,
+        syncQueue: queue,
+        apiBaseUrl: widget.apiBaseUrl,
         onLogout: widget.onLogout,
         extraSections: [
+          _syncSettingsExtra(),
           PrinterSettingsPane(controller: _printerSettings),
         ],
       );
@@ -178,9 +315,11 @@ class _MerchantShellState extends State<MerchantShell> {
         _selectedIndex == _storefrontModules.length - 1) {
       return SettingsPage(
         session: widget.session,
-        syncQueue: _syncQueue,
+        syncQueue: queue,
+        apiBaseUrl: widget.apiBaseUrl,
         onLogout: widget.onLogout,
         extraSections: [
+          _syncSettingsExtra(),
           PrinterSettingsPane(controller: _printerSettings),
         ],
       );
@@ -223,6 +362,13 @@ class _MerchantShellState extends State<MerchantShell> {
                 },
               ),
             ),
+            if (_sync != null)
+              MerchantSyncStatusButton(
+                online: _sync!.online,
+                pendingCount: _sync!.pendingCount,
+                flushing: _sync!.flushing,
+                onFlush: () => _flush(manual: true),
+              ),
             IconButton(
               tooltip: 'تسجيل الخروج',
               onPressed: widget.onLogout,

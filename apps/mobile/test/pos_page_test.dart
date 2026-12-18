@@ -9,6 +9,7 @@ import 'package:mo7i_sync/mo7i_sync.dart';
 
 void main() {
   testWidgets('POS page loads demo catalog and adds to cart', (tester) async {
+    var queuedSales = 0;
     final queue = SyncQueueManager(
       tenantId: 1,
       terminalId: 'TEST-MOB',
@@ -39,6 +40,9 @@ void main() {
               ),
               syncQueue: queue,
               productsClient: client,
+              onSaleQueued: (_) async {
+                queuedSales += 1;
+              },
             ),
           ),
         ),
@@ -67,6 +71,7 @@ void main() {
 
     final stats = await queue.getStats();
     expect(stats.pending, 1);
+    expect(queuedSales, 1);
     expect(find.textContaining('معلّق: 1'), findsOneWidget);
   });
 }

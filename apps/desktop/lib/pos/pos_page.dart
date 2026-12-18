@@ -19,6 +19,7 @@ class PosPage extends StatefulWidget {
     ),
     this.productsClient,
     this.onCashSaleSuccess,
+    this.onSaleQueued,
     this.headerTrailing,
   });
 
@@ -27,6 +28,9 @@ class PosPage extends StatefulWidget {
   final String apiBaseUrl;
   final ProductsClient? productsClient;
   final CashSaleHook? onCashSaleSuccess;
+
+  /// Called after every successful checkout (cash and card) so the shell can flush.
+  final CashSaleHook? onSaleQueued;
   final Widget? headerTrailing;
 
   @override
@@ -106,6 +110,9 @@ class _PosPageState extends State<PosPage> {
       );
       if (method == PosPaymentMethod.cash && widget.onCashSaleSuccess != null) {
         await widget.onCashSaleSuccess!(result);
+      }
+      if (widget.onSaleQueued != null) {
+        await widget.onSaleQueued!(result);
       }
       await _refreshPending();
       if (!mounted) return;

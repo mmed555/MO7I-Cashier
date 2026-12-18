@@ -2,14 +2,16 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
+import 'package:sqlite3_flutter_libs/sqlite3_flutter_libs.dart';
 
 import 'auth/login_page.dart';
 import 'auth/sanctum_auth.dart';
 import 'shell/merchant_shell.dart';
 import 'theme/muqtaren_theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
   runApp(
     const Mo7iMerchantApp(
       platformLabel: 'سطح المكتب',
