@@ -26,6 +26,8 @@ dependencies:
     path: ../../packages/mo7i_print
   mo7i_pos:
     path: ../../packages/mo7i_pos
+  mo7i_updates:
+    path: ../../packages/mo7i_updates
 
 dev_dependencies:
   flutter_test:

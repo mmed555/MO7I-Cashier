@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mo7i_pos/mo7i_pos.dart';
 import 'package:mo7i_print/mo7i_print.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
+import 'package:mo7i_updates/mo7i_updates.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../auth/sanctum_auth.dart';
@@ -98,6 +99,15 @@ class _MerchantShellState extends State<MerchantShell> {
   void initState() {
     super.initState();
     _selectedIndex = widget.initialModuleIndex;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        offerSoftClientUpdate(
+          context,
+          allowed: const {UpdateChannel.windows},
+        ),
+      );
+    });
     _printer = widget.printerTransport ?? PrinterTransport();
     _printerSettings = widget.printerSettings ?? PrinterSettingsController();
     final injected = widget.syncController;

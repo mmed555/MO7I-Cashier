@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
+import 'package:mo7i_updates/mo7i_updates.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../auth/sanctum_auth.dart';
@@ -89,6 +90,15 @@ class _MerchantShellState extends State<MerchantShell> {
   void initState() {
     super.initState();
     _selectedIndex = widget.initialModuleIndex;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        offerSoftClientUpdate(
+          context,
+          allowed: const {UpdateChannel.android},
+        ),
+      );
+    });
     final injected = widget.syncController;
     if (injected != null) {
       _arm(injected, owns: false);
