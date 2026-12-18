@@ -1,8 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  KeyRound,
+  Lock,
+  Mail,
+  ShieldCheck,
+} from "lucide-react";
 import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
-import { Lock, Mail, ArrowLeft, AlertCircle, ShieldCheck, KeyRound, ArrowRight } from "lucide-react";
 import { ApiError, clearAuthSession, getDeviceFingerprint, setAuthSession } from "@/lib/api";
 import { superAdminApi, type SuperAdminUser } from "@/lib/super-admin-api";
 
@@ -17,7 +26,7 @@ export default function SuperAdminLogin() {
 
   const completeSuperAdminLogin = (token: string, user: SuperAdminUser) => {
     if (user.user_type !== "super_admin") {
-      throw new Error("هذا الحساب لا يمتلك صلاحيات المدير الخارق (Super Admin)");
+      throw new Error("هذا الحساب لا يمتلك صلاحيات إدارة المنصة");
     }
     clearAuthSession();
     setAuthSession(token, user as unknown as Record<string, unknown>, null);
@@ -100,147 +109,205 @@ export default function SuperAdminLogin() {
 
   return (
     <div
-      className="fixed inset-0 min-h-screen flex items-center justify-center bg-[var(--bg-color,#f9fafb)] p-4 z-[100]"
+      className="min-h-screen grid lg:grid-cols-2 bg-[var(--mq-canvas,#F8FAFC)] text-[var(--mq-text,#1F2937)]"
       dir="rtl"
     >
-      <div className="bg-surface p-10 rounded-3xl shadow-2xl border border-border w-full max-w-md animate-in fade-in zoom-in-95 duration-500">
-        <div className="text-center mb-8">
-          <div className="flex justify-center mx-auto mb-6">
-            {otpRequired ? (
-              <div className="w-20 h-20 bg-[#0F4C3A] text-white rounded-3xl flex items-center justify-center shadow-xl shadow-[#0F4C3A]/30">
-                <ShieldCheck className="w-10 h-10" />
-              </div>
-            ) : (
-              <MuqtarinLogo size={72} wordmarkVariant="dark" layout="horizontal" productName="MO7I-Cashier" />
-            )}
+      <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[var(--mq-pine,#0F4C3A)] text-white px-10 py-12 mq-login-brand mq-login-shell">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-40"
+          style={{
+            background:
+              "radial-gradient(ellipse 80% 60% at 70% 20%, color-mix(in srgb, var(--mq-emerald, #22C55E) 35%, transparent), transparent 70%)",
+          }}
+        />
+        <div className="relative z-10 space-y-8">
+          <MuqtarinLogo
+            size={52}
+            wordmarkVariant="light"
+            layout="stacked"
+            productName="MO7I-Cashier"
+          />
+          <div className="max-w-md space-y-4">
+            <div className="h-1 w-16 rounded-full bg-[var(--mq-gold,#F6C667)] mq-login-gold" />
+            <h1 className="text-3xl xl:text-4xl font-black leading-[1.25]">
+              غرفة تحكم المنصة
+            </h1>
+            <p className="text-base text-white/85 leading-relaxed font-medium">
+              إدارة المشتركين والباقات والصحة التشغيلية بهوية MUQTAREN — صلاحيات مفصولة وتتبع واضح.
+            </p>
           </div>
-          <h1 className="text-3xl font-black text-foreground">
-            {otpRequired ? "التحقق الثنائي (2FA)" : "المدير الخارق"}
-          </h1>
-          <p className="text-sm text-text-muted mt-2">
-            {otpRequired
-              ? "أدخل رمز التحقق المكون من 6 أرقام لإتمام تسجيل الدخول"
-              : "تسجيل الدخول للوحة التحكم المركزية (SaaS Control)"}
+        </div>
+        <ul className="relative z-10 space-y-3 text-sm font-semibold text-white/90">
+          <li className="flex items-center gap-3">
+            <ShieldCheck className="w-5 h-5 text-[var(--mq-emerald,#22C55E)]" strokeWidth={1.75} />
+            تحقق ثنائي للمشغّلين الحساسين
+          </li>
+          <li className="flex items-center gap-3">
+            <ShieldCheck className="w-5 h-5 text-[var(--mq-emerald,#22C55E)]" strokeWidth={1.75} />
+            عزل أدوار المالك / الدعم / الفوترة
+          </li>
+        </ul>
+      </aside>
+
+      <main className="relative flex items-center justify-center px-6 py-12 sm:px-10 mq-login-form">
+        <div className="w-full max-w-md space-y-8">
+          <div className="lg:hidden">
+            <MuqtarinLogo
+              size={40}
+              wordmarkVariant="dark"
+              layout="horizontal"
+              productName="MO7I-Cashier"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-bold text-[var(--mq-pine,#0F4C3A)]">حساب مشغّل المنصة</p>
+            <h2 className="text-3xl font-black tracking-tight">
+              {otpRequired ? "التحقق الثنائي" : "تسجيل الدخول"}
+            </h2>
+            <p className="text-[var(--mq-text-muted,#4B5563)] leading-relaxed">
+              {otpRequired
+                ? "أدخل رمز التحقق المكون من 6 أرقام لإتمام الدخول."
+                : "استخدم بريد المنصة وكلمة المرور للوصول إلى لوحة الإدارة العليا."}
+            </p>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-3 rounded-[var(--mq-radius,8px)] border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            >
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={1.75} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {otpRequired ? (
+            <form onSubmit={handleVerifyOtp} className="space-y-6">
+              {otpMessage && (
+                <div className="flex items-start gap-2 rounded-[var(--mq-radius,8px)] border border-[var(--mq-emerald,#22C55E)]/30 bg-[var(--mq-emerald,#22C55E)]/10 px-4 py-3 text-sm text-[var(--mq-pine,#0F4C3A)]">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
+                  <span>{otpMessage}</span>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <label htmlFor="otp" className="block text-sm font-bold">
+                  رمز التحقق
+                </label>
+                <div className="relative">
+                  <KeyRound className="absolute end-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--mq-muted,#5D796F)]" />
+                  <input
+                    id="otp"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    dir="ltr"
+                    autoFocus
+                    autoComplete="one-time-code"
+                    className="h-11 w-full rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/30 bg-white pe-12 ps-4 text-center font-mono text-xl tracking-[0.35em] font-bold outline-none focus-visible:border-[var(--mq-emerald,#22C55E)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald,#22C55E)]/35"
+                    placeholder="000000"
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    required
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading || otp.length !== 6}
+                className="mq-login-cta flex h-11 w-full items-center justify-center gap-2 rounded-[var(--mq-radius,8px)] px-4 text-base font-extrabold disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
+              >
+                {loading ? (
+                  <span className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--mq-obsidian,#081B14)] border-t-transparent" />
+                ) : (
+                  <>
+                    <span>تأكيد الرمز والدخول</span>
+                    <ArrowLeft className="h-5 w-5" strokeWidth={1.75} />
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResetToCredentials}
+                disabled={loading}
+                className="flex w-full items-center justify-center gap-1.5 py-2 text-sm font-bold text-[var(--mq-text-muted,#4B5563)] hover:text-[var(--mq-pine,#0F4C3A)]"
+              >
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+                العودة لتعديل بيانات الدخول
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-6">
+              <div className="space-y-2">
+                <label htmlFor="email" className="block text-sm font-bold">
+                  البريد الإلكتروني
+                </label>
+                <div className="relative">
+                  <Mail className="absolute end-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--mq-muted,#5D796F)]" />
+                  <input
+                    id="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="ops@muqtaren.com"
+                    className="h-11 w-full rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/30 bg-white pe-12 ps-4 outline-none focus-visible:border-[var(--mq-emerald,#22C55E)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald,#22C55E)]/35"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label htmlFor="password" className="block text-sm font-bold">
+                  كلمة المرور
+                </label>
+                <div className="relative">
+                  <Lock className="absolute end-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--mq-muted,#5D796F)]" />
+                  <input
+                    id="password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="h-11 w-full rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/30 bg-white pe-12 ps-4 outline-none focus-visible:border-[var(--mq-emerald,#22C55E)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald,#22C55E)]/35"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="mq-login-cta flex h-11 w-full items-center justify-center gap-2 rounded-[var(--mq-radius,8px)] px-4 text-base font-extrabold disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
+              >
+                {loading ? (
+                  <span className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--mq-obsidian,#081B14)] border-t-transparent" />
+                ) : (
+                  <>
+                    <span>دخول إلى غرفة التحكم</span>
+                    <ArrowLeft className="h-5 w-5" strokeWidth={1.75} />
+                  </>
+                )}
+              </button>
+            </form>
+          )}
+
+          <p className="text-sm text-[var(--mq-text-muted,#4B5563)]">
+            لست مشغّل منصة؟{" "}
+            <Link
+              href="/login"
+              className="font-bold text-[var(--mq-pine,#0F4C3A)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
+            >
+              دخول التاجر
+            </Link>
           </p>
         </div>
-
-        {error && (
-          <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
-            <AlertCircle className="w-5 h-5 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {otpRequired ? (
-          <form onSubmit={handleVerifyOtp} className="space-y-5">
-            {otpMessage && (
-              <div className="p-3.5 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-xs font-medium flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 shrink-0 text-primary" />
-                <span>{otpMessage}</span>
-              </div>
-            )}
-
-            <div className="relative">
-              <label className="block text-sm font-bold text-foreground mb-2">
-                رمز التحقق (OTP)
-              </label>
-              <div className="relative">
-                <KeyRound className="absolute right-4 top-1/2 -translate-y-1/2 text-text-muted w-5 h-5" />
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  dir="ltr"
-                  autoFocus
-                  autoComplete="one-time-code"
-                  className="w-full pl-4 pr-12 py-3.5 rounded-[var(--radius)] border border-border bg-gray-50 focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all duration-300 font-mono text-center text-xl tracking-[0.4em] font-bold text-foreground"
-                  placeholder="000000"
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  required
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading || otp.length !== 6}
-              className="group w-full bg-primary text-white py-4 rounded-[var(--radius)] font-bold hover:bg-primary/90 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 flex justify-center items-center h-14 cursor-pointer disabled:opacity-50"
-            >
-              {loading ? (
-                <span className="w-6 h-6 border-3 border-white border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <div className="flex items-center gap-2">
-                  <span>تأكيد الرمز والدخول</span>
-                  <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
-                </div>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleResetToCredentials}
-              disabled={loading}
-              className="w-full py-2.5 text-sm font-bold text-text-muted hover:text-foreground flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowRight className="w-4 h-4" />
-              <span>العودة لتعديل البريد الإلكتروني أو كلمة المرور</span>
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={handleLogin} className="space-y-5">
-            <div className="relative">
-              <label className="block text-sm font-bold text-foreground mb-2">
-                البريد الإلكتروني
-              </label>
-              <div className="relative">
-                <Mail className="absolute right-4 top-1/2 -translate-y-1/2 text-text-muted w-5 h-5" />
-                <input
-                  type="email"
-                  autoComplete="email"
-                  className="w-full pl-4 pr-12 py-3.5 rounded-[var(--radius)] border border-border bg-gray-50 focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all duration-300 font-medium text-foreground"
-                  placeholder="name@company.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="relative">
-              <label className="block text-sm font-bold text-foreground mb-2">كلمة المرور</label>
-              <div className="relative">
-                <Lock className="absolute right-4 top-1/2 -translate-y-1/2 text-text-muted w-5 h-5" />
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  className="w-full pl-4 pr-12 py-3.5 rounded-[var(--radius)] border border-border bg-gray-50 focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all duration-300 font-medium text-foreground"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="group w-full bg-primary text-white py-4 rounded-[var(--radius)] font-bold hover:bg-primary/90 hover:shadow-lg hover:-translate-y-1 transition-all duration-300 flex justify-center items-center h-14 mt-6 cursor-pointer disabled:opacity-50"
-            >
-              {loading ? (
-                <span className="w-6 h-6 border-3 border-white border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <div className="flex items-center gap-2">
-                  <span>تسجيل الدخول والتحقق</span>
-                  <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
-                </div>
-              )}
-            </button>
-          </form>
-        )}
-      </div>
+      </main>
     </div>
   );
 }

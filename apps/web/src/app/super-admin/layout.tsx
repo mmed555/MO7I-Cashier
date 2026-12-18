@@ -1,25 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  LayoutDashboard,
-  Users,
-  CreditCard,
-  MessageSquare,
-  Settings,
-  LogOut,
-  Bell,
-  Layers,
-  ReceiptText,
-  Activity,
-  Shield,
-  Palette,
-  Sparkles,
-  Image as ImageIcon,
-  BookCheck,
-} from "lucide-react";
+import { Bell, LogOut, Shield } from "lucide-react";
 import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
 import {
   clearAuthSession,
@@ -29,61 +13,27 @@ import {
 } from "@/lib/api";
 import { superAdminApi, type SuperAdminUser } from "@/lib/super-admin-api";
 import {
+  filterNavGroupsForRole,
+  flattenSuperAdminNav,
   isSuperAdminNavActive,
   type SuperAdminNavLink,
 } from "@/lib/super-admin-nav";
 
 const PLATFORM_ROLE_LABELS: Record<string, { label: string; className: string }> = {
   owner: {
-    label: "مالك المنصة (Owner)",
-    className: "bg-indigo-100 text-indigo-800 border-indigo-200",
+    label: "مالك المنصة",
+    className:
+      "bg-[var(--mq-emerald,#22C55E)]/15 text-[var(--mq-pine,#0F4C3A)] border-[var(--mq-emerald,#22C55E)]/30",
   },
   support: {
-    label: "دعم فني (Support)",
-    className: "bg-sky-100 text-sky-800 border-sky-200",
+    label: "دعم فني",
+    className: "bg-sky-50 text-sky-800 border-sky-200",
   },
   billing: {
-    label: "الفوترة والاشتراكات (Billing)",
-    className: "bg-amber-100 text-amber-800 border-amber-200",
+    label: "فوترة",
+    className: "bg-amber-50 text-amber-900 border-amber-200",
   },
 };
-
-const NAV_LINKS: Array<{
-  href: string;
-  label: string;
-  icon: typeof LayoutDashboard;
-  exact?: boolean;
-}> = [
-  { href: "/super-admin", label: "الرئيسية والإحصائيات", icon: LayoutDashboard, exact: true },
-  { href: "/super-admin/tenants", label: "إدارة المشتركين", icon: Users, exact: false },
-  { href: "/super-admin/catalog", label: "الكتالوج العام والمراجعة", icon: BookCheck, exact: false },
-  { href: "/super-admin/plans", label: "منشئ الباقات", icon: CreditCard, exact: false },
-  { href: "/super-admin/billing", label: "الفوترة والاشتراكات", icon: ReceiptText, exact: false },
-  { href: "/super-admin/health", label: "صحة النظام والسجلات", icon: Activity, exact: false },
-  { href: "/super-admin/feedbacks", label: "مقترحات وشكاوى", icon: MessageSquare, exact: false },
-  { href: "/super-admin/pages", label: "إدارة صفحات النظام", icon: Layers, exact: false },
-  { href: "/super-admin/themes", label: "الثيمات والتصميم", icon: Palette, exact: false },
-  {
-    href: "/super-admin/settings",
-    label: "إعدادات المنصة والمظهر",
-    icon: Settings,
-    exact: false,
-  },
-  {
-    href: "/super-admin/settings/nova",
-    label: "مزود نوفا AI",
-    icon: Sparkles,
-    exact: false,
-  },
-  {
-    href: "/super-admin/settings/media-search",
-    label: "بحث صور المنتجات",
-    icon: ImageIcon,
-    exact: false,
-  },
-];
-
-const NAV_MATCH_LINKS: SuperAdminNavLink[] = NAV_LINKS.map(({ href, exact }) => ({ href, exact }));
 
 export default function SuperAdminLayout({
   children,
@@ -169,7 +119,7 @@ export default function SuperAdminLayout({
     try {
       await superAdminApi.logout();
     } catch {
-      // Proceed to clear local session even if backend token was already invalidated
+      // Clear local session even if backend token was already invalidated
     } finally {
       clearAuthSession();
       setCurrentUser(null);
@@ -179,25 +129,20 @@ export default function SuperAdminLayout({
     }
   };
 
-  if (isLoginPage) {
-    return <>{children}</>;
-  }
-
-  if (!authorized) {
-    return (
-      <div
-        className="min-h-screen flex items-center justify-center bg-[var(--bg-color,#f9fafb)]"
-        dir="rtl"
-      >
-        <div className="text-center space-y-4">
-          <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm font-bold text-gray-500">جاري التحقق من الصلاحيات...</p>
-        </div>
-      </div>
-    );
-  }
-
   const platformRole = currentUser?.platform_role || null;
+  const navGroups = useMemo(
+    () => filterNavGroupsForRole(platformRole),
+    [platformRole],
+  );
+  const navMatchLinks: SuperAdminNavLink[] = useMemo(
+    () =>
+      flattenSuperAdminNav(navGroups).map(({ href, exact }) => ({
+        href,
+        exact,
+      })),
+    [navGroups],
+  );
+
   const roleBadge = platformRole
     ? PLATFORM_ROLE_LABELS[platformRole] ?? {
         label: platformRole,
@@ -205,100 +150,140 @@ export default function SuperAdminLayout({
       }
     : null;
 
-  return (
-    <div className="flex h-screen bg-[var(--bg-color,#f9fafb)] overflow-hidden" dir="rtl">
-      {/* Sidebar */}
-      <aside className="w-72 bg-surface border-l border-border flex flex-col h-full shadow-sm z-10 transition-all">
-        <div className="p-5 border-b border-border flex items-center justify-center bg-[#0F4C3A] text-white">
-          <MuqtarinLogo size={48} wordmarkVariant="light" layout="stacked" productName="MO7I-Cashier" />
+  const activeHref = useMemo(
+    () =>
+      flattenSuperAdminNav(navGroups).find((item) =>
+        isSuperAdminNavActive(pathname, navMatchLinks, item.href),
+      )?.href ?? null,
+    [navGroups, navMatchLinks, pathname],
+  );
+
+  const pageTitle =
+    flattenSuperAdminNav(navGroups).find((item) => item.href === activeHref)?.label ||
+    "لوحة التحكم المركزية";
+
+  if (isLoginPage) {
+    return <>{children}</>;
+  }
+
+  if (!authorized) {
+    return (
+      <div
+        className="min-h-screen flex items-center justify-center bg-[var(--mq-canvas,#F8FAFC)]"
+        dir="rtl"
+      >
+        <div className="text-center space-y-4">
+          <div className="w-12 h-12 border-4 border-[var(--mq-pine,#0F4C3A)] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm font-bold text-[var(--mq-text-muted,#4B5563)]">
+            جاري التحقق من الصلاحيات...
+          </p>
         </div>
-        <div className="p-5 bg-gray-50 border-b border-border flex items-center gap-3">
-          <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center font-bold text-primary shadow-inner shrink-0">
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="flex h-screen bg-[var(--mq-canvas,#F8FAFC)] text-[var(--mq-text,#1F2937)] overflow-hidden"
+      dir="rtl"
+    >
+      <aside className="w-72 bg-white border-e border-[var(--mq-pine,#0F4C3A)]/10 flex flex-col h-full z-10">
+        <div className="p-5 border-b border-white/10 bg-[var(--mq-pine,#0F4C3A)] text-white">
+          <MuqtarinLogo
+            size={44}
+            wordmarkVariant="light"
+            layout="stacked"
+            productName="MO7I-Cashier"
+          />
+          <p className="mt-3 text-[11px] font-semibold text-white/70">منصة الإدارة العليا</p>
+        </div>
+
+        <div className="p-4 border-b border-[var(--mq-pine,#0F4C3A)]/10 flex items-center gap-3">
+          <div className="w-11 h-11 rounded-[var(--mq-radius,8px)] bg-[var(--mq-pine,#0F4C3A)]/10 flex items-center justify-center font-bold text-[var(--mq-pine,#0F4C3A)] shrink-0">
             {currentUser?.name ? currentUser.name.slice(0, 2) : "SA"}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold text-foreground truncate">
-              {currentUser?.name || "المدير الخارق"}
-            </p>
-            <p className="text-xs text-[var(--success-color,#10b981)] font-bold mt-1 flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[var(--success-color,#10b981)] animate-pulse" />
-              متصل الآن ({currentUser?.user_type || "super_admin"})
-            </p>
+            <p className="text-sm font-bold truncate">{currentUser?.name || "مشغّل المنصة"}</p>
             {roleBadge && (
               <span
-                className={`inline-flex items-center gap-1 mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${roleBadge.className}`}
+                className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-[var(--mq-radius,8px)] text-[11px] font-bold border ${roleBadge.className}`}
               >
-                <Shield className="w-3 h-3 shrink-0" />
+                <Shield className="w-3 h-3 shrink-0" strokeWidth={1.75} />
                 <span>{roleBadge.label}</span>
               </span>
             )}
           </div>
         </div>
-        <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
-          {NAV_LINKS.map((item) => {
-            const Icon = item.icon;
-            const isActive = isSuperAdminNavActive(pathname, NAV_MATCH_LINKS, item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`group flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius)] font-bold transition-colors duration-200 ${
-                  isActive
-                    ? "bg-primary/10 text-primary"
-                    : "text-text-muted hover:bg-primary/10 hover:text-primary"
-                }`}
-              >
-                <Icon className="w-5 h-5 group-hover:scale-110 transition-transform" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+
+        <nav className="flex-1 p-3 overflow-y-auto space-y-5">
+          {navGroups.map((group) => (
+            <div key={group.id} className="space-y-1">
+              <p className="px-3 pb-1 text-[11px] font-bold tracking-wide text-[var(--mq-muted,#5D796F)]">
+                {group.label}
+              </p>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = item.href === activeHref;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href.split("#")[0]}
+                    className={`group flex items-center gap-3 px-3 py-2.5 rounded-[var(--mq-radius,8px)] text-sm font-bold transition-colors ${
+                      isActive
+                        ? "bg-[var(--mq-pine,#0F4C3A)] text-white"
+                        : "text-[var(--mq-text-muted,#4B5563)] hover:bg-[var(--mq-pine,#0F4C3A)]/8 hover:text-[var(--mq-pine,#0F4C3A)]"
+                    }`}
+                  >
+                    <Icon className="w-5 h-5 shrink-0" strokeWidth={1.75} />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
-        <div className="p-4 border-t border-border bg-gray-50">
+
+        <div className="p-3 border-t border-[var(--mq-pine,#0F4C3A)]/10">
           <button
             type="button"
             onClick={handleLogout}
             disabled={loggingOut}
-            className="group flex items-center justify-center gap-2 w-full bg-red-50 text-[var(--danger-color,#ef4444)] px-4 py-3.5 rounded-[var(--radius)] font-bold hover:bg-[var(--danger-color,#ef4444)] hover:text-white transition-all duration-300 cursor-pointer disabled:opacity-60"
+            className="flex items-center justify-center gap-2 w-full min-h-11 rounded-[var(--mq-radius,8px)] bg-red-50 text-red-700 px-4 py-2.5 font-bold hover:bg-red-600 hover:text-white transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
           >
-            <LogOut className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
-            <span>{loggingOut ? "جاري تسجيل الخروج..." : "تسجيل الخروج"}</span>
+            <LogOut className="w-5 h-5" strokeWidth={1.75} />
+            <span>{loggingOut ? "جاري الخروج..." : "تسجيل الخروج"}</span>
           </button>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col h-full relative overflow-hidden bg-[var(--bg-color,#f9fafb)]">
-        {/* Navbar */}
-        <header className="h-20 bg-surface border-b border-border flex items-center justify-between px-8 shadow-sm">
-          <div className="font-bold text-xl text-foreground">
-            إدارة النظام المركزية (SaaS Control)
+      <div className="flex-1 flex flex-col h-full overflow-hidden">
+        <header className="h-16 bg-white/90 backdrop-blur border-b border-[var(--mq-pine,#0F4C3A)]/10 flex items-center justify-between px-6">
+          <div>
+            <p className="text-[11px] font-bold text-[var(--mq-pine,#0F4C3A)]">MUQTAREN Control</p>
+            <h1 className="text-lg font-black text-[var(--mq-text,#1F2937)] leading-tight">
+              {pageTitle}
+            </h1>
           </div>
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3">
             {roleBadge && (
               <span
-                className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${roleBadge.className}`}
+                className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--mq-radius,8px)] text-xs font-bold border ${roleBadge.className}`}
               >
-                <Shield className="w-3.5 h-3.5" />
+                <Shield className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>{roleBadge.label}</span>
               </span>
             )}
-            <button
-              type="button"
-              className="relative p-2.5 text-text-muted hover:bg-gray-100 hover:text-primary rounded-full transition-colors"
+            <Link
+              href="/super-admin/health"
+              className="relative p-2.5 text-[var(--mq-text-muted,#4B5563)] hover:bg-[var(--mq-pine,#0F4C3A)]/8 hover:text-[var(--mq-pine,#0F4C3A)] rounded-[var(--mq-radius,8px)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
+              aria-label="صحة النظام والتنبيهات"
             >
-              <Bell className="w-6 h-6 animate-[wiggle_1s_ease-in-out_infinite]" />
-              <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-[var(--danger-color,#ef4444)] rounded-full border-2 border-white" />
-            </button>
+              <Bell className="w-5 h-5" strokeWidth={1.75} />
+            </Link>
           </div>
         </header>
 
-        {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-6 scroll-smooth">
-          <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-            {children}
-          </div>
-        </main>
+        <main className="flex-1 overflow-y-auto p-6 scroll-smooth">{children}</main>
       </div>
     </div>
   );
