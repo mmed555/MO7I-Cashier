@@ -660,6 +660,62 @@ final class DefaultGuidedTours
     }
 
     /**
+     * Canonical public web path for a pre-generated ElevenLabs MP3 clip.
+     */
+    public static function defaultAudioUrl(string $tourKey, string $stepKey): string
+    {
+        return "/audio/tours/{$tourKey}/{$stepKey}.mp3";
+    }
+
+    /**
+     * Build natural Arabic spoken narration text for a guided tour step.
+     *
+     * @param array<string, mixed> $step
+     */
+    public static function buildSpokenScript(array $step): string
+    {
+        $parts = [
+            trim((string) ($step['title'] ?? '')),
+            trim((string) ($step['description'] ?? '')),
+        ];
+
+        $actionHint = trim((string) ($step['action_hint'] ?? ''));
+        if ($actionHint !== '') {
+            $parts[] = $actionHint;
+        }
+
+        $text = implode('. ', array_filter($parts, static fn (string $p): bool => $p !== ''));
+
+        $replacements = [
+            '(Ctrl+K)' => 'باختصار كنترول كي',
+            'Ctrl+K' => 'كنترول كي',
+            '(POS)' => 'نقطة البيع',
+            'POS' => 'نقطة البيع',
+            '(Z-Report)' => 'تقرير الإغلاق اليومي',
+            'Z-Report' => 'تقرير الإغلاق اليومي',
+            '(P&L)' => 'الأرباح والخسائر',
+            'P&L' => 'الأرباح والخسائر',
+            '(Nova AI)' => 'نوفا الذكي',
+            'Nova AI' => 'نوفا الذكي',
+            '(COD)' => 'الدفع عند الاستلام',
+            'COD' => 'الدفع عند الاستلام',
+            '(Kanban/جدول)' => 'لوحة المراحل أو الجدول',
+            '(Kanban)' => 'لوحة المراحل',
+            'Kanban' => 'لوحة المراحل',
+            'CSV' => 'سي إس في',
+            'Enter' => 'إنتر',
+            '«' => '',
+            '»' => '',
+            '..' => '.',
+        ];
+
+        $text = str_replace(array_keys($replacements), array_values($replacements), $text);
+        $text = (string) preg_replace('/\s+/', ' ', $text);
+
+        return trim($text);
+    }
+
+    /**
      * Seed default guided tours idempotently without overwriting existing SuperAdmin edits.
      */
     public static function seed(bool $overwriteExisting = false): int
@@ -668,9 +724,10 @@ final class DefaultGuidedTours
             return 0;
         }
 
+        $hasAudioColumn = Schema::hasColumn('guided_tour_steps', 'audio_url');
         $seeded = 0;
 
-        DB::transaction(function () use ($overwriteExisting, &$seeded): void {
+        DB::transaction(function () use ($overwriteExisting, $hasAudioColumn, &$seeded): void {
             foreach (self::definitions() as $def) {
                 $steps = $def['steps'];
                 unset($def['steps']);
@@ -678,6 +735,18 @@ final class DefaultGuidedTours
                 $existing = GuidedTour::where('tour_key', $def['tour_key'])->first();
 
                 if ($existing && ! $overwriteExisting) {
+                    if ($hasAudioColumn) {
+                        foreach ($steps as $step) {
+                            GuidedTourStep::query()
+                                ->where('guided_tour_id', $existing->id)
+                                ->where('step_key', $step['step_key'])
+                                ->whereNull('audio_url')
+                                ->update([
+                                    'audio_url' => $step['audio_url'] ?? self::defaultAudioUrl($def['tour_key'], $step['step_key']),
+                                ]);
+                        }
+                    }
+
                     continue;
                 }
 
@@ -690,23 +759,30 @@ final class DefaultGuidedTours
                 }
 
                 foreach ($steps as $step) {
+                    $attributes = [
+                        'step_order' => $step['step_order'],
+                        'title' => $step['title'],
+                        'description' => $step['description'],
+                        'why_it_matters' => $step['why_it_matters'] ?? null,
+                        'action_hint' => $step['action_hint'] ?? null,
+                        'target_selector' => $step['target_selector'],
+                        'placement' => $step['placement'] ?? 'auto',
+                        'is_interactive' => (bool) ($step['is_interactive'] ?? false),
+                        'required_action' => $step['required_action'] ?? null,
+                        'mobile_container_hint' => $step['mobile_container_hint'] ?? null,
+                    ];
+
+                    if ($hasAudioColumn) {
+                        $attributes['audio_url'] = $step['audio_url']
+                            ?? self::defaultAudioUrl($def['tour_key'], $step['step_key']);
+                    }
+
                     GuidedTourStep::updateOrCreate(
                         [
                             'guided_tour_id' => $tour->id,
                             'step_key' => $step['step_key'],
                         ],
-                        [
-                            'step_order' => $step['step_order'],
-                            'title' => $step['title'],
-                            'description' => $step['description'],
-                            'why_it_matters' => $step['why_it_matters'] ?? null,
-                            'action_hint' => $step['action_hint'] ?? null,
-                            'target_selector' => $step['target_selector'],
-                            'placement' => $step['placement'] ?? 'auto',
-                            'is_interactive' => (bool) ($step['is_interactive'] ?? false),
-                            'required_action' => $step['required_action'] ?? null,
-                            'mobile_container_hint' => $step['mobile_container_hint'] ?? null,
-                        ]
+                        $attributes
                     );
                 }
 

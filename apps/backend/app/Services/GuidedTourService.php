@@ -166,6 +166,7 @@ class GuidedTourService
                     'is_interactive' => (bool) $s->is_interactive,
                     'required_action' => $s->required_action,
                     'mobile_container_hint' => $s->mobile_container_hint,
+                    'audio_url' => $s->audio_url,
                 ])->all(),
                 'progress' => $progress ? [
                     'status' => $progress->status,
@@ -375,6 +376,7 @@ class GuidedTourService
                     'is_interactive' => (bool) $s->is_interactive,
                     'required_action' => $s->required_action,
                     'mobile_container_hint' => $s->mobile_container_hint,
+                    'audio_url' => $s->audio_url,
                 ])->values()->all(),
                 'analytics' => [
                     'unique_users' => $uniqueUsers,

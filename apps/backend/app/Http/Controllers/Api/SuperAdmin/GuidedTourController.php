@@ -224,6 +224,7 @@ class GuidedTourController extends Controller
             'steps.*.is_interactive' => ['sometimes', 'boolean'],
             'steps.*.required_action' => ['nullable', 'string', 'max:100'],
             'steps.*.mobile_container_hint' => ['nullable', 'string', 'max:64'],
+            'steps.*.audio_url' => ['nullable', 'string', 'max:255'],
         ]);
     }
 
@@ -255,6 +256,9 @@ class GuidedTourController extends Controller
                     : null,
                 'mobile_container_hint' => isset($step['mobile_container_hint']) && trim((string) $step['mobile_container_hint']) !== ''
                     ? trim((string) $step['mobile_container_hint'])
+                    : null,
+                'audio_url' => isset($step['audio_url']) && trim((string) $step['audio_url']) !== ''
+                    ? trim((string) $step['audio_url'])
                     : null,
             ]);
         }

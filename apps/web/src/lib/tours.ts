@@ -25,6 +25,7 @@ export interface GuidedTourStep {
   is_interactive: boolean;
   required_action?: string | null;
   mobile_container_hint?: string | null;
+  audio_url?: string | null;
 }
 
 export interface GuidedTourProgress {
@@ -100,7 +101,7 @@ export interface SuperAdminGuidedTour {
 function getCacheKey(): string {
   const user = getStoredUser<{ id?: number | string }>();
   const uid = user?.id ? String(user.id) : "anon";
-  return `mo7i_tours_bootstrap_v1_${uid}`;
+  return `mo7i_tours_bootstrap_v2_${uid}`;
 }
 
 export function readCachedToursBootstrap(): TourBootstrapData | null {
