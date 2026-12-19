@@ -243,7 +243,7 @@ function Find-Flutter {
     if ($fromEnv) { return $fromEnv }
   }
   if (Test-Path -LiteralPath $PublishEnv) {
-    Get-Content -LiteralPath $PublishEnv -ErrorAction SilentlyContinue | ForEach-Object {
+    Get-Content -LiteralPath $PublishEnv -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object {
       $line = $_.Trim()
       if ($line -match '^(?i)FLUTTER_(ROOT|HOME|SDK)\s*=\s*(.+)$') {
         $fromFile = Resolve-FlutterBat $Matches[2]
@@ -633,7 +633,8 @@ function Publish-GitHubRelease([string]$Version, [string]$SetupPath) {
 function Import-PublishEnvSoft {
   # Soft-load KEY=VALUE lines into process env. Never fails if file missing.
   if (-not (Test-Path -LiteralPath $PublishEnv)) { return }
-  Get-Content -LiteralPath $PublishEnv | ForEach-Object {
+  # Explicit UTF-8 prevents PowerShell 5.1 ANSI decoding from corrupting Arabic RELEASES_NOTES.
+  Get-Content -LiteralPath $PublishEnv -Encoding UTF8 | ForEach-Object {
     $line = $_.Trim()
     if (-not $line -or $line.StartsWith('#')) { return }
     $eq = $line.IndexOf('=')
