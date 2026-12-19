@@ -1,6 +1,6 @@
 # Windows operator setup — clone full repo and publish builds
 
-Arabic + English steps to download the **entire** private `MO7I-Cashier` project from GitHub on your Windows PC, then run the interactive release launcher.
+Arabic + English steps to download the **entire** private `MUQTAREN Cashier` project from GitHub on your Windows PC, then run the interactive release launcher.
 
 ## 1) أدوات مرة واحدة (prerequisites)
 
@@ -41,7 +41,7 @@ gh repo view mmed555/MO7I-Cashier
 ```bat
 cd /d D:\src
 gh repo clone mmed555/MO7I-Cashier
-cd MO7I-Cashier
+cd MUQTAREN Cashier
 git checkout main
 git pull origin main
 ```
@@ -52,7 +52,7 @@ git pull origin main
 
 ```bat
 git clone git@github.com:mmed555/MO7I-Cashier.git
-cd MO7I-Cashier
+cd MUQTAREN Cashier
 ```
 
 ## 4) إعداد `publish.env` (CDN + اختياري Flutter)

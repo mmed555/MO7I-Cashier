@@ -12,7 +12,7 @@ Merchant desktop printing keeps the legacy EscPosDriver contract: silent raw byt
 
 ## Consequences
 
-- `packages/mo7i_print` `PrinterTransport` sends USB bytes through `UsbRawPort`. Mock and TCP behaviour stay. An empty or missing USB path throws `PrinterTransportException` instead of succeeding.
+- `packages/muqtaren_print` `PrinterTransport` sends USB bytes through `UsbRawPort`. Mock and TCP behaviour stay. An empty or missing USB path throws `PrinterTransportException` instead of succeeding.
 - Windows is the primary host and is 64-bit only. Linux needs permission to open the device node (usually the `lp` group). macOS USB printer-class devices (IOKit bulk OUT) are not implemented; use TCP `:9100` for those. The sandboxed macOS runner enables `network.client`, `device.usb`, and `device.serial`.
 - No Windows printer is attached in CI. Unit tests cover path normalisation, POSIX node filtering, a file stand-in for the write, TCP, and mock. A merchant verifies a real USB printer manually from desktop settings.
 - The legacy Tauri `printer.rs` file stays as the behaviour reference.

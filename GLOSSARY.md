@@ -1,4 +1,4 @@
-# MO7I-Cashier SaaS & POS
+# MUQTAREN Cashier SaaS & POS
 
 Cloud-native multi-tenant SaaS platform integrating offline-first Point of Sale (POS), ERP, e-commerce storefronts, and cross-platform clients.
 
@@ -17,7 +17,7 @@ The high-speed cashier checkout terminal running on desktop, mobile, or web to c
 _Avoid_: Cash register, billing counter
 
 **Merchant Client Apps**:
-The installable merchant-facing applications (phone and desktop) that expose the same admin/POS/storefront capabilities as the web merchant surface, with platform-appropriate UX. Built as Flutter clients; they are not the SuperAdmin or SaaS marketing site. Shared admin screens live in `packages/mo7i_admin`.
+The installable merchant-facing applications (phone and desktop) that expose the same admin/POS/storefront capabilities as the web merchant surface, with platform-appropriate UX. Built as Flutter clients; they are not the SuperAdmin or SaaS marketing site. Shared admin screens live in `packages/muqtaren_admin`.
 _Avoid_: Native apps, companion apps, offline app only
 
 **Storefront**:
@@ -73,7 +73,7 @@ The append-only local event log stored in SQLite that buffers offline transactio
 _Avoid_: Pending list, offline buffer
 
 **EscPosDriver**:
-The native hardware communication module that sends raw binary control codes directly to receipt printers and cash drawers. The shipping desktop module is `packages/mo7i_print` (TCP `:9100`, owned USB write, mock). Legacy behaviour reference: `reference/legacy-tauri-desktop`.
+The native hardware communication module that sends raw binary control codes directly to receipt printers and cash drawers. The shipping desktop module is `packages/muqtaren_print` (TCP `:9100`, owned USB write, mock). Legacy behaviour reference: `reference/legacy-tauri-desktop`.
 _Avoid_: PrintHelper, web printer
 
 **OptimisticSale**:

@@ -2,11 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_admin/mo7i_admin.dart';
-import 'package:mo7i_api/mo7i_api.dart';
-import 'package:mo7i_mobile/auth/sanctum_auth.dart';
-import 'package:mo7i_mobile/shell/merchant_shell.dart';
-import 'package:mo7i_sync/mo7i_sync.dart';
+import 'package:muqtaren_admin/muqtaren_admin.dart';
+import 'package:muqtaren_api/muqtaren_api.dart';
+import 'package:muqtaren_mobile/auth/sanctum_auth.dart';
+import 'package:muqtaren_mobile/shell/merchant_shell.dart';
+import 'package:muqtaren_sync/muqtaren_sync.dart';
 
 class _FakeReports implements ReportsApi {
   @override

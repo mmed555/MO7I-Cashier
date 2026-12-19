@@ -193,7 +193,7 @@ export default function SuperAdminLayout({
             size={44}
             wordmarkVariant="light"
             layout="stacked"
-            productName="MO7I-Cashier"
+            productName="MUQTAREN Cashier"
           />
           <p className="mt-3 text-[11px] font-semibold text-white/70">منصة الإدارة العليا</p>
         </div>

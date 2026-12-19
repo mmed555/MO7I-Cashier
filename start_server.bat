@@ -3,7 +3,7 @@ chcp 65001 >nul
 title CASHER - Starting Servers & Syncing main
 
 echo ===================================================
-echo           MO7I-Cashier Full-Stack System
+echo           MUQTAREN Cashier Full-Stack System
 echo ===================================================
 echo.
 

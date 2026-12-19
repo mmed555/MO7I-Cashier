@@ -16,7 +16,7 @@ export type MuqtarinLogoProps = {
    */
   wordmarkVariant?: "light" | "dark";
   layout?: "horizontal" | "stacked";
-  /** Optional product line under / beside the house mark (e.g. MO7I-Cashier) */
+  /** Optional product line under / beside the house mark (e.g. MUQTAREN Cashier) */
   productName?: string | null;
 };
 
@@ -54,7 +54,7 @@ export function MuqtarinLogo({
   showWordmark = true,
   wordmarkVariant = "dark",
   layout = "horizontal",
-  productName = "MO7I-Cashier",
+  productName = "MUQTAREN Cashier",
 }: MuqtarinLogoProps) {
   const onDark = wordmarkVariant === "light";
 

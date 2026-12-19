@@ -132,7 +132,7 @@ export default function MerchantLoginPage() {
               />
               <div className="text-start leading-tight">
                 <p className="text-lg font-extrabold tracking-tight">MUQTAREN</p>
-                <p className="text-sm font-semibold text-white/80">MO7I-Cashier</p>
+                <p className="text-sm font-semibold text-white/80">MUQTAREN Cashier</p>
               </div>
             </Link>
 

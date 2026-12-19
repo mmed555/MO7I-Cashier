@@ -6,7 +6,7 @@ Date: 2025-11-01 (updated 2026-12-06)
 Accepted
 
 ## Context
-MUQTARIN Cashier (MO7I-Cashier) serves SaaS landing, Tenant admin/POS, and public Storefronts from one Next.js deployment. Merchants are promised a public shop at `{slug}.muqtaren.com`, while operators and staff use `cashier.muqtaren.com` for landing, auth, SuperAdmin, and Tenant admin. Older routing docs described only `{tenant}.casher.app` / `admin.casher.app`, which left MUQTARIN Platform Host vs Tenant Storefront Host undefined and caused middleware to treat `{slug}.muqtaren.com` as a custom domain instead of a Tenant slug.
+MUQTARIN Cashier (MUQTAREN Cashier) serves SaaS landing, Tenant admin/POS, and public Storefronts from one Next.js deployment. Merchants are promised a public shop at `{slug}.muqtaren.com`, while operators and staff use `cashier.muqtaren.com` for landing, auth, SuperAdmin, and Tenant admin. Older routing docs described only `{tenant}.casher.app` / `admin.casher.app`, which left MUQTARIN Platform Host vs Tenant Storefront Host undefined and caused middleware to treat `{slug}.muqtaren.com` as a custom domain instead of a Tenant slug.
 
 ## Options Considered
 1. **Primary public shape `{slug}.cashier.muqtaren.com`** — nests Storefront under the Platform Host label; conflicts with marketing copy (`yourstore.muqtaren.com`) and complicates reserved-label rules.

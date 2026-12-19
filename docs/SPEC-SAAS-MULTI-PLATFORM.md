@@ -6,7 +6,7 @@ The existing cashier and ERP system is structured as a standard fullstack applic
 
 ## Solution
 
-Restructure MO7I-Cashier into a Turborepo monorepo architecture:
+Restructure MUQTAREN Cashier into a Turborepo monorepo architecture:
 - **Cloud SaaS Core**: Laravel 11 API enforcing strict row-level multi-tenancy with PostgreSQL and automated webhook-driven subscription provisioning.
 - **Web App**: Next.js 16 application delivering tenant storefronts and tenant ERP/POS dashboards via wildcard subdomain and custom domain routing.
 - **Desktop POS**: Lightweight Tauri application (Rust + WebView) running the POS interface locally with an embedded SQLite offline event queue (`SyncQueue`) and native ESC/POS thermal printing.

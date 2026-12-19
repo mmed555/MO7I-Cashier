@@ -24,7 +24,7 @@ Do **not** use `updates.muqtaren.com` — that host is caught by the storefront 
   android/update.json
   android/app-release.apk
   windows/update.json
-  windows/mo7i-cashier-X.Y.Z-windows-x64-setup.exe
+  windows/muqtaren-cashier-X.Y.Z-windows-x64-setup.exe
 ```
 
 ## 3. Filenames
@@ -32,7 +32,7 @@ Do **not** use `updates.muqtaren.com` — that host is caught by the storefront 
 | App | Build today | Public asset name |
 | --- | --- | --- |
 | Android | `apps/mobile/build/app/outputs/flutter-apk/app-release.apk` | `app-release.apk` |
-| Windows | `dist/app-releases/mo7i-cashier-X.Y.Z-windows-x64-setup.exe` | same file name |
+| Windows | `dist/app-releases/muqtaren-cashier-X.Y.Z-windows-x64-setup.exe` | same file name |
 
 `X.Y.Z` is `pubspec.yaml` `version` before `+`. Bump `+build` on every ship, even when `x.y.z` stays the same (Android rejects a sideload whose versionCode is not higher).
 
@@ -55,9 +55,9 @@ UTF-8. `schema` 1. `build` is a JSON number, not a string.
 }
 ```
 
-Windows uses `"channel": "windows"`, tag `desktop-vX.Y.Z`, `asset_name` `mo7i-cashier-X.Y.Z-windows-x64-setup.exe`, and:
+Windows uses `"channel": "windows"`, tag `desktop-vX.Y.Z`, `asset_name` `muqtaren-cashier-X.Y.Z-windows-x64-setup.exe`, and:
 
-`https://releases.muqtaren.com/windows/mo7i-cashier-X.Y.Z-windows-x64-setup.exe`
+`https://releases.muqtaren.com/windows/muqtaren-cashier-X.Y.Z-windows-x64-setup.exe`
 
 Rules the app enforces:
 
@@ -72,7 +72,7 @@ The app requests:
 - Android: `https://releases.muqtaren.com/android/update.json`
 - Windows: `https://releases.muqtaren.com/windows/update.json`
 
-`User-Agent: mo7i-cashier`. No `Authorization`. Timeout 8s. At most one try per 12 hours. Play Store installs (`com.android.vending`) skip the prompt.
+`User-Agent: muqtaren-cashier`. No `Authorization`. Timeout 8s. At most one try per 12 hours. Play Store installs (`com.android.vending`) skip the prompt.
 
 ## 5. Publish a ship
 
@@ -124,7 +124,7 @@ Windows: copy the `.exe` into `/windows/` and write `/windows/update.json` the s
 - [ ] Matching `update.json` rewritten; `version` / `build` greater than the previous ship.
 - [ ] `curl -s https://releases.muqtaren.com/android/update.json` (or windows) returns the new JSON.
 - [ ] `sha256` matches `sha256sum` of the uploaded file.
-- [ ] Optional: keep a private GitHub Release on `MO7I-Cashier` for archive; the app does not read it.
+- [ ] Optional: keep a private GitHub Release on `MUQTAREN Cashier` for archive; the app does not read it.
 
 ## 7. Arabic operator note
 

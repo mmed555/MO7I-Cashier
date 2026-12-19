@@ -5,7 +5,7 @@
 - **Deciders:** Platform Architecture / Product Engineering
 
 ## Context
-Merchants onboarding to MO7I Cashier or expanding their store catalog spend significant time manually typing product names, barcodes, multi-unit conversions, and finding/uploading product images. Meanwhile, the platform already hosts products added by platform administrators and other tenants.
+Merchants onboarding to MUQTAREN Cashier or expanding their store catalog spend significant time manually typing product names, barcodes, multi-unit conversions, and finding/uploading product images. Meanwhile, the platform already hosts products added by platform administrators and other tenants.
 
 Directly exposing one tenant's `products` table to other tenants violates multi-tenant data isolation (ADR 0001), risks leaking sensitive commercial fields (`purchase_price`, `stock_quantity`, `suppliers`), risks broken references when an originating tenant edits or deletes a product, and would allow unverified, misspelled, or imageless entries to pollute every store.
 

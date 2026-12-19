@@ -1,4 +1,4 @@
-# mo7i_mobile
+# muqtaren_mobile
 
 Flutter Merchant Client App (Android/iOS) — ADR 0025.
 

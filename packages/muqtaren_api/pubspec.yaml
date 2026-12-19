@@ -1,0 +1,15 @@
+name: muqtaren_api
+description: Hand-maintained Dart wire DTOs and codecs for MUQTAREN Cashier Laravel APIs (auth, sync, catalog, inventory, sales, customers, treasury, employees, HR, reports, RBAC, store settings, promotions, coupons, loyalty, quotations, WhatsApp, maintenance, warranty, storefront themes).
+version: 0.1.2
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  http: ^1.2.2
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0
+

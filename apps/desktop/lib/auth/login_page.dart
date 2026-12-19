@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_admin/mo7i_admin.dart';
+import 'package:muqtaren_admin/muqtaren_admin.dart';
 
 import 'otp_page.dart';
 import 'sanctum_auth.dart';

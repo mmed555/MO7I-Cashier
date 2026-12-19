@@ -7,7 +7,7 @@ import { MotionReveal, UiverseLiveDot } from "./motion-primitives";
 const CDN_ANDROID_APK =
   "https://releases.muqtaren.com/android/app-release.apk";
 const CDN_WINDOWS_SETUP =
-  "https://releases.muqtaren.com/windows/mo7i-cashier-0.1.0-windows-x64-setup.exe";
+  "https://releases.muqtaren.com/windows/muqtaren-cashier-0.1.0-windows-x64-setup.exe";
 const CDN_RELEASES_HOME = "https://releases.muqtaren.com/";
 
 const mobileApkUrl =

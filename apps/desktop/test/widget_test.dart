@@ -1,14 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:mo7i_desktop/auth/sanctum_auth.dart';
-import 'package:mo7i_desktop/main.dart';
+import 'package:muqtaren_cashier/auth/sanctum_auth.dart';
+import 'package:muqtaren_cashier/main.dart';
 
 void main() {
   testWidgets('login shell shows MUQTAREN brand', (tester) async {
     final auth = createMerchantAuth(
       baseUrl: 'http://example.test/api',
-      deviceName: 'mo7i_test',
+      deviceName: 'muqtaren_test',
       store: MemorySanctumSessionStore(),
       client: AuthClient(
         baseUrl: 'http://example.test/api',
@@ -16,7 +16,7 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(Mo7iMerchantApp(auth: auth));
+    await tester.pumpWidget(MuqtarenMerchantApp(auth: auth));
     await tester.pump();
     expect(find.textContaining('مُقْتَرِن'), findsWidgets);
     expect(find.text('حساب التاجر'), findsOneWidget);

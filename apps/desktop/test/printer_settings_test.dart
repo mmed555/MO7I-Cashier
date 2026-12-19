@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_admin/mo7i_admin.dart';
-import 'package:mo7i_desktop/settings/printer_settings.dart';
-import 'package:mo7i_print/mo7i_print.dart';
+import 'package:muqtaren_admin/muqtaren_admin.dart';
+import 'package:muqtaren_cashier/settings/printer_settings.dart';
+import 'package:muqtaren_print/muqtaren_print.dart';
 
 void main() {
   testWidgets('defaults to mock and can switch to a network target', (

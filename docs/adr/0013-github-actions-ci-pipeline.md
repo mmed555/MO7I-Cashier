@@ -3,7 +3,7 @@
 Date: 2026-11-23
 
 ## Context
-MO7I-Cashier is a multi-platform monorepo comprising a Next.js web application (`apps/web`), Tauri desktop POS (`apps/desktop`), Expo mobile app (`apps/mobile`), shared packages (`packages/shared-types`, `packages/sync-engine`), and a Laravel 11 SaaS core (`apps/backend`). Prior to this decision, pull request verification relied entirely on manual local developer runs without an automated integration gate, leaving `main` vulnerable to regressions in cross-package typing, sync conflict resolution, or backend tenant isolation.
+MUQTAREN Cashier is a multi-platform monorepo comprising a Next.js web application (`apps/web`), Tauri desktop POS (`apps/desktop`), Expo mobile app (`apps/mobile`), shared packages (`packages/shared-types`, `packages/sync-engine`), and a Laravel 11 SaaS core (`apps/backend`). Prior to this decision, pull request verification relied entirely on manual local developer runs without an automated integration gate, leaving `main` vulnerable to regressions in cross-package typing, sync conflict resolution, or backend tenant isolation.
 
 ## Options Considered
 1. **Monolithic Unified Workflow**: Running monorepo and backend checks inside a single `.github/workflows/ci.yml` workflow on every pull request regardless of which files changed. (Prone to cross-domain build blockers; changes to frontend trigger backend runs and vice versa).

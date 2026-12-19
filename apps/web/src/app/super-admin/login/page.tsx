@@ -125,7 +125,7 @@ export default function SuperAdminLogin() {
             size={52}
             wordmarkVariant="light"
             layout="stacked"
-            productName="MO7I-Cashier"
+            productName="MUQTAREN Cashier"
           />
           <div className="max-w-md space-y-4">
             <div className="h-1 w-16 rounded-full bg-[var(--mq-gold,#F6C667)] mq-login-gold" />
@@ -156,7 +156,7 @@ export default function SuperAdminLogin() {
               size={40}
               wordmarkVariant="dark"
               layout="horizontal"
-              productName="MO7I-Cashier"
+              productName="MUQTAREN Cashier"
             />
           </div>
 
