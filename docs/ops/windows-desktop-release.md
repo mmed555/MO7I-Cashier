@@ -57,7 +57,7 @@ What it does (default `-Target Both`):
 
 1. Discover leftover build/packaging files and check tools  
 2. `git fetch` + merge `origin/main` (unless `-SkipGit`)  
-3. **Windows:** `flutter build windows --release` + Inno → `dist\app-releases\muqtaren-cashier-{version}-windows-x64-setup.exe`  
+3. **Windows:** drop a stale `apps\desktop\build\windows` CMake cache if it still names `mo7i_desktop` / `mo7i_cashier`, then `flutter build windows --release` + Inno → `dist\app-releases\muqtaren-cashier-{version}-windows-x64-setup.exe`  
 4. **Android:** `flutter build apk --release` → also copies under `dist\app-releases\`  
 5. **CDN:** `scp`/`pscp` binary + rewritten `update.json` to `/www/wwwroot/releases.muqtaren.com/{windows\|android}/`  
 6. **GitHub backup (default ON):** private `mmed555/MO7I-Cashier` Releases (`-SkipGitHub` to disable)  

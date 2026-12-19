@@ -103,6 +103,14 @@ git checkout -- apps/desktop/linux/flutter apps/desktop/macos/Flutter/GeneratedP
 
 بعدها شغّل `build-windows-release.bat` تاني. أي تعديل حقيقي في الكود لسه هيوقف السكريبت.
 
+لو البناء وقف على `No target "mo7i_desktop"`، ده كاش CMake قديم بعد تغيير اسم الـ exe. امسح مجلد البناء المحلي ثم أعد التشغيل:
+
+```bat
+rmdir /s /q apps\desktop\build\windows
+```
+
+النسخة الحالية من السكريبت بتمسح الكاش ده لوحدها قبل `flutter build windows`.
+
 النشر الافتراضي:
 
 - يرفع على **CDN** ويحدّث `update.json` (التطبيق يقرأ منه)  

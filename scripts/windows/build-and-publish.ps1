@@ -449,6 +449,32 @@ function Build-FlutterAndroid {
   return ,$ApkPath
 }
 
+function Clear-StaleWindowsBuildCache {
+  # CMake caches the old executable target name. After the rename from
+  # mo7i_desktop / mo7i_cashier to muqtaren_cashier, a leftover cache fails with
+  # "No target mo7i_desktop". Drop only the gitignored Windows build folder.
+  $buildRoot = Join-Path $DesktopDir 'build\windows'
+  if (-not (Test-Path -LiteralPath $buildRoot)) { return }
+
+  $stale = $false
+  $caches = @(Get-ChildItem -Path $buildRoot -Filter 'CMakeCache.txt' -Recurse -ErrorAction SilentlyContinue)
+  foreach ($cache in $caches) {
+    $text = Get-Content -LiteralPath $cache.FullName -Raw -ErrorAction SilentlyContinue
+    if ([string]::IsNullOrWhiteSpace($text)) { continue }
+    if ($text -match 'mo7i_desktop|mo7i_cashier') { $stale = $true; break }
+    if ($text -notmatch 'muqtaren_cashier') { $stale = $true; break }
+  }
+
+  foreach ($oldExe in @('mo7i_desktop.exe', 'mo7i_cashier.exe')) {
+    if (Test-Path -LiteralPath (Join-Path $ReleaseDir $oldExe)) { $stale = $true }
+  }
+
+  if (-not $stale) { return }
+
+  Write-WarnLine 'Removing stale Windows CMake cache from the previous executable name'
+  Remove-Item -LiteralPath $buildRoot -Recurse -Force
+}
+
 function Build-FlutterWindows {
   Write-Step 'flutter pub get + build windows --release'
   $flutter = Find-Flutter
@@ -456,6 +482,7 @@ function Build-FlutterWindows {
     Die 'flutter not found. Set FLUTTER_ROOT (e.g. E:\flutter), add ...\flutter\bin to PATH, or set FLUTTER_ROOT in scripts\windows\publish.env.'
   }
   Write-Ok ("flutter = {0}" -f $flutter)
+  Clear-StaleWindowsBuildCache
   Push-Location $DesktopDir
   try {
     & $flutter pub get
