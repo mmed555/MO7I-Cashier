@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/muqtaren_brand_widgets.dart';
 import '../theme/muqtaren_theme.dart';
 
 class AdminStatePane extends StatelessWidget {
@@ -28,7 +29,12 @@ class AdminStatePane extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 48, color: MqColors.steel),
+              MuqtarenIconBadge(
+                icon: icon,
+                tone: MqTone.pine,
+                size: 64,
+                iconSize: 30,
+              ),
               const SizedBox(height: 16),
               Text(
                 title,

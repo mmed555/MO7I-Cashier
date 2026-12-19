@@ -48,6 +48,7 @@ class PosProduct {
     this.stockQuantity = 0,
     this.isTaxable = true,
     this.taxRate,
+    this.imageUrl,
   });
 
   final int id;
@@ -59,6 +60,7 @@ class PosProduct {
   final double stockQuantity;
   final bool isTaxable;
   final double? taxRate;
+  final String? imageUrl;
   final List<ProductUnit> units;
 
   ProductUnit get defaultSaleUnit {
@@ -104,21 +106,45 @@ class PosProduct {
       );
     }
 
+    String? imageUrl = _nonEmpty(json['thumbnail_url']) ??
+        _nonEmpty(json['image_url']);
+    if (imageUrl == null && json['images'] is List) {
+      final list = json['images'] as List;
+      for (final entry in list) {
+        if (entry is Map) {
+          imageUrl = _nonEmpty(entry['thumbnail_url']) ?? _nonEmpty(entry['url']);
+          if (imageUrl != null) break;
+        }
+      }
+    }
+
+    final rawCategory = json['category_name'] ?? json['category'];
+    final String? category = rawCategory is Map
+        ? _nonEmpty(rawCategory['name'])
+        : _nonEmpty(rawCategory);
+
     return PosProduct(
       id: _asInt(json['id']) ?? 0,
       name: (json['name'] ?? 'منتج').toString(),
       barcode: (json['barcode'] ?? '').toString(),
       sku: json['sku']?.toString(),
-      category: (json['category_name'] ?? json['category'])?.toString(),
+      category: category,
       sellingPrice: salePrice,
       stockQuantity: _asDouble(json['stock_quantity']) ??
           _asDouble(json['stockQuantity']) ??
           0,
       isTaxable: json['is_taxable'] != false && json['isTaxable'] != false,
       taxRate: _asDouble(json['tax_rate']) ?? _asDouble(json['taxRate']),
+      imageUrl: imageUrl,
       units: units,
     );
   }
+}
+
+String? _nonEmpty(Object? value) {
+  if (value == null) return null;
+  final s = value.toString().trim();
+  return s.isEmpty ? null : s;
 }
 
 int? _asInt(Object? value) {
