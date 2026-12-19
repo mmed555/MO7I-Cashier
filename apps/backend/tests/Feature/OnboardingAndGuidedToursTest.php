@@ -458,4 +458,37 @@ class OnboardingAndGuidedToursTest extends TestCase
 
         $this->assertDatabaseMissing('guided_tours', ['id' => $tourId]);
     }
+
+    public function test_bootstrap_automatically_backfills_missing_audio_urls_on_upgraded_databases(): void
+    {
+        DefaultGuidedTours::seed(false);
+
+        // Simulate a production DB upgraded from PR #198 where tours existed before audio_url was added
+        GuidedTourStep::query()->update(['audio_url' => null]);
+
+        ['token' => $token] = $this->signupNewStore(
+            'audio-backfill@example.test',
+            'سوبر ماركت الصوت'
+        );
+
+        $response = $this->asBearer($token)
+            ->getJson('/api/tours/bootstrap')
+            ->assertOk();
+
+        $tours = collect($response->json('data.tours'));
+        $dashboardTour = $tours->firstWhere('tour_key', 'admin_dashboard');
+
+        $this->assertNotNull($dashboardTour);
+        $this->assertSame(
+            '/audio/tours/admin_dashboard/dashboard_kpis.mp3',
+            $dashboardTour['steps'][0]['audio_url'] ?? null
+        );
+        $this->assertSame(
+            '/audio/tours/admin_dashboard/dashboard_low_stock.mp3',
+            collect($dashboardTour['steps'])->firstWhere('step_key', 'dashboard_low_stock')['audio_url'] ?? null
+        );
+
+        // Confirm DB rows were persisted and no default step remains without audio
+        $this->assertSame(0, GuidedTourStep::query()->whereNull('audio_url')->count());
+    }
 }
