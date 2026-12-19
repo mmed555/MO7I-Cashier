@@ -285,6 +285,143 @@ class SaqrLiveVoiceTest extends TestCase
             ->assertStatus(404);
     }
 
+    public function test_super_admin_can_test_voice_keys_unsaved_and_saved_and_non_super_admin_is_blocked(): void
+    {
+        // Non-super-admin cannot access key testing endpoint
+        $this->actingAs($this->starterUser, 'sanctum')
+            ->postJson('/api/super-admin/settings/nova/test-voice', [
+                'provider' => 'gemini_live',
+                'api_key' => 'AIzaSyFakeKey',
+            ])
+            ->assertStatus(403);
+
+        // 1. Gemini Live with unsaved key & model without "models/" prefix
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1alpha/auth_tokens*' => Http::response([
+                'name' => 'auth_tokens/test_ok_token',
+            ], 200),
+            'https://api.openai.com/v1/realtime/sessions' => Http::response([
+                'client_secret' => ['value' => 'ek_saved_test_ok'],
+            ], 200),
+            'https://api.elevenlabs.io/v1/convai/conversation/get-signed-url*' => Http::response([
+                'signed_url' => 'wss://api.elevenlabs.io/v1/convai/conversation?signed=test',
+            ], 200),
+        ]);
+
+        $geminiTest = $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/super-admin/settings/nova/test-voice', [
+                'provider' => 'gemini_live',
+                'api_key' => 'AIzaSyUnsavedSecret999',
+                'model' => 'gemini-2.5-flash-native-audio-preview-12-2025',
+                'voice' => 'Puck',
+            ]);
+
+        $geminiTest->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('provider', 'gemini_live')
+            ->assertJsonPath('model', 'models/gemini-2.5-flash-native-audio-preview-12-2025');
+        $this->assertStringNotContainsString('AIzaSyUnsavedSecret999', $geminiTest->getContent());
+
+        // 2. OpenAI Realtime using already-saved encrypted key (when form leaves api_key blank)
+        $this->configureVoiceProvider('gpt_live', [
+            'saqr_voice_openai_api_key' => 'sk-saved-encrypted-key-5555',
+            'saqr_voice_openai_model' => 'gpt-realtime-2.1-mini',
+            'saqr_voice_openai_voice' => 'ash',
+        ]);
+
+        $openaiTest = $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/super-admin/settings/nova/test-voice', [
+                'provider' => 'gpt_live',
+                'model' => 'gpt-realtime-2.1-mini',
+            ]);
+
+        $openaiTest->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('provider', 'gpt_live')
+            ->assertJsonPath('model', 'gpt-realtime-2.1-mini');
+        $this->assertStringNotContainsString('sk-saved-encrypted-key-5555', $openaiTest->getContent());
+
+        // 3. ElevenLabs Realtime with unsaved key + agent_id
+        $elevenTest = $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/super-admin/settings/nova/test-voice', [
+                'provider' => 'eleven_realtime',
+                'api_key' => 'xi-unsaved-secret-777',
+                'agent_id' => 'agent_saqr_test_01',
+            ]);
+
+        $elevenTest->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('provider', 'eleven_realtime')
+            ->assertJsonPath('agent_id', 'agent_saqr_test_01');
+        $this->assertStringNotContainsString('xi-unsaved-secret-777', $elevenTest->getContent());
+    }
+
+    public function test_super_admin_voice_key_test_reports_friendly_upstream_error(): void
+    {
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1alpha/auth_tokens*' => Http::response([
+                'error' => ['message' => 'API key not valid.'],
+            ], 401),
+        ]);
+
+        $failedTest = $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/super-admin/settings/nova/test-voice', [
+                'provider' => 'gemini_live',
+                'api_key' => 'AIzaSyBadKey',
+            ]);
+
+        $failedTest->assertOk()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('upstream_status', 401);
+        $this->assertStringContainsString('API key not valid.', (string) $failedTest->json('message'));
+    }
+
+    public function test_super_admin_can_test_text_ai_key_and_blocks_ssrf_urls(): void
+    {
+        // Non-super-admin blocked
+        $this->actingAs($this->starterUser, 'sanctum')
+            ->postJson('/api/super-admin/settings/nova/test-text', [
+                'base_url' => 'https://api.openai.com/v1',
+                'model' => 'gpt-4o-mini',
+                'api_key' => 'sk-test',
+            ])
+            ->assertStatus(403);
+
+        // SSRF / non-HTTPS URLs rejected with 422
+        foreach (['http://127.0.0.1:8000/v1', 'https://127.0.0.1/v1', 'https://localhost/v1', 'https://169.254.169.254/latest'] as $unsafeUrl) {
+            $this->actingAs($this->superAdmin, 'sanctum')
+                ->postJson('/api/super-admin/settings/nova/test-text', [
+                    'base_url' => $unsafeUrl,
+                    'model' => 'gpt-4o-mini',
+                    'api_key' => 'sk-test-ssrf',
+                ])
+                ->assertStatus(422)
+                ->assertJsonPath('success', false);
+        }
+
+        // Gemini OpenAI-compatible endpoint succeeds and returns reply preview
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions' => Http::response([
+                'choices' => [
+                    ['message' => ['content' => 'متصل']],
+                ],
+            ], 200),
+        ]);
+
+        $textTest = $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/super-admin/settings/nova/test-text', [
+                'base_url' => 'https://generativelanguage.googleapis.com/v1beta/openai',
+                'model' => 'gemini-2.5-flash',
+                'api_key' => 'AIzaSyGeminiTextKey123',
+            ]);
+
+        $textTest->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('model', 'gemini-2.5-flash')
+            ->assertJsonPath('reply_preview', 'متصل');
+        $this->assertStringNotContainsString('AIzaSyGeminiTextKey123', $textTest->getContent());
+    }
+
     /**
      * @param  array<string, string>  $extra
      */

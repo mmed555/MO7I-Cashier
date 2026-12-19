@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\Api\SuperAdmin\PlatformInvoiceController;
+use App\Http\Controllers\Api\SuperAdmin\SaqrSettingsTestController;
 use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\PageSectionController;
 use App\Http\Controllers\SystemPageController;
@@ -34,6 +35,8 @@ Route::apiResource('feedbacks', FeedbackController::class)->only(['index', 'show
 // Grouped System Settings & Secret Masking
 Route::get('settings', [SystemSettingController::class, 'index']);
 Route::post('settings', [SystemSettingController::class, 'update']);
+Route::post('settings/nova/test-voice', [SaqrSettingsTestController::class, 'testVoice']);
+Route::post('settings/nova/test-text', [SaqrSettingsTestController::class, 'testText']);
 
 // Isolated Theme Engine CRUD
 Route::apiResource('themes', ThemeController::class);

@@ -108,8 +108,11 @@ final class SaqrVoiceConfigService
     public function geminiModel(): string
     {
         $model = trim((string) (SystemSetting::getDecrypted('saqr_voice_gemini_model', self::DEFAULT_GEMINI_MODEL) ?? self::DEFAULT_GEMINI_MODEL));
+        if ($model === '') {
+            return self::DEFAULT_GEMINI_MODEL;
+        }
 
-        return $model !== '' ? $model : self::DEFAULT_GEMINI_MODEL;
+        return str_starts_with($model, 'models/') ? $model : 'models/' . $model;
     }
 
     public function geminiVoice(): string
