@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize, Sparkles } from "lucide-react";
+import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize, Sparkles, BookOpen } from "lucide-react";
 import {
   SidebarProvider,
   SidebarInset,
@@ -13,6 +13,13 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { CashierAccessDenied } from "@/components/CashierAccessDenied";
 import { cacheStoreCurrency } from "@/lib/store-currency";
 import { NovaAiDrawer } from "@/components/nova-ai-drawer";
+import {
+  PageGuideModal,
+  OPEN_PAGE_GUIDE_EVENT,
+  PAGE_GUIDE_SEEN_KEY,
+  type OpenPageGuideDetail,
+  type PageGuideTab,
+} from "@/components/PageGuideModal";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import {
   API_BASE,
@@ -66,10 +73,46 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [authorized, setAuthorized] = useState(false);
   const [sessionUser, setSessionUser] = useState<Record<string, unknown> | null>(null);
   const [isNovaOpen, setIsNovaOpen] = useState(false);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
+  const [guideOptions, setGuideOptions] = useState<{
+    tab: PageGuideTab;
+    guideId?: string;
+    imageIndex?: number;
+  }>({ tab: "current" });
+  const [hasSeenGuide, setHasSeenGuide] = useState(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      return Boolean(localStorage.getItem(PAGE_GUIDE_SEEN_KEY));
+    } catch {
+      return true;
+    }
+  });
   const [impersonationState, setImpersonationState] = useState<ImpersonationClaim | null>(null);
   const [shiftLabel, setShiftLabel] = useState<string>("جاري التحقق من الوردية...");
   const router = useRouter();
   const pathname = usePathname();
+
+  useEffect(() => {
+    const handleOpenGuide = (event: Event) => {
+      const detail = (event as CustomEvent<OpenPageGuideDetail | undefined>).detail;
+      setGuideOptions({
+        tab: detail?.tab ?? "current",
+        guideId: detail?.guideId,
+        imageIndex: detail?.imageIndex,
+      });
+      setIsGuideOpen(true);
+      setHasSeenGuide(true);
+    };
+
+    window.addEventListener(OPEN_PAGE_GUIDE_EVENT, handleOpenGuide);
+    return () => window.removeEventListener(OPEN_PAGE_GUIDE_EVENT, handleOpenGuide);
+  }, []);
+
+  const openCurrentPageGuide = () => {
+    setGuideOptions({ tab: "current" });
+    setIsGuideOpen(true);
+    setHasSeenGuide(true);
+  };
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -376,8 +419,25 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </div>
           </div>
 
-          {/* Left Section: Quick Cashier Action & Notifications */}
-          <div className="flex items-center gap-2.5">
+          {/* Left Section: Page Guide, Nova AI, Quick Cashier Action & Notifications */}
+          <div className="flex items-center gap-2">
+            {/* Page Visual Guide Trigger Button — Available on every admin page */}
+            <button
+              type="button"
+              onClick={openCurrentPageGuide}
+              className="group relative inline-flex items-center gap-1.5 bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#0F4C3A] px-3 py-2 rounded-xl text-xs font-extrabold border border-[#F6C667] shadow-2xs hover:shadow-sm transition-all duration-200 active:scale-95 cursor-pointer"
+              title="دليل استخدام هذه الصفحة بالصور المشروحة"
+            >
+              <BookOpen className="size-4 text-[#0F4C3A] transition-transform group-hover:scale-110" />
+              <span>دليل الصفحة</span>
+              {!hasSeenGuide && (
+                <span className="absolute -top-1 -right-1 flex size-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-75" />
+                  <span className="relative inline-flex rounded-full size-2.5 bg-[#16A34A] ring-2 ring-white" />
+                </span>
+              )}
+            </button>
+
             {/* Nova AI Trigger Button */}
             <button
               type="button"
@@ -386,17 +446,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               title="مساعد نوفا الذكي"
             >
               <Sparkles className="size-4 text-amber-300 animate-pulse transition-transform group-hover:rotate-12" />
-              <span>مساعد نوفا الذكي</span>
+              <span className="hidden md:inline">مساعد نوفا الذكي</span>
             </button>
 
             {/* Quick POS Screen Button */}
             <Link
               href="/admin/pos"
-              className="group relative flex items-center gap-2 bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98"
+              className="group relative flex items-center gap-2 bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98"
             >
               <ShoppingCart className="size-4 transition-transform group-hover:scale-110" />
-              <span>شاشة الكاشير السريع</span>
-              <span className="bg-white/20 text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/25 mr-1 hidden sm:inline-block">
+              <span className="hidden sm:inline">شاشة الكاشير السريع</span>
+              <span className="bg-white/20 text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/25 mr-1 hidden lg:inline-block">
                 F1
               </span>
             </Link>
@@ -419,6 +479,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {/* Global Nova AI Assistant Drawer */}
         <NovaAiDrawer isOpen={isNovaOpen} onClose={() => setIsNovaOpen(false)} />
+
+        {/* Global Page Visual Guide Modal */}
+        <PageGuideModal
+          isOpen={isGuideOpen}
+          onClose={() => setIsGuideOpen(false)}
+          initialTab={guideOptions.tab}
+          initialGuideId={guideOptions.guideId}
+          initialImageIndex={guideOptions.imageIndex}
+          isCashier={isCashier}
+        />
       </SidebarInset>
     </SidebarProvider>
   );

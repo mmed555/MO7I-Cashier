@@ -16,7 +16,11 @@ import {
   Clock,
   Eye,
   Loader2,
+  BookOpen,
+  Compass,
+  X,
 } from "lucide-react";
+import { triggerPageGuide } from "@/components/PageGuideModal";
 
 type DashboardRecentInvoice = {
   id: number;
@@ -89,6 +93,23 @@ export default function SupermarketDashboardPage() {
   const [storeName, setStoreName] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [showQuickStartBanner, setShowQuickStartBanner] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return !localStorage.getItem("casher_dashboard_quickstart_dismissed");
+    } catch {
+      return true;
+    }
+  });
+
+  const dismissQuickStartBanner = () => {
+    setShowQuickStartBanner(false);
+    try {
+      localStorage.setItem("casher_dashboard_quickstart_dismissed", "1");
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const fetchSummary = useCallback(async () => {
     setIsLoading(true);
@@ -198,6 +219,15 @@ export default function SupermarketDashboardPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => triggerPageGuide({ tab: "quickstart" })}
+            className="flex items-center gap-2 bg-[#FFFBEB] text-[#0F4C3A] border border-[#F6C667] px-3.5 py-2.5 rounded-xl text-xs font-extrabold shadow-2xs hover:bg-[#FEF3C7] transition-all cursor-pointer"
+          >
+            <Compass className="w-4 h-4 text-[#0F4C3A]" />
+            <span>من أين أبدأ؟</span>
+          </button>
+
           <Link
             href="/admin/pos"
             className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105"
@@ -207,6 +237,54 @@ export default function SupermarketDashboardPage() {
           </Link>
         </div>
       </div>
+
+      {/* Dismissible Quick-Start Orientation Strip */}
+      {showQuickStartBanner && (
+        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl bg-gradient-to-l from-[#0F4C3A] via-[#0B3A2C] to-[#081B14] text-white p-4 sm:p-5 shadow-md border border-[#F6C667]/25">
+          <div className="flex items-start gap-3">
+            <div className="shrink-0 flex items-center justify-center size-10 rounded-xl bg-[#F6C667]/15 border border-[#F6C667]/35 text-[#F6C667]">
+              <BookOpen className="size-5" />
+            </div>
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
+                جديد على النظام ومش عارف تبدأ منين؟
+              </h3>
+              <p className="text-xs text-emerald-100/85 mt-1 leading-relaxed">
+                ابدأ بخريطة التشغيل في 5 خطوات، وفي أي صفحة تدخلها ستجد زر{" "}
+                <span className="font-extrabold text-[#F6C667]">«دليل الصفحة»</span> بالأعلى يعرض لك صورة مشروحة بالخطوات المرقمة.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <button
+              type="button"
+              onClick={() => triggerPageGuide({ tab: "quickstart" })}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#F6C667] hover:bg-[#f5bc49] text-[#081B14] px-3.5 py-2 text-xs font-extrabold shadow-xs transition-colors cursor-pointer"
+            >
+              <Compass className="size-4" />
+              <span>خريطة البداية (5 خطوات)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerPageGuide({ tab: "current" })}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <BookOpen className="size-4 text-[#22C55E]" />
+              <span>شرح هذه الصفحة بالصور</span>
+            </button>
+            <button
+              type="button"
+              onClick={dismissQuickStartBanner}
+              aria-label="إخفاء رسالة الترحيب"
+              title="إخفاء"
+              className="flex items-center justify-center size-8 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-100 transition-colors cursor-pointer"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Quick Launch Buttons */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">

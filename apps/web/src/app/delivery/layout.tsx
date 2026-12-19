@@ -1,4 +1,5 @@
 import React from "react";
+import { PageGuideFloatingTrigger } from "@/components/PageGuideModal";
 
 export const metadata = {
   title: "بوابة كابتن التوصيل الميداني | MUQTARIN-Cashier",
@@ -11,6 +12,7 @@ export default function DeliveryLayout({ children }: { children: React.ReactNode
       <div className="w-full max-w-md min-h-screen bg-slate-950 flex flex-col shadow-2xl relative border-x border-slate-800">
         {children}
       </div>
+      <PageGuideFloatingTrigger />
     </div>
   );
 }
