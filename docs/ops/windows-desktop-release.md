@@ -17,7 +17,7 @@ Targets:
 | Inno Setup 6 | `ISCC.exe` (Windows target only) |
 | Android SDK | For `-Target Android` / `Both` |
 | OpenSSH `scp` or PuTTY `pscp` | CDN upload |
-| Clean git working tree | Script refuses to auto-stash |
+| Clean git working tree | Script restores Flutter-generated plugin files, then refuses to auto-stash other local edits |
 
 Copy [`scripts/windows/publish.env.example`](../../scripts/windows/publish.env.example) → `scripts/windows/publish.env` and set at least:
 
@@ -86,6 +86,8 @@ What it does (default `-Target Both`):
 | Android channel | `https://releases.muqtaren.com/android/update.json` |
 
 Version + build come from each app `pubspec.yaml` (`version: x.y.z+build`). Bump `+build` on every ship.
+
+`flutter pub get` on Windows rewrites the desktop plugin registrant files for Linux, macOS, and Windows. Those generated files are gitignored. The release script also restores any leftover tracked copies before `git pull`, so that churn does not fail the clean-tree check.
 
 ## In-app update checker
 

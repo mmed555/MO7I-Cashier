@@ -320,24 +320,45 @@ function Invoke-Git {
   return @{ ExitCode = $LASTEXITCODE; Output = $lines }
 }
 
+function Test-FlutterGeneratedRelativePath {
+  param([Parameter(Mandatory = $true)][string]$RelativePath)
+  $normalized = (($RelativePath -replace '\\', '/').Trim().Trim('"'))
+  if ($normalized -match '(^|/)generated_plugin_registrant\.(cc|h|java|m|swift)$') { return $true }
+  if ($normalized -match '(^|/)GeneratedPluginRegistrant\.(swift|h|m|java)$') { return $true }
+  if ($normalized -match '(^|/)generated_plugins\.cmake$') { return $true }
+  if ($normalized -match '^apps/(desktop|mobile)/lib/l10n/app_localizations.*\.dart$') { return $true }
+  return $false
+}
+
+function Get-GitPorcelainPaths {
+  param([string[]]$Lines)
+  $paths = @()
+  foreach ($line in @($Lines)) {
+    if ([string]::IsNullOrWhiteSpace($line) -or $line.Length -lt 4) { continue }
+    $rest = $line.Substring(3)
+    if ($rest -match ' -> ') {
+      $rest = ($rest -split ' -> ', 2)[1]
+    }
+    $paths += $rest.Trim().Trim('"')
+  }
+  return $paths
+}
+
 function Restore-FlutterGeneratedDirt {
-  # Flutter regenerates these on every pub get / windows build. Local churn
-  # must not block a release pull of origin/main.
-  $paths = @(
-    'apps/desktop/lib/l10n/app_localizations.dart',
-    'apps/desktop/lib/l10n/app_localizations_ar.dart',
-    'apps/desktop/windows/flutter/generated_plugin_registrant.cc',
-    'apps/desktop/windows/flutter/generated_plugin_registrant.h',
-    'apps/desktop/windows/flutter/generated_plugins.cmake'
-  )
+  # Flutter rewrites plugin registrants on every pub get / desktop build.
+  # Windows pub get also dirties the Linux and macOS copies. That churn
+  # must not block a release pull of origin/main. Real source edits still fail.
+  $status = Invoke-Git -GitArgs @('status', '--porcelain')
+  if ($status.ExitCode -ne 0) {
+    $status.Output | ForEach-Object { Write-Host $_ }
+    Die 'git status failed'
+  }
+
   $dirty = @()
-  foreach ($rel in $paths) {
-    $full = Join-Path $RepoRoot $rel
-    if (-not (Test-Path -LiteralPath $full)) { continue }
-    $work = Invoke-Git -Quiet -GitArgs @('diff', '--quiet', '--', $rel)
-    if ($work.ExitCode -ne 0) { $dirty += $rel }
-    $index = Invoke-Git -Quiet -GitArgs @('diff', '--quiet', '--cached', '--', $rel)
-    if ($index.ExitCode -ne 0) { $dirty += $rel }
+  foreach ($rel in @(Get-GitPorcelainPaths -Lines $status.Output)) {
+    if (Test-FlutterGeneratedRelativePath -RelativePath $rel) {
+      $dirty += ($rel -replace '\\', '/')
+    }
   }
   $dirty = @($dirty | Select-Object -Unique)
   if ($dirty.Count -eq 0) { return }

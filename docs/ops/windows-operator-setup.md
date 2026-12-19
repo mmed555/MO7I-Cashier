@@ -95,6 +95,14 @@ build-windows-release.bat
 7. بناء محلي بدون رفع  
 8. فحص الأدوات فقط  
 
+لو السكريبت وقف على `Working tree is not clean` وظهرَت ملفات `generated_plugin_registrant` / `generated_plugins.cmake` / `GeneratedPluginRegistrant.swift`، دي ملفات Flutter بتتولد لوحدها. النسخة الحالية من السكريبت بترجّعها قبل السحب. لو لسه على سكريبت قديم، من جذر المشروع:
+
+```bat
+git checkout -- apps/desktop/linux/flutter apps/desktop/macos/Flutter/GeneratedPluginRegistrant.swift apps/desktop/windows/flutter
+```
+
+بعدها شغّل `build-windows-release.bat` تاني. أي تعديل حقيقي في الكود لسه هيوقف السكريبت.
+
 النشر الافتراضي:
 
 - يرفع على **CDN** ويحدّث `update.json` (التطبيق يقرأ منه)  
