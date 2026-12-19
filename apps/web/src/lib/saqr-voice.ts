@@ -105,6 +105,14 @@ export class SaqrAudioReactor {
 
     try {
       const ctx = new AudioCtx();
+      // Never route an <audio> element through a suspended AudioContext — in Chrome/Edge
+      // createMediaElementSource() hijacks output and produces complete silence until resumed.
+      if (ctx.state === "suspended") {
+        void ctx.close().catch(() => {});
+        this.usingFallback = true;
+        return;
+      }
+
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 128;
       analyser.smoothingTimeConstant = 0.72;

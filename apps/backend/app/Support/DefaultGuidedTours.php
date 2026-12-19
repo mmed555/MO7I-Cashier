@@ -794,7 +794,50 @@ final class DefaultGuidedTours
     }
 
     /**
-     * Ensure default tours exist when table is empty (safe bootstrap for fresh installs).
+     * Backfill canonical MP3 audio URLs for any existing built-in tour steps whose audio_url is empty/null.
+     * Safe & idempotent: never touches custom tours or steps that already have an audio_url.
+     */
+    public static function backfillMissingAudioUrls(): int
+    {
+        if (
+            ! Schema::hasTable('guided_tours')
+            || ! Schema::hasTable('guided_tour_steps')
+            || ! Schema::hasColumn('guided_tour_steps', 'audio_url')
+        ) {
+            return 0;
+        }
+
+        $updated = 0;
+
+        foreach (self::definitions() as $def) {
+            $tourId = GuidedTour::query()
+                ->where('tour_key', $def['tour_key'])
+                ->value('id');
+
+            if (! $tourId) {
+                continue;
+            }
+
+            foreach ($def['steps'] as $step) {
+                $audioUrl = $step['audio_url'] ?? self::defaultAudioUrl($def['tour_key'], $step['step_key']);
+                $affected = GuidedTourStep::query()
+                    ->where('guided_tour_id', $tourId)
+                    ->where('step_key', $step['step_key'])
+                    ->where(function ($q): void {
+                        $q->whereNull('audio_url')->orWhere('audio_url', '');
+                    })
+                    ->update(['audio_url' => $audioUrl]);
+
+                $updated += $affected;
+            }
+        }
+
+        return $updated;
+    }
+
+    /**
+     * Ensure default tours exist when table is empty, and backfill built-in audio URLs
+     * for installations upgraded from versions seeded before audio_url was added.
      */
     public static function ensureSeeded(): void
     {
@@ -804,6 +847,19 @@ final class DefaultGuidedTours
 
         if (GuidedTour::query()->count() === 0) {
             self::seed(false);
+
+            return;
+        }
+
+        if (
+            Schema::hasTable('guided_tour_steps')
+            && Schema::hasColumn('guided_tour_steps', 'audio_url')
+            && GuidedTourStep::query()
+                ->whereNotNull('audio_url')
+                ->where('audio_url', '!=', '')
+                ->doesntExist()
+        ) {
+            self::backfillMissingAudioUrls();
         }
     }
 }
