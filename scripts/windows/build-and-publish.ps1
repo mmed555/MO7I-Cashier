@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-# MO7I / MUQTAREN Cashier POS - Windows and/or Android build + CDN publish
+# MUQTAREN Cashier - Windows and/or Android build + CDN publish
 # ASCII-only script for Windows PowerShell 5.1 compatibility.
 #
 # Usage:
@@ -56,11 +56,11 @@ $MobileDir = Join-Path $RepoRoot 'apps\mobile'
 $ReleaseDir = Join-Path $DesktopDir 'build\windows\x64\runner\Release'
 $ApkPath = Join-Path $MobileDir 'build\app\outputs\flutter-apk\app-release.apk'
 $DistDir = Join-Path $RepoRoot 'dist\app-releases'
-$BundledIss = Join-Path $ScriptDir 'mo7i-cashier.iss'
+$BundledIss = Join-Path $ScriptDir 'muqtaren-cashier.iss'
 $PublishEnv = Join-Path $ScriptDir 'publish.env'
-$ExeName = 'mo7i_cashier.exe'
+$ExeName = 'muqtaren_cashier.exe'
 $GhRepo = 'mmed555/MO7I-Cashier'
-$ProductName = 'MUQTAREN Cashier POS'
+$ProductName = 'MUQTAREN Cashier'
 $DefaultCdnBase = 'https://releases.muqtaren.com'
 $DefaultCdnRemoteRoot = '/www/wwwroot/releases.muqtaren.com'
 
@@ -415,7 +415,7 @@ function Build-FlutterAndroid {
   try {
     & $flutter pub get
     if ($LASTEXITCODE -ne 0) { Die 'flutter pub get failed (mobile)' }
-    & $flutter build apk --release --dart-define=MO7I_API_BASE=https://cashier.muqtaren.com/api
+    & $flutter build apk --release --dart-define=MUQTAREN_API_BASE=https://cashier.muqtaren.com/api
     if ($LASTEXITCODE -ne 0) { Die 'flutter build apk --release failed' }
   } finally {
     Pop-Location
@@ -439,7 +439,7 @@ function Build-FlutterWindows {
   try {
     & $flutter pub get
     if ($LASTEXITCODE -ne 0) { Die 'flutter pub get failed' }
-    & $flutter build windows --release --dart-define=MO7I_API_BASE=https://cashier.muqtaren.com/api
+    & $flutter build windows --release --dart-define=MUQTAREN_API_BASE=https://cashier.muqtaren.com/api
     if ($LASTEXITCODE -ne 0) { Die 'flutter build windows failed' }
   } finally {
     Pop-Location
@@ -457,7 +457,7 @@ function Build-InnoSetup([string]$Version) {
 
   $rootIss = @(Get-Item (Join-Path $RepoRoot '*.iss') -ErrorAction SilentlyContinue)
   foreach ($old in $rootIss) {
-    Write-WarnLine ("Found leftover .iss at repo root: {0} - using bundled scripts\windows\mo7i-cashier.iss" -f $old.Name)
+    Write-WarnLine ("Found leftover .iss at repo root: {0} - using bundled scripts\windows\muqtaren-cashier.iss" -f $old.Name)
   }
 
   if (-not (Test-Path -LiteralPath $BundledIss)) {
@@ -470,7 +470,7 @@ function Build-InnoSetup([string]$Version) {
   }
 
   New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
-  $outBase = ("mo7i-cashier-{0}-windows-x64-setup" -f $Version)
+  $outBase = ("muqtaren-cashier-{0}-windows-x64-setup" -f $Version)
   $outExe = Join-Path $DistDir ($outBase + '.exe')
   if (Test-Path -LiteralPath $outExe) {
     Write-WarnLine ("Removing previous {0}" -f $outExe)
@@ -515,7 +515,7 @@ function Publish-GitHubRelease([string]$Version, [string]$SetupPath) {
   $leaf = Split-Path $SetupPath -Leaf
   $sha = Get-FileSha256 $SetupPath
   $notes = @(
-    'Windows x64 installer (Inno Setup) for MO7I / MUQTAREN Cashier POS.',
+    'Windows x64 installer (Inno Setup) for MUQTAREN Cashier.',
     '',
     ('* File: {0}' -f $leaf),
     ('* SHA-256: {0}' -f $sha),
@@ -705,7 +705,7 @@ function Publish-CdnChannel {
 
 function Publish-AppReleaseCatalog([string]$Version, [string]$DownloadUrl, [string]$SetupPath) {
   # OPTIONAL: register the Windows installer with a future catalog API.
-  # Stubbed for MO7I-Cashier - skip unless ADMIN_USER + ADMIN_PASSWORD are set.
+  # Stubbed for MUQTAREN Cashier - skip unless ADMIN_USER + ADMIN_PASSWORD are set.
   Write-Step 'Optional catalog API registration (AppRelease / platform=windows)'
 
   if ($SkipCatalog) {
@@ -753,7 +753,7 @@ function Publish-AppReleaseCatalog([string]$Version, [string]$DownloadUrl, [stri
     download_url     = $DownloadUrl
     sha256           = $sha
     file_size_bytes  = $bytes
-    release_notes    = ('Windows {0} x64 installer (Inno Setup) - MUQTAREN Cashier POS.' -f $Version)
+    release_notes    = ('Windows {0} x64 installer (Inno Setup) - MUQTAREN Cashier.' -f $Version)
     is_active        = $true
     published_at     = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
   }

@@ -1,9 +1,9 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:mo7i_api/auth.dart';
+import 'package:muqtaren_api/auth.dart';
 
-export 'package:mo7i_api/mo7i_api.dart' show kDefaultMo7iApiBase, kMo7iProductionApiBase;
+export 'package:muqtaren_api/muqtaren_api.dart' show kDefaultMuqtarenApiBase, kMuqtarenProductionApiBase;
 
-export 'package:mo7i_api/auth.dart'
+export 'package:muqtaren_api/auth.dart'
     show
         AuthClient,
         AuthFailure,

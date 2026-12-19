@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_admin/mo7i_admin.dart';
-import 'package:mo7i_mobile/auth/sanctum_auth.dart';
-import 'package:mo7i_pos/mo7i_pos.dart';
-import 'package:mo7i_sync/mo7i_sync.dart';
+import 'package:muqtaren_admin/muqtaren_admin.dart';
+import 'package:muqtaren_mobile/auth/sanctum_auth.dart';
+import 'package:muqtaren_pos/muqtaren_pos.dart';
+import 'package:muqtaren_sync/muqtaren_sync.dart';
 
 void main() {
   testWidgets('POS page loads demo catalog and adds to cart', (tester) async {

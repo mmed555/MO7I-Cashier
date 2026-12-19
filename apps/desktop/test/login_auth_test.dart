@@ -4,10 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_admin/mo7i_admin.dart';
-import 'package:mo7i_desktop/auth/otp_page.dart';
-import 'package:mo7i_desktop/auth/sanctum_auth.dart';
-import 'package:mo7i_desktop/main.dart';
+import 'package:muqtaren_admin/muqtaren_admin.dart';
+import 'package:muqtaren_cashier/auth/otp_page.dart';
+import 'package:muqtaren_cashier/auth/sanctum_auth.dart';
+import 'package:muqtaren_cashier/main.dart';
 
 void main() {
   testWidgets('login shows the Arabic server error', (tester) async {
@@ -25,7 +25,7 @@ void main() {
       store: MemorySanctumSessionStore(),
     );
 
-    await tester.pumpWidget(Mo7iMerchantApp(auth: auth));
+    await tester.pumpWidget(MuqtarenMerchantApp(auth: auth));
     await tester.pump();
     await tester.enterText(
       find.byType(TextField).at(0),
@@ -72,7 +72,7 @@ void main() {
       store: MemorySanctumSessionStore(),
     );
 
-    await tester.pumpWidget(Mo7iMerchantApp(auth: auth));
+    await tester.pumpWidget(MuqtarenMerchantApp(auth: auth));
     await tester.pump();
     await tester.enterText(
       find.byType(TextField).at(0),

@@ -1,4 +1,4 @@
-# 🏪 MO7I CASHER - Cloud POS & ERP Multi-Tenant SaaS System
+# 🏪 MUQTAREN Cashier - Cloud POS & ERP Multi-Tenant SaaS System
 
 منصة سحابية متكاملة لنقاط البيع وإدارة الموارد للمتاجر والتجار (Multi-Tenant SaaS)، تجمع بين شاشة الكاشير السريعة، نظام الـ ERP للمخازن والمبيعات والمشتريات والمالية، متجر إلكتروني لكل تاجر، ولوحة تحكم مركزية (Super Admin).
 

@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_admin/mo7i_admin.dart';
-import 'package:mo7i_desktop/auth/sanctum_auth.dart';
-import 'package:mo7i_pos/mo7i_pos.dart';
-import 'package:mo7i_print/mo7i_print.dart';
-import 'package:mo7i_sync/mo7i_sync.dart';
+import 'package:muqtaren_admin/muqtaren_admin.dart';
+import 'package:muqtaren_cashier/auth/sanctum_auth.dart';
+import 'package:muqtaren_pos/muqtaren_pos.dart';
+import 'package:muqtaren_print/muqtaren_print.dart';
+import 'package:muqtaren_sync/muqtaren_sync.dart';
 
 void main() {
   testWidgets('desktop POS cash sale prints receipt and kicks drawer', (

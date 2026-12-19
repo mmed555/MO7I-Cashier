@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_admin/mo7i_admin.dart';
+import 'package:muqtaren_admin/muqtaren_admin.dart';
 
 import 'sanctum_auth.dart';
 

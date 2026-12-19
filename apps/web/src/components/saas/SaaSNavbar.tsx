@@ -44,7 +44,7 @@ export default function SaaSNavbar() {
             className="flex flex-col gap-1"
           >
             <div className="flex items-center gap-2">
-              <MuqtarinLogo size={36} wordmarkVariant="light" layout="stacked" productName="MO7I-Cashier" />
+              <MuqtarinLogo size={36} wordmarkVariant="light" layout="stacked" productName="MUQTAREN Cashier" />
               <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#22C55E]/15 text-[#86EFAC] border border-[#22C55E]/30">
                 <UiverseLiveDot />
                 <span>نقاط بيع + إدارة</span>

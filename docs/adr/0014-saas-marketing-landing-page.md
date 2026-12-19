@@ -6,12 +6,12 @@ Date: 2026-11-23
 Accepted
 
 ## Context
-MO7I-Cashier is designed as a multi-tenant commercial SaaS product serving retail, F&B, supermarkets, and service shops across desktop, mobile, and web. 
+MUQTAREN Cashier is designed as a multi-tenant commercial SaaS product serving retail, F&B, supermarkets, and service shops across desktop, mobile, and web. 
 
 Previously, the root URL (`/`) rendered an unauthenticated sample retail storefront (vegetables and flash sales), which did not reflect the platform's nature as an enterprise B2B SaaS system. Prospective merchants visiting the root domain (`casher.app`, `mo7i-cashier.com`, or local development roots) had no view of the software's capabilities, subscription pricing tiers, hardware integrations, or self-serve registration.
 
 ## Decision
-1. **Root Domain Allocation**: Dedicate the root domain (`/` when no tenant subdomain or custom domain is detected) to the official **MO7I-Cashier SaaS Product Landing Page**.
+1. **Root Domain Allocation**: Dedicate the root domain (`/` when no tenant subdomain or custom domain is detected) to the official **MUQTAREN Cashier SaaS Product Landing Page**.
 2. **Dynamic Host Resolution in Root Page**: Implement `apps/web/src/app/page.tsx` with edge header inspection (`x-tenant-slug` and `x-tenant-custom-domain`). 
    - When a tenant slug or custom domain header is present, it renders the tenant's customer storefront (`StorefrontHomeView`).
    - When no tenant header is present (root domain), it renders the full `SaaSPlatformLandingPage`.

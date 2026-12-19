@@ -2,7 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_admin/mo7i_admin.dart';
+import 'package:muqtaren_admin/muqtaren_admin.dart';
 import 'package:sqlite3_flutter_libs/sqlite3_flutter_libs.dart';
 
 import 'auth/login_page.dart';
@@ -13,19 +13,19 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
   runApp(
-    const Mo7iMerchantApp(
+    const MuqtarenMerchantApp(
       platformLabel: 'سطح المكتب',
-      deviceName: 'mo7i_desktop',
+      deviceName: 'muqtaren_cashier',
     ),
   );
 }
 
-class Mo7iMerchantApp extends StatefulWidget {
-  const Mo7iMerchantApp({
+class MuqtarenMerchantApp extends StatefulWidget {
+  const MuqtarenMerchantApp({
     super.key,
     this.platformLabel = 'سطح المكتب',
-    this.deviceName = 'mo7i_desktop',
-    this.apiBaseUrl = kDefaultMo7iApiBase,
+    this.deviceName = 'muqtaren_cashier',
+    this.apiBaseUrl = kDefaultMuqtarenApiBase,
     this.auth,
   });
 
@@ -35,10 +35,10 @@ class Mo7iMerchantApp extends StatefulWidget {
   final SanctumAuthService? auth;
 
   @override
-  State<Mo7iMerchantApp> createState() => _Mo7iMerchantAppState();
+  State<MuqtarenMerchantApp> createState() => _MuqtarenMerchantAppState();
 }
 
-class _Mo7iMerchantAppState extends State<Mo7iMerchantApp> {
+class _MuqtarenMerchantAppState extends State<MuqtarenMerchantApp> {
   late final SanctumAuthService _auth;
   bool _restoring = true;
 
@@ -65,7 +65,7 @@ class _Mo7iMerchantAppState extends State<Mo7iMerchantApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'مُقْتَرِن',
+      title: 'MUQTAREN Cashier',
       debugShowCheckedModeBanner: false,
       theme: buildMuqtarenTheme(),
       darkTheme: buildMuqtarenDarkTheme(),

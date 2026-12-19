@@ -9,9 +9,9 @@
 ```
 apps/mobile/          # Flutter Android/iOS
 apps/desktop/         # Flutter Windows/macOS (replace/retire Tauri UI path)
-packages/mo7i_sync/   # Dart SyncQueue + SyncClient + Drift (per #124)
-packages/mo7i_print/  # ESC/POS TCP + USB FFI surface (per #123)
-packages/mo7i_api/    # Dart DTOs / wire codecs (hand-maintained; OpenAPI later)
+packages/muqtaren_sync/   # Dart SyncQueue + SyncClient + Drift (per #124)
+packages/muqtaren_print/  # ESC/POS TCP + USB FFI surface (per #123)
+packages/muqtaren_api/    # Dart DTOs / wire codecs (hand-maintained; OpenAPI later)
 ```
 
 Legacy Tauri/TS mobile scaffolds → behaviour reference until deleted in a later ticket.
@@ -38,7 +38,7 @@ Legacy Tauri/TS mobile scaffolds → behaviour reference until deleted in a late
 Land ADR 0025, plan, glossary, AGENTS, supersession notes; update map #122 Decisions-so-far for #125/#126.
 
 ### A-Scaffold
-Create Flutter apps + Dart packages per layout; minimal MUQTAREN RTL shell; Sanctum login stub; wire `mo7i_sync` memory→Drift adapter skeleton; print mock target. PR `feat(flutter): scaffold merchant mobile+desktop clients`.
+Create Flutter apps + Dart packages per layout; minimal MUQTAREN RTL shell; Sanctum login stub; wire `muqtaren_sync` memory→Drift adapter skeleton; print mock target. PR `feat(flutter): scaffold merchant mobile+desktop clients`.
 
 ### A-Web-Downloads
 Add downloads section on `SaaSPlatformLandingPage` / showcase: Android APK + Windows setup links from env/`NEXT_PUBLIC_*` or latest release convention `https://github.com/mmed555/MO7I-Cashier/releases/latest`. PR `feat(web): homepage merchant app download links`.
@@ -47,5 +47,5 @@ Add downloads section on `SaaSPlatformLandingPage` / showcase: Android APK + Win
 `flutter build apk` from `apps/mobile`; `gh release create` with APK; document tag scheme `mobile-vX.Y.Z`. PR or release notes.
 
 ### A-Windows-Scripts
-Port miqtarin-VPN pattern to this repo: root `build-windows-release.bat`, `scripts/windows/build-and-publish.ps1`, `mo7i-cashier.iss`, `publish.env.example` targeting `apps/desktop`. **Do not run Windows build.** Optional catalog API hook stubbed/documented. PR `chore(desktop): Windows one-click build+publish scripts`.
+Port miqtarin-VPN pattern to this repo: root `build-windows-release.bat`, `scripts/windows/build-and-publish.ps1`, `muqtaren-cashier.iss`, `publish.env.example` targeting `apps/desktop`. **Do not run Windows build.** Optional catalog API hook stubbed/documented. PR `chore(desktop): Windows one-click build+publish scripts`.
 EOF

@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_admin/mo7i_admin.dart';
-import 'package:mo7i_api/mo7i_api.dart';
-import 'package:mo7i_pos/mo7i_pos.dart';
-import 'package:mo7i_print/mo7i_print.dart';
-import 'package:mo7i_sync/mo7i_sync.dart';
-import 'package:mo7i_updates/mo7i_updates.dart';
+import 'package:muqtaren_admin/muqtaren_admin.dart';
+import 'package:muqtaren_api/muqtaren_api.dart';
+import 'package:muqtaren_pos/muqtaren_pos.dart';
+import 'package:muqtaren_print/muqtaren_print.dart';
+import 'package:muqtaren_sync/muqtaren_sync.dart';
+import 'package:muqtaren_updates/muqtaren_updates.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../auth/sanctum_auth.dart';
@@ -26,7 +26,7 @@ class MerchantShell extends StatefulWidget {
     this.syncController,
     this.autoFlushInterval = const Duration(seconds: 30),
     this.initialModuleIndex = 0,
-    this.apiBaseUrl = kDefaultMo7iApiBase,
+    this.apiBaseUrl = kDefaultMuqtarenApiBase,
     this.printerTransport,
     this.printerSettings,
     this.reportsClient,

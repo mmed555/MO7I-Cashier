@@ -1,5 +1,5 @@
-name: mo7i_desktop
-description: MO7I Merchant Client App (Flutter Windows/macOS/Linux) — ADR 0025.
+name: muqtaren_cashier
+description: MUQTAREN Cashier merchant client (Flutter Windows/macOS/Linux) — ADR 0025.
 publish_to: none
 version: 0.1.0+1
 
@@ -18,18 +18,18 @@ dependencies:
   http: ^1.2.2
   path_provider: ^2.1.5
   sqlite3_flutter_libs: ^0.5.28
-  mo7i_api:
-    path: ../../packages/mo7i_api
-  mo7i_admin:
-    path: ../../packages/mo7i_admin
-  mo7i_sync:
-    path: ../../packages/mo7i_sync
-  mo7i_print:
-    path: ../../packages/mo7i_print
-  mo7i_pos:
-    path: ../../packages/mo7i_pos
-  mo7i_updates:
-    path: ../../packages/mo7i_updates
+  muqtaren_api:
+    path: ../../packages/muqtaren_api
+  muqtaren_admin:
+    path: ../../packages/muqtaren_admin
+  muqtaren_sync:
+    path: ../../packages/muqtaren_sync
+  muqtaren_print:
+    path: ../../packages/muqtaren_print
+  muqtaren_pos:
+    path: ../../packages/muqtaren_pos
+  muqtaren_updates:
+    path: ../../packages/muqtaren_updates
 
 dev_dependencies:
   flutter_test:

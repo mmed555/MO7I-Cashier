@@ -1,4 +1,4 @@
-# حالة تسجيل دخول الكاشير عبر PIN — MUQTARIN / MO7I Cashier
+# حالة تسجيل دخول الكاشير عبر PIN — MUQTAREN Cashier
 
 ## الوضع الحالي
 

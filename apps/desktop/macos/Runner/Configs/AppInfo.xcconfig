@@ -5,10 +5,10 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = mo7i_desktop
+PRODUCT_NAME = muqtaren_cashier
 
 // The application's bundle identifier
 PRODUCT_BUNDLE_IDENTIFIER = com.mo7i.mo7iDesktop
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.mo7i. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 MUQTAREN Digital Solutions. All rights reserved.

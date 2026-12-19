@@ -5,7 +5,7 @@
 
 Targets:
 
-- Desktop: `apps/desktop` → Inno setup.exe  
+- Desktop: `apps/desktop` → `muqtaren_cashier.exe` → Inno setup.exe  
 - Mobile: `apps/mobile` → `app-release.apk`  
 - Soft-update CDN: `https://releases.muqtaren.com` (primary)
 
@@ -57,7 +57,7 @@ What it does (default `-Target Both`):
 
 1. Discover leftover build/packaging files and check tools  
 2. `git fetch` + merge `origin/main` (unless `-SkipGit`)  
-3. **Windows:** `flutter build windows --release` + Inno → `dist\app-releases\mo7i-cashier-{version}-windows-x64-setup.exe`  
+3. **Windows:** `flutter build windows --release` + Inno → `dist\app-releases\muqtaren-cashier-{version}-windows-x64-setup.exe`  
 4. **Android:** `flutter build apk --release` → also copies under `dist\app-releases\`  
 5. **CDN:** `scp`/`pscp` binary + rewritten `update.json` to `/www/wwwroot/releases.muqtaren.com/{windows\|android}/`  
 6. **GitHub backup (default ON):** private `mmed555/MO7I-Cashier` Releases (`-SkipGitHub` to disable)  
@@ -80,7 +80,7 @@ What it does (default `-Target Both`):
 
 | Artifact | Path / URL |
 |----------|------------|
-| Windows installer | `dist\app-releases\mo7i-cashier-{ver}-windows-x64-setup.exe` |
+| Windows installer | `dist\app-releases\muqtaren-cashier-{ver}-windows-x64-setup.exe` |
 | Android APK | `apps\mobile\build\app\outputs\flutter-apk\app-release.apk` |
 | Windows channel | `https://releases.muqtaren.com/windows/update.json` |
 | Android channel | `https://releases.muqtaren.com/android/update.json` |

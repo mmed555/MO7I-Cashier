@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.mo7i" "\0"
-            VALUE "FileDescription", "mo7i_desktop" "\0"
+            VALUE "CompanyName", "MUQTAREN Digital Solutions" "\0"
+            VALUE "FileDescription", "MUQTAREN Cashier" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "mo7i_desktop" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.mo7i. All rights reserved." "\0"
-            VALUE "OriginalFilename", "mo7i_desktop.exe" "\0"
-            VALUE "ProductName", "mo7i_desktop" "\0"
+            VALUE "InternalName", "muqtaren_cashier" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 MUQTAREN Digital Solutions. All rights reserved." "\0"
+            VALUE "OriginalFilename", "muqtaren_cashier.exe" "\0"
+            VALUE "ProductName", "MUQTAREN Cashier" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

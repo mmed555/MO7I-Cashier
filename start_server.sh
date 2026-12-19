@@ -2,7 +2,7 @@
 set -e
 
 echo "==================================================="
-echo "         MO7I-Cashier Full-Stack System"
+echo "         MUQTAREN Cashier Full-Stack System"
 echo "==================================================="
 echo ""
 

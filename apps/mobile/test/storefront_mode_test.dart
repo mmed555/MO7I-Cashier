@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_admin/mo7i_admin.dart';
-import 'package:mo7i_api/mo7i_api.dart';
-import 'package:mo7i_mobile/auth/sanctum_auth.dart';
+import 'package:muqtaren_admin/muqtaren_admin.dart';
+import 'package:muqtaren_api/muqtaren_api.dart';
+import 'package:muqtaren_mobile/auth/sanctum_auth.dart';
 
 class _FakeCatalogClient implements CatalogProductsApi {
   _FakeCatalogClient(this._products);
@@ -59,12 +59,12 @@ class _FakePromotionsClient implements PromotionsApi {
 class _ForbiddenPromotionsClient implements PromotionsApi {
   @override
   Future<Promotion> getById(int id) async {
-    throw Mo7iApiException(statusCode: 403, message: 'Forbidden');
+    throw MuqtarenApiException(statusCode: 403, message: 'Forbidden');
   }
 
   @override
   Future<PromotionsResult> list({String? search, int perPage = 50}) async {
-    throw Mo7iApiException(statusCode: 403, message: 'Forbidden');
+    throw MuqtarenApiException(statusCode: 403, message: 'Forbidden');
   }
 }
 

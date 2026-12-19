@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mo7i_mobile/sync/merchant_sync_status_button.dart';
+import 'package:muqtaren_mobile/sync/merchant_sync_status_button.dart';
 
 void main() {
   testWidgets('sync status shows pending count and requests a flush', (

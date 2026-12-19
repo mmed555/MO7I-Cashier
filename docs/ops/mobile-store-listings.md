@@ -47,7 +47,7 @@ The live privacy policy is the platform page served at `/privacy` (source: `apps
 What the merchant app adds, for the operator’s store form:
 
 - The Sanctum token and tenant id are stored in the OS secure store (Android Keystore / iOS Keychain).
-- The app calls the existing MO7I API for the signed-in store. It does not ship an ads SDK.
+- The app calls the existing MUQTAREN Cashier API for the signed-in store. It does not ship an ads SDK.
 - Screenshots and review notes must use synthetic data only. No real customer phones, national IDs, or fiscal invoices.
 
 ## Screenshots checklist
@@ -97,7 +97,7 @@ Signing: use the Play app-signing key Play offers, or an upload key the operator
 
 ## App Store
 
-Bundle id: `com.mo7i.mo7iMobile`. Display name today in `Info.plist` is `Mo7i Mobile`; set the store name to **مُقْتَرِن كاشير** / **MUQTAREN Cashier** in App Store Connect. Changing the on-device display name is a separate app change.
+Bundle id: `com.mo7i.mo7iMobile`. Display name today in `Info.plist` is `MUQTAREN Cashier`; set the store name to **مُقْتَرِن كاشير** / **MUQTAREN Cashier** in App Store Connect. Changing the on-device display name is a separate app change.
 
 1. Create the app record in App Store Connect. This needs the operator’s Apple Developer membership.
 2. Archive and upload from a Mac with signing certificates and a provisioning profile. Those secrets stay off this repo. Linux agents do not run `flutter build ipa`.

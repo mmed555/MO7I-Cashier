@@ -511,7 +511,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       {storeName}
                     </span>
                     <span className="truncate text-[10px] font-extrabold text-[var(--mq-pine,#0F4C3A)] flex items-center gap-1 mt-0.5">
-                      <Sparkles className="size-2.5 text-[var(--mq-emerald,#22C55E)]" /> MUQTAREN · MO7I-Cashier
+                      <Sparkles className="size-2.5 text-[var(--mq-emerald,#22C55E)]" /> MUQTAREN Cashier
                     </span>
                   </div>
                 )}

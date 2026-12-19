@@ -365,45 +365,45 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.0"
-  mo7i_admin:
+  muqtaren_admin:
     dependency: "direct main"
     description:
-      path: "../../packages/mo7i_admin"
+      path: "../../packages/muqtaren_admin"
       relative: true
     source: path
     version: "0.1.0"
-  mo7i_api:
+  muqtaren_api:
     dependency: "direct main"
     description:
-      path: "../../packages/mo7i_api"
+      path: "../../packages/muqtaren_api"
       relative: true
     source: path
     version: "0.1.2"
-  mo7i_pos:
+  muqtaren_pos:
     dependency: "direct main"
     description:
-      path: "../../packages/mo7i_pos"
+      path: "../../packages/muqtaren_pos"
       relative: true
     source: path
     version: "0.1.0"
-  mo7i_print:
+  muqtaren_print:
     dependency: "direct main"
     description:
-      path: "../../packages/mo7i_print"
+      path: "../../packages/muqtaren_print"
       relative: true
     source: path
     version: "0.2.0"
-  mo7i_sync:
+  muqtaren_sync:
     dependency: "direct main"
     description:
-      path: "../../packages/mo7i_sync"
+      path: "../../packages/muqtaren_sync"
       relative: true
     source: path
     version: "0.1.0"
-  mo7i_updates:
+  muqtaren_updates:
     dependency: "direct main"
     description:
-      path: "../../packages/mo7i_updates"
+      path: "../../packages/muqtaren_updates"
       relative: true
     source: path
     version: "0.1.0"
