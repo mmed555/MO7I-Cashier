@@ -1,8 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Compass, MessageSquareText, Minimize2, Sparkles } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import {
+  ChevronLeft,
+  Compass,
+  Hand,
+  MessageSquareText,
+  Sparkles,
+} from "lucide-react";
 import { SaqrAvatar3D } from "./SaqrAvatar3D";
 import { useTour } from "@/components/tours/TourProvider";
 import { cn } from "@/lib/utils";
@@ -12,41 +18,91 @@ interface SaqrFloatingWidgetProps {
   isAssistantOpen: boolean;
 }
 
-const MINIMIZED_STORAGE_KEY = "mo7i_saqr_widget_minimized";
+type GreetingPhase = "pending" | "greeting" | "done";
 
-function readInitialMinimized(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(MINIMIZED_STORAGE_KEY) === "1";
-  } catch {
-    return false;
-  }
+function getTimeBasedGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 12) return "صباح الخير! أنا صقر";
+  if (hour >= 12 && hour < 18) return "أهلاً بك! أنا صقر";
+  return "مساء الخير! أنا صقر";
 }
 
 /**
- * Global floating "Saqr" (صقر) 3D AI companion mounted across all admin screens.
- * - Automatically steps aside while an interactive spotlight tour is active (Saqr joins the tour card).
- * - Click Saqr to open the live intelligent assistant drawer (sales, inventory, treasury, voice commands).
- * - Supports 1-click minimize so cashiers on compact screens keep full workspace clearance.
+ * Global floating "Saqr" (صقر) 2.5D companion mounted across admin screens.
+ *
+ * Lifecycle:
+ * 1. Starts tucked cleanly on the left screen edge so dashboard cards remain unobstructed.
+ * 2. On page open, glides out briefly to greet the user with a friendly wave & speech bubble,
+ *    then gracefully tucks back into the side edge with his visor & golden beak peeking out.
+ * 3. Hovering with the mouse OR clicking/tapping the peeking Saqr brings him smoothly out
+ *    to stand normally in view with his quick action menu (chat, voice tour, tuck back).
+ * 4. Steps aside automatically while an interactive tour or the assistant drawer is open.
  */
 export function SaqrFloatingWidget({
   onOpenAssistant,
   isAssistantOpen,
 }: SaqrFloatingWidgetProps) {
+  const reduceMotion = useReducedMotion();
   const { activeTour, currentPageTour, startCurrentPageTour } = useTour();
-  const [minimized, setMinimized] = useState<boolean>(readInitialMinimized);
-  const [hovered, setHovered] = useState(false);
-  const [lookAt, setLookAt] = useState<{ x: number; y: number }>({ x: 0.15, y: 0 });
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const leaveTimerRef = useRef<number | null>(null);
+  const hoverEnteredAtRef = useRef<number>(0);
+  const hasGreetedRef = useRef<boolean>(false);
+
+  const [greetingPhase, setGreetingPhase] = useState<GreetingPhase>("pending");
+  const [greetingLine, setGreetingLine] = useState<string>("أهلاً بك! أنا صقر");
+  const [hovered, setHovered] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [lookAt, setLookAt] = useState<{ x: number; y: number }>({ x: 0.25, y: -0.1 });
+
+  const isHiddenByOverlay = Boolean(activeTour || isAssistantOpen);
+  const isStandingOpen = hovered || pinned;
+  const isGreetingVisible = greetingPhase === "greeting" && !isStandingOpen;
+  const isTucked = !isStandingOpen && !isGreetingVisible;
+
+  // Automatic greeting peek once when the page opens (only when no tour/drawer covers screen)
   useEffect(() => {
-    if (minimized || activeTour || isAssistantOpen) return;
+    if (isHiddenByOverlay || hasGreetedRef.current) return;
+
+    const enterTimer = window.setTimeout(() => {
+      hasGreetedRef.current = true;
+      setGreetingLine(getTimeBasedGreeting());
+      setGreetingPhase("greeting");
+    }, 550);
+
+    const tuckTimer = window.setTimeout(() => {
+      setGreetingPhase("done");
+    }, 4350);
+
+    return () => {
+      window.clearTimeout(enterTimer);
+      window.clearTimeout(tuckTimer);
+    };
+  }, [isHiddenByOverlay]);
+
+  // Reset hover/pinned state whenever assistant drawer or tour opens
+  useEffect(() => {
+    if (!isHiddenByOverlay) return;
+    const resetTimer = window.setTimeout(() => {
+      setHovered(false);
+      setPinned(false);
+      if (hasGreetedRef.current) {
+        setGreetingPhase("done");
+      }
+    }, 0);
+    return () => window.clearTimeout(resetTimer);
+  }, [isHiddenByOverlay]);
+
+  // Track mouse gaze smoothly when Saqr is visible (standing or peeking)
+  useEffect(() => {
+    if (isHiddenByOverlay) return;
 
     const handleMouseMove = (e: MouseEvent) => {
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 720;
-      // Widget is anchored bottom-left (in RTL, opposite sidebar)
       const anchorX = 76;
-      const anchorY = vh - 76;
+      const anchorY = vh - 84;
       const dx = Math.max(-1, Math.min(1, (e.clientX - anchorX) / (vw * 0.45)));
       const dy = Math.max(-1, Math.min(1, (e.clientY - anchorY) / (vh * 0.45)));
       setLookAt({ x: dx, y: dy });
@@ -54,123 +110,238 @@ export function SaqrFloatingWidget({
 
     window.addEventListener("mousemove", handleMouseMove, { passive: true });
     return () => window.removeEventListener("mousemove", handleMouseMove);
-  }, [minimized, activeTour, isAssistantOpen]);
+  }, [isHiddenByOverlay]);
 
-  // Hide while spotlight tour is active (Saqr 3D flies into TourTooltip) or drawer is open
-  if (activeTour || isAssistantOpen) {
+  // Click outside to gracefully tuck Saqr back into the side edge when pinned open
+  useEffect(() => {
+    if (!pinned || isHiddenByOverlay) return;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setPinned(false);
+        setHovered(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [pinned, isHiddenByOverlay]);
+
+  // Cleanup any pending mouse-leave timer on unmount
+  useEffect(() => {
+    return () => {
+      if (leaveTimerRef.current !== null) {
+        window.clearTimeout(leaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  if (isHiddenByOverlay) {
     return null;
   }
 
-  const toggleMinimize = (next: boolean) => {
-    setMinimized(next);
-    try {
-      window.localStorage.setItem(MINIMIZED_STORAGE_KEY, next ? "1" : "0");
-    } catch {
-      // ignore
+  const handleMouseEnter = () => {
+    if (leaveTimerRef.current !== null) {
+      window.clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+    if (!hovered) {
+      hoverEnteredAtRef.current = Date.now();
+    }
+    setHovered(true);
+    if (greetingPhase === "greeting") {
+      hasGreetedRef.current = true;
+      setGreetingPhase("done");
     }
   };
 
-  if (minimized) {
-    return (
-      <div className="fixed bottom-4 left-4 z-40 print:hidden" dir="rtl">
-        <button
-          type="button"
-          onClick={() => toggleMinimize(false)}
-          className="group flex items-center gap-2 rounded-full bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white pl-3.5 pr-2 py-1.5 shadow-lg shadow-[#0F4C3A]/30 border border-[#F6C667]/40 transition-all cursor-pointer active:scale-95"
-          title="إظهار صقر المساعد الذكي 3D"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/brand/saqr-avatar.jpg"
-            alt="صقر"
-            className="size-7 rounded-full object-cover border border-[#F6C667]/70"
-          />
-          <span className="text-xs font-extrabold">صقر الذكي</span>
-          <span className="size-2 rounded-full bg-[#22C55E] animate-pulse" />
-        </button>
-      </div>
-    );
-  }
+  const handleMouseLeave = () => {
+    if (leaveTimerRef.current !== null) {
+      window.clearTimeout(leaveTimerRef.current);
+    }
+    leaveTimerRef.current = window.setTimeout(() => {
+      setHovered(false);
+      leaveTimerRef.current = null;
+    }, 240);
+  };
+
+  const handleTuckBack = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (leaveTimerRef.current !== null) {
+      window.clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+    setPinned(false);
+    setHovered(false);
+    hasGreetedRef.current = true;
+    setGreetingPhase("done");
+  };
+
+  const handleOpenChat = () => {
+    setPinned(false);
+    setHovered(false);
+    onOpenAssistant();
+  };
+
+  const handleStartTour = () => {
+    setPinned(false);
+    setHovered(false);
+    startCurrentPageTour();
+  };
+
+  const handleSaqrClick = () => {
+    const hoverAgeMs = Date.now() - hoverEnteredAtRef.current;
+
+    // If tucked, greeting, or freshly touched/hovered, pop Saqr out and let him stand normally
+    if (!pinned && (isTucked || isGreetingVisible || hoverAgeMs < 420)) {
+      hasGreetedRef.current = true;
+      setGreetingPhase("done");
+      setPinned(true);
+      return;
+    }
+
+    // Already standing out steadily -> open the assistant drawer
+    handleOpenChat();
+  };
+
+  // Horizontal tuck position: hides left wing off-screen while glowing visor & golden beak peek out
+  const targetX = isTucked ? -64 : 16;
+  const targetRotate = isTucked ? 11 : 0;
+  const targetScale = isTucked ? 0.92 : 1;
 
   return (
     <div
-      className="fixed bottom-4 left-4 z-40 print:hidden flex flex-col items-start gap-2"
+      ref={containerRef}
+      className="fixed bottom-5 left-0 z-40 print:hidden flex flex-col items-start pointer-events-none"
       dir="rtl"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
     >
-      {/* Quick hover popover actions */}
+      {/* 1) Automatic Greeting Speech Bubble on Page Open */}
       <AnimatePresence>
-        {hovered && (
+        {isGreetingVisible && (
           <motion.div
-            initial={{ opacity: 0, y: 8, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.96 }}
-            transition={{ duration: 0.16 }}
-            className="rounded-2xl bg-white dark:bg-slate-900 border border-[#0F4C3A]/20 shadow-xl shadow-slate-950/15 p-2.5 w-52 space-y-1.5"
+            key="saqr-greeting-bubble"
+            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -24, y: 8, scale: 0.9 }}
+            animate={{ opacity: 1, x: 18, y: 0, scale: 1 }}
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -18, y: 6, scale: 0.94 }}
+            transition={{ type: "spring", stiffness: 320, damping: 24 }}
+            className="pointer-events-auto pb-2"
           >
-            <div className="flex items-center justify-between gap-2 px-1">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="size-3.5 text-[#D97706]" />
-                <span className="text-xs font-black text-[#0F4C3A] dark:text-emerald-300">
-                  صقر — المساعد الذكي
-                </span>
+            <div className="relative max-w-[230px] rounded-2xl rounded-bl-sm bg-gradient-to-l from-[#0F4C3A] to-[#0A3A2C] text-white border border-[#F6C667]/60 shadow-xl shadow-[#052E1C]/25 px-3.5 py-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-black text-[#F6C667]">
+                <Hand className="size-3.5 shrink-0 animate-bounce" />
+                <span>{greetingLine}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => toggleMinimize(true)}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                title="تصغير صقر"
-                aria-label="تصغير صقر"
-              >
-                <Minimize2 className="size-3" />
-              </button>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-50/95">
+                جاهز أساعدك في أي وقت — قف بالماوس أو اضغط عليّ هنا في الجنب.
+              </p>
             </div>
-
-            <button
-              type="button"
-              onClick={onOpenAssistant}
-              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white text-xs font-bold transition-colors cursor-pointer"
-            >
-              <MessageSquareText className="size-3.5 text-[#F6C667]" />
-              <span>تحدث مع صقر الآن</span>
-            </button>
-
-            {currentPageTour && (
-              <button
-                type="button"
-                onClick={() => startCurrentPageTour()}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#ECFDF5] hover:bg-[#DCFCE7] text-[#0F4C3A] text-[11px] font-bold transition-colors cursor-pointer border border-[#22C55E]/25"
-              >
-                <Compass className="size-3.5 text-[#16A34A]" />
-                <span className="truncate">اشرح لي هذه الشاشة بالصوت</span>
-              </button>
-            )}
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Interactive Free-Floating 2.5D Pixar Saqr */}
-      <button
-        type="button"
-        onClick={onOpenAssistant}
-        className={cn(
-          "group relative flex flex-col items-center transition-transform duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#22C55E] rounded-3xl",
-          "hover:scale-105 active:scale-95",
+      {/* 2) Quick Actions Popover when Standing Open (Hover or Click) */}
+      <AnimatePresence>
+        {isStandingOpen && (
+          <motion.div
+            key="saqr-actions-popover"
+            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 6, y: 10, scale: 0.95 }}
+            animate={{ opacity: 1, x: 16, y: 0, scale: 1 }}
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 4, y: 6, scale: 0.95 }}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            className="pointer-events-auto pb-2"
+          >
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-[#0F4C3A]/20 shadow-xl shadow-slate-950/15 p-2.5 w-56 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-1.5">
+                  <Sparkles className="size-3.5 text-[#D97706]" />
+                  <span className="text-xs font-black text-[#0F4C3A] dark:text-emerald-300">
+                    صقر — المساعد الذكي
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleTuckBack}
+                  className="p-1 rounded-md text-slate-400 hover:text-[#0F4C3A] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="إخفاء صقر للجنب"
+                  aria-label="إخفاء صقر للجنب"
+                >
+                  <ChevronLeft className="size-3.5" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleOpenChat}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                <MessageSquareText className="size-3.5 text-[#F6C667]" />
+                <span>تحدث مع صقر الآن</span>
+              </button>
+
+              {currentPageTour && (
+                <button
+                  type="button"
+                  onClick={handleStartTour}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#ECFDF5] hover:bg-[#DCFCE7] text-[#0F4C3A] text-[11px] font-bold transition-colors cursor-pointer border border-[#22C55E]/25"
+                >
+                  <Compass className="size-3.5 text-[#16A34A]" />
+                  <span className="truncate">اشرح لي هذه الشاشة بالصوت</span>
+                </button>
+              )}
+            </div>
+          </motion.div>
         )}
-        aria-label="فتح صقر المساعد الذكي"
-        title="صقر — المساعد الذكي"
+      </AnimatePresence>
+
+      {/* 3) Edge-Peeking / Standing Free-Floating 2.5D Pixar Saqr */}
+      <motion.button
+        type="button"
+        onClick={handleSaqrClick}
+        initial={{ x: -76, rotate: 12, scale: 0.9 }}
+        animate={{
+          x: targetX,
+          rotate: targetRotate,
+          scale: targetScale,
+        }}
+        transition={
+          reduceMotion
+            ? { duration: 0.15 }
+            : {
+                type: "spring",
+                stiffness: 240,
+                damping: 22,
+                mass: 0.85,
+              }
+        }
+        className={cn(
+          "pointer-events-auto group relative flex flex-col items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#22C55E] rounded-3xl",
+          "active:scale-95",
+        )}
+        aria-label={isTucked ? "إظهار صقر المساعد الذكي" : "فتح صقر المساعد الذكي"}
+        title={isTucked ? "اضغط أو قف بالماوس لإظهار صقر" : "صقر — المساعد الذكي"}
       >
         <SaqrAvatar3D
-          mood={hovered ? "celebrate" : "idle"}
-          lookAt={lookAt}
+          mood={isGreetingVisible ? "celebrate" : "idle"}
+          lookAt={isGreetingVisible ? { x: 0.35, y: -0.15 } : lookAt}
           size={118}
         />
-        <span className="-mt-2 relative z-10 inline-flex items-center gap-1.5 rounded-full bg-[#0F4C3A]/95 backdrop-blur-xs text-white border border-[#F6C667]/70 px-2.5 py-0.5 text-[10px] font-black shadow-md shadow-[#052E1C]/25 whitespace-nowrap">
+
+        {/* Sleek name badge fades in when Saqr glides out to greet or stand normally */}
+        <motion.span
+          animate={{
+            opacity: isTucked ? 0 : 1,
+            y: isTucked ? 4 : 0,
+            scale: isTucked ? 0.85 : 1,
+          }}
+          transition={{ duration: 0.18 }}
+          className="-mt-2 relative z-10 inline-flex items-center gap-1.5 rounded-full bg-[#0F4C3A]/95 backdrop-blur-xs text-white border border-[#F6C667]/70 px-2.5 py-0.5 text-[10px] font-black shadow-md shadow-[#052E1C]/25 whitespace-nowrap"
+        >
           <span className="size-1.5 rounded-full bg-[#22C55E] animate-pulse" />
           <span>صقر</span>
-        </span>
-      </button>
+        </motion.span>
+      </motion.button>
     </div>
   );
 }
