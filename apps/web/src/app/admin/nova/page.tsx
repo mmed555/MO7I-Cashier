@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatCurrency, formatArDate, formatArNumber } from "@/lib/store-currency";
+import { SaqrAvatar3D } from "@/components/saqr/SaqrAvatar3D";
 import type {
   NovaChatMessage,
   NovaReplenishmentItem,
@@ -60,7 +61,7 @@ export default function NovaAiPage() {
   const [messages, setMessages] = useState<NovaChatMessage[]>([
     {
       sender: "nova",
-      text: "👋 أهلاً بك في **مركز الذكاء الاصطناعي نوفا**!\n\nأنا هنا لمساعدتك في إدارة المتجر بأحدث تقنيات التحليل التنبؤي، الأوامر الصوتية، كشف العمليات غير الطبيعية، ومسح فواتير الموردين بالكاميرا.\n\nكيف يمكنني مساعدتك اليوم؟",
+      text: "👋 أهلاً بك في **مركز الذكاء الاصطناعي صقر**!\n\nأنا هنا لمساعدتك في إدارة المتجر بأحدث تقنيات التحليل التنبؤي، الأوامر الصوتية، كشف العمليات غير الطبيعية، ومسح فواتير الموردين بالكاميرا.\n\nكيف يمكنني مساعدتك اليوم؟",
       queryType: "help",
       actions: [
         { label: "📊 مبيعات وأرباح اليوم", prompt: "ما هي مبيعات اليوم وأرباحنا؟" },
@@ -230,7 +231,7 @@ export default function NovaAiPage() {
         ...prev,
         {
           sender: "nova",
-          text: "تعذر الاتصال بخادم نوفا الذكي. يرجى التحقق من الشبكة.",
+          text: "تعذر الاتصال بخادم صقر الذكي. يرجى التحقق من الشبكة.",
           timestamp: formatArDate(new Date(), true),
         },
       ]);
@@ -362,21 +363,24 @@ export default function NovaAiPage() {
   return (
     <div className="space-y-6" dir="rtl">
       {/* Top Hero Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-purple-950 via-indigo-900 to-slate-900 text-white p-6 sm:p-8 shadow-xl border border-purple-500/20">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-l from-[#052E1C] via-[#0F4C3A] to-[#0A3A2C] text-white p-6 sm:p-8 shadow-xl border border-[#F6C667]/25">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex items-start gap-4">
-            <div className="relative size-14 rounded-2xl bg-purple-600/30 border border-purple-400/40 flex items-center justify-center shrink-0 shadow-inner">
-              <Sparkles className="size-7 text-amber-300 animate-pulse" />
-              <span className="absolute -top-1 -right-1 size-3.5 rounded-full bg-[#4ADE80] ring-2 ring-purple-950 animate-ping" />
+          <div className="flex items-center gap-4">
+            <div className="relative size-20 rounded-2xl bg-white/10 border border-[#F6C667]/40 flex items-center justify-center shrink-0 shadow-inner">
+              <SaqrAvatar3D
+                size={84}
+                mood={isListening ? "listening" : chatLoading || voiceLoading ? "thinking" : "idle"}
+              />
+              <span className="absolute -top-1 -right-1 size-3.5 rounded-full bg-[#22C55E] ring-2 ring-[#052E1C] animate-ping" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-2xl font-black text-white">مساعد نوفا الذكي</h1>
-                <span className="bg-purple-500/30 text-purple-200 text-xs font-bold px-2.5 py-0.5 rounded-full border border-purple-400/30">
-                  المساعد الذاتي الذكي
+                <h1 className="text-2xl font-black text-white">مساعد صقر الذكي</h1>
+                <span className="bg-[#F6C667]/20 text-[#F6C667] text-xs font-bold px-2.5 py-0.5 rounded-full border border-[#F6C667]/35">
+                  المساعد الذاتي 3D
                 </span>
               </div>
-              <p className="mt-1 text-sm text-purple-200/90 leading-relaxed max-w-2xl">
+              <p className="mt-1 text-sm text-emerald-100/90 leading-relaxed max-w-2xl">
                 المساعد الذكي المتكامل لنظام الكاشير وإدارة المتجر: استفسارات حوارية ذكية، معالجة أوامر الكاشير صوتياً، التوريد التنبؤي الآلي، ومسح فواتير الموردين ضوئياً.
               </p>
             </div>
@@ -388,7 +392,7 @@ export default function NovaAiPage() {
                 setActiveTab("voice");
                 toggleListening();
               }}
-              className="flex items-center gap-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-bold px-4 py-2.5 rounded-xl text-xs shadow-md shadow-amber-500/25 transition-all active:scale-95 cursor-pointer"
+              className="flex items-center gap-2 bg-gradient-to-r from-[#F6C667] to-amber-500 hover:from-amber-400 hover:to-amber-600 text-[#052E1C] font-bold px-4 py-2.5 rounded-xl text-xs shadow-md shadow-amber-500/25 transition-all active:scale-95 cursor-pointer"
             >
               <Mic className="size-4" />
               <span>تحدث بأمر صوتي</span>
@@ -400,15 +404,15 @@ export default function NovaAiPage() {
               }}
               className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white font-bold px-4 py-2.5 rounded-xl text-xs border border-white/20 transition-all active:scale-95 cursor-pointer"
             >
-              <Camera className="size-4 text-purple-300" />
+              <Camera className="size-4 text-[#F6C667]" />
               <span>مسح فاتورة بالكاميرا</span>
             </button>
           </div>
         </div>
 
         {/* Ambient background glows */}
-        <div className="absolute top-0 right-1/4 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute top-0 right-1/4 w-96 h-96 bg-[#22C55E]/15 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-[#F6C667]/10 rounded-full blur-3xl pointer-events-none" />
       </div>
 
       {/* Tabs Navigation */}
@@ -429,7 +433,7 @@ export default function NovaAiPage() {
               onClick={() => setActiveTab(tab.id)}
               className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl whitespace-nowrap transition-all cursor-pointer ${
                 isActive
-                  ? "bg-purple-700 text-white shadow-sm"
+                  ? "bg-[#0F4C3A] text-white shadow-sm"
                   : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
               }`}
             >
@@ -448,7 +452,7 @@ export default function NovaAiPage() {
             <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="size-2.5 rounded-full bg-[#22C55E] animate-pulse" />
-                <span className="text-xs font-bold text-slate-800">محرك نوفا الذكي (مباشر ومتصل)</span>
+                <span className="text-xs font-bold text-slate-800">محرك صقر الذكي (مباشر ومتصل)</span>
               </div>
               <button
                 onClick={() => setMessages([messages[0]])}
@@ -470,7 +474,7 @@ export default function NovaAiPage() {
                   >
                     <div
                       className={`size-8 rounded-full flex items-center justify-center shrink-0 ${
-                        isNova ? "bg-purple-600 text-white" : "bg-primary text-white"
+                        isNova ? "bg-[#0F4C3A] text-[#F6C667]" : "bg-slate-700 text-white"
                       }`}
                     >
                       {isNova ? <Bot className="size-4" /> : <span className="text-xs font-bold">أنت</span>}
@@ -481,7 +485,7 @@ export default function NovaAiPage() {
                         className={`p-4 rounded-2xl text-xs leading-relaxed ${
                           isNova
                             ? "bg-white text-slate-800 border border-slate-200 shadow-xs"
-                            : "bg-purple-700 text-white shadow-md rounded-tr-none"
+                            : "bg-[#0F4C3A] text-white shadow-md rounded-tr-none"
                         }`}
                       >
                         <div className="whitespace-pre-wrap font-sans">{m.text}</div>
@@ -498,10 +502,10 @@ export default function NovaAiPage() {
                                 if (act.route) router.push(act.route);
                                 else if (act.prompt) handleSendChat(act.prompt);
                               }}
-                              className="inline-flex items-center gap-1 text-xs bg-purple-50 hover:bg-purple-100 text-purple-800 px-3 py-1.5 rounded-xl border border-purple-200 shadow-2xs font-medium transition-all"
+                              className="inline-flex items-center gap-1 text-xs bg-emerald-50 hover:bg-emerald-100 text-[#0F4C3A] px-3 py-1.5 rounded-xl border border-emerald-200 shadow-2xs font-medium transition-all"
                             >
                               <span>{act.label}</span>
-                              {act.route && <ArrowRight className="size-3 rotate-180 text-purple-600" />}
+                              {act.route && <ArrowRight className="size-3 rotate-180 text-[#0F4C3A]" />}
                             </button>
                           ))}
                         </div>
@@ -513,12 +517,12 @@ export default function NovaAiPage() {
 
               {chatLoading && (
                 <div className="flex gap-3 items-center">
-                  <div className="size-8 rounded-full bg-purple-600 text-white flex items-center justify-center">
+                  <div className="size-8 rounded-full bg-[#0F4C3A] text-[#F6C667] flex items-center justify-center">
                     <Bot className="size-4 animate-spin" />
                   </div>
                   <div className="bg-white p-3 rounded-2xl border border-slate-200 text-xs text-slate-500 flex items-center gap-2">
-                    <span className="size-2 rounded-full bg-purple-600 animate-ping" />
-                    <span>تقوم نوفا بتحليل بيانات المتجر وتوليد الإجابة...</span>
+                    <span className="size-2 rounded-full bg-[#22C55E] animate-ping" />
+                    <span>يقوم صقر بتحليل بيانات المتجر وتوليد الإجابة...</span>
                   </div>
                 </div>
               )}
@@ -538,14 +542,14 @@ export default function NovaAiPage() {
                   type="text"
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
-                  placeholder="اسأل نوفا: ما هي مبيعات اليوم؟ كم رصيد الخزينة؟ ما هي البضائع الراكدة؟..."
-                  className="flex-1 bg-slate-50 hover:bg-slate-100 focus:bg-white text-xs border border-slate-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-purple-600 transition-all text-slate-800"
+                  placeholder="اسأل صقر: ما هي مبيعات اليوم؟ كم رصيد الخزينة؟ ما هي البضائع الراكدة؟..."
+                  className="flex-1 bg-slate-50 hover:bg-slate-100 focus:bg-white text-xs border border-slate-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-[#0F4C3A] transition-all text-slate-800"
                   disabled={chatLoading}
                 />
                 <button
                   type="submit"
                   disabled={!inputText.trim() || chatLoading}
-                  className="p-3 rounded-xl bg-purple-700 hover:bg-purple-800 disabled:bg-slate-200 text-white disabled:text-slate-400 transition-colors shadow-xs active:scale-95"
+                  className="p-3 rounded-xl bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:bg-slate-200 text-white disabled:text-slate-400 transition-colors shadow-xs active:scale-95"
                   title="إرسال"
                 >
                   <Send className="size-4 rotate-180" />
@@ -558,7 +562,7 @@ export default function NovaAiPage() {
           <div className="space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
               <h3 className="font-bold text-sm text-slate-900 mb-3 flex items-center gap-2">
-                <Sparkles className="size-4 text-purple-600" />
+                <Sparkles className="size-4 text-[#0F4C3A]" />
                 <span>استفسارات جاهزة وسريعة</span>
               </h3>
               <div className="space-y-2">
@@ -574,9 +578,9 @@ export default function NovaAiPage() {
                   <button
                     key={idx}
                     onClick={() => handleSendChat(item.text)}
-                    className="w-full text-right p-3 rounded-xl border border-slate-100 hover:border-purple-200 bg-slate-50 hover:bg-purple-50/50 transition-all text-xs group"
+                    className="w-full text-right p-3 rounded-xl border border-slate-100 hover:border-emerald-200 bg-slate-50 hover:bg-emerald-50/50 transition-all text-xs group"
                   >
-                    <div className="font-bold text-slate-800 group-hover:text-purple-900">
+                    <div className="font-bold text-slate-800 group-hover:text-[#0F4C3A]">
                       {item.text}
                     </div>
                     <div className="text-[11px] text-slate-400 mt-0.5">{item.desc}</div>
@@ -585,13 +589,13 @@ export default function NovaAiPage() {
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-indigo-50 to-purple-50 rounded-2xl border border-purple-200/80 p-5">
-              <h4 className="font-bold text-xs text-purple-950 mb-2 flex items-center gap-2">
-                <Info className="size-4 text-purple-600" />
-                <span>كيف تفكر نوفا؟</span>
+            <div className="bg-gradient-to-br from-emerald-50 to-amber-50/40 rounded-2xl border border-emerald-200/80 p-5">
+              <h4 className="font-bold text-xs text-[#052E1C] mb-2 flex items-center gap-2">
+                <Info className="size-4 text-[#0F4C3A]" />
+                <span>كيف يفكر صقر؟</span>
               </h4>
-              <p className="text-[11px] text-purple-900/80 leading-relaxed">
-                تقوم خوارزميات نوفا بالاستعلام المباشر عبر قاعدة بيانات متجرك، وتطبيق معادلات الاقتصاد القياسي ومعدل السحب اليومي لحساب تواريخ النفاد والسيولة بدقة تامة.
+              <p className="text-[11px] text-[#0F4C3A]/85 leading-relaxed">
+                تقوم خوارزميات صقر بالاستعلام المباشر عبر قاعدة بيانات متجرك، وتطبيق معادلات الاقتصاد القياسي ومعدل السحب اليومي لحساب تواريخ النفاد والسيولة بدقة تامة.
               </p>
             </div>
           </div>
@@ -604,7 +608,7 @@ export default function NovaAiPage() {
           <div className="text-center space-y-2">
             <h2 className="text-lg font-black text-slate-900">مركز الأوامر الصوتية المباشرة للكاشير</h2>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              تحدث بأي أمر بصوتك باللغة العربية؛ لتقوم نوفا بإضافة المنتجات إلى شاشة الكاشير فوراً أو التنقل بين شاشات النظام بدون استخدام لوحة المفاتيح.
+              تحدث بأي أمر بصوتك باللغة العربية؛ ليقوم صقر بإضافة المنتجات إلى شاشة الكاشير فوراً أو التنقل بين شاشات النظام بدون استخدام لوحة المفاتيح.
             </p>
           </div>
 
@@ -615,7 +619,7 @@ export default function NovaAiPage() {
               className={`relative size-24 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-xl ${
                 isListening
                   ? "bg-rose-500 text-white ring-8 ring-rose-200 shadow-rose-500/50 scale-110 animate-pulse"
-                  : "bg-purple-700 hover:bg-purple-800 text-white shadow-purple-700/30 active:scale-95"
+                  : "bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white shadow-[#0F4C3A]/30 active:scale-95"
               }`}
             >
               {isListening ? <MicOff className="size-10" /> : <Mic className="size-10" />}
@@ -786,8 +790,8 @@ export default function NovaAiPage() {
                   {replenishLoading ? (
                     <tr>
                       <td colSpan={9} className="text-center py-8 text-slate-400">
-                        <RefreshCw className="size-6 animate-spin mx-auto mb-2 text-purple-600" />
-                        <span>تقوم نوفا بحساب استهلاك المخزون وأيام النفاد...</span>
+                        <RefreshCw className="size-6 animate-spin mx-auto mb-2 text-[#0F4C3A]" />
+                        <span>يقوم صقر بحساب استهلاك المخزون وأيام النفاد...</span>
                       </td>
                     </tr>
                   ) : replenishmentItems.length === 0 ? (
@@ -959,7 +963,7 @@ export default function NovaAiPage() {
           <div className="text-center space-y-2">
             <h2 className="text-lg font-black text-slate-900">مسح فواتير الموردين والباركود ضوئياً</h2>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              قم بتصوير فاتورة المورد الورقية أو إيصال الشراء، وسيتولى محرك نوفا الضوئي قراءة الأصناف والأسعار ومطابقتها مع قاعدة بياناتك تلقائياً.
+              قم بتصوير فاتورة المورد الورقية أو إيصال الشراء، وسيتولى محرك صقر الضوئي قراءة الأصناف والأسعار ومطابقتها مع قاعدة بياناتك تلقائياً.
             </p>
           </div>
 
@@ -1094,7 +1098,7 @@ export default function NovaAiPage() {
                   <th className="p-3.5">التاريخ والوقت</th>
                   <th className="p-3.5">نوع الاستعلام</th>
                   <th className="p-3.5">سؤال المستخدم / الأمر</th>
-                  <th className="p-3.5">ملخص رد نوفا</th>
+                  <th className="p-3.5">ملخص رد صقر</th>
                   <th className="p-3.5">المستخدم</th>
                 </tr>
               </thead>

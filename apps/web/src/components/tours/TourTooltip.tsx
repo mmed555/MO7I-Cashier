@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   ChevronLeft,
@@ -18,6 +18,8 @@ import {
   X,
 } from "lucide-react";
 import type { GuidedTourStep } from "@/lib/tours";
+import { SaqrAvatar3D } from "@/components/saqr/SaqrAvatar3D";
+import { SaqrAudioReactor, type SaqrMood } from "@/lib/saqr-voice";
 import { cn } from "@/lib/utils";
 
 interface TourTooltipProps {
@@ -85,22 +87,33 @@ export function TourTooltip({
   const [isMuted, setIsMuted] = useState<boolean>(readInitialAudioMuted);
   const isMutedRef = useRef<boolean>(isMuted);
   const [isPlaying, setIsPlaying] = useState(false);
+  const isPlayingRef = useRef(false);
+  const [hasEnded, setHasEnded] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [audioError, setAudioError] = useState(false);
+  const reactorRef = useRef<SaqrAudioReactor | null>(null);
 
   const audioUrl = step.audio_url?.trim() || null;
 
   const isFirst = stepIndex === 0;
   const isLast = stepIndex >= totalSteps - 1;
 
+  const getAudioSample = useCallback(() => {
+    const reactor = reactorRef.current;
+    if (!reactor) {
+      return { level: 0, bands: [0, 0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number, number] };
+    }
+    return reactor.sample(isPlayingRef.current);
+  }, []);
+
   // Focus tooltip container for accessibility when step changes
   useEffect(() => {
     cardRef.current?.focus({ preventScroll: true });
   }, [stepIndex, step.step_key]);
 
-  // Step voiceover narration lifecycle (ElevenLabs pre-generated MP3)
+  // Step voiceover narration lifecycle (ElevenLabs pre-generated MP3 -> SaqrAudioReactor -> Saqr 3D)
   useEffect(() => {
     if (!audioUrl || typeof window === "undefined") return;
 
@@ -109,6 +122,10 @@ export function TourTooltip({
     audio.preload = "auto";
     audio.muted = isMutedRef.current;
     audioRef.current = audio;
+
+    const reactor = new SaqrAudioReactor();
+    reactor.attachAudioElement(audio);
+    reactorRef.current = reactor;
 
     const handleLoadedMetadata = () => {
       if (!cancelled && Number.isFinite(audio.duration)) {
@@ -122,23 +139,30 @@ export function TourTooltip({
     };
     const handlePlay = () => {
       if (!cancelled) {
+        reactor.resumeIfSuspended();
+        isPlayingRef.current = true;
         setIsPlaying(true);
+        setHasEnded(false);
         setAutoplayBlocked(false);
       }
     };
     const handlePause = () => {
       if (!cancelled) {
+        isPlayingRef.current = false;
         setIsPlaying(false);
       }
     };
     const handleEnded = () => {
       if (!cancelled) {
+        isPlayingRef.current = false;
         setIsPlaying(false);
+        setHasEnded(true);
         setCurrentTime(Number.isFinite(audio.duration) ? audio.duration : 0);
       }
     };
     const handleError = () => {
       if (!cancelled) {
+        isPlayingRef.current = false;
         setAudioError(true);
         setIsPlaying(false);
       }
@@ -156,6 +180,7 @@ export function TourTooltip({
       if (playPromise && typeof playPromise.catch === "function") {
         playPromise.catch(() => {
           if (!cancelled) {
+            isPlayingRef.current = false;
             setAutoplayBlocked(true);
             setIsPlaying(false);
           }
@@ -165,6 +190,7 @@ export function TourTooltip({
 
     return () => {
       cancelled = true;
+      isPlayingRef.current = false;
       audio.pause();
       audio.removeEventListener("loadedmetadata", handleLoadedMetadata);
       audio.removeEventListener("timeupdate", handleTimeUpdate);
@@ -173,6 +199,10 @@ export function TourTooltip({
       audio.removeEventListener("ended", handleEnded);
       audio.removeEventListener("error", handleError);
       audio.src = "";
+      reactor.detach();
+      if (reactorRef.current === reactor) {
+        reactorRef.current = null;
+      }
       if (audioRef.current === audio) {
         audioRef.current = null;
       }
@@ -192,6 +222,7 @@ export function TourTooltip({
     const audio = audioRef.current;
     if (!audio) return;
     audio.muted = nextMuted;
+    reactorRef.current?.resumeIfSuspended();
 
     if (nextMuted) {
       audio.pause();
@@ -209,6 +240,7 @@ export function TourTooltip({
   const togglePlayPause = () => {
     const audio = audioRef.current;
     if (!audio) return;
+    reactorRef.current?.resumeIfSuspended();
 
     if (isMuted) {
       isMutedRef.current = false;
@@ -236,6 +268,7 @@ export function TourTooltip({
   const replayAudio = () => {
     const audio = audioRef.current;
     if (!audio) return;
+    reactorRef.current?.resumeIfSuspended();
 
     if (isMuted) {
       isMutedRef.current = false;
@@ -257,6 +290,35 @@ export function TourTooltip({
 
   const audioProgressPct =
     duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+
+  // Compute Saqr 3D gaze direction & wing pointing relative to highlighted UI element
+  let saqrLookAt: { x: number; y: number } = { x: 0, y: 0 };
+  let saqrPointDirection: "left" | "right" | "none" = "none";
+
+  if (targetRect && !coords.isMobileSheet) {
+    const cardCenterX = coords.left + 192;
+    const cardCenterY = coords.top + 140;
+    const targetCenterX = targetRect.left + targetRect.width / 2;
+    const targetCenterY = targetRect.top + targetRect.height / 2;
+    const dx = targetCenterX - cardCenterX;
+    const dy = targetCenterY - cardCenterY;
+
+    saqrLookAt = {
+      x: Math.max(-1, Math.min(1, dx / 360)),
+      y: Math.max(-1, Math.min(1, -dy / 360)),
+    };
+    if (Math.abs(dx) > 65) {
+      saqrPointDirection = dx < 0 ? "left" : "right";
+    }
+  }
+
+  const saqrMood: SaqrMood = isPlaying
+    ? "talking"
+    : isLast && hasEnded
+      ? "celebrate"
+      : targetRect
+        ? "pointing"
+        : "idle";
 
   // Auto-flip & collision detection
   useLayoutEffect(() => {
@@ -455,16 +517,43 @@ export function TourTooltip({
 
       {/* Body */}
       <div className="p-4 space-y-3">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="text-base font-black text-[#0F4C3A] dark:text-emerald-300 leading-snug">
-            {step.title}
-          </h3>
-          {step.is_interactive && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] dark:bg-emerald-950/70 border border-[#22C55E]/40 px-2 py-0.5 text-[10px] font-extrabold text-[#16A34A] dark:text-emerald-300 shrink-0">
-              <Hand className="size-3" />
-              خطوة تفاعلية
+        {/* Live 3D Saqr Narrator + Step Title */}
+        <div className="flex items-center gap-3">
+          <div className="relative shrink-0 rounded-2xl bg-gradient-to-br from-[#ECFDF5] via-white to-[#FEF9C3]/50 dark:from-emerald-950/60 dark:via-slate-900 dark:to-amber-950/30 border border-[#0F4C3A]/15 dark:border-emerald-500/25 p-1 shadow-inner">
+            <SaqrAvatar3D
+              mood={saqrMood}
+              getAudioSample={getAudioSample}
+              pointDirection={saqrPointDirection}
+              lookAt={saqrLookAt}
+              size={84}
+            />
+            <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-full bg-[#0F4C3A] text-[#F6C667] px-2 py-0.5 text-[9px] font-black tracking-wide shadow-xs whitespace-nowrap">
+              صقر 3D
             </span>
-          )}
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center flex-wrap gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#0F4C3A]/8 dark:bg-emerald-950/70 px-2 py-0.5 text-[10px] font-bold text-[#0F4C3A] dark:text-emerald-300">
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    isPlaying ? "bg-[#22C55E] animate-ping" : "bg-[#22C55E]",
+                  )}
+                />
+                {isPlaying ? "صقر يشرح لك الآن" : "دليلك الذكي صقر"}
+              </span>
+              {step.is_interactive && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] dark:bg-emerald-950/70 border border-[#22C55E]/40 px-2 py-0.5 text-[10px] font-extrabold text-[#16A34A] dark:text-emerald-300 shrink-0">
+                  <Hand className="size-3" />
+                  خطوة تفاعلية
+                </span>
+              )}
+            </div>
+            <h3 className="text-base font-black text-[#0F4C3A] dark:text-emerald-300 leading-snug">
+              {step.title}
+            </h3>
+          </div>
         </div>
 
         {/* Voiceover Narration Bar */}

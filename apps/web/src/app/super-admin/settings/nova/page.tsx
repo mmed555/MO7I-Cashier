@@ -22,7 +22,7 @@ export default function SuperAdminNovaSettingsPage() {
         if (data?.nova_model) setModel(String(data.nova_model));
         if (data?.nova_api_key) setApiKey("");
       })
-      .catch(() => setError("تعذر تحميل إعدادات نوفا."))
+      .catch(() => setError("تعذر تحميل إعدادات صقر الذكي."))
       .finally(() => setLoading(false));
   }, []);
 
@@ -47,7 +47,7 @@ export default function SuperAdminNovaSettingsPage() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body?.message || "فشل الحفظ");
       }
-      setMessage("تم حفظ إعدادات مزود نوفا للمنصة بنجاح.");
+      setMessage("تم حفظ إعدادات مزود صقر الذكي للمنصة بنجاح.");
       setApiKey("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "حدث خطأ أثناء الحفظ.");
@@ -59,9 +59,9 @@ export default function SuperAdminNovaSettingsPage() {
   return (
     <div dir="rtl" className="max-w-2xl mx-auto p-6 space-y-6">
       <div className="flex items-center gap-3">
-        <Sparkles className="h-8 w-8 text-emerald-700" />
+        <Sparkles className="h-8 w-8 text-[#0F4C3A]" />
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">إعدادات مزود نوفا</h1>
+          <h1 className="text-2xl font-bold text-gray-900">إعدادات مزود صقر الذكي (AI)</h1>
           <p className="text-sm text-gray-500">OpenAI-compatible — المنصة</p>
         </div>
       </div>
@@ -108,7 +108,7 @@ export default function SuperAdminNovaSettingsPage() {
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-900 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#0F4C3A] px-4 py-2 text-sm font-medium text-white hover:bg-[#0A3A2C] disabled:opacity-60"
           >
             <Save className="h-4 w-4" />
             {saving ? "جاري الحفظ..." : "حفظ الإعدادات"}
@@ -118,9 +118,27 @@ export default function SuperAdminNovaSettingsPage() {
         </div>
       )}
 
+      <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-[#0F4C3A]">محرك الصوت الحي لشخصية «صقر 3D»</h2>
+          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-[#0F4C3A]">
+            معمارية جاهزة للتبديل
+          </span>
+        </div>
+        <p className="text-xs text-slate-600 leading-relaxed">
+          الوضع النشط حالياً: شرح صوتي عربي مسجّل مسبقاً عبر ElevenLabs بتكلفة 0$ للتشغيل، ومربوط لحظياً بحركة منقار وعيون صقر ثلاثي الأبعاد.
+          واجهة <code className="rounded bg-white px-1.5 py-0.5 text-[11px] text-[#0F4C3A]">SaqrVoiceDriver</code> جاهزة لربط محادثة صوتية حية مستقبلاً مع:
+        </p>
+        <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-bold">
+          <span className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[#0F4C3A]">GPT-Live-1.2</span>
+          <span className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[#0F4C3A]">Eleven Realtime</span>
+          <span className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[#0F4C3A]">Gemini 3.8 Live</span>
+        </div>
+      </div>
+
       <Link
         href="/super-admin/settings"
-        className="inline-flex items-center gap-1 text-sm text-emerald-800 hover:underline"
+        className="inline-flex items-center gap-1 text-sm text-[#0F4C3A] hover:underline"
       >
         <ArrowRight className="h-4 w-4" />
         العودة إلى إعدادات المنصة

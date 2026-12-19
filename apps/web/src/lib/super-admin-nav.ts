@@ -106,7 +106,7 @@ export const SUPER_ADMIN_NAV_GROUPS: SuperAdminNavGroup[] = [
     items: [
       {
         href: "/super-admin/settings/nova",
-        label: "Nova AI",
+        label: "صقر الذكي (AI)",
         icon: Sparkles,
         roles: ["owner"],
       },
