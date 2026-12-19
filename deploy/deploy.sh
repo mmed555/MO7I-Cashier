@@ -12,11 +12,21 @@ if [ ! -f apps/backend/.env ]; then
   exit 1
 fi
 
+mkdir -p \
+  apps/backend/storage/app/public \
+  apps/backend/storage/app/private \
+  apps/backend/storage/framework/cache/data \
+  apps/backend/storage/framework/sessions \
+  apps/backend/storage/framework/views \
+  apps/backend/storage/logs \
+  apps/backend/bootstrap/cache
+
 echo "[deploy] composer install"
 (
   cd apps/backend
   composer install --no-dev --optimize-autoloader --no-interaction
   php artisan migrate --force --no-interaction
+  php artisan storage:link --no-interaction || true
   # Ensure Marketplace has a free platform-default Storefront Theme Package after migrate.
   php artisan storefront-themes:publish-reference --no-interaction || true
   php artisan config:cache
@@ -43,7 +53,6 @@ fi
 
 npm --workspace=@mo7i/web run build
 
-mkdir -p apps/backend/storage/logs apps/backend/bootstrap/cache
 chown -R www:www apps/backend/storage apps/backend/bootstrap/cache || true
 
 echo "[deploy] pm2 reload"

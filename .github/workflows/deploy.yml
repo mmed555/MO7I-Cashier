@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: deploy-aapanel
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -38,12 +38,20 @@ jobs:
             --exclude 'apps/web/.env' \
             --exclude 'apps/web/.env.local' \
             --exclude 'apps/web/.env.production' \
+            --exclude 'apps/web/.env.production.local' \
             --exclude 'apps/backend/vendor/' \
             --exclude 'apps/backend/.env' \
+            --exclude 'apps/backend/.env.production' \
+            --exclude 'apps/backend/storage/app/' \
             --exclude 'apps/backend/storage/logs/*' \
             --exclude 'apps/backend/storage/framework/cache/*' \
             --exclude 'apps/backend/storage/framework/sessions/*' \
             --exclude 'apps/backend/storage/framework/views/*' \
+            --exclude 'apps/backend/storage/*.key' \
+            --exclude 'apps/backend/storage/pail/' \
+            --exclude 'apps/backend/public/storage' \
+            --exclude 'apps/backend/public/uploads/' \
+            --exclude 'apps/backend/bootstrap/cache/*.php' \
             --exclude 'apps/backend/database/database.sqlite' \
             --exclude 'apps/mobile/node_modules/' \
             --exclude 'apps/desktop/node_modules/' \
