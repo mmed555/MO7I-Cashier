@@ -8,6 +8,21 @@ How to rebuild and publish the Merchant Client Android APK for homepage download
 - Android SDK: `ANDROID_HOME=/opt/android-sdk`
 - Repo checkout that includes the Flutter app under `apps/mobile` (see ADR 0025 / `feat/flutter-merchant-scaffold`)
 
+## Release signing (official APK / Play Store)
+
+`apps/mobile/android/app/build.gradle.kts` reads signing credentials from `apps/mobile/android/key.properties` (gitignored alongside `**/*.jks` and `**/*.keystore`).
+
+1. Copy `apps/mobile/android/key.properties.example` to `apps/mobile/android/key.properties`.
+2. Place your upload keystore at:
+   - Linux/macOS: `<repo>/apps/mobile/android/muqtaren-upload.jks`
+   - Windows: `<repo>\apps\mobile\android\muqtaren-upload.jks`
+3. Keep `storeFile=muqtaren-upload.jks` (resolved relative to `apps/mobile/android/`) and set `storePassword`, `keyPassword`, and `keyAlias`.
+4. Never commit `key.properties` or any `.jks` / `.keystore` file. Back them up securely outside Git.
+
+If `key.properties` is missing or incomplete, Gradle logs a warning and falls back to `debug` signing so local smoke builds still work. To enforce official signing on a release build, pass `-PrequireReleaseSigning=true` to Gradle (via `flutter build apk --release -PrequireReleaseSigning=true` or in `apps/mobile/android`).
+
+**Important migration note:** Existing installs signed with `Android Debug` cannot update in-place to an APK signed with a new official release keystore. Uninstall the debug-signed app once, install the officially signed APK, and all subsequent releases signed with the same keystore will update in-place.
+
 ## Build
 
 ```bash
