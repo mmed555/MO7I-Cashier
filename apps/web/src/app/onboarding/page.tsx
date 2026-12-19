@@ -12,6 +12,7 @@ import {
   Warehouse,
 } from "lucide-react";
 import { AuthSelect, AuthShell, FieldError, FieldLabel } from "@/components/auth/AuthShell";
+import { PageGuideFloatingTrigger } from "@/components/PageGuideModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -507,6 +508,7 @@ export default function OnboardingPage() {
           )}
         </motion.div>
       </AnimatePresence>
+      <PageGuideFloatingTrigger label="دليل البداية والصفحة" initialTab="quickstart" />
     </AuthShell>
   );
 }
