@@ -24,23 +24,26 @@ class MerchantSyncStatusButton extends StatelessWidget {
       pendingCount: pendingCount,
       flushing: flushing,
     );
-    final color = online ? MqColors.pine : MqColors.steel;
-    return Tooltip(
-      message: 'مزامنة الآن',
-      child: TextButton.icon(
-        key: const Key('merchant-sync-flush'),
-        onPressed: flushing ? null : onFlush,
-        icon: Icon(
-          flushing
-              ? Icons.sync
-              : online
-              ? Icons.cloud_done_outlined
-              : Icons.cloud_off_outlined,
-          color: color,
-          size: 20,
-        ),
-        label: Text(label, style: TextStyle(color: color)),
-      ),
+    final tone = !online
+        ? MqTone.amber
+        : pendingCount > 0
+            ? MqTone.amber
+            : MqTone.mint;
+    final icon = flushing
+        ? Icons.sync_rounded
+        : online
+            ? (pendingCount > 0
+                ? Icons.cloud_upload_outlined
+                : Icons.cloud_done_outlined)
+            : Icons.cloud_off_outlined;
+
+    return MuqtarenStatusPill(
+      key: const Key('merchant-sync-flush'),
+      label: label,
+      icon: icon,
+      tone: tone,
+      tooltip: 'مزامنة الآن',
+      onTap: flushing ? null : onFlush,
     );
   }
 }

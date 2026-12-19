@@ -103,10 +103,23 @@ class _SessionRestoreGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: MqColors.canvas,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: MqColors.emeraldSoft,
+                borderRadius: BorderRadius.circular(MqRadii.xl),
+                border: Border.all(color: MqColors.emeraldBorder),
+              ),
+              alignment: Alignment.center,
+              child: const MuqtarenMark(size: 46),
+            ),
+            const SizedBox(height: 16),
             Text(
               'مُقْتَرِن',
               style: Theme.of(context).textTheme.headlineMedium?.copyWith(
@@ -114,8 +127,20 @@ class _SessionRestoreGate extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                   ),
             ),
-            const SizedBox(height: 12),
-            const Text('جاري استعادة الجلسة…'),
+            const SizedBox(height: 10),
+            Text(
+              'جاري استعادة الجلسة…',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: MqColors.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            const SizedBox(height: 16),
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
           ],
         ),
       ),

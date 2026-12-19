@@ -55,30 +55,143 @@ class _MerchantShellState extends State<MerchantShell> {
   String? _syncError;
   Timer? _autoFlushTimer;
 
-  static const _posModules = <_NavModule>[
-    _NavModule('لوحة القيادة', Icons.dashboard_outlined),
-    _NavModule('نقطة البيع', Icons.point_of_sale_outlined),
-    _NavModule('المنتجات', Icons.inventory_2_outlined),
-    _NavModule('المخازن', Icons.warehouse_outlined),
-    _NavModule('المبيعات', Icons.receipt_long_outlined),
-    _NavModule('التوصيل', Icons.local_shipping_outlined),
-    _NavModule('المشتريات', Icons.shopping_cart_outlined),
-    _NavModule('الخزينة', Icons.account_balance_wallet_outlined),
-    _NavModule('المحاسبة', Icons.account_balance_outlined),
-    _NavModule('التسويق', Icons.campaign_outlined),
-    _NavModule('الصيانة', Icons.handyman_outlined),
-    _NavModule('ثيمات المتجر', Icons.palette_outlined),
-    _NavModule('الموظفين', Icons.badge_outlined),
-    _NavModule('التقارير', Icons.bar_chart_outlined),
-    _NavModule('الإعدادات', Icons.settings_outlined),
+  static const _modes = <MqModeOption>[
+    MqModeOption(
+      id: 'pos',
+      label: 'نقطة البيع',
+      icon: Icons.point_of_sale_rounded,
+    ),
+    MqModeOption(
+      id: 'storefront',
+      label: 'المتجر',
+      icon: Icons.storefront_rounded,
+    ),
   ];
 
-  static const _storefrontModules = <_NavModule>[
-    _NavModule('واجهة المتجر', Icons.storefront_outlined),
-    _NavModule('الطلبات', Icons.shopping_bag_outlined),
-    _NavModule('العملاء', Icons.people_outline),
-    _NavModule('العروض', Icons.local_offer_outlined),
-    _NavModule('الإعدادات', Icons.settings_outlined),
+  static const _posModules = <MqNavModule>[
+    MqNavModule(
+      label: 'لوحة القيادة',
+      icon: Icons.dashboard_outlined,
+      activeIcon: Icons.dashboard_rounded,
+      group: 'العمليات السريعة',
+    ),
+    MqNavModule(
+      label: 'نقطة البيع',
+      icon: Icons.point_of_sale_outlined,
+      activeIcon: Icons.point_of_sale_rounded,
+      group: 'العمليات السريعة',
+    ),
+    MqNavModule(
+      label: 'المنتجات',
+      icon: Icons.inventory_2_outlined,
+      activeIcon: Icons.inventory_2_rounded,
+      group: 'المخزون والأصناف',
+    ),
+    MqNavModule(
+      label: 'المخازن',
+      icon: Icons.warehouse_outlined,
+      activeIcon: Icons.warehouse_rounded,
+      group: 'المخزون والأصناف',
+    ),
+    MqNavModule(
+      label: 'المبيعات',
+      icon: Icons.receipt_long_outlined,
+      activeIcon: Icons.receipt_long_rounded,
+      group: 'المبيعات والمالية',
+    ),
+    MqNavModule(
+      label: 'التوصيل',
+      icon: Icons.local_shipping_outlined,
+      activeIcon: Icons.local_shipping_rounded,
+      group: 'المبيعات والمالية',
+    ),
+    MqNavModule(
+      label: 'المشتريات',
+      icon: Icons.shopping_cart_outlined,
+      activeIcon: Icons.shopping_cart_rounded,
+      group: 'المبيعات والمالية',
+    ),
+    MqNavModule(
+      label: 'الخزينة',
+      icon: Icons.account_balance_wallet_outlined,
+      activeIcon: Icons.account_balance_wallet_rounded,
+      group: 'المبيعات والمالية',
+    ),
+    MqNavModule(
+      label: 'المحاسبة',
+      icon: Icons.account_balance_outlined,
+      activeIcon: Icons.account_balance_rounded,
+      group: 'المبيعات والمالية',
+    ),
+    MqNavModule(
+      label: 'التسويق',
+      icon: Icons.campaign_outlined,
+      activeIcon: Icons.campaign_rounded,
+      group: 'العروض والتسويق',
+    ),
+    MqNavModule(
+      label: 'الصيانة',
+      icon: Icons.handyman_outlined,
+      activeIcon: Icons.handyman_rounded,
+      group: 'الإدارة والنظام',
+    ),
+    MqNavModule(
+      label: 'ثيمات المتجر',
+      icon: Icons.palette_outlined,
+      activeIcon: Icons.palette_rounded,
+      group: 'الإدارة والنظام',
+    ),
+    MqNavModule(
+      label: 'الموظفين',
+      icon: Icons.badge_outlined,
+      activeIcon: Icons.badge_rounded,
+      group: 'الإدارة والنظام',
+    ),
+    MqNavModule(
+      label: 'التقارير',
+      icon: Icons.bar_chart_outlined,
+      activeIcon: Icons.bar_chart_rounded,
+      group: 'الإدارة والنظام',
+    ),
+    MqNavModule(
+      label: 'الإعدادات',
+      icon: Icons.settings_outlined,
+      activeIcon: Icons.settings_rounded,
+      group: 'الإدارة والنظام',
+    ),
+  ];
+
+  static const _storefrontModules = <MqNavModule>[
+    MqNavModule(
+      label: 'واجهة المتجر',
+      icon: Icons.storefront_outlined,
+      activeIcon: Icons.storefront_rounded,
+      group: 'واجهة المتجر',
+    ),
+    MqNavModule(
+      label: 'الطلبات',
+      icon: Icons.shopping_bag_outlined,
+      activeIcon: Icons.shopping_bag_rounded,
+      group: 'واجهة المتجر',
+    ),
+    MqNavModule(
+      label: 'العملاء',
+      icon: Icons.people_outline,
+      activeIcon: Icons.people_rounded,
+      group: 'العملاء والعروض',
+    ),
+    MqNavModule(
+      label: 'العروض',
+      icon: Icons.local_offer_outlined,
+      activeIcon: Icons.local_offer_rounded,
+      group: 'العملاء والعروض',
+    ),
+    MqNavModule(
+      label: 'الإعدادات',
+      icon: Icons.settings_outlined,
+      activeIcon: Icons.settings_rounded,
+      group: 'الإدارة والنظام',
+    ),
   ];
 
   @override
@@ -195,7 +308,7 @@ class _MerchantShellState extends State<MerchantShell> {
     );
   }
 
-  List<_NavModule> get _modules =>
+  List<MqNavModule> get _modules =>
       _mode == MerchantMode.pos ? _posModules : _storefrontModules;
 
   void _openAdminModule(AdminModule module) {
@@ -210,7 +323,7 @@ class _MerchantShellState extends State<MerchantShell> {
     setState(() => _selectedIndex = index);
   }
 
-  Widget _bodyForSelection(_NavModule selected) {
+  Widget _bodyForSelection(MqNavModule selected) {
     final queue = _sync?.queue;
     if (queue == null) {
       if (_syncError != null) {
@@ -323,83 +436,48 @@ class _MerchantShellState extends State<MerchantShell> {
   @override
   Widget build(BuildContext context) {
     final modules = _modules;
-    final selected = modules[_selectedIndex.clamp(0, modules.length - 1)];
+    final safeIndex = _selectedIndex.clamp(0, modules.length - 1);
+    final selected = modules[safeIndex];
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text('مُقْتَرِن · ${widget.platformLabel}'),
-          actions: [
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 8),
-              child: SegmentedButton<MerchantMode>(
-                segments: const [
-                  ButtonSegment(
-                    value: MerchantMode.pos,
-                    label: Text('نقطة البيع'),
-                  ),
-                  ButtonSegment(
-                    value: MerchantMode.storefront,
-                    label: Text('المتجر'),
-                  ),
-                ],
-                selected: {_mode},
-                onSelectionChanged: (next) {
-                  setState(() {
-                    _mode = next.first;
-                    _selectedIndex = 0;
-                  });
-                },
-              ),
-            ),
-            if (_sync != null)
-              MerchantSyncStatusButton(
-                online: _sync!.online,
-                pendingCount: _sync!.pendingCount,
-                flushing: _sync!.flushing,
-                onFlush: () => _flush(manual: true),
-              ),
-            IconButton(
-              tooltip: 'تسجيل الخروج',
-              onPressed: widget.onLogout,
-              icon: const Icon(Icons.logout),
-            ),
-          ],
-        ),
-        body: Row(
-          children: [
-            NavigationRail(
-              backgroundColor: Theme.of(context).brightness == Brightness.dark
-                  ? MqColors.surface
-                  : Colors.white,
-              selectedIndex: _selectedIndex.clamp(0, modules.length - 1),
-              onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-              labelType: NavigationRailLabelType.all,
-              scrollable: true,
-              selectedIconTheme: const IconThemeData(color: MqColors.pine),
-              unselectedIconTheme: const IconThemeData(color: MqColors.steel),
-              destinations: [
-                for (final m in modules)
-                  NavigationRailDestination(
-                    icon: Icon(m.icon),
-                    label: Text(m.label),
-                  ),
-              ],
-            ),
-            const VerticalDivider(width: 1),
-            Expanded(child: _bodyForSelection(selected)),
-          ],
-        ),
-      ),
+    return MuqtarenMerchantChrome(
+      platformLabel: widget.platformLabel,
+      userName: widget.session.userName,
+      tenantId: widget.session.tenantId,
+      modes: _modes,
+      selectedModeId: _mode == MerchantMode.pos ? 'pos' : 'storefront',
+      onModeChanged: (id) {
+        setState(() {
+          _mode = id == 'storefront'
+              ? MerchantMode.storefront
+              : MerchantMode.pos;
+          _selectedIndex = 0;
+        });
+      },
+      modules: modules,
+      selectedIndex: safeIndex,
+      onSelectIndex: (i) => setState(() => _selectedIndex = i),
+      onLogout: widget.onLogout,
+      online: _sync?.online ?? true,
+      syncAction: _sync != null
+          ? MerchantSyncStatusButton(
+              online: _sync!.online,
+              pendingCount: _sync!.pendingCount,
+              flushing: _sync!.flushing,
+              onFlush: () => _flush(manual: true),
+            )
+          : null,
+      onQuickPos: () {
+        setState(() {
+          _mode = MerchantMode.pos;
+          _selectedIndex = 1;
+        });
+      },
+      bottomNavIndices: _mode == MerchantMode.pos
+          ? const [0, 1, 2, 4]
+          : const [0, 1, 2, 3],
+      body: _bodyForSelection(selected),
     );
   }
-}
-
-class _NavModule {
-  const _NavModule(this.label, this.icon);
-  final String label;
-  final IconData icon;
 }
 
 class _EmptyModulePane extends StatelessWidget {
@@ -418,35 +496,11 @@ class _EmptyModulePane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final modeLabel = mode == MerchantMode.pos ? 'نقطة البيع' : 'واجهة المتجر';
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'مُقْتَرِن',
-            style: Theme.of(context).textTheme.headlineMedium
-                ?.copyWith(color: MqColors.pine, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            style: Theme.of(context).textTheme.headlineSmall
-                ?.copyWith(color: MqColors.text),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'وضع $modeLabel · المستأجر #$tenantId · $userName',
-            style: Theme.of(context).textTheme.bodyLarge
-                ?.copyWith(color: MqColors.steel),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'هذه شاشة فارغة للوحدة. ستُبنى وحدات الإدارة عبر موجات لاحقة.',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-        ],
-      ),
+    return AdminStatePane(
+      icon: Icons.layers_outlined,
+      title: title,
+      subtitle:
+          'وضع $modeLabel · المستأجر #$tenantId · $userName\nهذه الوحدة قيد الاستكمال في موجات لاحقة.',
     );
   }
 }

@@ -2,12 +2,15 @@
 library;
 
 export 'src/theme/muqtaren_theme.dart';
+export 'src/theme/muqtaren_brand_widgets.dart';
+export 'src/shell/muqtaren_merchant_chrome.dart';
 export 'src/auth/merchant_login_view.dart';
 export 'src/dashboard/admin_dashboard_page.dart';
 export 'src/catalog/products_page.dart';
 export 'src/catalog/products_section.dart';
 export 'src/catalog/bulk_media_page.dart';
 export 'src/catalog/admin_format.dart';
+export 'src/catalog/admin_state_pane.dart' show AdminStatePane;
 export 'src/catalog/warehouses_page.dart';
 export 'src/inventory/inventory_section.dart';
 export 'src/customers/customers_page.dart';
