@@ -519,16 +519,16 @@ export function TourTooltip({
       <div className="p-4 space-y-3">
         {/* Live 3D Saqr Narrator + Step Title */}
         <div className="flex items-center gap-3">
-          <div className="relative shrink-0 rounded-2xl bg-gradient-to-br from-[#ECFDF5] via-white to-[#FEF9C3]/50 dark:from-emerald-950/60 dark:via-slate-900 dark:to-amber-950/30 border border-[#0F4C3A]/15 dark:border-emerald-500/25 p-1 shadow-inner">
+          <div className="relative shrink-0 overflow-visible flex items-center justify-center">
             <SaqrAvatar3D
               mood={saqrMood}
               getAudioSample={getAudioSample}
               pointDirection={saqrPointDirection}
               lookAt={saqrLookAt}
-              size={84}
+              size={94}
             />
-            <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-full bg-[#0F4C3A] text-[#F6C667] px-2 py-0.5 text-[9px] font-black tracking-wide shadow-xs whitespace-nowrap">
-              صقر 3D
+            <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-full bg-[#0F4C3A] text-[#F6C667] border border-[#F6C667]/40 px-2 py-0.5 text-[9px] font-black tracking-wide shadow-xs whitespace-nowrap">
+              صقر الذكي
             </span>
           </div>
 

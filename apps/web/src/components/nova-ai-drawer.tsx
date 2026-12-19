@@ -429,7 +429,7 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
             <div className="flex items-center gap-3">
               <div className="relative size-14 rounded-2xl bg-white/10 border border-[#F6C667]/35 flex items-center justify-center shadow-inner overflow-visible">
                 <SaqrAvatar3D
-                  size={56}
+                  size={64}
                   mood={
                     liveCallState === "connected"
                       ? liveSpeaking

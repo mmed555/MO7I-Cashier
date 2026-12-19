@@ -366,9 +366,9 @@ export default function NovaAiPage() {
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-l from-[#052E1C] via-[#0F4C3A] to-[#0A3A2C] text-white p-6 sm:p-8 shadow-xl border border-[#F6C667]/25">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="flex items-center gap-4">
-            <div className="relative size-20 rounded-2xl bg-white/10 border border-[#F6C667]/40 flex items-center justify-center shrink-0 shadow-inner">
+            <div className="relative size-20 rounded-2xl bg-white/10 border border-[#F6C667]/40 flex items-center justify-center shrink-0 shadow-inner overflow-visible">
               <SaqrAvatar3D
-                size={84}
+                size={92}
                 mood={isListening ? "listening" : chatLoading || voiceLoading ? "thinking" : "idle"}
               />
               <span className="absolute -top-1 -right-1 size-3.5 rounded-full bg-[#22C55E] ring-2 ring-[#052E1C] animate-ping" />

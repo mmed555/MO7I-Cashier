@@ -150,28 +150,26 @@ export function SaqrFloatingWidget({
         )}
       </AnimatePresence>
 
-      {/* Interactive Floating 3D Saqr Orb */}
+      {/* Interactive Free-Floating 2.5D Pixar Saqr */}
       <button
         type="button"
         onClick={onOpenAssistant}
         className={cn(
-          "group relative rounded-full p-0.5 transition-transform duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#22C55E]",
+          "group relative flex flex-col items-center transition-transform duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#22C55E] rounded-3xl",
           "hover:scale-105 active:scale-95",
         )}
         aria-label="فتح صقر المساعد الذكي"
         title="صقر — المساعد الذكي"
       >
-        <div className="relative rounded-full bg-gradient-to-br from-white via-[#F8FAFC] to-[#ECFDF5] dark:from-slate-900 dark:to-emerald-950/80 border-2 border-[#0F4C3A]/30 shadow-xl shadow-[#0F4C3A]/20">
-          <SaqrAvatar3D
-            mood={hovered ? "celebrate" : "idle"}
-            lookAt={lookAt}
-            size={92}
-          />
-          <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-full bg-[#0F4C3A] text-white border border-[#F6C667]/60 px-2 py-0.5 text-[10px] font-black shadow-sm whitespace-nowrap">
-            <span className="size-1.5 rounded-full bg-[#22C55E] animate-pulse" />
-            <span>صقر</span>
-          </span>
-        </div>
+        <SaqrAvatar3D
+          mood={hovered ? "celebrate" : "idle"}
+          lookAt={lookAt}
+          size={118}
+        />
+        <span className="-mt-2 relative z-10 inline-flex items-center gap-1.5 rounded-full bg-[#0F4C3A]/95 backdrop-blur-xs text-white border border-[#F6C667]/70 px-2.5 py-0.5 text-[10px] font-black shadow-md shadow-[#052E1C]/25 whitespace-nowrap">
+          <span className="size-1.5 rounded-full bg-[#22C55E] animate-pulse" />
+          <span>صقر</span>
+        </span>
       </button>
     </div>
   );
