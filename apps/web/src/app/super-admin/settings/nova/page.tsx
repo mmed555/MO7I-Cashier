@@ -107,6 +107,12 @@ const OPENAI_MODEL_PRESETS = [
   { value: "gpt-4o-realtime-preview", label: "gpt-4o-realtime-preview (كامل)" },
 ];
 
+const TEXT_MODEL_PRESETS = [
+  { value: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Gemini مجاني — موصى به)" },
+  { value: "gemini-3.5-flash", label: "gemini-3.5-flash" },
+  { value: "gpt-4o-mini", label: "gpt-4o-mini (OpenAI)" },
+];
+
 export default function SuperAdminNovaSettingsPage() {
   // Text AI (OpenAI-compatible)
   const [baseUrl, setBaseUrl] = useState("");
@@ -332,12 +338,12 @@ export default function SuperAdminNovaSettingsPage() {
     setError("");
     if (preset === "gemini_free") {
       setBaseUrl("https://generativelanguage.googleapis.com/v1beta/openai");
-      setModel("gemini-2.5-flash");
+      setModel("gemini-3.5-flash-lite");
       if (!apiKey.trim() && geminiKey.trim()) {
         setApiKey(geminiKey.trim());
-        setMessage("تم تعبئة إعدادات Gemini المجانية ونسخ مفتاح Gemini الذي أدخلته بالأعلى — اضغط اختبار ثم حفظ.");
+        setMessage("تم تعبئة إعدادات Gemini المجانية (gemini-3.5-flash-lite) ونسخ مفتاح Gemini الذي أدخلته بالأعلى — اضغط اختبار ثم حفظ.");
       } else {
-        setMessage("تم تعبئة إعدادات Gemini المجانية (OpenAI-compatible) — الصق مفتاح Gemini API ثم اضغط اختبار.");
+        setMessage("تم تعبئة إعدادات Gemini المجانية (gemini-3.5-flash-lite) — الصق مفتاح Gemini API ثم اضغط اختبار.");
       }
       return;
     }
@@ -1363,20 +1369,42 @@ export default function SuperAdminNovaSettingsPage() {
                 />
               </label>
 
-              <label className="block space-y-1.5">
-                <span className="text-xs font-extrabold text-gray-800">الموديل (Model)</span>
+              <div className="space-y-1.5">
+                <label htmlFor="text-model-input" className="text-xs font-extrabold text-gray-800 block">
+                  الموديل (Model)
+                </label>
                 <input
+                  id="text-model-input"
                   type="text"
                   dir="ltr"
                   className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-mono focus:border-[#0F4C3A] focus:outline-none focus:ring-2 focus:ring-[#0F4C3A]/15"
-                  placeholder="gemini-2.5-flash أو gpt-4o-mini"
+                  placeholder="gemini-3.5-flash-lite أو gpt-4o-mini"
                   value={model}
                   onChange={(e) => {
                     setModel(e.target.value);
                     setTextTestResult(null);
                   }}
                 />
-              </label>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {TEXT_MODEL_PRESETS.map((preset) => (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      onClick={() => {
+                        setModel(preset.value);
+                        setTextTestResult(null);
+                      }}
+                      className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                        model === preset.value
+                          ? "border-[#0F4C3A] bg-emerald-50 text-[#0F4C3A] font-bold"
+                          : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
