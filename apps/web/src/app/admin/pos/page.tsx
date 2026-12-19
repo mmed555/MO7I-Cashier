@@ -1494,6 +1494,7 @@ function PosPageContent() {
                 <Barcode className="w-5 h-5 text-slate-400 absolute right-3.5 top-2.5" />
                 <input
                   ref={barcodeInputRef}
+                  data-tour="pos-search-input"
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -1538,7 +1539,7 @@ function PosPageContent() {
           </div>
 
           {/* Products Grid */}
-          <div className="flex-1 p-3 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 content-start">
+          <div data-tour="pos-products-grid" className="flex-1 p-3 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 content-start">
             {isLoadingProducts ? (
               Array.from({ length: 8 }).map((_, i) => (
                 <div
@@ -1691,7 +1692,7 @@ function PosPageContent() {
         </div>
 
         {/* Left Side: Cart & Payment Checkout (Col 5) */}
-        <div className="lg:col-span-5 flex flex-col bg-white rounded-2xl border border-border shadow-xs overflow-hidden">
+        <div data-tour="pos-cart-panel" className="lg:col-span-5 flex flex-col bg-white rounded-2xl border border-border shadow-xs overflow-hidden">
           {/* Cart Header */}
           <div className="p-3 border-b border-border bg-slate-50/50 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -1709,6 +1710,7 @@ function PosPageContent() {
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                data-tour="pos-hold-btn"
                 onClick={handleHoldInvoice}
                 disabled={cart.length === 0}
                 className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer"
@@ -2017,7 +2019,7 @@ function PosPageContent() {
             </div>
 
             {/* Fast Pay Action Buttons */}
-            <div className="grid grid-cols-2 gap-2">
+            <div data-tour="pos-checkout-btn" className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => {

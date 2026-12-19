@@ -235,7 +235,7 @@ export default function ReportsDashboard({
       </div>
 
       {/* Filter Bar (Date range & Presets) */}
-      <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 text-xs print:hidden">
+      <div data-tour="reports-date-filter" className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 text-xs print:hidden">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-bold text-slate-600 dark:text-slate-400 flex items-center gap-1">
             <Filter className="w-3.5 h-3.5" /> الفترة الزمنية:
@@ -296,7 +296,7 @@ export default function ReportsDashboard({
       </div>
 
       {/* Report Suite Tabs (10 Domain Suites) */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin print:hidden">
+      <div data-tour="reports-tabs" className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin print:hidden">
         {[
           { key: "pnl", label: "الأرباح والخسائر (P&L)", icon: Coins },
           { key: "sales", label: "تقرير المبيعات", icon: ShoppingCart },

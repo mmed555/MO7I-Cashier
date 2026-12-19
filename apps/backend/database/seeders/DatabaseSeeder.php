@@ -245,5 +245,8 @@ class DatabaseSeeder extends Seeder
 
         // Coarse action matrix (no-op if default roles 2–4 are missing)
         $this->call(ActionPermissionSeeder::class);
+
+        // Default Arabic spotlight guided tours
+        $this->call(GuidedToursSeeder::class);
     }
 }

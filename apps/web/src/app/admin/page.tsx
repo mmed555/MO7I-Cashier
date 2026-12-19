@@ -287,7 +287,7 @@ export default function SupermarketDashboardPage() {
       )}
 
       {/* Quick Launch Buttons */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div data-tour="dashboard-quick-actions" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <Link
           href="/admin/pos"
           className="flex items-center gap-3 p-3.5 bg-gradient-to-r from-[#0F4C3A] to-[#22C55E] text-white rounded-2xl shadow-sm hover:shadow-md transition-all hover:-translate-y-0.5"
@@ -368,7 +368,7 @@ export default function SupermarketDashboardPage() {
       </div>
 
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div data-tour="dashboard-kpis" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((stat, i) => {
           const Icon = stat.icon;
           return (
@@ -456,7 +456,7 @@ export default function SupermarketDashboardPage() {
 
         {/* Low Stock Alerts */}
         <div className="space-y-6">
-          <div className="bg-white rounded-2xl border border-border shadow-sm p-5">
+          <div data-tour="dashboard-low-stock" className="bg-white rounded-2xl border border-border shadow-sm p-5">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <div className="p-2 bg-amber-50 text-amber-600 rounded-xl">

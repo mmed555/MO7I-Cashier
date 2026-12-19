@@ -341,7 +341,7 @@ export default function ShiftClosingPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div data-tour="shift-print-btn" className="flex items-center gap-2.5">
           {reconcileResult && (
             <button
               type="button"
@@ -503,7 +503,7 @@ export default function ShiftClosingPage() {
         <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left / Primary Column: Cash Denominations Matrix (8 Cols) */}
           <div className="min-w-0 lg:col-span-8 space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
+            <div data-tour="shift-denominations-card" className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
                   <div className="size-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center font-bold border border-amber-200/60 shadow-2xs">
@@ -608,7 +608,7 @@ export default function ShiftClosingPage() {
 
           {/* Right / Secondary Column: Transfer Settings & Closing Action (4 Cols) */}
           <div className="min-w-0 lg:col-span-4 space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4 text-xs font-bold">
+            <div data-tour="shift-settlement-card" className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4 text-xs font-bold">
               <div className="flex items-center gap-2 pb-3 border-b border-slate-100 text-slate-900">
                 <ArrowDownToLine className="size-4 text-primary" />
                 <h3 className="font-black text-sm">إعدادات ترحيل النقدية والـ Float</h3>

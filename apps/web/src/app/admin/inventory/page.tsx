@@ -203,7 +203,7 @@ export default function InventoryDashboardPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-tour="inventory-actions" className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => loadDashboard()}
@@ -299,7 +299,7 @@ export default function InventoryDashboardPage() {
         })}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div data-tour="inventory-kpis" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-border shadow-sm">
           <p className="text-xs text-text-muted font-medium">إجمالي الرصيد المخزني الفعلي</p>
           <div className="mt-1">
@@ -380,7 +380,7 @@ export default function InventoryDashboardPage() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-border shadow-sm p-5 space-y-4">
+      <div data-tour="inventory-table" className="bg-white rounded-2xl border border-border shadow-sm p-5 space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-border pb-3">
           <div className="flex items-center gap-2">
             <div className="p-2 bg-red-50 text-red-600 rounded-xl">

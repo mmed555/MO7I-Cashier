@@ -501,7 +501,7 @@ export default function DeliveryDispatcherPage() {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div data-tour="delivery-header-actions" className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => {
               fetchAvailableInvoices();
@@ -622,7 +622,7 @@ export default function DeliveryDispatcherPage() {
       )}
 
       {/* Control Strip & Filters */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-2xs">
+      <div data-tour="delivery-filters-bar" className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-2xs">
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
           {/* Search Box */}
           <div className="relative flex-1 sm:w-64">
