@@ -17,7 +17,9 @@ export ANDROID_SDK_ROOT=/opt/android-sdk
 
 cd apps/mobile
 flutter pub get
-flutter build apk --release
+# Release APKs default to https://cashier.muqtaren.com/api (kDefaultMo7iApiBase).
+# Local Laravel: --dart-define=MO7I_API_BASE=http://127.0.0.1:8000/api
+flutter build apk --release --dart-define=MO7I_API_BASE=https://cashier.muqtaren.com/api
 ```
 
 Artifact:

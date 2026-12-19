@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:mo7i_api/auth.dart';
+import 'package:mo7i_api/mo7i_api.dart' show kDefaultMo7iApiBase;
 import 'package:mo7i_pos/mo7i_pos.dart';
 import 'package:mo7i_sync/mo7i_sync.dart';
 
@@ -13,10 +14,7 @@ class PosPage extends StatefulWidget {
     super.key,
     required this.session,
     required this.syncQueue,
-    this.apiBaseUrl = const String.fromEnvironment(
-      'MO7I_API_BASE',
-      defaultValue: 'http://127.0.0.1:8000/api',
-    ),
+    this.apiBaseUrl = kDefaultMo7iApiBase,
     this.productsClient,
     this.onCashSaleSuccess,
     this.onSaleQueued,

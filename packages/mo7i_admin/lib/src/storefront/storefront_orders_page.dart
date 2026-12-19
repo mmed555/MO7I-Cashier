@@ -12,10 +12,7 @@ class StorefrontOrdersPage extends StatefulWidget {
   const StorefrontOrdersPage({
     super.key,
     required this.session,
-    this.apiBaseUrl = const String.fromEnvironment(
-      'MO7I_API_BASE',
-      defaultValue: 'http://127.0.0.1:8000/api',
-    ),
+    this.apiBaseUrl = kDefaultMo7iApiBase,
     this.client,
   });
 

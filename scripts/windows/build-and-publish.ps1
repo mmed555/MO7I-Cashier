@@ -415,7 +415,7 @@ function Build-FlutterAndroid {
   try {
     & $flutter pub get
     if ($LASTEXITCODE -ne 0) { Die 'flutter pub get failed (mobile)' }
-    & $flutter build apk --release
+    & $flutter build apk --release --dart-define=MO7I_API_BASE=https://cashier.muqtaren.com/api
     if ($LASTEXITCODE -ne 0) { Die 'flutter build apk --release failed' }
   } finally {
     Pop-Location
@@ -439,7 +439,7 @@ function Build-FlutterWindows {
   try {
     & $flutter pub get
     if ($LASTEXITCODE -ne 0) { Die 'flutter pub get failed' }
-    & $flutter build windows --release
+    & $flutter build windows --release --dart-define=MO7I_API_BASE=https://cashier.muqtaren.com/api
     if ($LASTEXITCODE -ne 0) { Die 'flutter build windows failed' }
   } finally {
     Pop-Location

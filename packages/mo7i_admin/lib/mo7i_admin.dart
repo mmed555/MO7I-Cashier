@@ -2,6 +2,7 @@
 library;
 
 export 'src/theme/muqtaren_theme.dart';
+export 'src/auth/merchant_login_view.dart';
 export 'src/dashboard/admin_dashboard_page.dart';
 export 'src/catalog/products_page.dart';
 export 'src/catalog/products_section.dart';

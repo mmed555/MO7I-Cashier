@@ -14,10 +14,7 @@ class SettingsPage extends StatefulWidget {
     required this.session,
     this.syncQueue,
     this.onLogout,
-    this.apiBaseUrl = const String.fromEnvironment(
-      'MO7I_API_BASE',
-      defaultValue: 'http://127.0.0.1:8000/api',
-    ),
+    this.apiBaseUrl = kDefaultMo7iApiBase,
     this.extraSections = const [],
     this.storeSettings,
     this.rbac,
@@ -93,7 +90,7 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text(widget.apiBaseUrl),
           ),
           Text(
-            'يُضبط عبر --dart-define=MO7I_API_BASE=… عند البناء/التشغيل.',
+            'الافتراضي للإنتاج: https://cashier.muqtaren.com/api — للتجاوز استخدم --dart-define=MO7I_API_BASE=…',
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: MqColors.steel),
           ),

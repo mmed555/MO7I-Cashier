@@ -69,6 +69,7 @@ class _Mo7iMerchantAppState extends State<Mo7iMerchantApp> {
       debugShowCheckedModeBanner: false,
       theme: buildMuqtarenTheme(),
       darkTheme: buildMuqtarenDarkTheme(),
+      themeMode: ThemeMode.light,
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
