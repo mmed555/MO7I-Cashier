@@ -18,7 +18,8 @@ import {
   Wrench,
   Gift,
   Building,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Mic,
 } from "lucide-react";
 import { 
   superAdminApi, 
@@ -64,6 +65,9 @@ export default function PlansPage() {
     features: {
       whatsapp: false,
       ai: false,
+      saqr_live_voice: false,
+      saqr_live_voice_monthly_minutes: 0,
+      nova_monthly_requests: null,
       kds: false,
       delivery: false,
       maintenance: false,
@@ -107,6 +111,9 @@ export default function PlansPage() {
       features: {
         whatsapp: false,
         ai: false,
+        saqr_live_voice: false,
+        saqr_live_voice_monthly_minutes: 0,
+        nova_monthly_requests: null,
         kds: false,
         delivery: false,
         maintenance: false,
@@ -137,6 +144,15 @@ export default function PlansPage() {
         ...(p.features_json ?? {}),
         whatsapp: !!p.features_json?.whatsapp,
         ai: !!p.features_json?.ai,
+        saqr_live_voice: !!p.features_json?.saqr_live_voice,
+        saqr_live_voice_monthly_minutes:
+          p.features_json?.saqr_live_voice_monthly_minutes === undefined
+            ? (p.features_json?.saqr_live_voice ? 30 : 0)
+            : p.features_json.saqr_live_voice_monthly_minutes,
+        nova_monthly_requests:
+          p.features_json?.nova_monthly_requests === undefined
+            ? null
+            : p.features_json.nova_monthly_requests,
         kds: !!p.features_json?.kds,
         delivery: !!p.features_json?.delivery,
         maintenance: !!p.features_json?.maintenance,
@@ -320,6 +336,30 @@ export default function PlansPage() {
                       : Number(plan.features_json.image_search_monthly_requests)}
                   </span>
                 </div>
+                <div className="flex justify-between text-gray-700">
+                  <span className="flex items-center gap-1.5 text-gray-500">
+                    <Bot className="w-3.5 h-3.5" /> طلبات صقر AI / شهر:
+                  </span>
+                  <span className="font-bold">
+                    {!plan.features_json?.ai
+                      ? "معطّل"
+                      : plan.features_json?.nova_monthly_requests == null
+                        ? "غير محدود"
+                        : Number(plan.features_json.nova_monthly_requests)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-gray-700">
+                  <span className="flex items-center gap-1.5 text-gray-500">
+                    <Mic className="w-3.5 h-3.5 text-[#0F4C3A]" /> صوت صقر الحي / شهر:
+                  </span>
+                  <span className="font-bold text-[#0F4C3A]">
+                    {!plan.features_json?.saqr_live_voice
+                      ? "غير مفعّل"
+                      : plan.features_json?.saqr_live_voice_monthly_minutes == null
+                        ? "غير محدود"
+                        : `${Number(plan.features_json.saqr_live_voice_monthly_minutes)} دقيقة`}
+                  </span>
+                </div>
               </div>
 
               {/* ERP Feature Toggles */}
@@ -339,7 +379,16 @@ export default function PlansPage() {
                   }`}
                 >
                   {plan.features_json?.ai ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5" />}
-                  ذكاء اصطناعي Nova
+                  مساعد صقر AI
+                </div>
+
+                <div
+                  className={`flex items-center gap-1.5 ${
+                    plan.features_json?.saqr_live_voice ? "text-green-700 font-bold" : "text-gray-400 line-through"
+                  }`}
+                >
+                  {plan.features_json?.saqr_live_voice ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5" />}
+                  صوت صقر الحي 3D
                 </div>
 
                 <div
@@ -477,7 +526,7 @@ export default function PlansPage() {
 
               {/* Resource Limits */}
               <div className="bg-gray-50 p-4 rounded-2xl space-y-3">
-                <span className="font-bold text-gray-800 block text-xs">حدود الموارد المسموحة:</span>
+                <span className="font-bold text-gray-800 block text-xs">حدود الموارد والذكاء الاصطناعي المسموحة:</span>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-gray-600 mb-1">أقصى عدد فروع</label>
@@ -519,6 +568,60 @@ export default function PlansPage() {
                       className="w-full px-3 py-1.5 border rounded-lg bg-white"
                     />
                   </div>
+                  <div>
+                    <label className="block text-gray-600 mb-1">
+                      حد دقائق الصوت الحي لصقر شهرياً (فارغ = غير محدود)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="مثال: 30 أو 300 دقيقة"
+                      value={
+                        formData.features.saqr_live_voice_monthly_minutes == null
+                          ? ""
+                          : String(formData.features.saqr_live_voice_monthly_minutes)
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        setFormData({
+                          ...formData,
+                          features: {
+                            ...formData.features,
+                            saqr_live_voice_monthly_minutes:
+                              raw === "" ? null : Math.max(0, Number(raw)),
+                          },
+                        });
+                      }}
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-600 mb-1">
+                      حد طلبات دردشة صقر AI شهرياً (فارغ = غير محدود)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="مثال: 1000 طلب"
+                      value={
+                        formData.features.nova_monthly_requests == null
+                          ? ""
+                          : String(formData.features.nova_monthly_requests)
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        setFormData({
+                          ...formData,
+                          features: {
+                            ...formData.features,
+                            nova_monthly_requests:
+                              raw === "" ? null : Math.max(0, Number(raw)),
+                          },
+                        });
+                      }}
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                    />
+                  </div>
                   <div className="col-span-2">
                     <label className="block text-gray-600 mb-1">
                       حصة بحث صور المنتجات بالويب شهرياً (اتركه فارغاً ليكون غير محدود)
@@ -555,7 +658,8 @@ export default function PlansPage() {
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { key: "whatsapp", label: "واتساب ذكي وحملات" },
-                    { key: "ai", label: "مساعد الذكاء الاصطناعي Nova" },
+                    { key: "ai", label: "مساعد صقر الذكي (AI)" },
+                    { key: "saqr_live_voice", label: "الصوت الحي لصقر 3D (مكالمات)" },
                     { key: "kds", label: "شاشات المطابخ KDS" },
                     { key: "delivery", label: "مناديب التوصيل والدليفري" },
                     { key: "maintenance", label: "أوامر الصيانة والضمان" },

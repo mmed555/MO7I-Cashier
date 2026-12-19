@@ -37,26 +37,26 @@ export interface SaqrVoiceProviderMeta {
 export const SAQR_VOICE_PROVIDERS: readonly SaqrVoiceProviderMeta[] = [
   {
     id: "prerecorded_elevenlabs",
-    label: "ElevenLabs MP3 (الشرح المسجّل)",
+    label: "صوت مصري مسجّل (جولات النظام — مجاني)",
     status: "active",
     transport: "mp3_static",
   },
   {
     id: "gpt_live",
-    label: "GPT-Live-1.2 Realtime",
-    status: "planned",
+    label: "OpenAI Realtime (GPT-Live WebRTC)",
+    status: "active",
     transport: "webrtc",
   },
   {
     id: "eleven_realtime",
     label: "ElevenLabs Realtime Conversational AI",
-    status: "planned",
+    status: "active",
     transport: "websocket",
   },
   {
     id: "gemini_live",
-    label: "Gemini 3.8 Live Audio",
-    status: "planned",
+    label: "Google Gemini Live Audio",
+    status: "active",
     transport: "websocket",
   },
   {

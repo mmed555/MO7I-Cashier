@@ -36,6 +36,8 @@ class SubscriptionPlanSeeder extends Seeder
                 'features_json' => [
                     'whatsapp' => false,
                     'ai' => false,
+                    'saqr_live_voice' => false,
+                    'saqr_live_voice_monthly_minutes' => 0,
                     'image_search_monthly_requests' => 30,
                     'kds' => false,
                     'delivery' => false,
@@ -64,6 +66,8 @@ class SubscriptionPlanSeeder extends Seeder
                 'features_json' => [
                     'whatsapp' => true,
                     'ai' => false,
+                    'saqr_live_voice' => true,
+                    'saqr_live_voice_monthly_minutes' => 30,
                     'image_search_monthly_requests' => 200,
                     'kds' => true,
                     'delivery' => true,
@@ -93,6 +97,8 @@ class SubscriptionPlanSeeder extends Seeder
                     'whatsapp' => true,
                     'ai' => true,
                     'nova_monthly_requests' => 1000,
+                    'saqr_live_voice' => true,
+                    'saqr_live_voice_monthly_minutes' => 300,
                     'image_search_monthly_requests' => 1000,
                     'kds' => true,
                     'delivery' => true,

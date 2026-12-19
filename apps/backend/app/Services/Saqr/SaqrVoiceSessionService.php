@@ -1,0 +1,320 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Saqr;
+
+use App\Models\SaqrVoiceSession;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Facades\Http;
+
+final class SaqrVoiceSessionService
+{
+    public function __construct(
+        private readonly SaqrVoiceConfigService $config,
+        private readonly SaqrVoicePlanGate $planGate,
+    ) {}
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function statusForTenant(int $tenantId): array
+    {
+        $enabled = $this->config->isEnabled();
+        $configured = $this->config->isConfigured();
+        $plan = $this->planGate->status($tenantId);
+
+        return [
+            'enabled' => $enabled,
+            'configured' => $configured,
+            'ready' => $enabled && $configured && $plan['allowed'],
+            'provider' => $this->config->provider(),
+            'provider_label' => $this->config->providerLabel(),
+            'dialect' => $this->config->dialect(),
+            'max_session_seconds' => $this->config->maxSessionSeconds(),
+            'plan' => $plan,
+        ];
+    }
+
+    /**
+     * Start a new live voice session and mint provider-specific ephemeral credentials server-side.
+     *
+     * @return array<string, mixed>
+     */
+    public function startSession(int $tenantId, ?int $userId, ?string $pageContext = null): array
+    {
+        if (! $this->config->isEnabled()) {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'المحادثة الصوتية الحية مع «صقر» غير مفعّلة حالياً من إعدادات المنصة.',
+                'code' => 'SAQR_VOICE_DISABLED',
+            ], 503));
+        }
+
+        if (! $this->config->isConfigured()) {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'لم يتم إكمال إعداد مفتاح API لمزود الصوت الحي من لوحة السوبر أدمن بعد.',
+                'code' => 'SAQR_VOICE_NOT_CONFIGURED',
+            ], 503));
+        }
+
+        $planStatus = $this->planGate->assertSessionAllowed($tenantId);
+
+        $provider = $this->config->provider();
+        $configMaxSeconds = $this->config->maxSessionSeconds();
+        $effectiveMaxSeconds = $planStatus['remaining_seconds'] !== null
+            ? max(15, min($configMaxSeconds, (int) $planStatus['remaining_seconds']))
+            : $configMaxSeconds;
+
+        $instructions = $this->config->systemPrompt();
+        if ($pageContext !== null && trim($pageContext) !== '') {
+            $instructions .= "\nالصفحة الحالية للمستخدم داخل النظام: " . mb_substr(trim($pageContext), 0, 120);
+        }
+
+        $connection = match ($provider) {
+            SaqrVoiceConfigService::PROVIDER_GPT_LIVE => $this->mintOpenAiRealtimeSession($instructions),
+            SaqrVoiceConfigService::PROVIDER_ELEVEN_REALTIME => $this->mintElevenLabsSignedUrl(),
+            SaqrVoiceConfigService::PROVIDER_GEMINI_LIVE => $this->mintGeminiLiveToken($instructions),
+            default => throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'مزود الصوت الحي غير مدعوم.',
+                'code' => 'SAQR_VOICE_UNSUPPORTED_PROVIDER',
+            ], 422)),
+        };
+
+        $session = SaqrVoiceSession::withoutGlobalScopes()->create([
+            'tenant_id' => $tenantId,
+            'user_id' => $userId,
+            'provider' => $provider,
+            'model' => $this->config->activeModel() ?: null,
+            'dialect' => $this->config->dialect(),
+            'status' => 'active',
+            'started_at' => now(),
+            'duration_seconds' => 0,
+            'metadata' => [
+                'page_context' => $pageContext,
+                'effective_max_seconds' => $effectiveMaxSeconds,
+            ],
+        ]);
+
+        return [
+            'session_id' => $session->id,
+            'provider' => $provider,
+            'provider_label' => $this->config->providerLabel(),
+            'dialect' => $this->config->dialect(),
+            'max_session_seconds' => $effectiveMaxSeconds,
+            'connection' => $connection,
+            'plan' => $planStatus,
+        ];
+    }
+
+    /**
+     * Close an active voice session and persist elapsed duration safely.
+     *
+     * @return array<string, mixed>
+     */
+    public function finishSession(
+        int $tenantId,
+        int $sessionId,
+        ?int $clientDurationSeconds = null,
+        string $status = 'completed',
+    ): array {
+        $session = SaqrVoiceSession::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('id', $sessionId)
+            ->first();
+
+        if (! $session) {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'جلسة الصوت غير موجودة.',
+                'code' => 'SAQR_VOICE_SESSION_NOT_FOUND',
+            ], 404));
+        }
+
+        $normalizedStatus = in_array($status, ['completed', 'failed'], true) ? $status : 'completed';
+
+        if ($session->status === 'active') {
+            $serverElapsed = $session->started_at
+                ? max(0, (int) $session->started_at->diffInSeconds(now()))
+                : 0;
+            $effectiveMax = (int) ($session->metadata['effective_max_seconds'] ?? $this->config->maxSessionSeconds());
+            $hardCap = max(60, $effectiveMax + 30);
+
+            $reported = $clientDurationSeconds !== null ? max(0, $clientDurationSeconds) : $serverElapsed;
+            // Use the higher of client-reported and server elapsed (bounded by hardCap) so quota cannot be bypassed
+            $finalSeconds = min($hardCap, max($serverElapsed, $reported));
+
+            $session->update([
+                'status' => $normalizedStatus,
+                'ended_at' => now(),
+                'duration_seconds' => $finalSeconds,
+            ]);
+        }
+
+        return [
+            'session_id' => $session->id,
+            'status' => $session->status,
+            'duration_seconds' => (int) $session->duration_seconds,
+            'plan' => $this->planGate->status($tenantId),
+        ];
+    }
+
+    /**
+     * Mint an ephemeral OpenAI Realtime WebRTC session token (raw API key stays on server).
+     *
+     * @return array<string, mixed>
+     */
+    private function mintOpenAiRealtimeSession(string $instructions): array
+    {
+        $apiKey = $this->config->openaiApiKey();
+        $model = $this->config->openaiModel();
+        $voice = $this->config->openaiVoice();
+
+        $response = Http::timeout(20)
+            ->withToken($apiKey)
+            ->acceptJson()
+            ->post('https://api.openai.com/v1/realtime/sessions', [
+                'model' => $model,
+                'voice' => $voice,
+                'instructions' => $instructions,
+                'modalities' => ['audio', 'text'],
+            ]);
+
+        if (! $response->successful()) {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'تعذر إنشاء جلسة OpenAI Realtime. تحقق من صحة مفتاح API واسم الموديل في إعدادات السوبر أدمن.',
+                'code' => 'SAQR_VOICE_UPSTREAM_ERROR',
+                'upstream_status' => $response->status(),
+            ], 502));
+        }
+
+        $payload = $response->json();
+        $clientSecret = (string) ($payload['client_secret']['value'] ?? $payload['value'] ?? '');
+        if ($clientSecret === '') {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'لم يرجع مزود OpenAI رمز جلسة مؤقت صالح.',
+                'code' => 'SAQR_VOICE_UPSTREAM_INVALID',
+            ], 502));
+        }
+
+        return [
+            'transport' => 'webrtc',
+            'sdp_url' => 'https://api.openai.com/v1/realtime?model=' . rawurlencode($model),
+            'client_secret' => $clientSecret,
+            'expires_at' => $payload['client_secret']['expires_at'] ?? null,
+            'model' => $model,
+            'voice' => $voice,
+        ];
+    }
+
+    /**
+     * Mint a signed ElevenLabs Conversational AI WebSocket URL (raw API key stays on server).
+     *
+     * @return array<string, mixed>
+     */
+    private function mintElevenLabsSignedUrl(): array
+    {
+        $apiKey = $this->config->elevenlabsApiKey();
+        $agentId = $this->config->elevenlabsAgentId();
+
+        $response = Http::timeout(20)
+            ->withHeaders(['xi-api-key' => $apiKey])
+            ->acceptJson()
+            ->get('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url', [
+                'agent_id' => $agentId,
+            ]);
+
+        if (! $response->successful()) {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'تعذر إنشاء رابط جلسة ElevenLabs Realtime. تحقق من مفتاح API ومعرّف الوكيل (Agent ID).',
+                'code' => 'SAQR_VOICE_UPSTREAM_ERROR',
+                'upstream_status' => $response->status(),
+            ], 502));
+        }
+
+        $signedUrl = (string) ($response->json('signed_url') ?? '');
+        if ($signedUrl === '') {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'لم يرجع ElevenLabs رابط اتصال موقّع صالح.',
+                'code' => 'SAQR_VOICE_UPSTREAM_INVALID',
+            ], 502));
+        }
+
+        return [
+            'transport' => 'eleven_ws',
+            'signed_url' => $signedUrl,
+            'agent_id' => $agentId,
+        ];
+    }
+
+    /**
+     * Mint a short-lived Google Gemini Live ephemeral auth token (raw API key stays on server).
+     *
+     * @return array<string, mixed>
+     */
+    private function mintGeminiLiveToken(string $instructions): array
+    {
+        $apiKey = $this->config->geminiApiKey();
+        $model = $this->config->geminiModel();
+        $voice = $this->config->geminiVoice();
+
+        $response = Http::timeout(20)
+            ->acceptJson()
+            ->post('https://generativelanguage.googleapis.com/v1alpha/auth_tokens?key=' . rawurlencode($apiKey), [
+                'uses' => 1,
+                'expireTime' => now()->addMinutes(5)->toIso8601String(),
+                'newSessionExpireTime' => now()->addMinutes(2)->toIso8601String(),
+                'bidiGenerateContentSetup' => [
+                    'model' => $model,
+                    'generationConfig' => [
+                        'responseModalities' => ['AUDIO'],
+                        'speechConfig' => [
+                            'voiceConfig' => [
+                                'prebuiltVoiceConfig' => [
+                                    'voiceName' => $voice,
+                                ],
+                            ],
+                        ],
+                    ],
+                    'systemInstruction' => [
+                        'parts' => [
+                            ['text' => $instructions],
+                        ],
+                    ],
+                ],
+            ]);
+
+        if (! $response->successful()) {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'تعذر إنشاء رمز جلسة Gemini Live. تحقق من صحة مفتاح Gemini API واسم الموديل في إعدادات السوبر أدمن.',
+                'code' => 'SAQR_VOICE_UPSTREAM_ERROR',
+                'upstream_status' => $response->status(),
+            ], 502));
+        }
+
+        $tokenName = (string) ($response->json('name') ?? '');
+        if ($tokenName === '') {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'لم يرجع Gemini Live رمز جلسة مؤقت صالح.',
+                'code' => 'SAQR_VOICE_UPSTREAM_INVALID',
+            ], 502));
+        }
+
+        return [
+            'transport' => 'gemini_ws',
+            'auth_token' => $tokenName,
+            'ws_url' => 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' . rawurlencode($tokenName),
+            'model' => $model,
+            'voice' => $voice,
+            'system_instruction' => $instructions,
+        ];
+    }
+}

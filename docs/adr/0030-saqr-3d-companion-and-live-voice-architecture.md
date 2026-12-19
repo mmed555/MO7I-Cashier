@@ -47,3 +47,13 @@ The product owner requested:
   - Zero breaking changes for existing API consumers, mobile clients, or database schemas.
 - **Trade-offs:**
   - Procedural Three.js geometry is lighter and faster to load than a large `.glb` mesh (~0 KB network asset download beyond the lazy `three` chunk), while `SaqrAvatar3DProps.modelUrl` remains reserved if a bespoke rigged `.glb` model is commissioned later.
+
+## Addendum (Live Voice AI + Plan Limits + Egyptian Arabic Tours)
+
+- **Tour Narration Voice:** Replaced all 40 tour MP3 clips (`apps/web/public/audio/tours/{tour_key}/{step_key}.mp3`) with native Egyptian Arabic (`ar-EG-SalmaNeural`, 48 kbps 24 kHz mono MP3) at \$0 runtime cost.
+- **Live Voice AI Backend:** Added `saqr_voice_sessions` table, `SaqrVoiceConfigService`, `SaqrVoicePlanGate`, `SaqrVoiceSessionService`, and `SaqrVoiceController` (`GET /api/saqr/voice/status`, `POST /api/saqr/voice/session`, `POST /api/saqr/voice/session/{id}/finish`). Raw provider API keys are encrypted at rest via `SystemSetting` and never leave the server; the backend mints short-lived ephemeral credentials per call for **OpenAI Realtime (`gpt_live`)**, **ElevenLabs Conversational AI (`eleven_realtime`)**, and **Google Gemini Live (`gemini_live`)**.
+- **SuperAdmin Controls & Plan Quotas:**
+  - `/super-admin/settings/nova`: Configure active Live Voice provider, encrypted API keys, model/voice/agent ID, dialect (`ar-EG` default), and max session duration.
+  - `/super-admin/plans`: Toggle `saqr_live_voice` and configure monthly limits (`saqr_live_voice_monthly_minutes`, `nova_monthly_requests`) per plan, with `TenantOverride` support and HTTP `403`/`429` enforcement.
+- **Frontend Live Voice Client:** Implemented `SaqrLiveVoiceClient` (`apps/web/src/lib/saqr-live-drivers.ts`) supporting WebRTC + WebSocket audio streams piped into `SaqrAudioReactor.attachMediaStream()`, wired directly into `NovaAiDrawer` with real-time 3D lip-sync, timer, mute, and usage reporting.
+
