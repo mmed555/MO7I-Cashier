@@ -140,7 +140,7 @@ export default function CustomersDirectoryPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div data-tour="customers-actions" className="flex items-center gap-2">
           <button
             type="button"
             onClick={fetchCustomers}
@@ -241,7 +241,7 @@ export default function CustomersDirectoryPage() {
       {/* Main Table Card with Search & Filters */}
       <div className="bg-white rounded-2xl border border-border shadow-xs overflow-hidden">
         {/* Filters Bar */}
-        <div className="p-4 border-b border-border bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
+        <div data-tour="customers-search-bar" className="p-4 border-b border-border bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
           {/* Search Box */}
           <div className="relative flex-1 min-w-[240px] max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />

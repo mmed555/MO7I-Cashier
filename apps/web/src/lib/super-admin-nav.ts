@@ -12,6 +12,7 @@ import {
   Sparkles,
   Image as ImageIcon,
   BookCheck,
+  Compass,
 } from "lucide-react";
 
 export type SuperAdminNavLink = {
@@ -72,6 +73,12 @@ export const SUPER_ADMIN_NAV_GROUPS: SuperAdminNavGroup[] = [
       { href: "/super-admin/health", label: "صحة النظام", icon: Activity },
       { href: "/super-admin/feedbacks", label: "المقترحات", icon: MessageSquare },
       { href: "/super-admin/pages", label: "صفحات النظام", icon: Layers },
+      {
+        href: "/super-admin/tours",
+        label: "الجولات الإرشادية",
+        icon: Compass,
+        roles: ["owner", "support"],
+      },
     ],
   },
   {

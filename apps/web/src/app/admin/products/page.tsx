@@ -496,6 +496,7 @@ export default function ProductsDirectoryPage() {
 
           <button
             type="button"
+            data-tour="products-catalog-import-btn"
             onClick={() => setCatalogImportModalOpen(true)}
             className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-[#0F4C3A] px-4 py-2.5 rounded-xl text-xs font-black hover:bg-emerald-100 transition-colors"
           >
@@ -505,6 +506,7 @@ export default function ProductsDirectoryPage() {
 
           <Link
             href="/admin/products/new"
+            data-tour="products-add-btn"
             className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105"
           >
             <Plus className="w-4 h-4" />
@@ -514,7 +516,7 @@ export default function ProductsDirectoryPage() {
       </div>
 
       {/* 2. SUB-MODULE QUICK NAVIGATION BAR */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div data-tour="products-subnav" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <Link
           href="/admin/products/categories"
           className="flex items-center gap-3 p-3.5 bg-white border border-border rounded-2xl shadow-sm hover:border-primary hover:shadow-md transition-all group"
@@ -658,7 +660,7 @@ export default function ProductsDirectoryPage() {
       </div>
 
       {/* 4. ADVANCED 6-DIMENSION FILTER BAR (Section 11) */}
-      <div className="bg-white p-4 rounded-2xl border border-border shadow-sm space-y-3">
+      <div data-tour="products-search-bar" className="bg-white p-4 rounded-2xl border border-border shadow-sm space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Main Search Input */}
           <div className="lg:col-span-2 relative">

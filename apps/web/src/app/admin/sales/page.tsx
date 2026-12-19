@@ -309,7 +309,7 @@ export default function SalesDirectoryPage() {
       </div>
 
       {/* 2. SUB-PAGES NAVIGATION CARDS */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div data-tour="sales-quick-nav" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Link
           href="/admin/sales/shift-invoices"
           className="flex items-center gap-3 p-3.5 bg-white border border-border rounded-2xl shadow-sm hover:border-primary hover:shadow-md transition-all group"
@@ -409,7 +409,7 @@ export default function SalesDirectoryPage() {
       </div>
 
       {/* 4. FILTERS & SEARCH BAR */}
-      <div className="bg-white p-4 rounded-2xl border border-border shadow-sm space-y-3">
+      <div data-tour="sales-search-bar" className="bg-white p-4 rounded-2xl border border-border shadow-sm space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="lg:col-span-2 relative">
             <Search className="w-4 h-4 text-text-muted absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />

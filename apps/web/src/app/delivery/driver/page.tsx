@@ -173,7 +173,7 @@ export default function DriverMobileCourierPage() {
   return (
     <div className="flex flex-col flex-1 pb-20">
       {/* Top Header */}
-      <header className="sticky top-0 z-20 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 p-4">
+      <header data-tour="driver-header" className="sticky top-0 z-20 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="size-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black shadow-md">
@@ -248,7 +248,7 @@ export default function DriverMobileCourierPage() {
       )}
 
       {/* Tabs: Active vs Completed */}
-      <div className="flex border-b border-slate-800 bg-slate-900 text-xs font-bold px-4">
+      <div data-tour="driver-tabs" className="flex border-b border-slate-800 bg-slate-900 text-xs font-bold px-4">
         <button
           onClick={() => setActiveTab("active")}
           className={`flex-1 py-3 text-center border-b-2 transition-all flex items-center justify-center gap-2 ${

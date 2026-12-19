@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize, Sparkles, BookOpen } from "lucide-react";
+import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize, Sparkles } from "lucide-react";
 import {
   SidebarProvider,
   SidebarInset,
@@ -14,12 +14,15 @@ import { CashierAccessDenied } from "@/components/CashierAccessDenied";
 import { cacheStoreCurrency } from "@/lib/store-currency";
 import { NovaAiDrawer } from "@/components/nova-ai-drawer";
 import {
-  PageGuideModal,
   OPEN_PAGE_GUIDE_EVENT,
   PAGE_GUIDE_SEEN_KEY,
   type OpenPageGuideDetail,
   type PageGuideTab,
 } from "@/components/PageGuideModal";
+import { TourProvider } from "@/components/tours/TourProvider";
+import { TourLauncherButton, TourPromptBanner } from "@/components/tours/TourLauncher";
+import { HelpCenterModal, type HelpCenterMode } from "@/components/tours/HelpCenterModal";
+import { OnboardingResumeBanner } from "@/components/onboarding/OnboardingResumeBanner";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import {
   API_BASE,
@@ -75,10 +78,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [isNovaOpen, setIsNovaOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [guideOptions, setGuideOptions] = useState<{
+    mode: HelpCenterMode;
     tab: PageGuideTab;
     guideId?: string;
     imageIndex?: number;
-  }>({ tab: "current" });
+  }>({ mode: "hub", tab: "current" });
   const [hasSeenGuide, setHasSeenGuide] = useState(() => {
     if (typeof window === "undefined") return true;
     try {
@@ -96,6 +100,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     const handleOpenGuide = (event: Event) => {
       const detail = (event as CustomEvent<OpenPageGuideDetail | undefined>).detail;
       setGuideOptions({
+        mode: "guide",
         tab: detail?.tab ?? "current",
         guideId: detail?.guideId,
         imageIndex: detail?.imageIndex,
@@ -109,7 +114,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, []);
 
   const openCurrentPageGuide = () => {
-    setGuideOptions({ tab: "current" });
+    setGuideOptions({ mode: "hub", tab: "current" });
     setIsGuideOpen(true);
     setHasSeenGuide(true);
   };
@@ -181,11 +186,31 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           !cancelled &&
           userType !== "super_admin" &&
           userType !== "cashier" &&
+          userType !== "driver" &&
+          userType !== "courier" &&
           me.tenant &&
           !onboardingDone
         ) {
-          router.replace("/onboarding");
-          return;
+          let isDeferred = false;
+          try {
+            const onbRes = await fetch(`${API_BASE}/store/onboarding-status`, {
+              headers: getAuthHeaders(),
+            });
+            if (onbRes.ok) {
+              const onbData = (await onbRes.json().catch(() => null)) as {
+                completed?: boolean;
+                state?: { deferred?: boolean };
+              } | null;
+              isDeferred = Boolean(onbData?.completed || onbData?.state?.deferred);
+            }
+          } catch {
+            isDeferred = false;
+          }
+
+          if (!cancelled && !isDeferred) {
+            router.replace("/onboarding");
+            return;
+          }
         }
 
         if ("impersonation" in me) {
@@ -367,129 +392,126 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <SidebarProvider defaultOpen={true}>
-      {/* 1. Composable AppSidebar Component */}
-      <AppSidebar />
+    <TourProvider>
+      <SidebarProvider defaultOpen={true}>
+        {/* 1. Composable AppSidebar Component */}
+        <AppSidebar />
 
-      {/* 2. Main Content Inset with ImpersonationBanner, Header & Body */}
-      <SidebarInset className="bg-[#F8FAFC]">
-        <ImpersonationBanner impersonation={impersonationState} />
+        {/* 2. Main Content Inset with ImpersonationBanner, Header & Body */}
+        <SidebarInset className="bg-[#F8FAFC]">
+          <ImpersonationBanner impersonation={impersonationState} />
 
-        {/* Top Header */}
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md shadow-xs lg:px-6 print:hidden">
-          {/* Right Section: Sidebar Trigger & Status Badges */}
-          <div className="flex items-center gap-3">
-            {/* Canonical shadcn SidebarTrigger with RTL flip */}
-            <SidebarTrigger className="text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-slate-200 rounded-lg p-1.5 size-8 shadow-2xs" />
+          {/* Top Header */}
+          <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md shadow-xs lg:px-6 print:hidden">
+            {/* Right Section: Sidebar Trigger & Status Badges */}
+            <div className="flex items-center gap-3">
+              {/* Canonical shadcn SidebarTrigger with RTL flip */}
+              <SidebarTrigger className="text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-slate-200 rounded-lg p-1.5 size-8 shadow-2xs" />
 
-            <div className="h-4 w-px bg-slate-200" />
+              <div className="h-4 w-px bg-slate-200" />
 
-            {/* Live Operational Status Pills */}
-            <div className="flex items-center gap-2 text-xs font-bold">
-              {/* Fullscreen Toggle Button - Global for entire system */}
+              {/* Live Operational Status Pills */}
+              <div className="flex items-center gap-2 text-xs font-bold">
+                {/* Fullscreen Toggle Button - Global for entire system */}
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-700 hover:text-slate-900 px-3 py-1 rounded-full border border-slate-200/80 shadow-2xs transition-all cursor-pointer text-xs font-bold active:scale-95"
+                  title={isFullscreen ? "إنهاء وضع الشاشة الكاملة" : "تفعيل وضع الشاشة الكاملة"}
+                >
+                  {isFullscreen ? (
+                    <>
+                      <Minimize className="size-3.5 text-slate-600" />
+                      <span>شاشة عادية</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize className="size-3.5 text-slate-600" />
+                      <span>شاشة كاملة</span>
+                    </>
+                  )}
+                </button>
+
+                <span className="inline-flex items-center gap-1.5 bg-[#ECFDF5] text-[#0F4C3A] px-3 py-1 rounded-full border border-[#BBF7D0]/70 shadow-2xs">
+                  <span className="size-2 rounded-full bg-[#22C55E] animate-pulse" />
+                  <Wifi className="size-3.5 text-primary" />
+                  <span>سحابي متصل</span>
+                </span>
+
+                <span className="hidden sm:inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 px-3 py-1 rounded-full border border-amber-200/70 shadow-2xs">
+                  <Clock className="size-3.5 text-amber-600" />
+                  <span>{shiftLabel}</span>
+                </span>
+              </div>
+            </div>
+
+            {/* Left Section: Unified Help Center & Tours, Nova AI, Quick Cashier Action & Notifications */}
+            <div className="flex items-center gap-2">
+              <TourLauncherButton
+                onOpenHelpCenter={openCurrentPageGuide}
+                hasUnreadBadge={!hasSeenGuide}
+              />
+
+              {/* Nova AI Trigger Button */}
               <button
                 type="button"
-                onClick={toggleFullscreen}
-                className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-700 hover:text-slate-900 px-3 py-1 rounded-full border border-slate-200/80 shadow-2xs transition-all cursor-pointer text-xs font-bold active:scale-95"
-                title={isFullscreen ? "إنهاء وضع الشاشة الكاملة" : "تفعيل وضع الشاشة الكاملة"}
+                onClick={() => setIsNovaOpen(true)}
+                className="group flex items-center gap-1.5 bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-800 hover:from-purple-800 hover:to-indigo-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-purple-700/25 hover:shadow-purple-700/35 transition-all duration-200 active:scale-95 cursor-pointer"
+                title="مساعد نوفا الذكي"
               >
-                {isFullscreen ? (
-                  <>
-                    <Minimize className="size-3.5 text-slate-600" />
-                    <span>شاشة عادية</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize className="size-3.5 text-slate-600" />
-                    <span>شاشة كاملة</span>
-                  </>
-                )}
+                <Sparkles className="size-4 text-amber-300 animate-pulse transition-transform group-hover:rotate-12" />
+                <span className="hidden md:inline">مساعد نوفا الذكي</span>
               </button>
 
-              <span className="inline-flex items-center gap-1.5 bg-[#ECFDF5] text-[#0F4C3A] px-3 py-1 rounded-full border border-[#BBF7D0]/70 shadow-2xs">
-                <span className="size-2 rounded-full bg-[#22C55E] animate-pulse" />
-                <Wifi className="size-3.5 text-primary" />
-                <span>سحابي متصل</span>
-              </span>
-
-              <span className="hidden sm:inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 px-3 py-1 rounded-full border border-amber-200/70 shadow-2xs">
-                <Clock className="size-3.5 text-amber-600" />
-                <span>{shiftLabel}</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Left Section: Page Guide, Nova AI, Quick Cashier Action & Notifications */}
-          <div className="flex items-center gap-2">
-            {/* Page Visual Guide Trigger Button — Available on every admin page */}
-            <button
-              type="button"
-              onClick={openCurrentPageGuide}
-              className="group relative inline-flex items-center gap-1.5 bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#0F4C3A] px-3 py-2 rounded-xl text-xs font-extrabold border border-[#F6C667] shadow-2xs hover:shadow-sm transition-all duration-200 active:scale-95 cursor-pointer"
-              title="دليل استخدام هذه الصفحة بالصور المشروحة"
-            >
-              <BookOpen className="size-4 text-[#0F4C3A] transition-transform group-hover:scale-110" />
-              <span>دليل الصفحة</span>
-              {!hasSeenGuide && (
-                <span className="absolute -top-1 -right-1 flex size-2.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-75" />
-                  <span className="relative inline-flex rounded-full size-2.5 bg-[#16A34A] ring-2 ring-white" />
+              {/* Quick POS Screen Button */}
+              <Link
+                href="/admin/pos"
+                className="group relative flex items-center gap-2 bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98"
+              >
+                <ShoppingCart className="size-4 transition-transform group-hover:scale-110" />
+                <span className="hidden sm:inline">شاشة الكاشير السريع</span>
+                <span className="bg-white/20 text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/25 mr-1 hidden lg:inline-block">
+                  F1
                 </span>
-              )}
-            </button>
+              </Link>
 
-            {/* Nova AI Trigger Button */}
-            <button
-              type="button"
-              onClick={() => setIsNovaOpen(true)}
-              className="group flex items-center gap-1.5 bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-800 hover:from-purple-800 hover:to-indigo-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-purple-700/25 hover:shadow-purple-700/35 transition-all duration-200 active:scale-95 cursor-pointer"
-              title="مساعد نوفا الذكي"
-            >
-              <Sparkles className="size-4 text-amber-300 animate-pulse transition-transform group-hover:rotate-12" />
-              <span className="hidden md:inline">مساعد نوفا الذكي</span>
-            </button>
+              {/* Notification Bell */}
+              <button
+                className="relative p-2.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors border border-slate-200/80 shadow-2xs"
+                title="الإشعارات والتنبيهات"
+              >
+                <Bell className="size-4" />
+                <span className="absolute top-1.5 right-1.5 size-2 bg-rose-500 rounded-full ring-2 ring-white animate-pulse" />
+              </button>
+            </div>
+          </header>
 
-            {/* Quick POS Screen Button */}
-            <Link
-              href="/admin/pos"
-              className="group relative flex items-center gap-2 bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98"
-            >
-              <ShoppingCart className="size-4 transition-transform group-hover:scale-110" />
-              <span className="hidden sm:inline">شاشة الكاشير السريع</span>
-              <span className="bg-white/20 text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/25 mr-1 hidden lg:inline-block">
-                F1
-              </span>
-            </Link>
+          {/* Non-intrusive banner when user deferred /onboarding */}
+          <OnboardingResumeBanner />
 
-            {/* Notification Bell */}
-            <button
-              className="relative p-2.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors border border-slate-200/80 shadow-2xs"
-              title="الإشعارات والتنبيهات"
-            >
-              <Bell className="size-4" />
-              <span className="absolute top-1.5 right-1.5 size-2 bg-rose-500 rounded-full ring-2 ring-white animate-pulse" />
-            </button>
-          </div>
-        </header>
+          {/* Page Content */}
+          <main className="flex-1 min-w-0 w-full p-4 lg:p-6 overflow-y-auto overflow-x-hidden">
+            {isCashierBlockedRoute ? <CashierAccessDenied /> : children}
+          </main>
 
-        {/* Page Content */}
-        <main className="flex-1 min-w-0 w-full p-4 lg:p-6 overflow-y-auto overflow-x-hidden">
-          {isCashierBlockedRoute ? <CashierAccessDenied /> : children}
-        </main>
+          {/* Global Nova AI Assistant Drawer */}
+          <NovaAiDrawer isOpen={isNovaOpen} onClose={() => setIsNovaOpen(false)} />
 
-        {/* Global Nova AI Assistant Drawer */}
-        <NovaAiDrawer isOpen={isNovaOpen} onClose={() => setIsNovaOpen(false)} />
+          {/* Unified Help Center (Live Spotlight Tours + Illustrated Page Guide) */}
+          <HelpCenterModal
+            isOpen={isGuideOpen}
+            onClose={() => setIsGuideOpen(false)}
+            initialMode={guideOptions.mode}
+            initialGuideTab={guideOptions.tab}
+            initialGuideId={guideOptions.guideId}
+            initialImageIndex={guideOptions.imageIndex}
+            isCashier={isCashier}
+          />
 
-        {/* Global Page Visual Guide Modal */}
-        <PageGuideModal
-          isOpen={isGuideOpen}
-          onClose={() => setIsGuideOpen(false)}
-          initialTab={guideOptions.tab}
-          initialGuideId={guideOptions.guideId}
-          initialImageIndex={guideOptions.imageIndex}
-          isCashier={isCashier}
-        />
-      </SidebarInset>
-    </SidebarProvider>
+          {/* Non-blocking invitation card for secondary pages & tour v2+ updates */}
+          <TourPromptBanner />
+        </SidebarInset>
+      </SidebarProvider>
+    </TourProvider>
   );
 }

@@ -374,10 +374,11 @@ const NAVIGATION_ITEMS: NavSection[] = [
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname();
-  const { state } = useSidebar();
+  const { state, isMobile, setOpen, setOpenMobile } = useSidebar();
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedBranch, setSelectedBranch] = React.useState("الفرع الرئيسي");
   const isCollapsed = state === "collapsed";
+  const searchInputRef = React.useRef<HTMLInputElement | null>(null);
   const [currentUser, setCurrentUser] = React.useState<{
     name?: string;
     user_type?: string;
@@ -386,6 +387,33 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   } | null>(null);
   const [storeName, setStoreName] = React.useState("متجري");
   const [storeSlug, setStoreSlug] = React.useState<string>("");
+
+  React.useEffect(() => {
+    const onOpenForTour = () => {
+      if (isMobile) {
+        setOpenMobile(true);
+      } else {
+        setOpen(true);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (isMobile) {
+          setOpenMobile(true);
+        } else {
+          setOpen(true);
+        }
+        window.setTimeout(() => searchInputRef.current?.focus(), 60);
+      }
+    };
+    window.addEventListener("casher:open-sidebar-for-tour", onOpenForTour);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("casher:open-sidebar-for-tour", onOpenForTour);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isMobile, setOpen, setOpenMobile]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -539,9 +567,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
         {/* Search Bar (Hidden if collapsed) */}
         {!isCollapsed && (
-          <div className="relative mt-1 px-1">
+          <div className="relative mt-1 px-1" data-tour="sidebar-search">
             <Search className="size-3.5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
+              ref={searchInputRef}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="بحث سريع (Ctrl+K)..."

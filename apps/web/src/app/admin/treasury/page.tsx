@@ -435,6 +435,7 @@ export default function TreasuryPage() {
           </button>
 
           <button
+            data-tour="treasury-new-safe-btn"
             onClick={() => setNewSafeModalOpen(true)}
             className="flex items-center gap-1.5 bg-primary text-white hover:bg-primary/90 px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-primary/20 transition-all cursor-pointer"
           >
@@ -603,7 +604,7 @@ export default function TreasuryPage() {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-border pb-2 overflow-x-auto">
+      <div data-tour="treasury-tabs" className="flex items-center gap-2 border-b border-border pb-2 overflow-x-auto">
         <button
           onClick={() => setActiveTab("safes")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${

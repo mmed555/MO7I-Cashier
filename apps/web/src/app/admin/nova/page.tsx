@@ -412,7 +412,7 @@ export default function NovaAiPage() {
       </div>
 
       {/* Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto pb-1 scrollbar-none">
+      <div data-tour="nova-tabs" className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto pb-1 scrollbar-none">
         {[
           { id: "chat", label: "المساعد الحواري والاستفسارات", icon: Bot },
           { id: "voice", label: "الأوامر الصوتية للكاشير", icon: Mic },
@@ -526,7 +526,7 @@ export default function NovaAiPage() {
             </div>
 
             {/* Chat Input */}
-            <div className="p-3 border-t border-slate-200 bg-white">
+            <div data-tour="nova-chat-input" className="p-3 border-t border-slate-200 bg-white">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

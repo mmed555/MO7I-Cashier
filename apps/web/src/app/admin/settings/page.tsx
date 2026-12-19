@@ -273,7 +273,7 @@ export default function StoreSettingsPage() {
       )}
 
       <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white p-5 rounded-2xl border border-border shadow-sm space-y-4">
+        <div data-tour="settings-identity-section" className="bg-white p-5 rounded-2xl border border-border shadow-sm space-y-4">
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
             <Building className="w-4 h-4 text-primary" /> البيانات الأساسية والضريبية للمتجر
           </h3>
@@ -400,7 +400,7 @@ export default function StoreSettingsPage() {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div data-tour="settings-tax-section" className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-foreground mb-1">نسبة ضريبة القيمة المضافة (%)</label>
               <input
@@ -552,6 +552,7 @@ export default function StoreSettingsPage() {
           <div className="pt-3">
             <button
               type="submit"
+              data-tour="settings-save-btn"
               disabled={saving}
               className="w-full bg-primary hover:bg-primary/90 disabled:opacity-60 text-white py-3 rounded-xl text-xs font-black shadow-md shadow-primary/20 flex items-center justify-center gap-2"
             >

@@ -47,6 +47,14 @@ Route::middleware('auth:sanctum')->prefix('store')->group(function () {
     });
 });
 
+// Interactive Guided Tours & User Progress (Sanctum-authenticated, tenant/user isolated)
+Route::middleware('auth:sanctum')->prefix('tours')->group(function () {
+    Route::get('bootstrap', [\App\Http\Controllers\Api\TourController::class, 'bootstrap']);
+    Route::post('welcome-seen', [\App\Http\Controllers\Api\TourController::class, 'markWelcomeSeen']);
+    Route::post('{tourKey}/progress', [\App\Http\Controllers\Api\TourController::class, 'updateProgress'])
+        ->where('tourKey', '[a-z0-9_]+');
+});
+
 // Storefront Theme Marketplace (tenant)
 Route::middleware(['auth:sanctum', 'store_manager'])->prefix('storefront-themes')->group(function () {
     Route::get('catalog', [\App\Http\Controllers\Api\ThemeMarketplaceController::class, 'catalog']);
