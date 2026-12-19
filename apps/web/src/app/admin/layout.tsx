@@ -13,6 +13,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { CashierAccessDenied } from "@/components/CashierAccessDenied";
 import { cacheStoreCurrency } from "@/lib/store-currency";
 import { NovaAiDrawer } from "@/components/nova-ai-drawer";
+import { SaqrFloatingWidget } from "@/components/saqr/SaqrFloatingWidget";
 import {
   OPEN_PAGE_GUIDE_EVENT,
   PAGE_GUIDE_SEEN_KEY,
@@ -452,15 +453,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 hasUnreadBadge={!hasSeenGuide}
               />
 
-              {/* Nova AI Trigger Button */}
+              {/* Saqr AI Trigger Button */}
               <button
                 type="button"
                 onClick={() => setIsNovaOpen(true)}
-                className="group flex items-center gap-1.5 bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-800 hover:from-purple-800 hover:to-indigo-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-purple-700/25 hover:shadow-purple-700/35 transition-all duration-200 active:scale-95 cursor-pointer"
-                title="مساعد نوفا الذكي"
+                className="group flex items-center gap-1.5 bg-gradient-to-r from-[#052E1C] via-[#0F4C3A] to-[#14532D] hover:from-[#042315] hover:to-[#0F4C3A] text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-[#0F4C3A]/35 border border-[#F6C667]/30 transition-all duration-200 active:scale-95 cursor-pointer"
+                title="مساعد صقر الذكي"
               >
-                <Sparkles className="size-4 text-amber-300 animate-pulse transition-transform group-hover:rotate-12" />
-                <span className="hidden md:inline">مساعد نوفا الذكي</span>
+                <Sparkles className="size-4 text-[#F6C667] animate-pulse transition-transform group-hover:rotate-12" />
+                <span className="hidden md:inline">مساعد صقر الذكي</span>
               </button>
 
               {/* Quick POS Screen Button */}
@@ -494,7 +495,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             {isCashierBlockedRoute ? <CashierAccessDenied /> : children}
           </main>
 
-          {/* Global Nova AI Assistant Drawer */}
+          {/* Global Saqr 3D Companion Widget */}
+          <SaqrFloatingWidget
+            onOpenAssistant={() => setIsNovaOpen(true)}
+            isAssistantOpen={isNovaOpen}
+          />
+
+          {/* Global Saqr AI Assistant Drawer */}
           <NovaAiDrawer isOpen={isNovaOpen} onClose={() => setIsNovaOpen(false)} />
 
           {/* Unified Help Center (Live Spotlight Tours + Illustrated Page Guide) */}

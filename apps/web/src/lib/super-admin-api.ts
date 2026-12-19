@@ -306,6 +306,7 @@ export interface CustomDomainVerificationResponse {
 export interface PlanFeaturesMap {
   whatsapp?: boolean;
   ai?: boolean;
+  saqr_live_voice?: boolean;
   kds?: boolean;
   delivery?: boolean;
   maintenance?: boolean;
@@ -313,6 +314,7 @@ export interface PlanFeaturesMap {
   multi_warehouse?: boolean;
   reports?: boolean;
   nova_monthly_requests?: number | null;
+  saqr_live_voice_monthly_minutes?: number | null;
   image_search_monthly_requests?: number | null;
   [key: string]: boolean | number | null | undefined;
 }

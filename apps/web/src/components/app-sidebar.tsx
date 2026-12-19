@@ -143,7 +143,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
         icon: LayoutDashboard,
       },
       {
-        title: "مساعد نوفا الذكي",
+        title: "مساعد صقر الذكي",
         url: "/admin/nova",
         icon: Sparkles,
       },

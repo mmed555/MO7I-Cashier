@@ -176,6 +176,7 @@ class OnboardingAndGuidedToursTest extends TestCase
         $this->assertNotNull($dashboardTour);
         $this->assertTrue($dashboardTour['should_auto_launch']);
         $this->assertFalse($dashboardTour['needs_update']);
+        $this->assertSame('/audio/tours/admin_dashboard/dashboard_kpis.mp3', $dashboardTour['steps'][0]['audio_url']);
 
         // 2. Skip admin_dashboard -> saved in DB and will not auto-launch again
         $skipRes = $this->asBearer($ownerToken)->postJson('/api/tours/admin_dashboard/progress', [
@@ -440,11 +441,13 @@ class OnboardingAndGuidedToursTest extends TestCase
                     'target_selector' => 'promo-header',
                     'placement' => 'top',
                     'is_interactive' => true,
+                    'audio_url' => '/audio/tours/custom_demo_tour/promo_1.mp3',
                 ],
             ],
         ])->assertOk()
             ->assertJsonPath('data.title', 'جولة العروض المحدّثة')
-            ->assertJsonPath('data.auto_launch', true);
+            ->assertJsonPath('data.auto_launch', true)
+            ->assertJsonPath('data.steps.0.audio_url', '/audio/tours/custom_demo_tour/promo_1.mp3');
 
         $this->asBearer($token)->postJson("/api/super-admin/tours/{$tourId}/toggle")
             ->assertOk()

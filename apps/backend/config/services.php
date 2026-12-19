@@ -56,4 +56,17 @@ return [
         'api_key' => env('SERPER_API_KEY'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | ElevenLabs Text-to-Speech (Guided Tour Narration)
+    |--------------------------------------------------------------------------
+    */
+    'elevenlabs' => [
+        'base_url' => env('ELEVENLABS_BASE_URL', 'https://api.elevenlabs.io/v1'),
+        'api_key' => env('ELEVENLABS_API_KEY'),
+        'voice_id' => env('ELEVENLABS_VOICE_ID', 'JBFqnCBsd6RMkjVDRZzb'),
+        'model_id' => env('ELEVENLABS_MODEL_ID', 'eleven_multilingual_v2'),
+        'output_format' => env('ELEVENLABS_OUTPUT_FORMAT', 'mp3_44100_64'),
+    ],
+
 ];

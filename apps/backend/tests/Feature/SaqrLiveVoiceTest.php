@@ -1,0 +1,307 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Models\SaqrVoiceSession;
+use App\Models\SubscriptionPlan;
+use App\Models\SystemSetting;
+use App\Models\Tenant;
+use App\Models\TenantOverride;
+use App\Models\User;
+use Database\Seeders\SubscriptionPlanSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class SaqrLiveVoiceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $superAdmin;
+    private Tenant $starterTenant;
+    private User $starterUser;
+    private Tenant $growthTenant;
+    private User $growthUser;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(SubscriptionPlanSeeder::class);
+
+        $this->superAdmin = User::create([
+            'name' => 'Platform Owner',
+            'email' => 'owner@platform.test',
+            'password' => bcrypt('password123'),
+            'user_type' => 'super_admin',
+            'platform_role' => 'owner',
+            'is_active' => true,
+        ]);
+
+        $starterPlan = SubscriptionPlan::where('slug', 'starter')->firstOrFail();
+        $growthPlan = SubscriptionPlan::where('slug', 'growth')->firstOrFail();
+
+        $this->starterTenant = Tenant::create([
+            'name' => 'Starter Store',
+            'domain' => 'starter.mo7i.test',
+            'slug' => 'starter-store',
+            'owner_name' => 'Starter Owner',
+            'email' => 'starter@store.test',
+            'phone' => '01011111111',
+            'currency' => 'EGP',
+            'is_active' => true,
+            'plan_id' => $starterPlan->id,
+            'subscription_plan' => 'starter',
+        ]);
+
+        $this->starterUser = User::create([
+            'name' => 'Starter Admin',
+            'email' => 'admin@starter.test',
+            'password' => bcrypt('password123'),
+            'tenant_id' => $this->starterTenant->id,
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $this->growthTenant = Tenant::create([
+            'name' => 'Growth Store',
+            'domain' => 'growth.mo7i.test',
+            'slug' => 'growth-store',
+            'owner_name' => 'Growth Owner',
+            'email' => 'growth@store.test',
+            'phone' => '01022222222',
+            'currency' => 'EGP',
+            'is_active' => true,
+            'plan_id' => $growthPlan->id,
+            'subscription_plan' => 'growth',
+        ]);
+
+        $this->growthUser = User::create([
+            'name' => 'Growth Admin',
+            'email' => 'admin@growth.test',
+            'password' => bcrypt('password123'),
+            'tenant_id' => $this->growthTenant->id,
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_super_admin_can_save_encrypted_voice_api_keys_and_never_exposes_raw_key(): void
+    {
+        $rawKey = 'sk-live-super-secret-9876';
+
+        $save = $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/settings', [
+                'group' => 'nova',
+                'settings' => [
+                    'saqr_voice_enabled' => '1',
+                    'saqr_voice_provider' => 'gpt_live',
+                    'saqr_voice_dialect' => 'ar-EG',
+                    'saqr_voice_max_session_seconds' => '180',
+                    'saqr_voice_openai_api_key' => $rawKey,
+                    'saqr_voice_openai_model' => 'gpt-4o-realtime-preview',
+                    'saqr_voice_openai_voice' => 'ash',
+                ],
+            ]);
+
+        $save->assertOk();
+        $save->assertJsonPath('settings.saqr_voice_openai_api_key', '••••9876');
+
+        // Confirm stored value is encrypted in DB (not plaintext)
+        $stored = SystemSetting::where('setting_key', 'saqr_voice_openai_api_key')->firstOrFail();
+        $this->assertTrue($stored->is_secret);
+        $this->assertNotSame($rawKey, $stored->setting_value);
+        $this->assertSame($rawKey, SystemSetting::getDecrypted('saqr_voice_openai_api_key'));
+
+        // Re-sending masked placeholder must preserve original key
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/settings', [
+                'group' => 'nova',
+                'settings' => [
+                    'saqr_voice_openai_api_key' => '••••9876',
+                    'saqr_voice_dialect' => 'ar-SA',
+                ],
+            ])
+            ->assertOk();
+
+        $this->assertSame($rawKey, SystemSetting::getDecrypted('saqr_voice_openai_api_key'));
+    }
+
+    public function test_starter_plan_is_blocked_with_403_while_growth_plan_mints_openai_ephemeral_session(): void
+    {
+        $this->configureVoiceProvider('gpt_live', [
+            'saqr_voice_openai_api_key' => 'sk-test-openai-secret-1234',
+            'saqr_voice_openai_model' => 'gpt-4o-realtime-preview',
+            'saqr_voice_openai_voice' => 'ash',
+        ]);
+
+        Http::fake([
+            'https://api.openai.com/v1/realtime/sessions' => Http::response([
+                'id' => 'sess_abc123',
+                'client_secret' => [
+                    'value' => 'ek_ephemeral_token_xyz',
+                    'expires_at' => now()->addMinute()->timestamp,
+                ],
+            ], 200),
+        ]);
+
+        // Starter plan (saqr_live_voice = false) -> blocked with 403
+        app()->instance('current_tenant_id', $this->starterTenant->id);
+        $this->actingAs($this->starterUser, 'sanctum')
+            ->postJson('/api/saqr/voice/session')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'SAQR_VOICE_PLAN_DISABLED');
+
+        // Growth plan (saqr_live_voice = true, 30 min) -> succeeds with ephemeral token only
+        app()->instance('current_tenant_id', $this->growthTenant->id);
+        $res = $this->actingAs($this->growthUser, 'sanctum')
+            ->postJson('/api/saqr/voice/session', ['page_context' => '/admin/pos']);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.provider', 'gpt_live')
+            ->assertJsonPath('data.connection.transport', 'webrtc')
+            ->assertJsonPath('data.connection.client_secret', 'ek_ephemeral_token_xyz');
+
+        // Raw OpenAI API key must never appear anywhere in the HTTP response
+        $this->assertStringNotContainsString('sk-test-openai-secret-1234', $res->getContent());
+
+        $sessionId = (int) $res->json('data.session_id');
+        $this->assertDatabaseHas('saqr_voice_sessions', [
+            'id' => $sessionId,
+            'tenant_id' => $this->growthTenant->id,
+            'provider' => 'gpt_live',
+            'status' => 'active',
+        ]);
+
+        // Finish session and confirm duration is persisted & quota updated
+        $finish = $this->actingAs($this->growthUser, 'sanctum')
+            ->postJson("/api/saqr/voice/session/{$sessionId}/finish", [
+                'duration_seconds' => 120,
+                'status' => 'completed',
+            ]);
+
+        $finish->assertOk()
+            ->assertJsonPath('data.status', 'completed')
+            ->assertJsonPath('data.duration_seconds', 120)
+            ->assertJsonPath('data.plan.used_minutes', 2)
+            ->assertJsonPath('data.plan.remaining_minutes', 28);
+    }
+
+    public function test_elevenlabs_and_gemini_live_providers_mint_ephemeral_credentials(): void
+    {
+        app()->instance('current_tenant_id', $this->growthTenant->id);
+
+        // 1. ElevenLabs Realtime
+        $this->configureVoiceProvider('eleven_realtime', [
+            'saqr_voice_elevenlabs_api_key' => 'xi-secret-eleven-9999',
+            'saqr_voice_elevenlabs_agent_id' => 'agent_saqr_01',
+        ]);
+
+        Http::fake([
+            'https://api.elevenlabs.io/v1/convai/conversation/get-signed-url*' => Http::response([
+                'signed_url' => 'wss://api.elevenlabs.io/v1/convai/conversation?signed=ok',
+            ], 200),
+        ]);
+
+        $eleven = $this->actingAs($this->growthUser, 'sanctum')
+            ->postJson('/api/saqr/voice/session')
+            ->assertStatus(201)
+            ->assertJsonPath('data.connection.transport', 'eleven_ws')
+            ->assertJsonPath('data.connection.signed_url', 'wss://api.elevenlabs.io/v1/convai/conversation?signed=ok');
+        $this->assertStringNotContainsString('xi-secret-eleven-9999', $eleven->getContent());
+
+        // 2. Gemini Live
+        $this->configureVoiceProvider('gemini_live', [
+            'saqr_voice_gemini_api_key' => 'AIzaSySecretGeminiKey9999',
+            'saqr_voice_gemini_model' => 'models/gemini-2.5-flash-native-audio-preview-12-2025',
+            'saqr_voice_gemini_voice' => 'Puck',
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1alpha/auth_tokens*' => Http::response([
+                'name' => 'auth_tokens/ephemeral_gemini_token_123',
+            ], 200),
+        ]);
+
+        $gemini = $this->actingAs($this->growthUser, 'sanctum')
+            ->postJson('/api/saqr/voice/session')
+            ->assertStatus(201)
+            ->assertJsonPath('data.connection.transport', 'gemini_ws')
+            ->assertJsonPath('data.connection.auth_token', 'auth_tokens/ephemeral_gemini_token_123');
+        $this->assertStringNotContainsString('AIzaSySecretGeminiKey9999', $gemini->getContent());
+    }
+
+    public function test_quota_exhaustion_returns_429_and_tenant_override_and_isolation_work(): void
+    {
+        $this->configureVoiceProvider('gpt_live', [
+            'saqr_voice_openai_api_key' => 'sk-test-quota-key',
+        ]);
+
+        // Seed 30 minutes (1800s) of usage this month for Growth tenant (limit = 30 min)
+        $session = SaqrVoiceSession::withoutGlobalScopes()->create([
+            'tenant_id' => $this->growthTenant->id,
+            'user_id' => $this->growthUser->id,
+            'provider' => 'gpt_live',
+            'status' => 'completed',
+            'started_at' => now()->subMinutes(5),
+            'ended_at' => now(),
+            'duration_seconds' => 1800,
+        ]);
+
+        app()->instance('current_tenant_id', $this->growthTenant->id);
+
+        $this->actingAs($this->growthUser, 'sanctum')
+            ->getJson('/api/saqr/voice/status')
+            ->assertOk()
+            ->assertJsonPath('data.ready', false)
+            ->assertJsonPath('data.plan.reason', 'quota_exceeded')
+            ->assertJsonPath('data.plan.remaining_minutes', 0);
+
+        $this->actingAs($this->growthUser, 'sanctum')
+            ->postJson('/api/saqr/voice/session')
+            ->assertStatus(429)
+            ->assertJsonPath('code', 'SAQR_VOICE_QUOTA_EXCEEDED');
+
+        // SuperAdmin grants unlimited override -> tenant becomes allowed again
+        TenantOverride::withoutGlobalScopes()->create([
+            'tenant_id' => $this->growthTenant->id,
+            'key' => 'saqr_live_voice_monthly_minutes',
+            'value' => 'unlimited',
+            'reason' => 'VIP trial extension',
+        ]);
+
+        $this->actingAs($this->growthUser, 'sanctum')
+            ->getJson('/api/saqr/voice/status')
+            ->assertOk()
+            ->assertJsonPath('data.ready', true)
+            ->assertJsonPath('data.plan.monthly_minutes_limit', null);
+
+        // Tenant isolation: Starter user cannot finish Growth tenant's session
+        app()->instance('current_tenant_id', $this->starterTenant->id);
+        $this->actingAs($this->starterUser, 'sanctum')
+            ->postJson("/api/saqr/voice/session/{$session->id}/finish", ['duration_seconds' => 10])
+            ->assertStatus(404);
+    }
+
+    /**
+     * @param  array<string, string>  $extra
+     */
+    private function configureVoiceProvider(string $provider, array $extra): void
+    {
+        $entries = array_merge([
+            'saqr_voice_enabled' => '1',
+            'saqr_voice_provider' => $provider,
+            'saqr_voice_dialect' => 'ar-EG',
+            'saqr_voice_max_session_seconds' => '180',
+        ], $extra);
+
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/settings', [
+                'group' => 'nova',
+                'settings' => $entries,
+            ])
+            ->assertOk();
+    }
+}

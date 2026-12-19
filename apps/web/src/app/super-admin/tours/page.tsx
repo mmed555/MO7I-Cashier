@@ -84,6 +84,7 @@ function createEmptyStep(order: number): GuidedTourStep {
     is_interactive: false,
     required_action: "",
     mobile_container_hint: "",
+    audio_url: "",
   };
 }
 
@@ -125,6 +126,7 @@ function tourToForm(tour: SuperAdminGuidedTour): TourFormState {
             action_hint: s.action_hint ?? "",
             required_action: s.required_action ?? "",
             mobile_container_hint: s.mobile_container_hint ?? "",
+            audio_url: s.audio_url ?? "",
           }))
         : [createEmptyStep(1)],
   };
@@ -429,6 +431,7 @@ export default function SuperAdminGuidedToursPage() {
       is_interactive: Boolean(s.is_interactive),
       required_action: s.required_action?.trim() || null,
       mobile_container_hint: s.mobile_container_hint?.trim() || null,
+      audio_url: s.audio_url?.trim() || null,
     }));
 
     const invalidStep = sanitizedSteps.find(
@@ -1133,6 +1136,30 @@ export default function SuperAdminGuidedToursPage() {
                             disabled={!isOwner}
                           />
                         </SaField>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+                        <SaField label="رابط الشرح الصوتي MP3 (اختياري)">
+                          <SaInput
+                            dir="ltr"
+                            value={step.audio_url ?? ""}
+                            onChange={(e) => updateStep(idx, { audio_url: e.target.value })}
+                            placeholder="/audio/tours/admin_dashboard/dashboard_kpis.mp3"
+                            disabled={!isOwner}
+                          />
+                        </SaField>
+                        {step.audio_url?.trim() ? (
+                          <audio
+                            controls
+                            preload="none"
+                            src={step.audio_url.trim()}
+                            className="h-9 w-full"
+                          />
+                        ) : (
+                          <div className="text-[11px] text-slate-400 pb-2">
+                            يمكن توليد الصوت تلقائياً عبر أمر <code className="font-mono">tours:generate-audio</code>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

@@ -561,4 +561,11 @@ Route::middleware(['auth:sanctum'])->prefix('nova')->group(function () {
     });
 });
 
+// Saqr 3D Companion Live Voice AI (OpenAI Realtime / ElevenLabs Realtime / Gemini Live)
+Route::middleware(['auth:sanctum'])->prefix('saqr/voice')->group(function () {
+    Route::get('status', [\App\Http\Controllers\Api\SaqrVoiceController::class, 'status']);
+    Route::post('session', [\App\Http\Controllers\Api\SaqrVoiceController::class, 'startSession']);
+    Route::post('session/{id}/finish', [\App\Http\Controllers\Api\SaqrVoiceController::class, 'finishSession']);
+});
+
 
