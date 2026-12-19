@@ -1,7 +1,7 @@
 name: muqtaren_cashier
 description: MUQTAREN Cashier merchant client (Flutter Windows/macOS/Linux) — ADR 0025.
 publish_to: none
-version: 0.1.0+1
+version: 0.1.1+2
 
 environment:
   sdk: ^3.14.0

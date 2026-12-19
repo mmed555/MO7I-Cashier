@@ -1,7 +1,7 @@
 name: muqtaren_mobile
 description: MUQTAREN Cashier merchant client (Flutter Android/iOS) — ADR 0025.
 publish_to: none
-version: 0.1.2+3
+version: 0.1.3+4
 
 environment:
   sdk: ^3.14.0
