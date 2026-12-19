@@ -35,17 +35,28 @@ final class OpenAiCompatibleClient
         }
 
         try {
-            $response = Http::timeout(self::TIMEOUT_SECONDS)
+            $request = Http::timeout(self::TIMEOUT_SECONDS)
                 ->withToken($config->apiKey)
                 ->acceptJson()
-                ->asJson()
+                ->asJson();
+
+            if (str_contains(strtolower($config->baseUrl), 'openrouter.ai')) {
+                $request = $request->withHeaders([
+                    'HTTP-Referer' => (string) config('app.url', 'https://cashier.muqtaren.com'),
+                    'X-Title' => 'MUQTAREN Cashier - Saqr AI',
+                ]);
+            }
+
+            $response = $request
                 ->post($config->chatCompletionsUrl(), $payload)
                 ->throw();
         } catch (ConnectionException $e) {
             throw new RuntimeException('تعذر الاتصال بمزود الذكاء الاصطناعي. تحقق من عنوان الخادم والشبكة.', 0, $e);
         } catch (RequestException $e) {
             $status = $e->response?->status();
-            $body = $e->response?->json('error.message') ?? $e->response?->body();
+            $body = $e->response?->json('error.message')
+                ?? $e->response?->json('0.error.message')
+                ?? $e->response?->body();
             $snippet = is_string($body) ? mb_substr($body, 0, 200) : json_encode($body);
 
             throw new RuntimeException(

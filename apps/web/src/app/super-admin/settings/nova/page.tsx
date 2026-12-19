@@ -108,9 +108,10 @@ const OPENAI_MODEL_PRESETS = [
 ];
 
 const TEXT_MODEL_PRESETS = [
-  { value: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Gemini مجاني — موصى به)" },
-  { value: "gemini-3.5-flash", label: "gemini-3.5-flash" },
-  { value: "gpt-4o-mini", label: "gpt-4o-mini (OpenAI)" },
+  { value: "openai/gpt-4o-mini", label: "openai/gpt-4o-mini (OpenRouter — ممتاز للأدوات)" },
+  { value: "google/gemini-2.5-flash", label: "google/gemini-2.5-flash (OpenRouter)" },
+  { value: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Gemini مباشر)" },
+  { value: "gpt-4o-mini", label: "gpt-4o-mini (OpenAI مباشر)" },
 ];
 
 export default function SuperAdminNovaSettingsPage() {
@@ -333,9 +334,17 @@ export default function SuperAdminNovaSettingsPage() {
     }
   };
 
-  const handleApplyTextPreset = (preset: "gemini_free" | "openai") => {
+  const handleApplyTextPreset = (preset: "openrouter" | "gemini_free" | "openai") => {
     setTextTestResult(null);
     setError("");
+    if (preset === "openrouter") {
+      setBaseUrl("https://openrouter.ai/api/v1");
+      setModel("openai/gpt-4o-mini");
+      setMessage(
+        "تم تعبئة إعدادات OpenRouter (openai/gpt-4o-mini) — الصق مفتاح OpenRouter (sk-or-v1-...) ثم اضغط اختبار وحفظ.",
+      );
+      return;
+    }
     if (preset === "gemini_free") {
       setBaseUrl("https://generativelanguage.googleapis.com/v1beta/openai");
       setModel("gemini-3.5-flash-lite");
@@ -1328,7 +1337,7 @@ export default function SuperAdminNovaSettingsPage() {
                     مزود الدردشة النصية وتحليل البيانات (OpenAI-compatible)
                   </h2>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    يعمل مع OpenAI أو Gemini المجاني (عبر رابط OpenAI-compatible). متاجر Enterprise يمكنها أيضاً استخدام مفتاح خاص (BYOK).
+                    يعمل مع OpenRouter (يدعم GPT-4o و Gemini و Claude برصيدك مباشرة) أو OpenAI أو Gemini المجاني. متاجر Enterprise يمكنها أيضاً استخدام مفتاح خاص (BYOK).
                   </p>
                 </div>
               </div>
@@ -1337,10 +1346,17 @@ export default function SuperAdminNovaSettingsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => handleApplyTextPreset("openrouter")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#0F4C3A]/30 bg-[#0F4C3A] px-3 py-1.5 text-xs font-bold text-[#F6C667] hover:bg-[#0A3A2C] transition-colors"
+                >
+                  <Zap className="size-3.5" />
+                  تعبئة إعدادات OpenRouter
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleApplyTextPreset("gemini_free")}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-[#0F4C3A] hover:bg-emerald-100 transition-colors"
                 >
-                  <Zap className="size-3.5" />
                   تعبئة إعدادات Gemini المجانية
                 </button>
                 <button

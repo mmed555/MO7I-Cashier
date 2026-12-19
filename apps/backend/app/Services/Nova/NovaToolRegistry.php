@@ -157,7 +157,6 @@ final class NovaToolRegistry
                 'parameters' => [
                     'type' => 'object',
                     'properties' => $properties === [] ? new \stdClass() : $properties,
-                    'additionalProperties' => false,
                 ],
             ],
         ];
