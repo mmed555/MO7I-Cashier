@@ -407,14 +407,16 @@ final class SaqrSettingsTestController extends Controller
 
         $candidates = [
             data_get($payload, 'error.message'),
+            data_get($payload, '0.error.message'),
             data_get($payload, 'detail.message'),
             data_get($payload, 'detail'),
             data_get($payload, 'message'),
+            data_get($payload, '0.message'),
         ];
 
         foreach ($candidates as $candidate) {
             if (is_string($candidate) && trim($candidate) !== '') {
-                return mb_substr(trim($candidate), 0, 180);
+                return mb_substr(trim($candidate), 0, 220);
             }
         }
 
@@ -425,6 +427,7 @@ final class SaqrSettingsTestController extends Controller
     {
         $base = match (true) {
             $status === 401 || $status === 403 => "رفض {$providerName} المفتاح (HTTP {$status}): تأكد من صحة مفتاح API وصلاحياته.",
+            $status === 402 => "الرصيد المسبق (Prepay) فارغ أو الحساب يتطلب شحن رصيد لدى {$providerName} (HTTP 402): افتح لوحة الفوترة (Billing) لشحن الرصيد، أو استخدم مفتاحاً من مشروع غير مربوط بفوترة للتجربة المجانية.",
             $status === 404 => "العنصر غير موجود لدى {$providerName} (HTTP 404): راجع اسم الموديل أو معرّف الوكيل.",
             $status === 429 => "تجاوز {$providerName} حد الاستخدام أو لا يوجد رصيد كافٍ (HTTP 429).",
             $status >= 500 => "خادم {$providerName} يواجه عطلاً مؤقتاً (HTTP {$status}).",

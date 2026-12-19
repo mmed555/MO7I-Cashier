@@ -524,7 +524,7 @@ export default function SuperAdminNovaSettingsPage() {
             <div className="rounded-2xl border border-gray-200 bg-white p-4 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold text-gray-500">مزود الصوت النشط</p>
-                <p className="text-sm font-extrabold text-gray-900 mt-1 truncate">
+                <p className="text-sm font-extrabold text-gray-900 mt-1 leading-snug">
                   {activeCatalog.title}
                 </p>
                 <p className="text-[11px] text-gray-500 mt-0.5">{activeCatalog.shortPrice}</p>
@@ -751,7 +751,10 @@ export default function SuperAdminNovaSettingsPage() {
                         في <strong>الباقة المجانية</strong> لـ Google AI Studio، قد تستخدم Google بيانات التجربة لتحسين النماذج وتكون الحدود اليومية محدودة.
                       </p>
                       <p className="text-xs text-amber-900/90 leading-relaxed">
-                        عند الإطلاق للعملاء، اربط الفوترة (<strong>Pay-as-you-go</strong>) على نفس المفتاح لتعطيل استخدام البيانات في التدريب ورفع الحدود فوراً (~$0.02/دقيقة).
+                        عند الإطلاق للعملاء، اربط الفوترة (<strong>Pay-as-you-go / Prepay</strong>) واشحن رصيداً مسبقاً لتعطيل استخدام البيانات في التدريب ورفع الحدود فوراً (~$0.02/دقيقة).
+                      </p>
+                      <p className="text-[11px] text-amber-800 leading-relaxed pt-1 border-t border-amber-200/70">
+                        <strong>تنبيه HTTP 402:</strong> إذا ظهر كود <code className="font-mono font-bold">402</code> في اختبار Gemini فهذا يعني أن المشروع مربوط بحساب Prepay رصيده $0 — اشحن الرصيد من تبويب Billing في AI Studio، أو أنشئ مفتاحاً في مشروع مجاني غير مربوط بفوترة.
                       </p>
                     </div>
                   </div>
@@ -891,9 +894,11 @@ export default function SuperAdminNovaSettingsPage() {
                     <input
                       id="gemini-api-key"
                       type={showVoiceKey ? "text" : "password"}
-                      dir="ltr"
+                      dir={geminiKey ? "ltr" : "rtl"}
                       autoComplete="new-password"
-                      className="w-full rounded-xl border border-gray-300 bg-white pl-10 pr-3.5 py-2.5 text-sm font-mono focus:border-[#0F4C3A] focus:outline-none focus:ring-2 focus:ring-[#0F4C3A]/15"
+                      className={`w-full rounded-xl border border-gray-300 bg-white pl-10 pr-3.5 py-2.5 text-sm placeholder:font-sans focus:border-[#0F4C3A] focus:outline-none focus:ring-2 focus:ring-[#0F4C3A]/15 ${
+                        geminiKey ? "font-mono" : "font-sans"
+                      }`}
                       placeholder={
                         maskedGeminiKey
                           ? "اتركه فارغاً للإبقاء على المفتاح المشفّر الحالي (أو الصق مفتاحاً جديداً للاختبار)"
@@ -1001,9 +1006,11 @@ export default function SuperAdminNovaSettingsPage() {
                     <input
                       id="openai-voice-key"
                       type={showVoiceKey ? "text" : "password"}
-                      dir="ltr"
+                      dir={openaiVoiceKey ? "ltr" : "rtl"}
                       autoComplete="new-password"
-                      className="w-full rounded-xl border border-gray-300 bg-white pl-10 pr-3.5 py-2.5 text-sm font-mono focus:border-[#0F4C3A] focus:outline-none focus:ring-2 focus:ring-[#0F4C3A]/15"
+                      className={`w-full rounded-xl border border-gray-300 bg-white pl-10 pr-3.5 py-2.5 text-sm placeholder:font-sans focus:border-[#0F4C3A] focus:outline-none focus:ring-2 focus:ring-[#0F4C3A]/15 ${
+                        openaiVoiceKey ? "font-mono" : "font-sans"
+                      }`}
                       placeholder={
                         maskedOpenaiVoiceKey
                           ? "اتركه فارغاً للإبقاء على المفتاح المشفّر الحالي"
@@ -1112,9 +1119,11 @@ export default function SuperAdminNovaSettingsPage() {
                     <input
                       id="eleven-api-key"
                       type={showVoiceKey ? "text" : "password"}
-                      dir="ltr"
+                      dir={elevenKey ? "ltr" : "rtl"}
                       autoComplete="new-password"
-                      className="w-full rounded-xl border border-gray-300 bg-white pl-10 pr-3.5 py-2.5 text-sm font-mono focus:border-[#0F4C3A] focus:outline-none focus:ring-2 focus:ring-[#0F4C3A]/15"
+                      className={`w-full rounded-xl border border-gray-300 bg-white pl-10 pr-3.5 py-2.5 text-sm placeholder:font-sans focus:border-[#0F4C3A] focus:outline-none focus:ring-2 focus:ring-[#0F4C3A]/15 ${
+                        elevenKey ? "font-mono" : "font-sans"
+                      }`}
                       placeholder={
                         maskedElevenKey
                           ? "اتركه فارغاً للإبقاء على المفتاح المشفّر الحالي"
@@ -1384,9 +1393,11 @@ export default function SuperAdminNovaSettingsPage() {
                   <input
                     id="text-api-key"
                     type={showTextKey ? "text" : "password"}
-                    dir="ltr"
+                    dir={apiKey ? "ltr" : "rtl"}
                     autoComplete="new-password"
-                    className="w-full rounded-xl border border-gray-300 bg-white pl-10 pr-3.5 py-2.5 text-sm font-mono focus:border-[#0F4C3A] focus:outline-none focus:ring-2 focus:ring-[#0F4C3A]/15"
+                    className={`w-full rounded-xl border border-gray-300 bg-white pl-10 pr-3.5 py-2.5 text-sm placeholder:font-sans focus:border-[#0F4C3A] focus:outline-none focus:ring-2 focus:ring-[#0F4C3A]/15 ${
+                      apiKey ? "font-mono" : "font-sans"
+                    }`}
                     placeholder={
                       maskedNovaKey
                         ? "اتركه فارغاً للإبقاء على المفتاح الحالي"
