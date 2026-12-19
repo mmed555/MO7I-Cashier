@@ -9,9 +9,20 @@ Arabic + English steps to download the **entire** private `MUQTAREN Cashier` pro
 | [Git for Windows](https://git-scm.com/download/win) | `git clone` / pull |
 | [GitHub CLI `gh`](https://cli.github.com/) | Private repo clone + backup Releases upload |
 | [Flutter SDK](https://docs.flutter.dev/get-started/install/windows) | Build Android + Windows |
+| **Windows Developer Mode** | Flutter plugins need symlinks (`start ms-settings:developers`) |
 | Android Studio / Android SDK | `flutter build apk` |
-| [Inno Setup 6](https://jrsoftware.org/isdl.php) | Windows `setup.exe` |
-| OpenSSH Client (Windows Optional Features) **or** [PuTTY](https://www.chiark.greenend.org.uk/~sgtatham/putty/) `pscp` | Upload to `releases.muqtaren.com` |
+| [Inno Setup 6](https://jrsoftware.org/isdl.php) | Windows `setup.exe` (`ISCC.exe`) |
+| OpenSSH Client **or** [PuTTY](https://www.chiark.greenend.org.uk/~sgtatham/putty/) `pscp` | Upload to CDN (use **PuTTY pscp** if you only have a VPS password) |
+
+### Developer Mode (required for Windows Flutter build)
+
+If you see `Building with plugins requires symlink support`:
+
+```bat
+start ms-settings:developers
+```
+
+Turn **Developer Mode** ON → close the terminal → open a **new** one → run `build-windows-release.bat` again.
 
 In PowerShell (Admin) you can enable OpenSSH Client:
 
