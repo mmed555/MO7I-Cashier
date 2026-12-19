@@ -422,6 +422,36 @@ class SaqrLiveVoiceTest extends TestCase
         $this->assertStringNotContainsString('AIzaSyGeminiTextKey123', $textTest->getContent());
     }
 
+    public function test_super_admin_text_ai_test_explains_gemini_array_wrapped_402_error(): void
+    {
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions' => Http::response([
+                [
+                    'error' => [
+                        'code' => 402,
+                        'message' => 'Your prepayment credits are depleted.',
+                        'status' => 'RESOURCE_EXHAUSTED',
+                    ],
+                ],
+            ], 402),
+        ]);
+
+        $res = $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/super-admin/settings/nova/test-text', [
+                'base_url' => 'https://generativelanguage.googleapis.com/v1beta/openai',
+                'model' => 'gemini-2.5-flash',
+                'api_key' => 'AIzaSyDepletedPrepayKey',
+            ]);
+
+        $res->assertOk()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('upstream_status', 402);
+
+        $message = (string) $res->json('message');
+        $this->assertStringContainsString('Prepay', $message);
+        $this->assertStringContainsString('Your prepayment credits are depleted.', $message);
+    }
+
     /**
      * @param  array<string, string>  $extra
      */
