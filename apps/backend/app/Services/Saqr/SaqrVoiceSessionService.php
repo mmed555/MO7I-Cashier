@@ -37,11 +37,33 @@ final class SaqrVoiceSessionService
     }
 
     /**
+     * Status payload for direct Super Admin sessions (unrestricted platform-owner testing).
+     *
+     * @return array<string, mixed>
+     */
+    public function statusForSuperAdmin(): array
+    {
+        $enabled = $this->config->isEnabled();
+        $configured = $this->config->isConfigured();
+
+        return [
+            'enabled' => $enabled,
+            'configured' => $configured,
+            'ready' => $enabled && $configured,
+            'provider' => $this->config->provider(),
+            'provider_label' => $this->config->providerLabel(),
+            'dialect' => $this->config->dialect(),
+            'max_session_seconds' => $this->config->maxSessionSeconds(),
+            'plan' => $this->superAdminPlanStatus(),
+        ];
+    }
+
+    /**
      * Start a new live voice session and mint provider-specific ephemeral credentials server-side.
      *
      * @return array<string, mixed>
      */
-    public function startSession(int $tenantId, ?int $userId, ?string $pageContext = null): array
+    public function startSession(?int $tenantId, ?int $userId, ?string $pageContext = null, bool $bypassPlanGate = false): array
     {
         if (! $this->config->isEnabled()) {
             throw new HttpResponseException(response()->json([
@@ -59,7 +81,17 @@ final class SaqrVoiceSessionService
             ], 503));
         }
 
-        $planStatus = $this->planGate->assertSessionAllowed($tenantId);
+        if (! $bypassPlanGate && $tenantId === null) {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'لم يتم تحديد المتجر الحالي.',
+                'code' => 'TENANT_REQUIRED',
+            ], 422));
+        }
+
+        $planStatus = $bypassPlanGate
+            ? $this->superAdminPlanStatus()
+            : $this->planGate->assertSessionAllowed((int) $tenantId);
 
         $provider = $this->config->provider();
         $configMaxSeconds = $this->config->maxSessionSeconds();
@@ -83,29 +115,51 @@ final class SaqrVoiceSessionService
             ], 422)),
         };
 
-        $session = SaqrVoiceSession::withoutGlobalScopes()->create([
-            'tenant_id' => $tenantId,
-            'user_id' => $userId,
-            'provider' => $provider,
-            'model' => $this->config->activeModel() ?: null,
-            'dialect' => $this->config->dialect(),
-            'status' => 'active',
-            'started_at' => now(),
-            'duration_seconds' => 0,
-            'metadata' => [
-                'page_context' => $pageContext,
-                'effective_max_seconds' => $effectiveMaxSeconds,
-            ],
-        ]);
+        $sessionId = null;
+        if ($tenantId !== null) {
+            $session = SaqrVoiceSession::withoutGlobalScopes()->create([
+                'tenant_id' => $tenantId,
+                'user_id' => $userId,
+                'provider' => $provider,
+                'model' => $this->config->activeModel() ?: null,
+                'dialect' => $this->config->dialect(),
+                'status' => 'active',
+                'started_at' => now(),
+                'duration_seconds' => 0,
+                'metadata' => [
+                    'page_context' => $pageContext,
+                    'effective_max_seconds' => $effectiveMaxSeconds,
+                    'super_admin_bypass' => $bypassPlanGate,
+                ],
+            ]);
+            $sessionId = $session->id;
+        }
 
         return [
-            'session_id' => $session->id,
+            'session_id' => $sessionId,
             'provider' => $provider,
             'provider_label' => $this->config->providerLabel(),
             'dialect' => $this->config->dialect(),
             'max_session_seconds' => $effectiveMaxSeconds,
             'connection' => $connection,
             'plan' => $planStatus,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function superAdminPlanStatus(): array
+    {
+        return [
+            'allowed' => true,
+            'feature_enabled' => true,
+            'monthly_minutes_limit' => null,
+            'used_seconds' => 0,
+            'used_minutes' => 0.0,
+            'remaining_minutes' => null,
+            'remaining_seconds' => null,
+            'reason' => null,
         ];
     }
 

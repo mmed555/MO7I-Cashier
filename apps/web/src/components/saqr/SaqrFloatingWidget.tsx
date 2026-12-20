@@ -7,6 +7,7 @@ import {
   Compass,
   Hand,
   MessageSquareText,
+  Phone,
   Sparkles,
 } from "lucide-react";
 import { SaqrAvatar3D } from "./SaqrAvatar3D";
@@ -15,6 +16,7 @@ import { cn } from "@/lib/utils";
 
 interface SaqrFloatingWidgetProps {
   onOpenAssistant: () => void;
+  onStartLiveVoice?: () => void;
   isAssistantOpen: boolean;
 }
 
@@ -40,6 +42,7 @@ function getTimeBasedGreeting(): string {
  */
 export function SaqrFloatingWidget({
   onOpenAssistant,
+  onStartLiveVoice,
   isAssistantOpen,
 }: SaqrFloatingWidgetProps) {
   const reduceMotion = useReducedMotion();
@@ -183,6 +186,16 @@ export function SaqrFloatingWidget({
     onOpenAssistant();
   };
 
+  const handleStartLiveVoice = () => {
+    setPinned(false);
+    setHovered(false);
+    if (onStartLiveVoice) {
+      onStartLiveVoice();
+    } else {
+      onOpenAssistant();
+    }
+  };
+
   const handleStartTour = () => {
     setPinned(false);
     setHovered(false);
@@ -252,7 +265,7 @@ export function SaqrFloatingWidget({
             transition={{ duration: 0.18, ease: "easeOut" }}
             className="pointer-events-auto pb-2"
           >
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-[#0F4C3A]/20 shadow-xl shadow-slate-950/15 p-2.5 w-56 space-y-1.5">
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-[#0F4C3A]/20 shadow-xl shadow-slate-950/15 p-2.5 w-60 space-y-1.5">
               <div className="flex items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-1.5">
                   <Sparkles className="size-3.5 text-[#D97706]" />
@@ -273,11 +286,23 @@ export function SaqrFloatingWidget({
 
               <button
                 type="button"
-                onClick={handleOpenChat}
-                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white text-xs font-bold transition-colors cursor-pointer"
+                onClick={handleStartLiveVoice}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-gradient-to-l from-[#0F4C3A] to-[#0A3A2C] hover:from-[#0A3A2C] hover:to-[#052E1C] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm border border-[#F6C667]/35"
               >
-                <MessageSquareText className="size-3.5 text-[#F6C667]" />
-                <span>تحدث مع صقر الآن</span>
+                <span className="inline-flex items-center gap-2">
+                  <Phone className="size-3.5 text-[#F6C667]" />
+                  <span>مكالمة صوتية حية مع صقر</span>
+                </span>
+                <span className="size-2 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenChat}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-emerald-50 text-[#0F4C3A] text-xs font-bold transition-colors cursor-pointer border border-slate-200/80"
+              >
+                <MessageSquareText className="size-3.5 text-[#0F4C3A]" />
+                <span>دردشة نصية مع صقر</span>
               </button>
 
               {currentPageTour && (

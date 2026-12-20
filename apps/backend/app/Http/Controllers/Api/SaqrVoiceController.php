@@ -17,6 +17,13 @@ class SaqrVoiceController extends Controller
 
     public function status(Request $request): JsonResponse
     {
+        if ($this->isDirectSuperAdmin($request)) {
+            return response()->json([
+                'success' => true,
+                'data' => $this->voiceService->statusForSuperAdmin(),
+            ]);
+        }
+
         $tenantId = $this->resolveTenantId($request);
         if (! $tenantId) {
             return response()->json([
@@ -34,8 +41,9 @@ class SaqrVoiceController extends Controller
 
     public function startSession(Request $request): JsonResponse
     {
+        $isDirectSuperAdmin = $this->isDirectSuperAdmin($request);
         $tenantId = $this->resolveTenantId($request);
-        if (! $tenantId) {
+        if (! $tenantId && ! $isDirectSuperAdmin) {
             return response()->json([
                 'success' => false,
                 'message' => 'لم يتم تحديد المتجر الحالي.',
@@ -51,6 +59,7 @@ class SaqrVoiceController extends Controller
             tenantId: $tenantId,
             userId: $request->user()?->id ? (int) $request->user()->id : null,
             pageContext: $validated['page_context'] ?? null,
+            bypassPlanGate: $isDirectSuperAdmin,
         );
 
         return response()->json([
@@ -108,5 +117,15 @@ class SaqrVoiceController extends Controller
         }
 
         return $tenantId;
+    }
+
+    private function isDirectSuperAdmin(Request $request): bool
+    {
+        $user = $request->user();
+
+        return $user !== null
+            && $user->user_type === 'super_admin'
+            && (bool) $user->is_active
+            && ! $request->attributes->get('impersonation_session');
     }
 }

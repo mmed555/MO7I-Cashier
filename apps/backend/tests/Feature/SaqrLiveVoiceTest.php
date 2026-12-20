@@ -452,6 +452,71 @@ class SaqrLiveVoiceTest extends TestCase
         $this->assertStringContainsString('Your prepayment credits are depleted.', $message);
     }
 
+    public function test_direct_super_admin_can_use_live_voice_without_tenant_or_on_starter_tenant(): void
+    {
+        $this->configureVoiceProvider('gemini_live', [
+            'saqr_voice_gemini_api_key' => 'AIzaSySuperAdminLiveKey999',
+            'saqr_voice_gemini_model' => 'models/gemini-2.5-flash-native-audio-preview-12-2025',
+            'saqr_voice_gemini_voice' => 'Puck',
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1alpha/auth_tokens*' => Http::response([
+                'name' => 'auth_tokens/ephemeral_super_admin_token',
+            ], 200),
+        ]);
+
+        // Ensure no current_tenant_id is bound
+        app()->forgetInstance('current_tenant_id');
+        config(['tenant.current_id' => null]);
+
+        // 1. Direct super admin without tenant_id gets ready=true status & unlimited plan
+        $status = $this->actingAs($this->superAdmin, 'sanctum')
+            ->getJson('/api/saqr/voice/status');
+
+        $status->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.ready', true)
+            ->assertJsonPath('data.provider', 'gemini_live')
+            ->assertJsonPath('data.plan.allowed', true)
+            ->assertJsonPath('data.plan.monthly_minutes_limit', null);
+
+        // 2. Direct super admin without tenant_id can mint ephemeral session (session_id = null)
+        $session = $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/saqr/voice/session', ['page_context' => '/admin/nova']);
+
+        $session->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.session_id', null)
+            ->assertJsonPath('data.connection.transport', 'gemini_ws')
+            ->assertJsonPath('data.connection.auth_token', 'auth_tokens/ephemeral_super_admin_token');
+        $this->assertStringNotContainsString('AIzaSySuperAdminLiveKey999', $session->getContent());
+
+        // 3. Direct super admin even while viewing a starter tenant can still test live voice
+        app()->instance('current_tenant_id', $this->starterTenant->id);
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->getJson('/api/saqr/voice/status')
+            ->assertOk()
+            ->assertJsonPath('data.ready', true);
+
+        // 4. Regular non-super-admin user with no tenant_id still receives 422 TENANT_REQUIRED
+        app()->forgetInstance('current_tenant_id');
+        config(['tenant.current_id' => null]);
+        $orphanUser = User::create([
+            'name' => 'Orphan Admin',
+            'email' => 'orphan@store.test',
+            'password' => bcrypt('password123'),
+            'tenant_id' => null,
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($orphanUser, 'sanctum')
+            ->getJson('/api/saqr/voice/status')
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'TENANT_REQUIRED');
+    }
+
     /**
      * @param  array<string, string>  $extra
      */
