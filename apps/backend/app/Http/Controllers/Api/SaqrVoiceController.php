@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Tenant;
+use App\Services\Saqr\SaqrVoicePlanGate;
 use App\Services\Saqr\SaqrVoiceSessionService;
+use App\Services\Saqr\SaqrVoiceToolService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -13,6 +16,8 @@ class SaqrVoiceController extends Controller
 {
     public function __construct(
         private readonly SaqrVoiceSessionService $voiceService,
+        private readonly SaqrVoiceToolService $toolService,
+        private readonly SaqrVoicePlanGate $planGate,
     ) {}
 
     public function status(Request $request): JsonResponse
@@ -97,7 +102,49 @@ class SaqrVoiceController extends Controller
         ]);
     }
 
-    private function resolveTenantId(Request $request): ?int
+    public function executeTool(Request $request): JsonResponse
+    {
+        $isDirectSuperAdmin = $this->isDirectSuperAdmin($request);
+        $tenantId = $this->resolveTenantId($request, allowSuperAdminFallback: $isDirectSuperAdmin);
+        if (! $tenantId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لم يتم تحديد المتجر الحالي.',
+                'code' => 'TENANT_REQUIRED',
+            ], 422);
+        }
+
+        if (! $isDirectSuperAdmin) {
+            $plan = $this->planGate->status($tenantId);
+            if (! $plan['feature_enabled']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'ميزة التحدث الصوتي الحي غير مفعلة في باقة اشتراكك الحالية.',
+                    'code' => 'SAQR_VOICE_PLAN_DISABLED',
+                ], 403);
+            }
+        }
+
+        $validated = $request->validate([
+            'action' => ['required', 'string', 'in:' . implode(',', SaqrVoiceToolService::VALID_ACTIONS)],
+            'period' => ['nullable', 'string', 'in:today,yesterday,week,month'],
+            'query' => ['nullable', 'string', 'max:160'],
+            'limit' => ['nullable', 'integer', 'min:1', 'max:15'],
+        ]);
+
+        $result = $this->toolService->execute(
+            tenantId: $tenantId,
+            action: (string) $validated['action'],
+            params: $validated,
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => $result,
+        ]);
+    }
+
+    private function resolveTenantId(Request $request, bool $allowSuperAdminFallback = false): ?int
     {
         $tenantId = app()->bound('current_tenant_id')
             ? app('current_tenant_id')
@@ -105,6 +152,10 @@ class SaqrVoiceController extends Controller
 
         if (! $tenantId && $request->user()?->tenant_id) {
             $tenantId = $request->user()->tenant_id;
+        }
+
+        if (! $tenantId && $allowSuperAdminFallback) {
+            $tenantId = Tenant::where('is_active', true)->orderBy('id')->value('id');
         }
 
         if (! $tenantId) {

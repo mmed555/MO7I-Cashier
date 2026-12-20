@@ -19,6 +19,7 @@ import {
   Mic,
   PlugZap,
   Radio,
+  RefreshCw,
   Save,
   ShieldCheck,
   Sparkles,
@@ -157,8 +158,9 @@ export default function SuperAdminNovaSettingsPage() {
   const [error, setError] = useState("");
   const [voiceError, setVoiceError] = useState("");
 
-  // Live Key Testing states
+  // Live Key Testing & Sync states
   const [testingVoice, setTestingVoice] = useState(false);
+  const [syncingEleven, setSyncingEleven] = useState(false);
   const [voiceTestResult, setVoiceTestResult] = useState<ConnectionTestResult | null>(null);
   const [testingText, setTestingText] = useState(false);
   const [textTestResult, setTextTestResult] = useState<ConnectionTestResult | null>(null);
@@ -396,6 +398,43 @@ export default function SuperAdminNovaSettingsPage() {
     }
   };
 
+  const handleSyncElevenLabs = async () => {
+    setSyncingEleven(true);
+    setVoiceTestResult(null);
+    setVoiceError("");
+    try {
+      const res = await authFetch("/api/super-admin/settings/nova/sync-elevenlabs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: elevenKey.trim() || undefined,
+          agent_id: elevenAgentId.trim() || undefined,
+          system_prompt: voiceSystemPrompt.trim() || undefined,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      setVoiceTestResult({
+        success: Boolean(res.ok && body?.success),
+        message:
+          typeof body?.message === "string" && body.message.trim() !== ""
+            ? body.message
+            : res.ok
+              ? "تمت مزامنة التعليمات والأدوات مع وكيل ElevenLabs بنجاح."
+              : `تعذرت المزامنة مع ElevenLabs (HTTP ${res.status}).`,
+        latency_ms: typeof body?.latency_ms === "number" ? body.latency_ms : undefined,
+        agent_id: elevenAgentId.trim() || undefined,
+        upstream_status: typeof body?.upstream_status === "number" ? body.upstream_status : undefined,
+      });
+    } catch {
+      setVoiceTestResult({
+        success: false,
+        message: "تعذر الاتصال بالخادم لمزامنة وكيل ElevenLabs.",
+      });
+    } finally {
+      setSyncingEleven(false);
+    }
+  };
+
   const handleSaveLiveVoice = async () => {
     setSavingVoice(true);
     setVoiceMessage("");
@@ -452,12 +491,39 @@ export default function SuperAdminNovaSettingsPage() {
         setMaskedGeminiKey(String(body.settings.saqr_voice_gemini_api_key));
       }
 
+      const hasElevenCreds =
+        voiceProvider === "eleven_realtime" &&
+        elevenAgentId.trim() !== "" &&
+        (elevenKey.trim() !== "" || maskedElevenKey !== "" || Boolean(body?.settings?.saqr_voice_elevenlabs_api_key));
+
       setGeminiModel(normalizedGeminiModel);
       setMaxSessionSeconds(String(clampedSeconds));
       setOpenaiVoiceKey("");
       setElevenKey("");
       setGeminiKey("");
-      setVoiceMessage("تم حفظ إعدادات الصوت الحي لشخصية «صقر 3D» وتشفير المفاتيح بنجاح.");
+
+      if (hasElevenCreds) {
+        try {
+          const syncRes = await authFetch("/api/super-admin/settings/nova/sync-elevenlabs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              agent_id: elevenAgentId.trim(),
+              system_prompt: voiceSystemPrompt.trim() || undefined,
+            }),
+          });
+          const syncBody = await syncRes.json().catch(() => ({}));
+          if (syncRes.ok && syncBody?.success) {
+            setVoiceMessage("تم حفظ إعدادات الصوت الحي ومزامنة التعليمات والأدوات الحية مع وكيل ElevenLabs بنجاح.");
+          } else {
+            setVoiceMessage("تم حفظ إعدادات الصوت الحي، لكن تعذرت المزامنة التلقائية مع ElevenLabs (يمكنك الضغط على زر المزامنة).");
+          }
+        } catch {
+          setVoiceMessage("تم حفظ إعدادات الصوت الحي وتشفير المفاتيح بنجاح.");
+        }
+      } else {
+        setVoiceMessage("تم حفظ إعدادات الصوت الحي لشخصية «صقر 3D» وتشفير المفاتيح بنجاح.");
+      }
     } catch (e) {
       setVoiceError(e instanceof Error ? e.message : "حدث خطأ أثناء حفظ إعدادات الصوت الحي.");
     } finally {
@@ -1162,9 +1228,22 @@ export default function SuperAdminNovaSettingsPage() {
                 </div>
 
                 <div className="space-y-1.5 md:col-span-2">
-                  <label htmlFor="eleven-agent-id" className="text-xs font-extrabold text-gray-800 block">
-                    معرّف الوكيل الصوتي (Agent ID)
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label htmlFor="eleven-agent-id" className="text-xs font-extrabold text-gray-800 block">
+                      معرّف الوكيل الصوتي (Agent ID)
+                    </label>
+                    {elevenAgentId.trim() ? (
+                      <a
+                        href={`https://elevenlabs.io/app/agents/agents/${encodeURIComponent(elevenAgentId.trim())}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0F4C3A] hover:underline"
+                      >
+                        فتح إعدادات الوكيل في ElevenLabs
+                        <ExternalLink className="size-3" />
+                      </a>
+                    ) : null}
+                  </div>
                   <input
                     id="eleven-agent-id"
                     type="text"
@@ -1212,10 +1291,10 @@ export default function SuperAdminNovaSettingsPage() {
 
               <label className="block space-y-1.5 md:col-span-2">
                 <span className="text-xs font-extrabold text-gray-800">
-                  تعليمات شخصية «صقر» (اختياري — اتركه فارغاً لاستخدام التعليمات المصرية الافتراضية)
+                  تعليمات شخصية «صقر» (اختياري — تُزامَن تلقائياً مع أدوات بيانات المتجر وفتح الشاشات في ElevenLabs / OpenAI / Gemini)
                 </span>
                 <textarea
-                  rows={3}
+                  rows={4}
                   className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm focus:border-[#0F4C3A] focus:outline-none focus:ring-2 focus:ring-[#0F4C3A]/15"
                   placeholder="أنت صقر المساعد الذكي لنظام مقترن كاشير، تتحدث باللهجة المصرية..."
                   value={voiceSystemPrompt}
@@ -1304,6 +1383,22 @@ export default function SuperAdminNovaSettingsPage() {
                   )}
                   {testingVoice ? "جاري اختبار المفتاح..." : "اختبار المفتاح والاتصال"}
                 </button>
+
+                {voiceProvider === "eleven_realtime" ? (
+                  <button
+                    type="button"
+                    onClick={handleSyncElevenLabs}
+                    disabled={syncingEleven}
+                    className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60 transition-colors"
+                  >
+                    {syncingEleven ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-4 w-4" />
+                    )}
+                    {syncingEleven ? "جاري المزامنة..." : "مزامنة التعليمات والأدوات مع ElevenLabs"}
+                  </button>
+                ) : null}
               </div>
 
               <span className="text-[11px] text-gray-500">

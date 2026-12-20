@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\Product;
 use App\Models\SaqrVoiceSession;
 use App\Models\SubscriptionPlan;
 use App\Models\SystemSetting;
@@ -519,6 +520,96 @@ class SaqrLiveVoiceTest extends TestCase
             ->getJson('/api/saqr/voice/status')
             ->assertStatus(422)
             ->assertJsonPath('code', 'TENANT_REQUIRED');
+    }
+
+    public function test_live_voice_tool_endpoint_returns_real_store_data_and_enforces_plan_gate(): void
+    {
+        app()->instance('current_tenant_id', $this->growthTenant->id);
+
+        Product::create([
+            'tenant_id' => $this->growthTenant->id,
+            'name' => 'سكر أبيض الأسرة 1 كجم',
+            'sku' => 'SUGAR-01',
+            'price' => 38.5,
+            'stock_quantity' => 2,
+            'min_stock_level' => 20,
+        ]);
+
+        // 1. Growth tenant gets real low stock data
+        $lowStock = $this->actingAs($this->growthUser, 'sanctum')
+            ->postJson('/api/saqr/voice/tool', ['action' => 'low_stock']);
+
+        $lowStock->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.action', 'low_stock')
+            ->assertJsonPath('data.suggested_route', '/admin/inventory');
+        $this->assertStringContainsString('سكر أبيض الأسرة', (string) $lowStock->json('data.summary'));
+
+        // 2. Growth tenant can search product price & stock
+        $search = $this->actingAs($this->growthUser, 'sanctum')
+            ->postJson('/api/saqr/voice/tool', ['action' => 'search_product', 'query' => 'سكر']);
+
+        $search->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.data.products.0.sku', 'SUGAR-01');
+
+        // 3. Starter tenant without live voice feature is blocked with 403
+        app()->instance('current_tenant_id', $this->starterTenant->id);
+        $this->actingAs($this->starterUser, 'sanctum')
+            ->postJson('/api/saqr/voice/tool', ['action' => 'low_stock'])
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'SAQR_VOICE_PLAN_DISABLED');
+
+        // 4. Direct super admin without bound tenant can invoke live voice tool
+        app()->forgetInstance('current_tenant_id');
+        config(['tenant.current_id' => null]);
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/saqr/voice/tool', ['action' => 'sales_summary', 'period' => 'yesterday'])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.data.period', 'yesterday');
+    }
+
+    public function test_super_admin_can_sync_prompt_and_client_tools_to_elevenlabs(): void
+    {
+        $this->configureVoiceProvider('eleven_realtime', [
+            'saqr_voice_elevenlabs_api_key' => 'sk_test_eleven_sync_999',
+            'saqr_voice_elevenlabs_agent_id' => 'agent_test_sync_01',
+            'saqr_voice_system_prompt' => 'أنت صقر المساعد المصري لمتجرنا.',
+        ]);
+
+        Http::fake([
+            'https://api.elevenlabs.io/v1/convai/tools' => Http::sequence()
+                ->push(['tools' => []], 200)
+                ->push(['id' => 'tool_query_01'], 200)
+                ->push(['id' => 'tool_nav_02'], 200),
+            'https://api.elevenlabs.io/v1/convai/agents/agent_test_sync_01' => Http::response([
+                'agent_id' => 'agent_test_sync_01',
+            ], 200),
+        ]);
+
+        $resp = $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/super-admin/settings/nova/sync-elevenlabs', [
+                'agent_id' => 'agent_test_sync_01',
+                'system_prompt' => 'أنت صقر المساعد المصري المخصص.',
+            ]);
+
+        $resp->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('tool_ids', ['tool_query_01', 'tool_nav_02']);
+
+        Http::assertSent(function ($request) {
+            if ($request->method() !== 'PATCH' || ! str_contains($request->url(), '/v1/convai/agents/agent_test_sync_01')) {
+                return false;
+            }
+            $prompt = (string) data_get($request->data(), 'conversation_config.agent.prompt.prompt', '');
+            $toolIds = data_get($request->data(), 'conversation_config.agent.prompt.tool_ids', []);
+
+            return str_contains($prompt, 'أنت صقر المساعد المصري المخصص.')
+                && str_contains($prompt, 'query_store_data')
+                && str_contains($prompt, 'navigate_to_page')
+                && $toolIds === ['tool_query_01', 'tool_nav_02'];
+        });
     }
 
     /**
