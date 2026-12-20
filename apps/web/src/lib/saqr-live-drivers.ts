@@ -37,7 +37,7 @@ export interface SaqrLiveConnectionPayload {
 }
 
 export interface SaqrLiveSessionStartResponse {
-  session_id: number;
+  session_id: number | null;
   provider: "gpt_live" | "eleven_realtime" | "gemini_live";
   provider_label: string;
   dialect: string;
@@ -56,17 +56,36 @@ export interface SaqrLiveCallbacks {
   onEnded?: (plan?: SaqrLiveVoicePlanStatus) => void;
 }
 
-export async function fetchSaqrLiveVoiceStatus(): Promise<SaqrLiveVoiceStatus | null> {
+export interface SaqrLiveVoiceStatusResult {
+  status: SaqrLiveVoiceStatus | null;
+  error?: string;
+}
+
+export async function fetchSaqrLiveVoiceStatusDetailed(): Promise<SaqrLiveVoiceStatusResult> {
   try {
     const res = await authFetch("/api/saqr/voice/status");
-    const json = await res.json();
+    const json = await res.json().catch(() => null);
     if (res.ok && json?.success && json?.data) {
-      return json.data as SaqrLiveVoiceStatus;
+      return { status: json.data as SaqrLiveVoiceStatus };
     }
-    return null;
+    return {
+      status: null,
+      error:
+        typeof json?.message === "string" && json.message.trim() !== ""
+          ? json.message
+          : `تعذر التحقق من حالة الصوت الحي (HTTP ${res.status}).`,
+    };
   } catch {
-    return null;
+    return {
+      status: null,
+      error: "تعذر الاتصال بخادم الصوت الحي. تحقق من اتصال الشبكة.",
+    };
   }
+}
+
+export async function fetchSaqrLiveVoiceStatus(): Promise<SaqrLiveVoiceStatus | null> {
+  const result = await fetchSaqrLiveVoiceStatusDetailed();
+  return result.status;
 }
 
 function pcmFloatToBase64Int16(float32: Float32Array): string {
@@ -521,6 +540,22 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
     await new Promise<void>((resolve, reject) => {
       const ws = new WebSocket(conn.ws_url!);
       this.ws = ws;
+      let setupReady = false;
+      let settled = false;
+      let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const finishSetup = () => {
+        if (setupReady) return;
+        setupReady = true;
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
 
       ws.onopen = () => {
         ws.send(
@@ -545,7 +580,7 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
         );
 
         this.setupWsAudioPipeline(micStream, (base64Pcm16) => {
-          if (ws.readyState === WebSocket.OPEN) {
+          if (setupReady && ws.readyState === WebSocket.OPEN) {
             ws.send(
               JSON.stringify({
                 realtimeInput: {
@@ -560,13 +595,52 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
             );
           }
         });
-        resolve();
+
+        fallbackTimer = setTimeout(() => {
+          finishSetup();
+        }, 1200);
       };
 
-      ws.onerror = () => reject(new Error("تعذر فتح اتصال WebSocket مع Google Gemini Live."));
-      ws.onclose = () => {
+      ws.onerror = () => {
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+        if (!settled) {
+          settled = true;
+          reject(new Error("تعذر فتح اتصال WebSocket مع Google Gemini Live."));
+        }
+      };
+
+      ws.onclose = (ev) => {
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+        const abnormal = ev.code !== 1000 && ev.code !== 1005;
+        const reason = ev.reason ? ` (${ev.reason})` : "";
+        if (!settled) {
+          settled = true;
+          reject(
+            new Error(
+              abnormal
+                ? `تم إغلاق اتصال Gemini Live برمز ${ev.code}${reason}`
+                : "تم إغلاق اتصال Gemini Live قبل اكتمال الإعداد."
+            )
+          );
+          return;
+        }
         if (!this.disconnected) {
-          void this.disconnect("completed");
+          if (abnormal) {
+            void this.disconnect("failed").then(() => {
+              this.callbacks.onStateChange?.(
+                "error",
+                `انقطع اتصال Gemini Live (رمز ${ev.code})${reason}`
+              );
+            });
+          } else {
+            void this.disconnect("completed");
+          }
         }
       };
 
@@ -580,6 +654,10 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
                 : "";
           if (!text) return;
           const msg = JSON.parse(text);
+          if (msg?.setupComplete !== undefined) {
+            finishSetup();
+            return;
+          }
           const parts = msg?.serverContent?.modelTurn?.parts;
           if (Array.isArray(parts)) {
             for (const part of parts) {
@@ -590,6 +668,14 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
                 this.callbacks.onTranscript?.("assistant", part.text.trim());
               }
             }
+          }
+          const outTranscript = msg?.serverContent?.outputTranscription?.text;
+          if (typeof outTranscript === "string" && outTranscript.trim()) {
+            this.callbacks.onTranscript?.("assistant", outTranscript.trim());
+          }
+          const inTranscript = msg?.serverContent?.inputTranscription?.text;
+          if (typeof inTranscript === "string" && inTranscript.trim()) {
+            this.callbacks.onTranscript?.("user", inTranscript.trim());
           }
         } catch {
           // ignore

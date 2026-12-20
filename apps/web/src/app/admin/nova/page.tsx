@@ -31,10 +31,19 @@ import {
   Calendar,
   Building2,
   Search,
+  Phone,
+  PhoneOff,
+  Radio,
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatCurrency, formatArDate, formatArNumber } from "@/lib/store-currency";
 import { SaqrAvatar3D } from "@/components/saqr/SaqrAvatar3D";
+import {
+  SaqrLiveVoiceClient,
+  fetchSaqrLiveVoiceStatusDetailed,
+  type SaqrLiveCallState,
+  type SaqrLiveVoiceStatus,
+} from "@/lib/saqr-live-drivers";
 import type {
   NovaChatMessage,
   NovaReplenishmentItem,
@@ -77,6 +86,117 @@ export default function NovaAiPage() {
   const [chatLoading, setChatLoading] = useState(false);
   const [sessionId] = useState(() => "sess-" + Math.random().toString(36).substring(2, 9));
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Live Voice AI State
+  const [liveStatus, setLiveStatus] = useState<SaqrLiveVoiceStatus | null>(null);
+  const [liveStatusLoading, setLiveStatusLoading] = useState(true);
+  const [liveStatusError, setLiveStatusError] = useState<string | null>(null);
+  const [liveCallState, setLiveCallState] = useState<SaqrLiveCallState>("idle");
+  const [liveSpeaking, setLiveSpeaking] = useState(false);
+  const [liveMuted, setLiveMuted] = useState(false);
+  const [liveElapsedSec, setLiveElapsedSec] = useState(0);
+  const [liveMaxSec, setLiveMaxSec] = useState(180);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const liveClientRef = useRef<SaqrLiveVoiceClient | null>(null);
+  const liveSpeakingRef = useRef(false);
+
+  useEffect(() => {
+    liveSpeakingRef.current = liveSpeaking;
+  }, [liveSpeaking]);
+
+  const loadLiveVoiceStatus = async () => {
+    setLiveStatusLoading(true);
+    setLiveStatusError(null);
+    const result = await fetchSaqrLiveVoiceStatusDetailed();
+    setLiveStatusLoading(false);
+    if (result.status) {
+      setLiveStatus(result.status);
+    } else {
+      setLiveStatus(null);
+      setLiveStatusError(result.error || "تعذر التحقق من حالة الصوت الحي.");
+    }
+  };
+
+  useEffect(() => {
+    void loadLiveVoiceStatus();
+    return () => {
+      if (liveClientRef.current) {
+        void liveClientRef.current.disconnect("completed");
+      }
+    };
+  }, []);
+
+  const startLiveVoiceCall = async () => {
+    setLiveError(null);
+    setLiveElapsedSec(0);
+    setLiveMuted(false);
+
+    const client = new SaqrLiveVoiceClient({
+      onStateChange: (state, errMsg) => {
+        setLiveCallState(state);
+        if (errMsg) setLiveError(errMsg);
+      },
+      onSpeakingChange: (speaking) => {
+        setLiveSpeaking(speaking);
+      },
+      onTick: (elapsed, maxSec) => {
+        setLiveElapsedSec(elapsed);
+        setLiveMaxSec(maxSec);
+      },
+      onTranscript: (role, text) => {
+        if (!text.trim()) return;
+        setMessages((prev) => [
+          ...prev,
+          {
+            sender: role === "user" ? "user" : "nova",
+            text: role === "user" ? `🎙️ ${text}` : text,
+            queryType: "voice_command",
+            timestamp: formatArDate(new Date(), true),
+          },
+        ]);
+      },
+      onEnded: (updatedPlan) => {
+        setLiveSpeaking(false);
+        setLiveMuted(false);
+        if (updatedPlan) {
+          setLiveStatus((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  ready: prev.enabled && prev.configured && updatedPlan.allowed,
+                  plan: updatedPlan,
+                }
+              : prev
+          );
+        }
+      },
+    });
+
+    liveClientRef.current = client;
+    const pageContext = typeof window !== "undefined" ? window.location.pathname : "/admin/nova";
+    await client.connect(pageContext);
+  };
+
+  const endLiveVoiceCall = async () => {
+    if (liveClientRef.current) {
+      await liveClientRef.current.disconnect("completed");
+      liveClientRef.current = null;
+    }
+    setLiveCallState("idle");
+    setLiveSpeaking(false);
+  };
+
+  const toggleLiveMute = () => {
+    const next = !liveMuted;
+    setLiveMuted(next);
+    liveClientRef.current?.setMuted(next);
+  };
+
+  const formatCallTime = (sec: number) => {
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  };
 
   // Tab 2: Voice Command State
   const [isListening, setIsListening] = useState(false);
@@ -225,6 +345,18 @@ export default function NovaAiPage() {
             timestamp: formatArDate(new Date(), true),
           },
         ]);
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
+            sender: "nova",
+            text:
+              typeof data?.message === "string" && data.message.trim() !== ""
+                ? data.message
+                : "عذراً، لم أتمكن من الحصول على الإجابة حالياً. يرجى إعادة المحاولة.",
+            timestamp: formatArDate(new Date(), true),
+          },
+        ]);
       }
     } catch {
       setMessages((prev) => [
@@ -369,25 +501,99 @@ export default function NovaAiPage() {
             <div className="relative size-20 rounded-2xl bg-white/10 border border-[#F6C667]/40 flex items-center justify-center shrink-0 shadow-inner overflow-visible">
               <SaqrAvatar3D
                 size={92}
-                mood={isListening ? "listening" : chatLoading || voiceLoading ? "thinking" : "idle"}
+                mood={
+                  liveCallState === "connected"
+                    ? liveSpeaking
+                      ? "talking"
+                      : "listening"
+                    : liveCallState === "connecting"
+                      ? "thinking"
+                      : isListening
+                        ? "listening"
+                        : chatLoading || voiceLoading
+                          ? "thinking"
+                          : "idle"
+                }
+                getAudioSample={
+                  liveCallState === "connected"
+                    ? () =>
+                        liveClientRef.current
+                          ? liveClientRef.current.reactor.sample(liveSpeakingRef.current)
+                          : { level: 0, bands: [0, 0, 0, 0, 0, 0, 0] }
+                    : undefined
+                }
               />
-              <span className="absolute -top-1 -right-1 size-3.5 rounded-full bg-[#22C55E] ring-2 ring-[#052E1C] animate-ping" />
+              <span
+                className={`absolute -top-1 -right-1 size-3.5 rounded-full ring-2 ring-[#052E1C] animate-ping ${
+                  liveCallState === "connected" ? "bg-[#F6C667]" : "bg-[#22C55E]"
+                }`}
+              />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-2xl font-black text-white">مساعد صقر الذكي</h1>
                 <span className="bg-[#F6C667]/20 text-[#F6C667] text-xs font-bold px-2.5 py-0.5 rounded-full border border-[#F6C667]/35">
-                  المساعد الذاتي 3D
+                  {liveCallState === "connected" ? "مكالمة صوتية حية 🎙️" : "المساعد الذاتي 3D"}
                 </span>
               </div>
               <p className="mt-1 text-sm text-emerald-100/90 leading-relaxed max-w-2xl">
-                المساعد الذكي المتكامل لنظام الكاشير وإدارة المتجر: استفسارات حوارية ذكية، معالجة أوامر الكاشير صوتياً، التوريد التنبؤي الآلي، ومسح فواتير الموردين ضوئياً.
+                {liveCallState === "connected"
+                  ? liveSpeaking
+                    ? "صقر يتحدث معك الآن مباشرة بالصوت الحي..."
+                    : liveMuted
+                      ? "الميكروفون مكتوم مؤقتاً — اضغط لإلغاء الكتم."
+                      : `مكالمة صوتية حية متصلة (${formatCallTime(liveElapsedSec)} / ${formatCallTime(liveMaxSec)}) — تفضل بالحديث مع صقر!`
+                  : "المساعد الذكي المتكامل لنظام الكاشير وإدارة المتجر: مكالمة صوتية حية مع صقر، استفسارات حوارية ذكية، أوامر الكاشير الصوتية، التوريد التنبؤي، ومسح الفواتير."}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {liveCallState === "connected" || liveCallState === "connecting" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={toggleLiveMute}
+                  className={`flex items-center gap-2 font-bold px-3.5 py-2.5 rounded-xl text-xs border transition-all cursor-pointer ${
+                    liveMuted
+                      ? "bg-amber-400 text-[#052E1C] border-amber-300"
+                      : "bg-white/15 hover:bg-white/25 text-white border-white/25"
+                  }`}
+                >
+                  {liveMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+                  <span>{liveMuted ? "إلغاء الكتم" : "كتم"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void endLiveVoiceCall()}
+                  className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs shadow-md transition-all active:scale-95 cursor-pointer"
+                >
+                  <PhoneOff className="size-4" />
+                  <span>إنهاء المكالمة ({formatCallTime(liveElapsedSec)})</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={!liveStatus?.ready}
+                onClick={() => {
+                  setActiveTab("chat");
+                  void startLiveVoiceCall();
+                }}
+                title={
+                  liveStatus?.ready
+                    ? `ابدأ مكالمة صوتية حية عبر ${liveStatus.provider_label}`
+                    : liveStatusError || "تحقق من تفعيل مزود الصوت الحي من إعدادات المنصة"
+                }
+                className="flex items-center gap-2 bg-gradient-to-r from-[#22C55E] to-emerald-500 hover:from-emerald-400 hover:to-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-[#052E1C] font-black px-4 py-2.5 rounded-xl text-xs shadow-lg shadow-emerald-500/30 transition-all active:scale-95 cursor-pointer"
+              >
+                <Phone className="size-4" />
+                <span>تحدث مع صقر صوتياً (مكالمة حية)</span>
+              </button>
+            )}
+
             <button
+              type="button"
               onClick={() => {
                 setActiveTab("voice");
                 toggleListening();
@@ -395,9 +601,10 @@ export default function NovaAiPage() {
               className="flex items-center gap-2 bg-gradient-to-r from-[#F6C667] to-amber-500 hover:from-amber-400 hover:to-amber-600 text-[#052E1C] font-bold px-4 py-2.5 rounded-xl text-xs shadow-md shadow-amber-500/25 transition-all active:scale-95 cursor-pointer"
             >
               <Mic className="size-4" />
-              <span>تحدث بأمر صوتي</span>
+              <span>أمر صوتي للكاشير</span>
             </button>
             <button
+              type="button"
               onClick={() => {
                 setActiveTab("ocr");
                 handleOcrScan();
@@ -448,7 +655,7 @@ export default function NovaAiPage() {
       {activeTab === "chat" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Chat Box */}
-          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col h-[650px] overflow-hidden">
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col h-[680px] overflow-hidden">
             <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="size-2.5 rounded-full bg-[#22C55E] animate-pulse" />
@@ -456,11 +663,121 @@ export default function NovaAiPage() {
               </div>
               <button
                 onClick={() => setMessages([messages[0]])}
-                className="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1 font-medium"
+                className="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1 font-medium cursor-pointer"
               >
                 <RefreshCw className="size-3" />
                 <span>بدء جلسة جديدة</span>
               </button>
+            </div>
+
+            {/* Live Voice AI Call Bar */}
+            <div className="border-b border-emerald-200/70 bg-gradient-to-l from-emerald-50/90 via-white to-amber-50/40 px-4 py-3">
+              {liveCallState === "connected" || liveCallState === "connecting" ? (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="inline-flex size-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#0F4C3A] truncate">
+                        {liveCallState === "connecting"
+                          ? "جاري ربط المكالمة الصوتية الحية مع «صقر»..."
+                          : `${liveStatus?.provider_label ?? "صقر الحي"} • ${formatCallTime(liveElapsedSec)} / ${formatCallTime(liveMaxSec)}`}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {liveSpeaking
+                          ? "صقر يرد عليك صوتياً الآن"
+                          : liveMuted
+                            ? "الميكروفون مكتوم"
+                            : "الميكروفون مفتوح — تحدث مع صقر مباشرة بصوتك"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={toggleLiveMute}
+                      className={`p-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                        liveMuted
+                          ? "bg-amber-100 border-amber-300 text-amber-800"
+                          : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                      }`}
+                      title={liveMuted ? "إلغاء كتم الميكروفون" : "كتم الميكروفون"}
+                    >
+                      {liveMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void endLiveVoiceCall()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white px-3.5 py-2 text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                    >
+                      <PhoneOff className="size-3.5" />
+                      إنهاء المكالمة
+                    </button>
+                  </div>
+                </div>
+              ) : liveStatusLoading && !liveStatus ? (
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                  <RefreshCw className="size-3.5 text-[#0F4C3A] animate-spin" />
+                  <span>جاري التحقق من جاهزية المكالمة الصوتية الحية مع «صقر»...</span>
+                </div>
+              ) : liveStatus ? (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="size-8 rounded-xl bg-[#0F4C3A]/10 text-[#0F4C3A] flex items-center justify-center shrink-0">
+                      <Radio className="size-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 truncate">
+                        المكالمة الصوتية الحية مع «صقر»
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate">
+                        {!liveStatus.enabled || !liveStatus.configured
+                          ? "غير مفعّلة بعد من إعدادات السوبر أدمن (/super-admin/settings/nova)"
+                          : !liveStatus.plan.feature_enabled
+                            ? "غير مشمولة في باقة الاشتراك الحالية"
+                            : liveStatus.plan.reason === "quota_exceeded"
+                              ? "انتهى رصيد الدقائق الشهري للباقة"
+                              : liveStatus.plan.monthly_minutes_limit == null
+                                ? `${liveStatus.provider_label} • جاهز للتحدث (رصيد غير محدود)`
+                                : `${liveStatus.provider_label} • متبقي ${liveStatus.plan.remaining_minutes ?? 0} من ${liveStatus.plan.monthly_minutes_limit} دقيقة/شهر`}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!liveStatus.ready}
+                    onClick={() => void startLiveVoiceCall()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white px-3.5 py-2 text-xs font-bold shadow-xs transition-colors disabled:opacity-45 disabled:cursor-not-allowed shrink-0 cursor-pointer"
+                  >
+                    <Phone className="size-3.5 text-[#F6C667]" />
+                    تحدث مع صقر حياً
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Radio className="size-4 text-amber-600 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 truncate">
+                        المكالمة الصوتية الحية مع «صقر»
+                      </div>
+                      <div className="text-[11px] text-amber-700 truncate">
+                        {liveStatusError || "تعذر التحقق من جاهزية الصوت الحي حالياً."}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadLiveVoiceStatus()}
+                    className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3 py-1.5 text-xs font-bold transition-colors shrink-0 cursor-pointer"
+                  >
+                    <RefreshCw className="size-3.5" />
+                    إعادة الفحص
+                  </button>
+                </div>
+              )}
+              {liveError ? (
+                <p className="mt-2 text-xs font-medium text-red-600">{liveError}</p>
+              ) : null}
             </div>
 
             {/* Messages Scroll Area */}

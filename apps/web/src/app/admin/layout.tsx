@@ -77,6 +77,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [authorized, setAuthorized] = useState(false);
   const [sessionUser, setSessionUser] = useState<Record<string, unknown> | null>(null);
   const [isNovaOpen, setIsNovaOpen] = useState(false);
+  const [autoStartSaqrVoice, setAutoStartSaqrVoice] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [guideOptions, setGuideOptions] = useState<{
     mode: HelpCenterMode;
@@ -497,12 +498,27 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           {/* Global Saqr 3D Companion Widget */}
           <SaqrFloatingWidget
-            onOpenAssistant={() => setIsNovaOpen(true)}
+            onOpenAssistant={() => {
+              setAutoStartSaqrVoice(false);
+              setIsNovaOpen(true);
+            }}
+            onStartLiveVoice={() => {
+              setAutoStartSaqrVoice(true);
+              setIsNovaOpen(true);
+            }}
             isAssistantOpen={isNovaOpen}
           />
 
           {/* Global Saqr AI Assistant Drawer */}
-          <NovaAiDrawer isOpen={isNovaOpen} onClose={() => setIsNovaOpen(false)} />
+          <NovaAiDrawer
+            isOpen={isNovaOpen}
+            onClose={() => {
+              setIsNovaOpen(false);
+              setAutoStartSaqrVoice(false);
+            }}
+            autoStartLiveVoice={autoStartSaqrVoice}
+            onAutoStartLiveVoiceHandled={() => setAutoStartSaqrVoice(false)}
+          />
 
           {/* Unified Help Center (Live Spotlight Tours + Illustrated Page Guide) */}
           <HelpCenterModal
