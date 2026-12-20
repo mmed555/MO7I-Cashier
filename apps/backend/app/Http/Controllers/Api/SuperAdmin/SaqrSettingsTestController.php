@@ -100,10 +100,18 @@ final class SaqrSettingsTestController extends Controller
         $endpoint = rtrim($baseUrl, '/') . '/chat/completions';
 
         try {
-            $response = Http::timeout(20)
+            $http = Http::timeout(20)
                 ->withToken($apiKey)
-                ->acceptJson()
-                ->post($endpoint, [
+                ->acceptJson();
+
+            if (str_contains(strtolower($baseUrl), 'openrouter.ai')) {
+                $http = $http->withHeaders([
+                    'HTTP-Referer' => (string) config('app.url', 'https://cashier.muqtaren.com'),
+                    'X-Title' => 'MUQTAREN Cashier - Saqr AI',
+                ]);
+            }
+
+            $response = $http->post($endpoint, [
                     'model' => $model,
                     'messages' => [
                         ['role' => 'user', 'content' => 'أجب بكلمة واحدة فقط: متصل'],

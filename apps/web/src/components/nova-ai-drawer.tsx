@@ -370,7 +370,10 @@ export function NovaAiDrawer({ isOpen, onClose }: NovaAiDrawerProps) {
           ...prev,
           {
             sender: "nova",
-            text: "عذراً، لم أتمكن من الحصول على الإجابة حالياً. يرجى إعادة المحاولة.",
+            text:
+              typeof json?.message === "string" && json.message.trim() !== ""
+                ? json.message
+                : "عذراً، لم أتمكن من الحصول على الإجابة حالياً. يرجى إعادة المحاولة.",
             timestamp: formatArDate(new Date(), true),
           },
         ]);
