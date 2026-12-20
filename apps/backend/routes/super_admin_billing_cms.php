@@ -37,6 +37,7 @@ Route::get('settings', [SystemSettingController::class, 'index']);
 Route::post('settings', [SystemSettingController::class, 'update']);
 Route::post('settings/nova/test-voice', [SaqrSettingsTestController::class, 'testVoice']);
 Route::post('settings/nova/test-text', [SaqrSettingsTestController::class, 'testText']);
+Route::post('settings/nova/sync-elevenlabs', [SaqrSettingsTestController::class, 'syncElevenLabs']);
 
 // Isolated Theme Engine CRUD
 Route::apiResource('themes', ThemeController::class);

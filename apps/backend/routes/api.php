@@ -566,6 +566,7 @@ Route::middleware(['auth:sanctum'])->prefix('saqr/voice')->group(function () {
     Route::get('status', [\App\Http\Controllers\Api\SaqrVoiceController::class, 'status']);
     Route::post('session', [\App\Http\Controllers\Api\SaqrVoiceController::class, 'startSession']);
     Route::post('session/{id}/finish', [\App\Http\Controllers\Api\SaqrVoiceController::class, 'finishSession']);
+    Route::post('tool', [\App\Http\Controllers\Api\SaqrVoiceController::class, 'executeTool']);
 });
 
 

@@ -480,4 +480,42 @@ class NovaAiTest extends TestCase
         $response->assertStatus(403)
             ->assertJsonPath('code', 'TENANT_REQUIRED');
     }
+
+    public function test_direct_super_admin_bypasses_nova_plan_gate_on_starter_tenant(): void
+    {
+        $starterPlanId = SubscriptionPlan::where('slug', 'starter')->value('id');
+        $starterTenant = Tenant::create([
+            'name' => 'متجر الباقة الأساسية',
+            'domain' => 'starter-super.mo7i.test',
+            'slug' => 'starter-super',
+            'owner_name' => 'Starter Owner',
+            'email' => 'starter-super@mo7i.test',
+            'phone' => '01011112222',
+            'currency' => 'EGP',
+            'is_active' => true,
+            'plan_id' => $starterPlanId,
+            'subscription_plan' => 'starter',
+        ]);
+
+        app()->instance('current_tenant_id', $starterTenant->id);
+
+        $superAdmin = User::create([
+            'name' => 'Direct Super Admin',
+            'email' => 'super-starter-bypass@mo7i.test',
+            'password' => bcrypt('password123'),
+            'tenant_id' => null,
+            'user_type' => 'super_admin',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($superAdmin);
+        $this->fakeChatToolFlow('get_low_stock_products', 'تم فحص نواقص المخزون بنجاح.');
+
+        $response = $this->postJson('/api/nova/chat', [
+            'prompt' => 'فين الجرد والنواقص؟',
+        ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('success', true);
+    }
 }

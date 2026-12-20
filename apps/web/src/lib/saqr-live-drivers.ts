@@ -55,7 +55,31 @@ export interface SaqrLiveCallbacks {
   onTranscript?: (role: "user" | "assistant", text: string) => void;
   onTick?: (elapsedSeconds: number, maxSeconds: number) => void;
   onEnded?: (plan?: SaqrLiveVoicePlanStatus) => void;
+  onNavigate?: (route: string, label: string) => void;
 }
+
+const SAQR_SCREEN_ROUTES: Record<string, { route: string; label: string }> = {
+  dashboard: { route: "/admin", label: "لوحة التحكم الرئيسية" },
+  pos: { route: "/admin/pos", label: "شاشة الكاشير السريع" },
+  products: { route: "/admin/products", label: "إدارة المنتجات والأصناف" },
+  inventory: { route: "/admin/inventory", label: "المخزون والنواقص" },
+  inventory_audits: { route: "/admin/inventory/audits", label: "الجرد المخزني" },
+  inventory_warehouses: { route: "/admin/inventory/warehouses", label: "المخازن" },
+  sales: { route: "/admin/sales", label: "فواتير المبيعات" },
+  sales_returns: { route: "/admin/sales/returns", label: "مرتجعات المبيعات" },
+  purchases: { route: "/admin/purchases", label: "المشتريات" },
+  suppliers: { route: "/admin/suppliers", label: "الموردين" },
+  customers: { route: "/admin/customers", label: "العملاء ومديونياتهم" },
+  treasury: { route: "/admin/treasury", label: "الخزينة والنقدية" },
+  expenses: { route: "/admin/treasury/expenses", label: "المصروفات" },
+  shift_closing: { route: "/admin/treasury/shift-closing", label: "إغلاق الوردية" },
+  delivery: { route: "/admin/delivery", label: "التوصيل والمناديب" },
+  reports_sales: { route: "/admin/reports/sales", label: "تقارير المبيعات" },
+  reports_inventory: { route: "/admin/reports/inventory", label: "تقارير المخزون والنواقص" },
+  reports_pnl: { route: "/admin/reports/pnl", label: "تقرير الأرباح والخسائر" },
+  nova: { route: "/admin/nova", label: "مركز صقر الذكي" },
+  settings: { route: "/admin/settings", label: "إعدادات المتجر" },
+};
 
 export interface SaqrLiveVoiceStatusResult {
   status: SaqrLiveVoiceStatus | null;
@@ -403,6 +427,93 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
     }, durationMs);
   }
 
+  private async executeLiveTool(
+    toolName: string,
+    rawParams: Record<string, unknown>
+  ): Promise<{ ok: boolean; result: string }> {
+    if (toolName === "navigate_to_page") {
+      const rawScreen = String(rawParams?.screen ?? "").trim();
+      const normalizedKey = rawScreen.toLowerCase();
+      let target = SAQR_SCREEN_ROUTES[normalizedKey];
+
+      if (!target && rawScreen.startsWith("/admin")) {
+        const matched = Object.values(SAQR_SCREEN_ROUTES).find((item) => item.route === rawScreen);
+        target = matched ?? { route: rawScreen, label: rawScreen };
+      }
+
+      if (!target) {
+        return {
+          ok: false,
+          result: `الشاشة المطلوبة (${rawScreen || "غير محددة"}) غير معروفة. الشاشات المتاحة: ${Object.keys(SAQR_SCREEN_ROUTES).join(", ")}`,
+        };
+      }
+
+      this.callbacks.onNavigate?.(target.route, target.label);
+      return {
+        ok: true,
+        result: `تم فتح شاشة ${target.label} (${target.route}) أمام المستخدم بنجاح.`,
+      };
+    }
+
+    if (toolName === "query_store_data") {
+      const action = String(rawParams?.action ?? "").trim();
+      if (!action) {
+        return {
+          ok: false,
+          result: "يجب تحديد نوع الاستعلام (action) مثل low_stock أو sales_summary.",
+        };
+      }
+
+      const body: Record<string, unknown> = { action };
+      if (typeof rawParams?.period === "string" && rawParams.period.trim()) {
+        body.period = rawParams.period.trim();
+      }
+      if (typeof rawParams?.query === "string" && rawParams.query.trim()) {
+        body.query = rawParams.query.trim();
+      }
+      if (typeof rawParams?.limit === "number" && Number.isFinite(rawParams.limit)) {
+        body.limit = Math.max(1, Math.min(15, Math.round(rawParams.limit)));
+      }
+
+      try {
+        const res = await authFetch("/api/saqr/voice/tool", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.success || !json?.data) {
+          return {
+            ok: false,
+            result:
+              typeof json?.message === "string" && json.message.trim()
+                ? json.message
+                : `تعذر جلب بيانات المتجر حالياً (HTTP ${res.status}).`,
+          };
+        }
+
+        return {
+          ok: true,
+          result: JSON.stringify({
+            summary: json.data.summary,
+            data: json.data.data,
+            suggested_route: json.data.suggested_route,
+          }),
+        };
+      } catch {
+        return {
+          ok: false,
+          result: "حدث خطأ في الاتصال بالخادم أثناء جلب بيانات المتجر.",
+        };
+      }
+    }
+
+    return {
+      ok: false,
+      result: `الأداة ${toolName} غير مدعومة حالياً.`,
+    };
+  }
+
   private async connectOpenAiWebRtc(
     conn: SaqrLiveConnectionPayload,
     micStream: MediaStream
@@ -446,6 +557,32 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
           typeof msg.transcript === "string"
         ) {
           this.callbacks.onTranscript?.("user", msg.transcript);
+        } else if (
+          msg.type === "response.function_call_arguments.done" &&
+          typeof msg.name === "string" &&
+          typeof msg.call_id === "string"
+        ) {
+          let parsedArgs: Record<string, unknown> = {};
+          try {
+            parsedArgs = JSON.parse(String(msg.arguments || "{}")) as Record<string, unknown>;
+          } catch {
+            parsedArgs = {};
+          }
+          void this.executeLiveTool(msg.name, parsedArgs).then(({ result }) => {
+            if (dc.readyState === "open") {
+              dc.send(
+                JSON.stringify({
+                  type: "conversation.item.create",
+                  item: {
+                    type: "function_call_output",
+                    call_id: msg.call_id,
+                    output: result,
+                  },
+                })
+              );
+              dc.send(JSON.stringify({ type: "response.create" }));
+            }
+          });
         }
       } catch {
         // ignore non-JSON events
@@ -610,12 +747,33 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
           const msg = JSON.parse(String(event.data));
           if (msg.type === "audio" && msg.audio_event?.audio_base_64) {
             this.playPcm16Base64(msg.audio_event.audio_base_64, 16000);
+          } else if (msg.type === "interruption") {
+            this.stopPlaybackQueue();
           } else if (msg.type === "agent_response" && msg.agent_response_event?.agent_response) {
             this.callbacks.onTranscript?.("assistant", msg.agent_response_event.agent_response);
           } else if (msg.type === "user_transcript" && msg.user_transcription_event?.user_transcript) {
             this.callbacks.onTranscript?.("user", msg.user_transcription_event.user_transcript);
           } else if (msg.type === "ping" && msg.ping_event?.event_id) {
             ws.send(JSON.stringify({ type: "pong", event_id: msg.ping_event.event_id }));
+          } else if (msg.type === "client_tool_call" && msg.client_tool_call?.tool_name) {
+            const call = msg.client_tool_call as {
+              tool_name: string;
+              tool_call_id: string;
+              parameters?: Record<string, unknown>;
+              expects_response?: boolean;
+            };
+            void this.executeLiveTool(call.tool_name, call.parameters ?? {}).then(({ ok, result }) => {
+              if (call.expects_response !== false && ws.readyState === WebSocket.OPEN) {
+                ws.send(
+                  JSON.stringify({
+                    type: "client_tool_result",
+                    tool_call_id: call.tool_call_id,
+                    result,
+                    is_error: !ok,
+                  })
+                );
+              }
+            });
           }
         } catch {
           // ignore
@@ -799,6 +957,29 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
 
           if (msg?.setupComplete !== undefined) {
             finishSetup(true);
+            return;
+          }
+
+          if (Array.isArray(msg?.toolCall?.functionCalls) && msg.toolCall.functionCalls.length > 0) {
+            const calls = msg.toolCall.functionCalls as Array<{
+              id?: string;
+              name: string;
+              args?: Record<string, unknown>;
+            }>;
+            void Promise.all(
+              calls.map(async (fc) => {
+                const { ok, result } = await this.executeLiveTool(fc.name, fc.args ?? {});
+                return {
+                  id: fc.id,
+                  name: fc.name,
+                  response: ok ? { result } : { error: result },
+                };
+              })
+            ).then((functionResponses) => {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
+              }
+            });
             return;
           }
 

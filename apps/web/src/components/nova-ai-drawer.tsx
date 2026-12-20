@@ -118,6 +118,18 @@ export function NovaAiDrawer({
           },
         ]);
       },
+      onNavigate: (route, label) => {
+        router.push(route);
+        setMessages((prev) => [
+          ...prev,
+          {
+            sender: "nova",
+            text: `🧭 تم فتح شاشة **${label}**`,
+            queryType: "voice_command",
+            timestamp: formatArDate(new Date(), true),
+          },
+        ]);
+      },
       onEnded: (updatedPlan) => {
         setLiveSpeaking(false);
         setLiveMuted(false);

@@ -22,6 +22,13 @@ final class NovaPlanGate
      */
     public function status(int $tenantId): array
     {
+        if ($this->isDirectSuperAdmin()) {
+            return [
+                'enabled' => true,
+                'monthlyRequestLimit' => null,
+            ];
+        }
+
         return [
             'enabled' => $this->isAiEnabled($tenantId),
             'monthlyRequestLimit' => $this->monthlyRequestLimit($tenantId),
@@ -30,6 +37,10 @@ final class NovaPlanGate
 
     public function assertChatAllowed(int $tenantId): void
     {
+        if ($this->isDirectSuperAdmin()) {
+            return;
+        }
+
         if (! $this->isAiEnabled($tenantId)) {
             throw new HttpResponseException(response()->json([
                 'success' => false,
@@ -53,6 +64,17 @@ final class NovaPlanGate
                 'used' => $used,
             ], 429));
         }
+    }
+
+    private function isDirectSuperAdmin(): bool
+    {
+        $user = auth()->user();
+        $request = request();
+
+        return $user !== null
+            && $user->user_type === 'super_admin'
+            && (bool) $user->is_active
+            && ! $request?->attributes?->get('impersonation_session');
     }
 
     private function isAiEnabled(int $tenantId): bool

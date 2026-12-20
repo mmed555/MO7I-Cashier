@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Models\SystemSetting;
+use App\Services\Saqr\SaqrElevenLabsSyncService;
 use App\Services\Saqr\SaqrVoiceConfigService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
@@ -20,7 +21,55 @@ final class SaqrSettingsTestController extends Controller
 {
     public function __construct(
         private readonly SaqrVoiceConfigService $voiceConfig,
+        private readonly SaqrElevenLabsSyncService $elevenLabsSync,
     ) {}
+
+    public function syncElevenLabs(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'api_key' => ['nullable', 'string', 'max:500'],
+            'agent_id' => ['nullable', 'string', 'max:200'],
+            'system_prompt' => ['nullable', 'string', 'max:4000'],
+            'first_message' => ['nullable', 'string', 'max:400'],
+        ]);
+
+        $apiKey = $this->resolveApiKey($validated['api_key'] ?? null, $this->voiceConfig->elevenlabsApiKey());
+        $agentId = trim((string) ($validated['agent_id'] ?? '')) ?: $this->voiceConfig->elevenlabsAgentId();
+        $basePrompt = trim((string) ($validated['system_prompt'] ?? '')) ?: $this->voiceConfig->systemPrompt();
+        $firstMessage = isset($validated['first_message']) && trim((string) $validated['first_message']) !== ''
+            ? trim((string) $validated['first_message'])
+            : null;
+
+        if ($apiKey === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يوجد مفتاح ElevenLabs API. أدخل المفتاح أو احفظه أولاً.',
+            ], 422);
+        }
+
+        if ($agentId === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'يرجى إدخال معرّف الوكيل (Agent ID) أولاً.',
+            ], 422);
+        }
+
+        $startedAt = microtime(true);
+
+        try {
+            $result = $this->elevenLabsSync->syncAgent($apiKey, $agentId, $basePrompt, $firstMessage);
+        } catch (ConnectionException) {
+            return response()->json([
+                'success' => false,
+                'latency_ms' => $this->elapsedMs($startedAt),
+                'message' => 'تعذر الاتصال بخوادم ElevenLabs للمزامنة. تحقق من اتصال الإنترنت.',
+            ], 502);
+        }
+
+        $result['latency_ms'] = $this->elapsedMs($startedAt);
+
+        return response()->json($result, $result['status'] ?? 200);
+    }
 
     public function testVoice(Request $request): JsonResponse
     {

@@ -99,7 +99,7 @@ final class SaqrVoiceSessionService
             ? max(15, min($configMaxSeconds, (int) $planStatus['remaining_seconds']))
             : $configMaxSeconds;
 
-        $instructions = $this->config->systemPrompt();
+        $instructions = SaqrElevenLabsSyncService::buildFullPrompt($this->config->systemPrompt());
         if ($pageContext !== null && trim($pageContext) !== '') {
             $instructions .= "\nالصفحة الحالية للمستخدم داخل النظام: " . mb_substr(trim($pageContext), 0, 120);
         }
@@ -234,6 +234,8 @@ final class SaqrVoiceSessionService
                 'voice' => $voice,
                 'instructions' => $instructions,
                 'modalities' => ['audio', 'text'],
+                'tools' => SaqrElevenLabsSyncService::openAiRealtimeTools(),
+                'tool_choice' => 'auto',
             ]);
 
         if (! $response->successful()) {
@@ -343,6 +345,7 @@ final class SaqrVoiceSessionService
                     ],
                     'inputAudioTranscription' => (object) [],
                     'outputAudioTranscription' => (object) [],
+                    'tools' => SaqrElevenLabsSyncService::geminiLiveTools(),
                 ],
             ]);
 
