@@ -18,6 +18,7 @@ use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
 use App\Models\SalesReturnsInvoice;
 use App\Models\Supplier;
+use App\Models\Tenant;
 use App\Models\Warehouse;
 use App\Services\Nova\NovaChatService;
 use App\Services\Nova\NovaOperationalInsights;
@@ -44,12 +45,21 @@ class NovaAiController extends Controller
             ? app('current_tenant_id')
             : config('tenant.current_id');
 
-        if (!$tenantId && $request?->user()?->tenant_id) {
-            $tenantId = $request->user()->tenant_id;
+        $user = $request?->user() ?? auth()->user();
+
+        if (!$tenantId && $user?->tenant_id) {
+            $tenantId = $user->tenant_id;
         }
 
-        if (!$tenantId && auth()->user()?->tenant_id) {
-            $tenantId = auth()->user()->tenant_id;
+        // Allow direct Super Admin testing /admin/nova on root domain to default to first active tenant
+        if (
+            !$tenantId
+            && $user
+            && $user->user_type === 'super_admin'
+            && (bool) $user->is_active
+            && !$request?->attributes?->get('impersonation_session')
+        ) {
+            $tenantId = Tenant::where('is_active', true)->orderBy('id')->value('id');
         }
 
         if (!$tenantId) {

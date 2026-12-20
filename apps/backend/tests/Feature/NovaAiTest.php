@@ -431,4 +431,53 @@ class NovaAiTest extends TestCase
         $this->assertCount(1, $logs);
         $this->assertEquals('استفسار المتجر الأول', $logs[0]['prompt']);
     }
+
+    public function test_direct_super_admin_can_use_nova_chat_without_bound_tenant(): void
+    {
+        app()->forgetInstance('current_tenant_id');
+        config(['tenant.current_id' => null]);
+
+        $superAdmin = User::create([
+            'name' => 'Super Admin',
+            'email' => 'superadmin-nova@mo7i.test',
+            'password' => bcrypt('password123'),
+            'tenant_id' => null,
+            'user_type' => 'super_admin',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($superAdmin);
+        $this->fakeChatToolFlow('get_sales_summary', 'إجمالي المبيعات اليوم 1000 ج.م');
+
+        $response = $this->postJson('/api/nova/chat', [
+            'prompt' => 'ما هي مبيعات اليوم؟',
+        ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('success', true);
+    }
+
+    public function test_regular_user_without_tenant_still_receives_tenant_required_error(): void
+    {
+        app()->forgetInstance('current_tenant_id');
+        config(['tenant.current_id' => null]);
+
+        $orphanUser = User::create([
+            'name' => 'Orphan User',
+            'email' => 'orphan-nova@mo7i.test',
+            'password' => bcrypt('password123'),
+            'tenant_id' => null,
+            'user_type' => 'tenant_user',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($orphanUser);
+
+        $response = $this->postJson('/api/nova/chat', [
+            'prompt' => 'ما هي مبيعات اليوم؟',
+        ]);
+
+        $response->assertStatus(403)
+            ->assertJsonPath('code', 'TENANT_REQUIRED');
+    }
 }

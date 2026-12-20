@@ -341,6 +341,8 @@ final class SaqrVoiceSessionService
                             ['text' => $instructions],
                         ],
                     ],
+                    'inputAudioTranscription' => (object) [],
+                    'outputAudioTranscription' => (object) [],
                 ],
             ]);
 
@@ -362,13 +364,17 @@ final class SaqrVoiceSessionService
             ], 502));
         }
 
+        // Preserve "/" inside "auth_tokens/<id>" because BidiGenerateContentConstrained rejects "%2F"
+        $encodedTokenPath = implode('/', array_map('rawurlencode', explode('/', $tokenName)));
+
         return [
             'transport' => 'gemini_ws',
             'auth_token' => $tokenName,
-            'ws_url' => 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' . rawurlencode($tokenName),
+            'ws_url' => 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' . $encodedTokenPath,
             'model' => $model,
             'voice' => $voice,
             'system_instruction' => $instructions,
+            'setup_locked' => true,
         ];
     }
 }

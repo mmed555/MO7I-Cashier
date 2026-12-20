@@ -489,7 +489,11 @@ class SaqrLiveVoiceTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.session_id', null)
             ->assertJsonPath('data.connection.transport', 'gemini_ws')
-            ->assertJsonPath('data.connection.auth_token', 'auth_tokens/ephemeral_super_admin_token');
+            ->assertJsonPath('data.connection.auth_token', 'auth_tokens/ephemeral_super_admin_token')
+            ->assertJsonPath('data.connection.setup_locked', true);
+        $wsUrl = (string) $session->json('data.connection.ws_url');
+        $this->assertStringContainsString('access_token=auth_tokens/ephemeral_super_admin_token', $wsUrl);
+        $this->assertStringNotContainsString('%2F', $wsUrl);
         $this->assertStringNotContainsString('AIzaSySuperAdminLiveKey999', $session->getContent());
 
         // 3. Direct super admin even while viewing a starter tenant can still test live voice

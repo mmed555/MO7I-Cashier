@@ -34,6 +34,7 @@ export interface SaqrLiveConnectionPayload {
   model?: string;
   voice?: string;
   system_instruction?: string;
+  setup_locked?: boolean;
 }
 
 export interface SaqrLiveSessionStartResponse {
@@ -88,6 +89,39 @@ export async function fetchSaqrLiveVoiceStatus(): Promise<SaqrLiveVoiceStatus | 
   return result.status;
 }
 
+function downsampleFloat32(
+  samples: Float32Array,
+  fromRate: number,
+  toRate = 16000
+): Float32Array {
+  if (!fromRate || fromRate === toRate || fromRate < toRate) {
+    return samples;
+  }
+  const ratio = fromRate / toRate;
+  const outputLength = Math.max(1, Math.floor(samples.length / ratio));
+  const result = new Float32Array(outputLength);
+  for (let i = 0; i < outputLength; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const nextIdx = Math.min(samples.length - 1, idx + 1);
+    const frac = pos - idx;
+    result[i] = samples[idx] * (1 - frac) + samples[nextIdx] * frac;
+  }
+  return result;
+}
+
+function parsePcmSampleRate(mimeType?: string, fallback = 24000): number {
+  if (!mimeType) return fallback;
+  const match = /rate=(\d+)/i.exec(mimeType);
+  if (match) {
+    const parsed = Number.parseInt(match[1], 10);
+    if (Number.isFinite(parsed) && parsed >= 8000 && parsed <= 96000) {
+      return parsed;
+    }
+  }
+  return fallback;
+}
+
 function pcmFloatToBase64Int16(float32: Float32Array): string {
   const int16 = new Int16Array(float32.length);
   for (let i = 0; i < float32.length; i++) {
@@ -119,7 +153,7 @@ function base64ToInt16Array(base64: string): Int16Array {
  * - ElevenLabs Conversational AI (Signed WebSocket)
  * - Google Gemini Live Audio (Ephemeral Auth Token WebSocket)
  *
- * Pipes live AI output audio directly into SaqrAudioReactor so Saqr 3D lip-syncs in real time.
+ * Pipes live AI output audio directly into speakers & SaqrAudioReactor so Saqr 3D lip-syncs in real time.
  */
 export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
   public providerId: SaqrVoiceProviderId = "gpt_live";
@@ -147,6 +181,7 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
   private inputProcessor: ScriptProcessorNode | null = null;
   private playbackCtx: AudioContext | null = null;
   private playbackDest: MediaStreamAudioDestinationNode | null = null;
+  private activeOutputSources = new Set<AudioBufferSourceNode>();
   private nextPlaybackTime = 0;
 
   constructor(callbacks: SaqrLiveCallbacks = {}) {
@@ -166,6 +201,13 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
     this.localStream?.getAudioTracks().forEach((track) => {
       track.enabled = !muted;
     });
+    if (muted && this.providerId === "gemini_live" && this.ws?.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+      } catch {
+        // ignore
+      }
+    }
   }
 
   isMuted(): boolean {
@@ -181,12 +223,24 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
         throw new Error("المتصفح لا يدعم الوصول للميكروفون للمكالمة الصوتية الحية.");
       }
 
+      // Pre-unlock playback AudioContext inside the user's click gesture so browser autoplay never mutes AI voice
+      if (typeof window !== "undefined") {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          this.playbackCtx = new AudioCtx();
+          void this.playbackCtx.resume().catch(() => {});
+        }
+      }
+
       // 1. Request microphone first so permission errors don't consume server session quota
       const micStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
+          channelCount: 1,
         },
       });
       this.localStream = micStream;
@@ -244,6 +298,7 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
     }
 
     this.callbacks.onSpeakingChange?.(false);
+    this.stopPlaybackQueue();
 
     try {
       this.dc?.close();
@@ -417,6 +472,24 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
     await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
   }
 
+  private stopPlaybackQueue(): void {
+    for (const src of this.activeOutputSources) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    this.activeOutputSources.clear();
+    if (this.playbackCtx) {
+      this.nextPlaybackTime = this.playbackCtx.currentTime;
+    } else {
+      this.nextPlaybackTime = 0;
+    }
+    this.callbacks.onSpeakingChange?.(false);
+  }
+
   private setupWsAudioPipeline(
     micStream: MediaStream,
     onMicChunk: (base64Pcm16: string) => void
@@ -425,34 +498,39 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
 
-    // Input capture at 16kHz PCM16
-    const inCtx = new AudioCtx({ sampleRate: 16000 });
+    // Input capture resampled reliably to 16kHz PCM16 regardless of OS/mic hardware sample rate (e.g. 48kHz on Windows)
+    const inCtx = new AudioCtx();
     this.inputCtx = inCtx;
+    void inCtx.resume().catch(() => {});
+
     const source = inCtx.createMediaStreamSource(micStream);
-    const processor = inCtx.createScriptProcessor(4096, 1, 1);
+    const processor = inCtx.createScriptProcessor(2048, 1, 1);
+    const zeroGain = inCtx.createGain();
+    zeroGain.gain.value = 0;
     this.inputProcessor = processor;
 
     processor.onaudioprocess = (ev) => {
       if (this.muted || this.disconnected) return;
-      const samples = ev.inputBuffer.getChannelData(0);
-      onMicChunk(pcmFloatToBase64Int16(samples));
+      const rawSamples = ev.inputBuffer.getChannelData(0);
+      const resampled = downsampleFloat32(rawSamples, inCtx.sampleRate, 16000);
+      onMicChunk(pcmFloatToBase64Int16(resampled));
     };
 
     source.connect(processor);
-    processor.connect(inCtx.destination);
+    processor.connect(zeroGain);
+    zeroGain.connect(inCtx.destination);
 
-    // Output playback routed through MediaStreamDestination so SaqrAudioReactor animates in real time
-    const outCtx = new AudioCtx();
+    // Output playback: connect directly to speakers (outCtx.destination) AND MediaStreamDestination for 3D lip-sync
+    const outCtx = this.playbackCtx && this.playbackCtx.state !== "closed"
+      ? this.playbackCtx
+      : new AudioCtx();
     this.playbackCtx = outCtx;
+    void outCtx.resume().catch(() => {});
+
     const dest = outCtx.createMediaStreamDestination();
     this.playbackDest = dest;
     this.nextPlaybackTime = outCtx.currentTime;
 
-    const audioEl = document.createElement("audio");
-    audioEl.autoplay = true;
-    audioEl.srcObject = dest.stream;
-    void audioEl.play().catch(() => {});
-    this.remoteAudioEl = audioEl;
     this.remoteStream = dest.stream;
     this.reactor.attachMediaStream(dest.stream);
     this.reactor.resumeIfSuspended();
@@ -462,6 +540,10 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
     const outCtx = this.playbackCtx;
     const dest = this.playbackDest;
     if (!outCtx || !dest) return;
+
+    if (outCtx.state === "suspended") {
+      void outCtx.resume().catch(() => {});
+    }
 
     const int16 = base64ToInt16Array(base64);
     if (int16.length === 0) return;
@@ -474,9 +556,22 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
 
     const src = outCtx.createBufferSource();
     src.buffer = buffer;
+    // Direct speaker output guarantees audible playback across Chrome/Edge/Safari without detached <audio> silence
+    src.connect(outCtx.destination);
+    // Parallel feed into MediaStreamDestination drives SaqrAudioReactor 3D lip-sync
     src.connect(dest);
 
-    const startAt = Math.max(outCtx.currentTime, this.nextPlaybackTime);
+    this.activeOutputSources.add(src);
+    src.onended = () => {
+      this.activeOutputSources.delete(src);
+      try {
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+
+    const startAt = Math.max(outCtx.currentTime + 0.015, this.nextPlaybackTime);
     src.start(startAt);
     this.nextPlaybackTime = startAt + buffer.duration;
     this.markAssistantSpeaking(Math.max(450, Math.round(buffer.duration * 1000) + 250));
@@ -542,9 +637,25 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
       this.ws = ws;
       let setupReady = false;
       let settled = false;
+      let greeted = false;
       let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+      let pendingUserTranscript = "";
+      let pendingAssistantTranscript = "";
 
-      const finishSetup = () => {
+      const flushTranscripts = () => {
+        const userText = pendingUserTranscript.trim();
+        const assistantText = pendingAssistantTranscript.trim();
+        pendingUserTranscript = "";
+        pendingAssistantTranscript = "";
+        if (userText) {
+          this.callbacks.onTranscript?.("user", userText);
+        }
+        if (assistantText) {
+          this.callbacks.onTranscript?.("assistant", assistantText);
+        }
+      };
+
+      const finishSetup = (fromServerSetupComplete: boolean) => {
         if (setupReady) return;
         setupReady = true;
         if (fallbackTimer) {
@@ -555,41 +666,71 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
           settled = true;
           resolve();
         }
+        // Trigger a brief spoken welcome once setupComplete arrives so user immediately hears Saqr is live
+        if (fromServerSetupComplete && !greeted && ws.readyState === WebSocket.OPEN) {
+          greeted = true;
+          try {
+            ws.send(
+              JSON.stringify({
+                clientContent: {
+                  turns: [
+                    {
+                      role: "user",
+                      parts: [
+                        {
+                          text: "مرحباً يا صقر، رحّب بي بجملة قصيرة جداً باللهجة المصرية وقل إنك سامعني وجاهز تساعدني.",
+                        },
+                      ],
+                    },
+                  ],
+                  turnComplete: true,
+                },
+              })
+            );
+          } catch {
+            // ignore greeting trigger failures
+          }
+        }
       };
 
       ws.onopen = () => {
-        ws.send(
-          JSON.stringify({
-            setup: {
-              model: conn.model || "models/gemini-2.5-flash-native-audio-preview-12-2025",
-              generationConfig: {
-                responseModalities: ["AUDIO"],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: {
-                      voiceName: conn.voice || "Puck",
+        // When server locked bidiGenerateContentSetup into the ephemeral token, send minimal { setup: { model } }
+        const modelName = conn.model || "models/gemini-2.5-flash-native-audio-preview-12-2025";
+        const setupPayload = conn.setup_locked
+          ? { setup: { model: modelName } }
+          : {
+              setup: {
+                model: modelName,
+                generationConfig: {
+                  responseModalities: ["AUDIO"],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: {
+                        voiceName: conn.voice || "Puck",
+                      },
                     },
                   },
                 },
+                systemInstruction: conn.system_instruction
+                  ? { parts: [{ text: conn.system_instruction }] }
+                  : undefined,
+                inputAudioTranscription: {},
+                outputAudioTranscription: {},
               },
-              systemInstruction: conn.system_instruction
-                ? { parts: [{ text: conn.system_instruction }] }
-                : undefined,
-            },
-          })
-        );
+            };
+
+        ws.send(JSON.stringify(setupPayload));
 
         this.setupWsAudioPipeline(micStream, (base64Pcm16) => {
           if (setupReady && ws.readyState === WebSocket.OPEN) {
+            // Use modern realtimeInput.audio (legacy mediaChunks is silently ignored on newer Gemini Live models)
             ws.send(
               JSON.stringify({
                 realtimeInput: {
-                  mediaChunks: [
-                    {
-                      mimeType: "audio/pcm;rate=16000",
-                      data: base64Pcm16,
-                    },
-                  ],
+                  audio: {
+                    mimeType: "audio/pcm;rate=16000",
+                    data: base64Pcm16,
+                  },
                 },
               })
             );
@@ -597,8 +738,8 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
         });
 
         fallbackTimer = setTimeout(() => {
-          finishSetup();
-        }, 1200);
+          finishSetup(false);
+        }, 2500);
       };
 
       ws.onerror = () => {
@@ -617,6 +758,7 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
           clearTimeout(fallbackTimer);
           fallbackTimer = null;
         }
+        flushTranscripts();
         const abnormal = ev.code !== 1000 && ev.code !== 1005;
         const reason = ev.reason ? ` (${ev.reason})` : "";
         if (!settled) {
@@ -654,28 +796,47 @@ export class SaqrLiveVoiceClient implements SaqrVoiceDriver {
                 : "";
           if (!text) return;
           const msg = JSON.parse(text);
+
           if (msg?.setupComplete !== undefined) {
-            finishSetup();
+            finishSetup(true);
             return;
           }
+
+          if (msg?.serverContent?.interrupted) {
+            this.stopPlaybackQueue();
+            flushTranscripts();
+            return;
+          }
+
+          const inTranscript = msg?.serverContent?.inputTranscription?.text;
+          if (typeof inTranscript === "string" && inTranscript) {
+            pendingUserTranscript += inTranscript;
+          }
+
+          const outTranscript = msg?.serverContent?.outputTranscription?.text;
+          if (typeof outTranscript === "string" && outTranscript) {
+            pendingAssistantTranscript += outTranscript;
+          }
+
           const parts = msg?.serverContent?.modelTurn?.parts;
           if (Array.isArray(parts)) {
             for (const part of parts) {
               if (part?.inlineData?.data) {
-                this.playPcm16Base64(part.inlineData.data, 24000);
+                const rate = parsePcmSampleRate(part.inlineData.mimeType, 24000);
+                this.playPcm16Base64(part.inlineData.data, rate);
               }
-              if (typeof part?.text === "string" && part.text.trim()) {
-                this.callbacks.onTranscript?.("assistant", part.text.trim());
+              if (
+                !part?.thought &&
+                typeof part?.text === "string" &&
+                part.text.trim()
+              ) {
+                pendingAssistantTranscript += part.text;
               }
             }
           }
-          const outTranscript = msg?.serverContent?.outputTranscription?.text;
-          if (typeof outTranscript === "string" && outTranscript.trim()) {
-            this.callbacks.onTranscript?.("assistant", outTranscript.trim());
-          }
-          const inTranscript = msg?.serverContent?.inputTranscription?.text;
-          if (typeof inTranscript === "string" && inTranscript.trim()) {
-            this.callbacks.onTranscript?.("user", inTranscript.trim());
+
+          if (msg?.serverContent?.turnComplete) {
+            flushTranscripts();
           }
         } catch {
           // ignore
