@@ -344,6 +344,18 @@ export function NovaAiDrawer({
             timestamp: formatArDate(new Date(), true),
           },
         ]);
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
+            sender: "nova",
+            text:
+              typeof data?.message === "string" && data.message.trim() !== ""
+                ? data.message
+                : "تعذر تنفيذ الأمر الصوتي حالياً. يرجى المحاولة مرة أخرى.",
+            timestamp: formatArDate(new Date(), true),
+          },
+        ]);
       }
     } catch {
       setMessages((prev) => [
