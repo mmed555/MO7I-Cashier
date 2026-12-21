@@ -4,14 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseInvoiceItem;
 use App\Models\Safe;
 use App\Models\SafeTransaction;
-use App\Models\StockTransaction;
 use App\Models\Supplier;
 use App\Models\Warehouse;
-use App\Models\WarehouseInventory;
+use App\Services\Inventory\InventoryLedgerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +19,11 @@ use Illuminate\Support\Str;
 
 class PurchaseInvoiceController extends Controller
 {
+    public function __construct(
+        protected InventoryLedgerService $inventoryLedger,
+    ) {
+    }
+
     /**
      * List purchase invoices for the active tenant.
      */
@@ -181,8 +186,10 @@ class PurchaseInvoiceController extends Controller
             'notes' => 'nullable|string',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
+            'items.*.product_unit_id' => 'nullable|integer|exists:product_units,id',
             'items.*.unit_name' => 'nullable|string|max:50',
             'items.*.unit_factor' => 'nullable|numeric|min:0.0001',
+            'items.*.conversion_factor' => 'nullable|numeric|min:0.0001',
             'items.*.quantity' => 'required|numeric|min:0.01',
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.batch_number' => 'nullable|string|max:100',
@@ -207,10 +214,29 @@ class PurchaseInvoiceController extends Controller
                 $lineSubtotal = round($qty * $price, 2);
                 $totalItemsSubtotal += $lineSubtotal;
 
+                $matchedUnit = null;
+                if (!empty($item['product_unit_id'])) {
+                    $matchedUnit = ProductUnit::where('product_id', (int) $item['product_id'])
+                        ->find((int) $item['product_unit_id']);
+                } elseif (!empty($item['unit_name'])) {
+                    $matchedUnit = ProductUnit::where('product_id', (int) $item['product_id'])
+                        ->where('name', (string) $item['unit_name'])
+                        ->first();
+                }
+
+                $factor = $this->inventoryLedger->resolveConversionFactor(
+                    $matchedUnit,
+                    $item['conversion_factor'] ?? $item['unit_factor'] ?? null
+                );
+                $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $factor);
+
                 $itemsData[] = [
-                    'product_id' => $item['product_id'],
-                    'unit_name' => $item['unit_name'] ?? 'قطعة',
-                    'unit_factor' => (float) ($item['unit_factor'] ?? 1.0000),
+                    'product_id' => (int) $item['product_id'],
+                    'product_unit_id' => $matchedUnit?->id,
+                    'unit_name' => $item['unit_name'] ?? $matchedUnit?->name ?? 'قطعة',
+                    'unit_factor' => $factor,
+                    'conversion_factor' => $factor,
+                    'base_quantity' => $baseQty,
                     'quantity' => $qty,
                     'unit_price' => $price,
                     'subtotal' => $lineSubtotal,
@@ -284,7 +310,9 @@ class PurchaseInvoiceController extends Controller
                 'created_by' => $request->user()?->id,
             ]);
 
-            // Save items & update inventory atomically
+            $tenantId = (int) ($invoice->tenant_id ?? $warehouse->tenant_id ?? (app()->bound('current_tenant_id') ? app('current_tenant_id') : 0));
+
+            // Save items & update inventory atomically via InventoryLedgerService
             foreach ($itemsData as $data) {
                 // Landed cost proportional distribution
                 $lineShippingShare = ($totalItemsSubtotal > 0 && $shippingCost > 0)
@@ -294,11 +322,14 @@ class PurchaseInvoiceController extends Controller
                     ? round(($data['subtotal'] + $lineShippingShare) / $data['quantity'], 2)
                     : $data['unit_price'];
 
-                $invoiceItem = PurchaseInvoiceItem::create([
+                PurchaseInvoiceItem::create([
                     'purchase_invoice_id' => $invoice->id,
                     'product_id' => $data['product_id'],
+                    'product_unit_id' => $data['product_unit_id'],
                     'unit_name' => $data['unit_name'],
                     'unit_factor' => $data['unit_factor'],
+                    'conversion_factor' => $data['conversion_factor'],
+                    'base_quantity' => $data['base_quantity'],
                     'quantity' => $data['quantity'],
                     'unit_price' => $data['unit_price'],
                     'subtotal' => $data['subtotal'],
@@ -307,47 +338,24 @@ class PurchaseInvoiceController extends Controller
                     'landed_cost' => $landedCost,
                 ]);
 
-                // Atomic inventory increment in destination warehouse
-                $baseQty = round($data['quantity'] * $data['unit_factor'], 2);
-
-                $invRecord = WarehouseInventory::firstOrCreate(
-                    [
-                        'warehouse_id' => $warehouse->id,
-                        'product_id' => $data['product_id'],
-                    ],
-                    [
-                        'tenant_id' => $invoice->tenant_id,
-                        'quantity' => 0.00,
-                        'reserved_quantity' => 0.00,
-                    ]
+                $movement = $this->inventoryLedger->applyMovement(
+                    tenantId: $tenantId,
+                    productId: (int) $data['product_id'],
+                    warehouse: $warehouse,
+                    quantity: (float) $data['quantity'],
+                    conversionFactor: (float) $data['conversion_factor'],
+                    direction: 'in',
+                    referenceType: 'purchase_invoice',
+                    referenceId: (int) $invoice->id,
+                    notes: "فاتورة شراء بضاعة رقم {$invoice->invoice_number}",
+                    userId: $request->user()?->id,
+                    allowNegative: false,
                 );
 
-                $invRecord->quantity += $baseQty;
-                $invRecord->save();
-
-                // Record stock transaction ledger
-                StockTransaction::create([
-                    'tenant_id' => $invoice->tenant_id,
-                    'warehouse_id' => $warehouse->id,
-                    'product_id' => $data['product_id'],
-                    'type' => 'in',
-                    'quantity' => $baseQty,
-                    'balance_after' => $invRecord->quantity,
-                    'reference_type' => 'purchase_invoice',
-                    'reference_id' => $invoice->id,
-                    'notes' => "فاتورة شراء بضاعة رقم {$invoice->invoice_number}",
-                    'created_by' => $request->user()?->id,
-                ]);
-
-                // Update product last purchase price and total stock if applicable
-                $product = Product::find($data['product_id']);
-                if ($product) {
-                    $product->purchase_price = $landedCost;
-                    if (isset($product->stock_quantity)) {
-                        $product->stock_quantity += $baseQty;
-                    }
-                    $product->save();
-                }
+                // Update product last purchase price
+                $product = $movement['product'];
+                $product->purchase_price = $landedCost;
+                $product->save();
             }
 
             // Margin protection price adjustments if submitted

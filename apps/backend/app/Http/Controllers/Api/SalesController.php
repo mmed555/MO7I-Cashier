@@ -14,13 +14,12 @@ use App\Models\SalesReturnItem;
 use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\Safe;
-use App\Models\StockTransaction;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\Warehouse;
-use App\Models\WarehouseInventory;
 use App\Services\AccountingService;
 use App\Services\EnsureTenantDefaultsService;
+use App\Services\Inventory\InventoryLedgerService;
 use App\Services\QuotaGuardService;
 use App\Services\TreasuryService;
 use App\Support\VatCalculator;
@@ -33,15 +32,18 @@ class SalesController extends Controller
     protected TreasuryService $treasuryService;
     protected QuotaGuardService $quotaGuard;
     protected AccountingService $accountingService;
+    protected InventoryLedgerService $inventoryLedger;
 
     public function __construct(
         TreasuryService $treasuryService,
         QuotaGuardService $quotaGuard,
-        AccountingService $accountingService
+        AccountingService $accountingService,
+        InventoryLedgerService $inventoryLedger
     ) {
         $this->treasuryService = $treasuryService;
         $this->quotaGuard = $quotaGuard;
         $this->accountingService = $accountingService;
+        $this->inventoryLedger = $inventoryLedger;
     }
 
     /**
@@ -233,13 +235,11 @@ class SalesController extends Controller
 
                 $lineDiscount = (float) ($item['discount_amount'] ?? 0);
                 $lineTotal = max(0.0, ($qty * $price) - $lineDiscount);
-                $conversionFactor = array_key_exists('conversion_factor', $item) && $item['conversion_factor'] !== null
-                    ? (float) $item['conversion_factor']
-                    : (float) ($matchedUnit?->factor ?? 1);
-                if ($conversionFactor <= 0) {
-                    $conversionFactor = 1.0;
-                }
-                $baseQty = round($qty * $conversionFactor, 3);
+                $conversionFactor = $this->inventoryLedger->resolveConversionFactor(
+                    $matchedUnit,
+                    $item['conversion_factor'] ?? null
+                );
+                $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $conversionFactor);
                 $lineCost = round($baseQty * $cost, 2);
                 $lineProfit = round($lineTotal - $lineCost, 2);
 
@@ -252,6 +252,7 @@ class SalesController extends Controller
                         'unit_name' => $item['unit_name'] ?? $matchedUnit?->name ?? $product?->unit ?? 'قطعة',
                     ]),
                     'product' => $product,
+                    'product_unit_id' => $matchedUnit?->id,
                     'qty' => $qty,
                     'base_qty' => $baseQty,
                     'conversion_factor' => $conversionFactor,
@@ -342,11 +343,13 @@ class SalesController extends Controller
                     'tenant_id' => $tenantId,
                     'invoice_id' => $invoice->id,
                     'product_id' => $productId,
+                    'product_unit_id' => $entry['product_unit_id'],
                     'product_name' => $item['product_name'] ?? $product?->name ?? 'منتج عام',
                     'sku' => $item['sku'] ?? $product?->sku,
                     'barcode' => $item['barcode'] ?? $product?->barcode,
                     'unit_name' => $item['unit_name'] ?? $product?->unit ?? 'قطعة',
                     'conversion_factor' => $entry['conversion_factor'],
+                    'base_quantity' => $entry['base_qty'],
                     'quantity' => $entry['qty'],
                     'unit_price' => $entry['price'],
                     'cost_price' => $entry['cost'],
@@ -458,11 +461,8 @@ class SalesController extends Controller
                     continue;
                 }
                 $unreturnedQty = max(0.0, (float) $item->quantity - (float) ($item->returned_quantity ?? 0));
-                $factor = (float) ($item->conversion_factor ?? 1);
-                if ($factor <= 0) {
-                    $factor = 1.0;
-                }
-                $restoreBaseQty = round($unreturnedQty * $factor, 3);
+                $factor = $this->inventoryLedger->resolveConversionFactor(null, $item->conversion_factor);
+                $restoreBaseQty = $this->inventoryLedger->calculateBaseQuantity($unreturnedQty, $factor);
                 if ($restoreBaseQty > 0) {
                     $this->incrementStockForAdjustment(
                         productId: (int) $item->product_id,
@@ -685,35 +685,46 @@ class SalesController extends Controller
                 $productId = $resolved['product_id'];
                 $invoiceItem = $resolved['invoice_item'];
 
+                $requestedUnitId = $item['product_unit_id'] ?? $invoiceItem?->product_unit_id ?? null;
+                $matchedUnit = null;
+                if ($productId && !empty($requestedUnitId)) {
+                    $matchedUnit = ProductUnit::where('product_id', $productId)->find((int) $requestedUnitId);
+                } elseif ($productId && !empty($item['unit_name'] ?? $item['unit'] ?? null)) {
+                    $matchedUnit = ProductUnit::where('product_id', $productId)
+                        ->where('name', (string) ($item['unit_name'] ?? $item['unit']))
+                        ->first();
+                }
+
+                $factor = $this->inventoryLedger->resolveConversionFactor(
+                    $matchedUnit,
+                    $item['conversion_factor'] ?? $invoiceItem?->conversion_factor
+                );
+                $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $factor);
+
                 SalesReturnItem::create([
                     'tenant_id' => $tenantId,
                     'return_invoice_id' => $returnInvoice->id,
                     'product_id' => $productId,
+                    'product_unit_id' => $matchedUnit?->id,
                     'product_name' => $item['product_name'] ?? $invoiceItem?->product_name ?? 'صنف مرتجع',
-                    'unit_name' => $item['unit_name'] ?? $item['unit'] ?? $invoiceItem?->unit_name ?? 'قطعة',
+                    'unit_name' => $item['unit_name'] ?? $item['unit'] ?? $matchedUnit?->name ?? $invoiceItem?->unit_name ?? 'قطعة',
+                    'conversion_factor' => $factor,
+                    'base_quantity' => $baseQty,
                     'quantity' => $qty,
                     'unit_price' => $unitPrice,
                     'refund_amount' => round($qty * $unitPrice, 2),
                     'condition' => $condition,
                 ]);
 
-                $factor = 1.0;
-                if ($orig) {
-                    $invItemId = $item['invoice_item_id'] ?? $item['original_item_id'] ?? null;
-                    $matchedItem = !empty($invItemId)
-                        ? $orig->items->firstWhere('id', (int) $invItemId)
-                        : ($productId ? $orig->items->firstWhere('product_id', $productId) : null);
-                    if ($matchedItem) {
-                        $factor = (float) ($matchedItem->conversion_factor ?? 1) ?: 1.0;
-                        $newReturned = min((float) $matchedItem->quantity, (float) ($matchedItem->returned_quantity ?? 0) + $qty);
-                        $matchedItem->update(['returned_quantity' => $newReturned]);
-                    }
+                if ($orig && $invoiceItem) {
+                    $newReturned = min((float) $invoiceItem->quantity, (float) ($invoiceItem->returned_quantity ?? 0) + $qty);
+                    $invoiceItem->update(['returned_quantity' => $newReturned]);
                 }
 
                 if ($productId && $condition === 'good') {
                     $this->incrementStockForAdjustment(
                         productId: $productId,
-                        quantity: round($qty * $factor, 3),
+                        quantity: $baseQty,
                         warehouse: $warehouse,
                         tenantId: $tenantId ? (int) $tenantId : null,
                         referenceType: 'sales_return',
@@ -783,7 +794,7 @@ class SalesController extends Controller
     public function voidReturn(Request $request, $id)
     {
         return DB::transaction(function () use ($request, $id) {
-            $returnInvoice = SalesReturnsInvoice::with('items')->lockForUpdate()->findOrFail($id);
+            $returnInvoice = SalesReturnsInvoice::with(['items', 'originalInvoice.items'])->lockForUpdate()->findOrFail($id);
 
             if ($returnInvoice->status === 'voided') {
                 return response()->json([
@@ -794,37 +805,70 @@ class SalesController extends Controller
             }
 
             $warehouse = $this->resolveSaleWarehouse($request);
+            $fallbackTenantId = app()->bound('current_tenant_id')
+                ? (int) app('current_tenant_id')
+                : (int) (auth()->user()?->tenant_id ?? 0);
+
             foreach ($returnInvoice->items as $item) {
                 if (!$item->product_id || ($item->condition ?? 'good') !== 'good') {
                     continue;
                 }
-                $product = Product::whereKey((int) $item->product_id)->lockForUpdate()->first();
-                if ($product) {
-                    $qty = (float) $item->quantity;
-                    $product->decrement('stock_quantity', $qty);
-                    if ($warehouse) {
-                        $inventory = WarehouseInventory::firstOrNew([
-                            'warehouse_id' => $warehouse->id,
-                            'product_id' => $product->id,
-                        ]);
-                        $inventory->tenant_id = $inventory->tenant_id ?? $returnInvoice->tenant_id ?? $product->tenant_id;
-                        $inventory->quantity = round((float) ($inventory->quantity ?? 0) - $qty, 3);
-                        $inventory->reserved_quantity = $inventory->reserved_quantity ?? 0;
-                        $inventory->save();
-                        StockTransaction::create([
-                            'tenant_id' => $returnInvoice->tenant_id ?? $product->tenant_id,
-                            'warehouse_id' => $warehouse->id,
-                            'product_id' => $product->id,
-                            'type' => 'out',
-                            'quantity' => $qty,
-                            'balance_after' => $inventory->quantity,
-                            'reference_type' => 'sales_return_void',
-                            'reference_id' => $returnInvoice->id,
-                            'notes' => "إلغاء مرتجع مبيعات [{$returnInvoice->return_no}]",
-                            'created_by' => auth()->id(),
-                        ]);
-                    }
+
+                $product = Product::whereKey((int) $item->product_id)->first();
+                if (!$product) {
+                    continue;
                 }
+
+                $persistedBaseQty = (float) ($item->base_quantity ?? 0);
+                if ($persistedBaseQty > 0) {
+                    $movementQty = $persistedBaseQty;
+                    $movementFactor = 1.0;
+                } else {
+                    $conversionFactor = (float) ($item->conversion_factor ?? 0);
+                    if ($conversionFactor <= 0) {
+                        $origItems = $returnInvoice->originalInvoice?->items;
+                        $origItem = null;
+                        if ($origItems) {
+                            if (!empty($item->product_unit_id)) {
+                                $origItem = $origItems->first(
+                                    fn ($inv) => (int) $inv->product_id === (int) $item->product_id
+                                        && (int) ($inv->product_unit_id ?? 0) === (int) $item->product_unit_id
+                                );
+                            }
+                            if (!$origItem && !empty($item->unit_name)) {
+                                $origItem = $origItems->first(
+                                    fn ($inv) => (int) $inv->product_id === (int) $item->product_id
+                                        && (string) ($inv->unit_name ?? '') === (string) $item->unit_name
+                                );
+                            }
+                            if (!$origItem) {
+                                $origItem = $origItems->firstWhere('product_id', (int) $item->product_id);
+                            }
+                        }
+
+                        $conversionFactor = $origItem && (float) ($origItem->conversion_factor ?? 0) > 0
+                            ? (float) $origItem->conversion_factor
+                            : 1.0;
+                    }
+
+                    $movementQty = (float) $item->quantity;
+                    $movementFactor = $conversionFactor;
+                }
+
+                $tenantId = (int) ($returnInvoice->tenant_id ?? $product->tenant_id ?? $fallbackTenantId);
+                $this->inventoryLedger->applyMovement(
+                    tenantId: $tenantId,
+                    productId: (int) $product->id,
+                    warehouse: $warehouse,
+                    quantity: $movementQty,
+                    conversionFactor: $movementFactor,
+                    direction: 'out',
+                    referenceType: 'sales_return_void',
+                    referenceId: (int) $returnInvoice->id,
+                    notes: "إلغاء مرتجع مبيعات [{$returnInvoice->return_no}]",
+                    userId: auth()->id(),
+                    allowNegative: true,
+                );
             }
 
             $returnInvoice->update([
@@ -870,49 +914,26 @@ class SalesController extends Controller
             return;
         }
 
-        $product = Product::whereKey($productId)->lockForUpdate()->first();
+        $product = Product::whereKey($productId)->first();
         if (!$product) {
             return;
         }
 
-        $preSaleCatalogStock = (float) ($product->stock_quantity ?? 0);
-        $product->decrement('stock_quantity', $quantity);
+        $tenantId = (int) ($invoice->tenant_id ?? $product->tenant_id ?? (app()->bound('current_tenant_id') ? app('current_tenant_id') : 0));
 
-        if (!$warehouse) {
-            return;
-        }
-
-        $inventory = WarehouseInventory::firstOrNew([
-            'warehouse_id' => $warehouse->id,
-            'product_id' => $product->id,
-        ]);
-
-        if (!$inventory->exists) {
-            $inventory->tenant_id = $invoice->tenant_id ?? $product->tenant_id;
-            $hasOtherWarehouseRows = WarehouseInventory::withoutGlobalScopes()
-                ->where('product_id', $product->id)
-                ->exists();
-            $inventory->quantity = (!$hasOtherWarehouseRows && $preSaleCatalogStock > 0)
-                ? $preSaleCatalogStock
-                : 0;
-            $inventory->reserved_quantity = 0;
-        }
-
-        $inventory->quantity = round((float) $inventory->quantity - $quantity, 3);
-        $inventory->save();
-
-        StockTransaction::create([
-            'tenant_id' => $invoice->tenant_id ?? $product->tenant_id,
-            'warehouse_id' => $warehouse->id,
-            'product_id' => $product->id,
-            'type' => 'out',
-            'quantity' => $quantity,
-            'balance_after' => $inventory->quantity,
-            'reference_type' => 'sales_invoice',
-            'reference_id' => $invoice->id,
-            'notes' => "صرف مبيعات فاتورة [{$invoice->invoice_no}]",
-            'created_by' => auth()->id(),
-        ]);
+        $this->inventoryLedger->applyMovement(
+            tenantId: $tenantId,
+            productId: (int) $product->id,
+            warehouse: $warehouse,
+            quantity: $quantity,
+            conversionFactor: 1.0,
+            direction: 'out',
+            referenceType: 'sales_invoice',
+            referenceId: (int) $invoice->id,
+            notes: "صرف مبيعات فاتورة [{$invoice->invoice_no}]",
+            userId: auth()->id(),
+            allowNegative: true,
+        );
     }
 
     protected function incrementStockForAdjustment(
@@ -928,49 +949,26 @@ class SalesController extends Controller
             return;
         }
 
-        $product = Product::whereKey($productId)->lockForUpdate()->first();
+        $product = Product::whereKey($productId)->first();
         if (!$product) {
             return;
         }
 
-        $preCatalogStock = (float) ($product->stock_quantity ?? 0);
-        $product->increment('stock_quantity', $quantity);
+        $effectiveTenantId = (int) ($tenantId ?? $product->tenant_id ?? (app()->bound('current_tenant_id') ? app('current_tenant_id') : 0));
 
-        if (!$warehouse) {
-            return;
-        }
-
-        $inventory = WarehouseInventory::firstOrNew([
-            'warehouse_id' => $warehouse->id,
-            'product_id' => $product->id,
-        ]);
-
-        if (!$inventory->exists) {
-            $inventory->tenant_id = $tenantId ?? $product->tenant_id;
-            $hasOtherWarehouseRows = WarehouseInventory::withoutGlobalScopes()
-                ->where('product_id', $product->id)
-                ->exists();
-            $inventory->quantity = (!$hasOtherWarehouseRows && $preCatalogStock > 0)
-                ? $preCatalogStock
-                : 0;
-            $inventory->reserved_quantity = 0;
-        }
-
-        $inventory->quantity = round((float) $inventory->quantity + $quantity, 3);
-        $inventory->save();
-
-        StockTransaction::create([
-            'tenant_id' => $tenantId ?? $product->tenant_id,
-            'warehouse_id' => $warehouse->id,
-            'product_id' => $product->id,
-            'type' => 'in',
-            'quantity' => $quantity,
-            'balance_after' => $inventory->quantity,
-            'reference_type' => $referenceType,
-            'reference_id' => $referenceId,
-            'notes' => $notes,
-            'created_by' => auth()->id(),
-        ]);
+        $this->inventoryLedger->applyMovement(
+            tenantId: $effectiveTenantId,
+            productId: (int) $product->id,
+            warehouse: $warehouse,
+            quantity: $quantity,
+            conversionFactor: 1.0,
+            direction: 'in',
+            referenceType: $referenceType,
+            referenceId: $referenceId,
+            notes: $notes,
+            userId: auth()->id(),
+            allowNegative: false,
+        );
     }
 
     protected function postSaleJournalEntry(
@@ -1111,9 +1109,23 @@ class SalesController extends Controller
         }
 
         $trimmed = trim((string)$code);
-        $matchedUnit = ProductUnit::with(['product.images', 'product.units.images', 'images'])
-            ->where('barcode', $trimmed)
-            ->first();
+        $matchedBarcode = null;
+        $matchedUnit = null;
+        $currentTenantId = app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null;
+
+        if ($currentTenantId) {
+            $matchedUnit = app(\App\Services\Catalog\ProductBarcodeService::class)
+                ->resolveByCode($currentTenantId, $trimmed);
+            if ($matchedUnit) {
+                $matchedBarcode = $trimmed;
+            }
+        }
+
+        if (!$matchedUnit) {
+            $matchedUnit = ProductUnit::with(['product.images', 'product.units.images', 'images'])
+                ->where('barcode', $trimmed)
+                ->first();
+        }
         $product = $matchedUnit?->product;
 
         if (!$product) {
@@ -1196,7 +1208,11 @@ class SalesController extends Controller
             'data' => [
                 'id' => $product->id,
                 'name' => $product->name,
-                'barcode' => $matchedUnit?->barcode ?? $product->barcode ?? '',
+                'barcode' => $matchedBarcode ?? $matchedUnit?->barcode ?? $product->barcode ?? '',
+                'matched_barcode' => $matchedBarcode ?? $matchedUnit?->barcode ?? $product->barcode ?? null,
+                'brand_id' => $product->brand_id,
+                'brand' => $product->brand,
+                'product_family_id' => $product->product_family_id,
                 'sku' => $product->sku ?: ($product->id ? sprintf('PRD-%04d', $product->id) : ''),
                 'price' => $salePrice,
                 'sale_price' => $salePrice,

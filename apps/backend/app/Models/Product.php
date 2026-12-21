@@ -59,6 +59,26 @@ class Product extends Model
         return $this->belongsTo(GlobalCatalogProduct::class, 'global_catalog_product_id');
     }
 
+    public function brand(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Brand::class, 'brand_id');
+    }
+
+    public function family(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(ProductFamily::class, 'product_family_id');
+    }
+
+    public function attributeValues(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(
+            ProductAttributeValue::class,
+            'product_attribute_value_assignments',
+            'product_id',
+            'attribute_value_id',
+        )->withPivot(['attribute_id']);
+    }
+
     public function getNameArAttribute(): string
     {
         return $this->attributes['name_ar'] ?? ($this->attributes['name'] ?? '');

@@ -2,15 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Brand;
 use App\Models\GlobalCatalogProduct;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductFamily;
 use App\Models\ProductImage;
 use App\Models\ProductUnit;
 use App\Models\StockTransaction;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
 use App\Services\Catalog\CatalogMediaService;
+use App\Services\Catalog\ProductBarcodeService;
+use App\Services\Catalog\ProductFamilyService;
 use App\Services\QuotaGuardService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +27,8 @@ class ProductController extends Controller
     public function __construct(
         private readonly QuotaGuardService $quotaGuard,
         private readonly CatalogMediaService $catalogMedia,
+        private readonly ProductBarcodeService $barcodeService,
+        private readonly ProductFamilyService $familyService,
     ) {
     }
 
@@ -109,6 +115,7 @@ class ProductController extends Controller
     private function formatUnit(ProductUnit $unit, float $stockQty): array
     {
         $unitImages = $unit->relationLoaded('images') ? $unit->images : $unit->images()->get();
+        $unitBarcodes = $unit->relationLoaded('barcodes') ? $unit->barcodes : $unit->barcodes()->get();
         $primaryImg = $unitImages->firstWhere('is_primary', true) ?? $unitImages->first();
         $primaryUrl = $primaryImg?->url ?? ($unit->image ?: null);
         $thumbUrl = $primaryImg?->thumbnail_url ?? $primaryUrl;
@@ -122,6 +129,13 @@ class ProductController extends Controller
             'parent_unit_name' => $unit->parent_unit_name,
             'factor' => (float) ($unit->factor ?? 1),
             'barcode' => $unit->barcode,
+            'barcodes' => $unitBarcodes->map(fn ($bc) => [
+                'id' => $bc->id,
+                'product_unit_id' => $bc->product_unit_id,
+                'barcode' => $bc->barcode,
+                'type' => $bc->type,
+                'is_primary' => (bool) $bc->is_primary,
+            ])->values()->all(),
             'is_default_sale' => (bool) $unit->is_default_sale,
             'is_default_purchase' => (bool) $unit->is_default_purchase,
             'show_in_store' => (bool) $unit->show_in_store,
@@ -198,7 +212,21 @@ class ProductController extends Controller
             ?? ($defaultSaleUnit['thumbnail_url'] ?? null)
             ?? $resolvedImageUrl;
 
+        $brandRelation = $product->relationLoaded('brand') ? $product->getRelation('brand') : null;
+        $brandName = $brandRelation instanceof Brand
+            ? $brandRelation->name
+            : (is_string($product->getRawOriginal('brand')) ? $product->getRawOriginal('brand') : (is_string($product->brand) ? $product->brand : null));
+
         return array_merge($product->toArray(), [
+            'brand' => $brandName,
+            'brand_id' => $product->brand_id,
+            'brand_details' => $brandRelation instanceof Brand ? [
+                'id' => $brandRelation->id,
+                'name' => $brandRelation->name,
+                'name_en' => $brandRelation->name_en,
+                'slug' => $brandRelation->slug,
+                'logo_url' => $brandRelation->logo_url,
+            ] : null,
             'sku' => $sku,
             'sale_price' => (float) $salePrice,
             'price' => (float) ($product->price ?? $salePrice),
@@ -251,6 +279,16 @@ class ProductController extends Controller
             'min_stock_level' => ['nullable', 'numeric', 'min:0'],
             'unit' => ['nullable', 'string', 'max:50'],
             'brand' => ['nullable', 'string', 'max:120'],
+            'brand_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('brands', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
+            'product_family_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('product_families', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
             'expiry_date' => ['nullable', 'date'],
             'is_taxable' => ['nullable', 'boolean'],
             'is_scale_item' => ['nullable', 'boolean'],
@@ -276,6 +314,10 @@ class ProductController extends Controller
             'units.*.parent_unit_name' => ['nullable', 'string', 'max:100'],
             'units.*.factor' => ['nullable', 'numeric', 'min:0.0001'],
             'units.*.barcode' => ['nullable', 'string', 'max:100'],
+            'units.*.barcodes' => ['nullable', 'array'],
+            'units.*.barcodes.*.barcode' => ['required', 'string', 'max:100'],
+            'units.*.barcodes.*.type' => ['nullable', 'string', 'in:manufacturer,carton,internal,alias'],
+            'units.*.barcodes.*.is_primary' => ['nullable', 'boolean'],
             'units.*.is_default_sale' => ['nullable', 'boolean'],
             'units.*.is_default_purchase' => ['nullable', 'boolean'],
             'units.*.show_in_store' => ['nullable', 'boolean'],
@@ -430,11 +472,20 @@ class ProductController extends Controller
 
             foreach (array_values($unitsInput) as $idx => $u) {
                 $unitId = isset($u['id']) ? (int) $u['id'] : null;
+                $unitName = trim((string) $u['name']);
                 $unit = null;
                 if ($unitId) {
                     $unit = ProductUnit::where('tenant_id', $tenantId)
                         ->where('product_id', $product->id)
                         ->find($unitId);
+                }
+                if (!$unit && $unitName !== '') {
+                    $unit = ProductUnit::where('tenant_id', $tenantId)
+                        ->where('product_id', $product->id)
+                        ->where('name', $unitName)
+                        ->when($keptUnitIds !== [], fn ($q) => $q->whereNotIn('id', $keptUnitIds))
+                        ->orderBy('id')
+                        ->first();
                 }
 
                 $isDefaultSale = $hasDefaultSale ? !empty($u['is_default_sale']) : ($idx === 0);
@@ -504,6 +555,17 @@ class ProductController extends Controller
                 $unit->update([
                     'image' => $unitPrimaryImage && strlen($unitPrimaryImage) <= 500 ? $unitPrimaryImage : null,
                 ]);
+
+                if (array_key_exists('barcodes', $u) && is_array($u['barcodes'])) {
+                    $this->barcodeService->syncUnitBarcodes($tenantId, $unit, $u['barcodes']);
+                } elseif (array_key_exists('barcode', $u)) {
+                    $singleCode = trim((string) ($u['barcode'] ?? ''));
+                    $this->barcodeService->syncUnitBarcodes(
+                        $tenantId,
+                        $unit,
+                        $singleCode !== '' ? [['barcode' => $singleCode, 'type' => $unitType === 'large' ? 'carton' : 'manufacturer', 'is_primary' => true]] : [],
+                    );
+                }
 
                 $keptUnitIds[] = $unit->id;
                 if ($isDefaultSale || $defaultSaleUnit === null) {
@@ -592,12 +654,22 @@ class ProductController extends Controller
             ]);
         }
 
-        $query = Product::query()->with(['images', 'units.images']);
+        $query = Product::query()->with(['images', 'units.images', 'units.barcodes', 'brand']);
 
         if ($request->filled('category_id')) {
             $query->where('category_id', (int) $request->query('category_id'));
         } elseif ($request->filled('category') && $request->category !== 'الكل') {
             $query->where('category', $request->category);
+        }
+
+        if ($request->filled('brand_id')) {
+            $query->where('brand_id', (int) $request->query('brand_id'));
+        } elseif ($request->filled('brand') && $request->brand !== 'الكل') {
+            $query->where('brand', $request->brand);
+        }
+
+        if ($request->filled('family_id')) {
+            $query->where('product_family_id', (int) $request->query('family_id'));
         }
 
         if ($request->filled('search')) {
@@ -607,19 +679,41 @@ class ProductController extends Controller
                     ->orWhereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$term}%"])
                     ->orWhereRaw('LOWER(COALESCE(sku, \'\')) LIKE ?', ["%{$term}%"])
                     ->orWhereHas('units', function ($uq) use ($term) {
-                        $uq->whereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$term}%"]);
+                        $uq->whereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$term}%"])
+                            ->orWhereHas('barcodes', function ($bq) use ($term) {
+                                $bq->whereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$term}%"]);
+                            });
                     });
             });
         }
 
-        $products = $query->orderBy('id', 'asc')->get()->map(fn (Product $product) => $this->formatProduct($product));
+        $productModels = $query->orderBy('id', 'asc')->get();
+        $products = $productModels->map(fn (Product $product) => $this->formatProduct($product));
+
+        $payload = [
+            'data' => $products,
+            'total' => $products->count(),
+        ];
+
+        if ($request->boolean('group_by_family')) {
+            $familyIds = $productModels->pluck('product_family_id')->filter()->unique()->values()->all();
+            $families = $familyIds === []
+                ? []
+                : ProductFamily::query()
+                    ->where('tenant_id', $tenantId)
+                    ->whereIn('id', $familyIds)
+                    ->with(['brand', 'category', 'attributes.values'])
+                    ->orderBy('name')
+                    ->get()
+                    ->map(fn (ProductFamily $f) => $this->familyService->formatFamily($f))
+                    ->values()
+                    ->all();
+            $payload['families'] = $families;
+        }
 
         return response()->json([
             'status' => 'success',
-            'data' => [
-                'data' => $products,
-                'total' => $products->count(),
-            ],
+            'data' => $payload,
         ]);
     }
 
@@ -655,6 +749,13 @@ class ProductController extends Controller
             $cat = ProductCategory::where('tenant_id', $tenantId)->find($validated['category_id']);
             if ($cat) {
                 $validated['category'] = $cat->name;
+            }
+        }
+
+        if (!empty($validated['brand_id'])) {
+            $brandModel = Brand::where('tenant_id', $tenantId)->find($validated['brand_id']);
+            if ($brandModel) {
+                $validated['brand'] = $brandModel->name;
             }
         }
 
@@ -757,6 +858,17 @@ class ProductController extends Controller
             $cat = ProductCategory::where('tenant_id', $tenantId)->find($validated['category_id']);
             if ($cat) {
                 $validated['category'] = $cat->name;
+            }
+        }
+
+        if (array_key_exists('brand_id', $validated)) {
+            if ($validated['brand_id']) {
+                $brandModel = Brand::where('tenant_id', $tenantId)->find($validated['brand_id']);
+                if ($brandModel) {
+                    $validated['brand'] = $brandModel->name;
+                }
+            } elseif (!array_key_exists('brand', $validated)) {
+                $validated['brand'] = null;
             }
         }
 

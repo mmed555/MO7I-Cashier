@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Brand;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductFamily;
 use App\Models\ProductImage;
 use App\Models\ProductUnit;
 use App\Models\Promotion;
+use App\Services\Catalog\ProductFamilyService;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
 use App\Models\Tenant;
+use App\Models\Warehouse;
+use App\Services\Inventory\InventoryLedgerService;
 use App\Services\StorefrontThemes\ThemeMarketplaceService;
 use App\Support\CurrencyHelper;
 use App\Support\VatCalculator;
@@ -23,6 +28,11 @@ use Illuminate\Validation\ValidationException;
 
 class PublicStorefrontController extends Controller
 {
+    public function __construct(
+        protected InventoryLedgerService $inventoryLedger,
+    ) {
+    }
+
     public function show(Request $request): JsonResponse
     {
         $tenant = $this->resolvePublicTenant($request);
@@ -84,6 +94,15 @@ class PublicStorefrontController extends Controller
                 } else {
                     $productsQuery->where('category', $categoryParam);
                 }
+            }
+        }
+
+        if ($request->filled('brand_id')) {
+            $productsQuery->where('brand_id', (int) $request->query('brand_id'));
+        } elseif ($request->filled('brand')) {
+            $brandParam = trim((string) $request->query('brand'));
+            if ($brandParam !== '' && $brandParam !== 'الكل') {
+                $productsQuery->where('brand', $brandParam);
             }
         }
 
@@ -201,7 +220,9 @@ class PublicStorefrontController extends Controller
                     'selling_price' => $salePrice,
                     'stock_quantity' => $stockQty,
                     'unit' => $defaultUnit['name'] ?? ($p->unit ?? 'قطعة'),
+                    'brand_id' => $p->brand_id,
                     'brand' => $p->brand,
+                    'product_family_id' => $p->product_family_id,
                     'description' => $p->description,
                     'image_url' => $resolvedImage,
                     'thumbnail_url' => $resolvedThumb,
@@ -224,6 +245,29 @@ class PublicStorefrontController extends Controller
                     'name_en' => null,
                     'slug' => null,
                 ]);
+        }
+
+        $brands = Brand::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name', 'name_en', 'slug', 'logo_url']);
+
+        $familyIds = $products->pluck('product_family_id')->filter()->unique()->values()->all();
+        $productFamilies = [];
+        if ($familyIds !== []) {
+            $familyService = app(ProductFamilyService::class);
+            $productFamilies = ProductFamily::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('is_active', true)
+                ->where('show_in_store', true)
+                ->whereIn('id', $familyIds)
+                ->with(['brand', 'category', 'attributes.values'])
+                ->get()
+                ->map(fn (ProductFamily $family) => $familyService->formatFamily($family))
+                ->values()
+                ->all();
         }
 
         $promotions = Promotion::query()
@@ -251,6 +295,8 @@ class PublicStorefrontController extends Controller
                     'primary_color' => $theme['primary_color'] ?? '#2563EB',
                 ],
                 'categories' => $categories,
+                'brands' => $brands,
+                'product_families' => $productFamilies,
                 'products' => $products,
                 'promotions' => $promotions,
                 'storefront_theme' => [
@@ -336,7 +382,7 @@ class PublicStorefrontController extends Controller
                     ? (float) $matchedUnit->purchase_price
                     : round($baseCost * $factor, 4);
 
-                $baseQty = round($qty * $factor, 3);
+                $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $factor);
                 $lineTotal = round($qty * $unitPrice, 2);
                 $lineCost = round($qty * $unitCost, 2);
 
@@ -392,17 +438,24 @@ class PublicStorefrontController extends Controller
                 ]))),
             ]);
 
+            $warehouse = Warehouse::where('tenant_id', $tenant->id)
+                ->where('status', 'active')
+                ->orderBy('id')
+                ->first();
+
             foreach ($resolvedItems as $row) {
                 $p = $row['product'];
                 SalesInvoiceItem::create([
                     'tenant_id' => $tenant->id,
                     'invoice_id' => $invoice->id,
                     'product_id' => $p->id,
+                    'product_unit_id' => $row['unit']?->id,
                     'product_name' => $p->name,
                     'sku' => $p->sku ?: ('PRD-' . str_pad((string) $p->id, 4, '0', STR_PAD_LEFT)),
                     'barcode' => $row['barcode'],
                     'unit_name' => $row['unit_name'],
                     'conversion_factor' => $row['factor'],
+                    'base_quantity' => $row['base_qty'],
                     'quantity' => $row['qty'],
                     'unit_price' => $row['unit_price'],
                     'cost_price' => $row['base_cost'],
@@ -410,7 +463,19 @@ class PublicStorefrontController extends Controller
                     'profit_amount' => round($row['line_total'] - $row['line_cost'], 2),
                 ]);
 
-                $p->decrement('stock_quantity', $row['base_qty']);
+                $this->inventoryLedger->applyMovement(
+                    tenantId: (int) $tenant->id,
+                    productId: (int) $p->id,
+                    warehouse: $warehouse,
+                    quantity: (float) $row['qty'],
+                    conversionFactor: (float) $row['factor'],
+                    direction: 'out',
+                    referenceType: 'storefront_order',
+                    referenceId: (int) $invoice->id,
+                    notes: "صرف طلب متجر إلكتروني [{$invoice->invoice_no}]",
+                    userId: null,
+                    allowNegative: true,
+                );
             }
 
             return $invoice;

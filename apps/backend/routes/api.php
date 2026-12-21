@@ -11,6 +11,11 @@ Route::get('/user', function (Request $request) {
 Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
 Route::get('/products/{id}', [\App\Http\Controllers\ProductController::class, 'show'])->whereNumber('id');
 Route::get('/product-categories', [\App\Http\Controllers\ProductController::class, 'indexCategories']);
+Route::get('/brands', [\App\Http\Controllers\Api\BrandController::class, 'index']);
+Route::get('/brands/{id}', [\App\Http\Controllers\Api\BrandController::class, 'show'])->whereNumber('id');
+Route::get('/product-families', [\App\Http\Controllers\Api\ProductFamilyController::class, 'index']);
+Route::get('/product-families/{id}', [\App\Http\Controllers\Api\ProductFamilyController::class, 'show'])->whereNumber('id');
+Route::get('/product-attributes', [\App\Http\Controllers\Api\ProductAttributeController::class, 'index']);
 
 Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
     Route::get('/catalog/search', [\App\Http\Controllers\Api\GlobalCatalogController::class, 'search']);
@@ -33,6 +38,31 @@ Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
     Route::post('/product-categories', [\App\Http\Controllers\ProductController::class, 'storeCategory']);
     Route::put('/product-categories/{id}', [\App\Http\Controllers\ProductController::class, 'updateCategory'])->whereNumber('id');
     Route::delete('/product-categories/{id}', [\App\Http\Controllers\ProductController::class, 'destroyCategory'])->whereNumber('id');
+
+    // First-class Brands
+    Route::post('/brands', [\App\Http\Controllers\Api\BrandController::class, 'store']);
+    Route::put('/brands/{id}', [\App\Http\Controllers\Api\BrandController::class, 'update'])->whereNumber('id');
+    Route::patch('/brands/{id}', [\App\Http\Controllers\Api\BrandController::class, 'update'])->whereNumber('id');
+    Route::delete('/brands/{id}', [\App\Http\Controllers\Api\BrandController::class, 'destroy'])->whereNumber('id');
+
+    // Tenant-unique Barcode Registry
+    Route::get('/barcodes/check', [\App\Http\Controllers\Api\BarcodeController::class, 'check']);
+    Route::get('/barcodes/conflicts', [\App\Http\Controllers\Api\BarcodeController::class, 'conflicts']);
+    Route::post('/products/{id}/units/{unitId}/barcodes', [\App\Http\Controllers\Api\BarcodeController::class, 'store'])->whereNumber(['id', 'unitId']);
+    Route::delete('/barcodes/{id}', [\App\Http\Controllers\Api\BarcodeController::class, 'destroy'])->whereNumber('id');
+
+    // Product Attributes & Values
+    Route::post('/product-attributes', [\App\Http\Controllers\Api\ProductAttributeController::class, 'store']);
+    Route::post('/product-attributes/{id}/values', [\App\Http\Controllers\Api\ProductAttributeController::class, 'storeValue'])->whereNumber('id');
+    Route::put('/product-attributes/values/{valueId}', [\App\Http\Controllers\Api\ProductAttributeController::class, 'updateValue'])->whereNumber('valueId');
+    Route::put('/product-attributes/{id}', [\App\Http\Controllers\Api\ProductAttributeController::class, 'update'])->whereNumber('id');
+    Route::delete('/product-attributes/{id}', [\App\Http\Controllers\Api\ProductAttributeController::class, 'destroy'])->whereNumber('id');
+
+    // Product Families & Bulk Pricing
+    Route::post('/product-families', [\App\Http\Controllers\Api\ProductFamilyController::class, 'store']);
+    Route::put('/product-families/{id}', [\App\Http\Controllers\Api\ProductFamilyController::class, 'update'])->whereNumber('id');
+    Route::post('/product-families/{id}/bulk-price', [\App\Http\Controllers\Api\ProductFamilyController::class, 'bulkPrice'])->whereNumber('id');
+    Route::delete('/product-families/{id}', [\App\Http\Controllers\Api\ProductFamilyController::class, 'destroy'])->whereNumber('id');
 });
 Route::get('/media/{path}', [\App\Http\Controllers\Api\MediaController::class, 'show'])->where('path', '(?:tenants|catalog)/.*');
 

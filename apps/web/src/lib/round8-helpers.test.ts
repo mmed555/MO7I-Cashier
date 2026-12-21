@@ -46,6 +46,8 @@ test('R8-6: parseStorefrontCatalogPayload requires a store and defaults the rest
   assert.ok(parsed);
   assert.equal(parsed.store.name, 'متجر النور');
   assert.deepEqual(parsed.categories, []);
+  assert.deepEqual(parsed.brands, []);
+  assert.deepEqual(parsed.product_families, []);
   assert.deepEqual(parsed.products, []);
   assert.deepEqual(parsed.promotions, []);
 });
@@ -58,7 +60,16 @@ test('R8-6: fetchInitialStorefrontCatalog sends tenant headers and returns the s
     seenHeaders = init?.headers ?? {};
     return {
       ok: true,
-      json: async () => ({ data: { store: { name: 'متجر النور' }, categories: [{ id: 1 }], products: [], promotions: [] } }),
+      json: async () => ({
+        data: {
+          store: { name: 'متجر النور' },
+          categories: [{ id: 1 }],
+          brands: [{ id: 2, name: 'تايجر' }],
+          product_families: [{ id: 3, name: 'شيبسي تايجر' }],
+          products: [],
+          promotions: [],
+        },
+      }),
     };
   }) as unknown as typeof fetch;
 
@@ -73,6 +84,8 @@ test('R8-6: fetchInitialStorefrontCatalog sends tenant headers and returns the s
   assert.equal(seenHeaders['X-Tenant-Slug'], 'noor');
   assert.equal(result?.store.name, 'متجر النور');
   assert.equal(result?.categories.length, 1);
+  assert.equal(result?.brands.length, 1);
+  assert.equal(result?.product_families.length, 1);
 });
 
 test('R8-6: fetchInitialStorefrontCatalog never throws and falls back to null', async () => {

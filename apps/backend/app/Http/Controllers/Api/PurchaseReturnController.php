@@ -4,14 +4,15 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnItem;
 use App\Models\Safe;
 use App\Models\SafeTransaction;
-use App\Models\StockTransaction;
 use App\Models\Supplier;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
+use App\Services\Inventory\InventoryLedgerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,11 @@ use Illuminate\Support\Str;
 
 class PurchaseReturnController extends Controller
 {
+    public function __construct(
+        protected InventoryLedgerService $inventoryLedger,
+    ) {
+    }
+
     /**
      * List purchase returns for the active tenant.
      */
@@ -108,8 +114,10 @@ class PurchaseReturnController extends Controller
             'notes' => 'nullable|string',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
+            'items.*.product_unit_id' => 'nullable|integer|exists:product_units,id',
             'items.*.unit_name' => 'nullable|string|max:50',
             'items.*.unit_factor' => 'nullable|numeric|min:0.0001',
+            'items.*.conversion_factor' => 'nullable|numeric|min:0.0001',
             'items.*.quantity' => 'required|numeric|min:0.01',
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.batch_number' => 'nullable|string|max:100',
@@ -126,19 +134,54 @@ class PurchaseReturnController extends Controller
             $supplier = Supplier::findOrFail($validated['supplier_id']);
             $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
 
-            // Verify warehouse stock availability for all items before any changes (aggregating duplicate product lines)
+            // Resolve items and verify warehouse stock availability (aggregating duplicate product lines)
             $requiredQuantities = [];
+            $totalAmount = 0.00;
+            $itemsData = [];
+
             foreach ($validated['items'] as $item) {
-                $qty = (float) $item['quantity'];
-                $factor = (float) ($item['unit_factor'] ?? 1.0000);
-                $baseQty = round($qty * $factor, 2);
                 $pid = (int) $item['product_id'];
-                $requiredQuantities[$pid] = round(($requiredQuantities[$pid] ?? 0.0) + $baseQty, 2);
+                $qty = (float) $item['quantity'];
+                $price = (float) $item['unit_price'];
+                $subtotal = round($qty * $price, 2);
+                $totalAmount += $subtotal;
+
+                $matchedUnit = null;
+                if (!empty($item['product_unit_id'])) {
+                    $matchedUnit = ProductUnit::where('product_id', $pid)
+                        ->find((int) $item['product_unit_id']);
+                } elseif (!empty($item['unit_name'])) {
+                    $matchedUnit = ProductUnit::where('product_id', $pid)
+                        ->where('name', (string) $item['unit_name'])
+                        ->first();
+                }
+
+                $factor = $this->inventoryLedger->resolveConversionFactor(
+                    $matchedUnit,
+                    $item['conversion_factor'] ?? $item['unit_factor'] ?? null
+                );
+                $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $factor);
+
+                $requiredQuantities[$pid] = round(($requiredQuantities[$pid] ?? 0.0) + $baseQty, 4);
+
+                $itemsData[] = [
+                    'product_id' => $pid,
+                    'product_unit_id' => $matchedUnit?->id,
+                    'unit_name' => $item['unit_name'] ?? $matchedUnit?->name ?? 'قطعة',
+                    'unit_factor' => $factor,
+                    'conversion_factor' => $factor,
+                    'base_quantity' => $baseQty,
+                    'quantity' => $qty,
+                    'unit_price' => $price,
+                    'subtotal' => $subtotal,
+                    'batch_number' => $item['batch_number'] ?? null,
+                ];
             }
 
             foreach ($requiredQuantities as $productId => $totalRequiredQty) {
                 $stock = WarehouseInventory::where('warehouse_id', $warehouse->id)
                     ->where('product_id', $productId)
+                    ->lockForUpdate()
                     ->first();
 
                 $availableStock = (float) ($stock?->quantity ?? 0);
@@ -161,26 +204,6 @@ class PurchaseReturnController extends Controller
                 $returnNumber = $todayPrefix . '-' . str_pad((string) $countToday, 4, '0', STR_PAD_LEFT);
             }
 
-            $totalAmount = 0.00;
-            $itemsData = [];
-
-            foreach ($validated['items'] as $item) {
-                $qty = (float) $item['quantity'];
-                $price = (float) $item['unit_price'];
-                $subtotal = round($qty * $price, 2);
-                $totalAmount += $subtotal;
-
-                $itemsData[] = [
-                    'product_id' => $item['product_id'],
-                    'unit_name' => $item['unit_name'] ?? 'قطعة',
-                    'unit_factor' => (float) ($item['unit_factor'] ?? 1.0000),
-                    'quantity' => $qty,
-                    'unit_price' => $price,
-                    'subtotal' => $subtotal,
-                    'batch_number' => $item['batch_number'] ?? null,
-                ];
-            }
-
             $purchaseReturn = PurchaseReturn::create([
                 'return_number' => $returnNumber,
                 'purchase_invoice_id' => $validated['purchase_invoice_id'] ?? null,
@@ -195,46 +218,37 @@ class PurchaseReturnController extends Controller
                 'created_by' => $request->user()?->id,
             ]);
 
-            // Save items and decrement stock
+            $tenantId = (int) ($purchaseReturn->tenant_id ?? $warehouse->tenant_id ?? (app()->bound('current_tenant_id') ? app('current_tenant_id') : 0));
+
+            // Save items and decrement stock via InventoryLedgerService
             foreach ($itemsData as $data) {
                 PurchaseReturnItem::create([
                     'purchase_return_id' => $purchaseReturn->id,
                     'product_id' => $data['product_id'],
+                    'product_unit_id' => $data['product_unit_id'],
                     'unit_name' => $data['unit_name'],
                     'unit_factor' => $data['unit_factor'],
+                    'conversion_factor' => $data['conversion_factor'],
+                    'base_quantity' => $data['base_quantity'],
                     'quantity' => $data['quantity'],
                     'unit_price' => $data['unit_price'],
                     'subtotal' => $data['subtotal'],
                     'batch_number' => $data['batch_number'],
                 ]);
 
-                $baseQty = round($data['quantity'] * $data['unit_factor'], 2);
-
-                $stock = WarehouseInventory::where('warehouse_id', $warehouse->id)
-                    ->where('product_id', $data['product_id'])
-                    ->first();
-
-                $stock->quantity -= $baseQty;
-                $stock->save();
-
-                StockTransaction::create([
-                    'tenant_id' => $purchaseReturn->tenant_id,
-                    'warehouse_id' => $warehouse->id,
-                    'product_id' => $data['product_id'],
-                    'type' => 'out',
-                    'quantity' => $baseQty,
-                    'balance_after' => $stock->quantity,
-                    'reference_type' => 'purchase_return',
-                    'reference_id' => $purchaseReturn->id,
-                    'notes' => "مرتجع شراء بضاعة رقم {$purchaseReturn->return_number}",
-                    'created_by' => $request->user()?->id,
-                ]);
-
-                $product = Product::find($data['product_id']);
-                if ($product && isset($product->stock_quantity)) {
-                    $product->stock_quantity = max(0, $product->stock_quantity - $baseQty);
-                    $product->save();
-                }
+                $this->inventoryLedger->applyMovement(
+                    tenantId: $tenantId,
+                    productId: (int) $data['product_id'],
+                    warehouse: $warehouse,
+                    quantity: (float) $data['quantity'],
+                    conversionFactor: (float) $data['conversion_factor'],
+                    direction: 'out',
+                    referenceType: 'purchase_return',
+                    referenceId: (int) $purchaseReturn->id,
+                    notes: "مرتجع شراء بضاعة رقم {$purchaseReturn->return_number}",
+                    userId: $request->user()?->id,
+                    allowNegative: false,
+                );
             }
 
             // Financial settlement

@@ -156,3 +156,27 @@ _Avoid_: BYOK-only mode, merchant OpenAI password
 SubscriptionPlan controls that decide whether a Tenant may use Nova and under what usage limits.
 _Avoid_: Soft UI hide, honor-system quota
 
+**Brand**:
+A first-class, tenant-scoped manufacturer or commercial brand record (`brands` table with logo, slug, and active status) shared by Products and ProductFamilies.
+_Avoid_: Free-text brand string, company tag, supplier
+
+**ProductFamily**:
+A grouping entity (`product_families` table) that presents related sellable SKUs (e.g., all flavors and sizes of «شيبسي تايجر») as one item in Admin, POS touch grids, and the Storefront without inserting fake non-sellable rows into `products`.
+_Avoid_: Parent product row, virtual SKU, `is_parent_group` flag
+
+**ProductAttribute**:
+A reusable tenant-scoped variant axis (`product_attributes` + `product_attribute_values`), such as Flavor (`الطعم`) or Size (`الحجم`), assigned uniquely to each member SKU inside a ProductFamily.
+_Avoid_: Free-text JSON tag, unit option
+
+**ProductBarcode**:
+An entry in the tenant-unique barcode registry (`product_barcodes`, `UNIQUE(tenant_id, barcode)`) pointing to a specific `product_unit_id`, supporting multiple valid barcodes (manufacturer, carton, internal sticker, transition alias) per unit.
+_Avoid_: Unconstrained barcode string, duplicate barcode field
+
+**BaseQuantity**:
+The canonical stock delta expressed in the SKU's smallest base unit (`quantity * conversion_factor`), persisted on invoice/return items and applied exclusively through `InventoryLedgerService`.
+_Avoid_: Raw unit quantity deduction, manual stock math
+
+**AssortedCarton**:
+A rare mixed-flavor or multi-SKU carton sold under one barcode. Deferred to a dedicated bundle/kit model (`product_bundles`), never forced into single-SKU `product_units`.
+_Avoid_: Mixed `ProductUnit` hack
+

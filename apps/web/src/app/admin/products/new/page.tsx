@@ -23,6 +23,9 @@ import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import ProductImageGalleryUploader from "@/components/ProductImageGalleryUploader";
 import GlobalCatalogImportModal from "@/components/GlobalCatalogImportModal";
+import BrandCombobox, { type BrandOption } from "@/components/products/BrandCombobox";
+import UnitBarcodesControl, { type UnitBarcodeItem } from "@/components/products/UnitBarcodesControl";
+import ProductFamilyWizard from "@/components/products/ProductFamilyWizard";
 import type { GlobalCatalogProduct } from "@/lib/global-catalog-api";
 import type { UploadedGalleryImage } from "@/lib/image-compression";
 
@@ -33,6 +36,7 @@ interface ProductUnit {
   parentUnit: string;
   factor: number;
   barcode: string;
+  barcodes: UnitBarcodeItem[];
   isDefaultSale: boolean;
   isDefaultPurchase: boolean;
   showInStore: boolean;
@@ -58,6 +62,7 @@ function emptyBaseUnit(): ProductUnit {
     parentUnit: "مرجعية أساسية",
     factor: 1,
     barcode: "",
+    barcodes: [],
     isDefaultSale: true,
     isDefaultPurchase: true,
     showInStore: true,
@@ -73,6 +78,7 @@ function emptyBaseUnit(): ProductUnit {
 export default function NewProductPage() {
   const router = useRouter();
   const { symbol } = useStoreCurrency();
+  const [creationMode, setCreationMode] = useState<"standard" | "family">("standard");
   const [activeTab, setActiveTab] = useState<"basic" | "units" | "pricing" | "suppliers" | "store">("basic");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -90,6 +96,7 @@ export default function NewProductPage() {
   const [sku, setSku] = useState("");
   const [category, setCategory] = useState("");
   const [subCategory, setSubCategory] = useState("");
+  const [brandId, setBrandId] = useState<number | null>(null);
   const [brand, setBrand] = useState("");
   const [productType, setProductType] = useState<"standard" | "weighted" | "expiry" | "weighted_expiry" | "service">("standard");
   const [initialStock, setInitialStock] = useState(0);
@@ -152,6 +159,7 @@ export default function NewProductPage() {
         parentUnit: baseUnitName,
         factor: presetFactor,
         barcode: "",
+        barcodes: [],
         isDefaultSale: false,
         isDefaultPurchase: false,
         showInStore: true,
@@ -175,6 +183,7 @@ export default function NewProductPage() {
     setImportedCatalogTitle(item.name);
     setNameAr(item.name || "");
     setNameEn(item.name_en || "");
+    setBrandId(null);
     setBrand(item.brand || "");
     setShortDesc(item.description || "");
     setProductType(item.is_scale_item ? "weighted" : "standard");
@@ -231,6 +240,15 @@ export default function NewProductPage() {
         parentUnit: u.parent_unit_name || (idx === 0 ? "مرجعية أساسية" : (catalogUnits[0]?.name || "قطعة")),
         factor: u.unit_type === "base" ? 1 : Math.max(0.0001, Number(u.factor) || 1),
         barcode: u.barcode || "",
+        barcodes: u.barcode
+          ? [
+              {
+                barcode: u.barcode,
+                type: u.unit_type === "large" ? "carton" : "manufacturer",
+                is_primary: true,
+              },
+            ]
+          : [],
         isDefaultSale: Boolean(u.is_default_sale ?? idx === 0),
         isDefaultPurchase: Boolean(u.is_default_purchase ?? idx === 0),
         showInStore: u.show_in_store !== false,
@@ -302,6 +320,7 @@ export default function NewProductPage() {
         category_id: categoryId ? Number(categoryId) : undefined,
         category: resolvedCategoryName,
         sub_category: subCategory.trim() || undefined,
+        brand_id: brandId ?? undefined,
         brand: brand.trim() || undefined,
         product_type: productType,
         description: shortDesc.trim() || undefined,
@@ -326,26 +345,48 @@ export default function NewProductPage() {
           ...img,
           sort_order: idx,
         })),
-        units: units.map((u, idx) => ({
-          name: u.name.trim() || (idx === 0 ? "قطعة" : `وحدة ${idx + 1}`),
-          unit_type: u.type === "base" ? "base" : "large",
-          parent_unit_name: u.type === "base" ? null : (units[0]?.name || "قطعة"),
-          factor: u.type === "base" ? 1 : Math.max(0.0001, Number(u.factor) || 1),
-          barcode: u.barcode.trim() || null,
-          is_default_sale: u.isDefaultSale,
-          is_default_purchase: u.isDefaultPurchase,
-          show_in_store: u.showInStore,
-          purchase_price: Number(u.costPrice) || 0,
-          selling_price: Number(u.salePriceRetail) || 0,
-          half_wholesale_price: Number(u.salePriceSemiWholesale) || null,
-          wholesale_price: Number(u.salePriceWholesale) || null,
-          min_price: Number(u.minSalePrice) || null,
-          sort_order: idx,
-          images: u.images.map((img, imgIdx) => ({
-            ...img,
-            sort_order: imgIdx,
-          })),
-        })),
+        units: units.map((u, idx) => {
+          const primaryCode = u.barcode.trim();
+          const defaultType: UnitBarcodeItem["type"] = u.type === "large" ? "carton" : "manufacturer";
+          const normalizedBarcodes = u.barcodes
+            .filter((b) => b.barcode.trim() !== "")
+            .map((b) => ({
+              barcode: b.barcode.trim(),
+              type: b.type || defaultType,
+              is_primary: Boolean(b.is_primary),
+            }));
+          if (primaryCode && !normalizedBarcodes.some((b) => b.barcode === primaryCode)) {
+            normalizedBarcodes.unshift({
+              barcode: primaryCode,
+              type: defaultType,
+              is_primary: true,
+            });
+          }
+          if (normalizedBarcodes.length > 0 && !normalizedBarcodes.some((b) => b.is_primary)) {
+            normalizedBarcodes[0].is_primary = true;
+          }
+          return {
+            name: u.name.trim() || (idx === 0 ? "قطعة" : `وحدة ${idx + 1}`),
+            unit_type: u.type === "base" ? "base" : "large",
+            parent_unit_name: u.type === "base" ? null : (units[0]?.name || "قطعة"),
+            factor: u.type === "base" ? 1 : Math.max(0.0001, Number(u.factor) || 1),
+            barcode: primaryCode || null,
+            barcodes: normalizedBarcodes,
+            is_default_sale: u.isDefaultSale,
+            is_default_purchase: u.isDefaultPurchase,
+            show_in_store: u.showInStore,
+            purchase_price: Number(u.costPrice) || 0,
+            selling_price: Number(u.salePriceRetail) || 0,
+            half_wholesale_price: Number(u.salePriceSemiWholesale) || null,
+            wholesale_price: Number(u.salePriceWholesale) || null,
+            min_price: Number(u.minSalePrice) || null,
+            sort_order: idx,
+            images: u.images.map((img, imgIdx) => ({
+              ...img,
+              sort_order: imgIdx,
+            })),
+          };
+        }),
       };
 
       const res = await authFetch("/api/products", {
@@ -393,31 +434,82 @@ export default function NewProductPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setCatalogModalOpen(true)}
-            className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-[#0F4C3A] px-4 py-2.5 rounded-xl text-xs font-black hover:bg-emerald-100 transition-colors"
-          >
-            <BookCheck className="w-4 h-4" />
-            <span>استيراد من الكتالوج المعتمد</span>
-          </button>
-          <Link
-            href="/admin/products"
-            className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-text-muted font-bold rounded-xl text-xs transition-colors"
-          >
-            إلغاء
-          </Link>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={isSubmitting}
-            className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 transition-all hover:scale-105 disabled:opacity-60 disabled:hover:scale-100"
-          >
-            {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-            <span>{isSubmitting ? "جاري الحفظ..." : "حفظ واعتماد الصنف"}</span>
-          </button>
+          {creationMode === "standard" && (
+            <>
+              <button
+                type="button"
+                onClick={() => setCatalogModalOpen(true)}
+                className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-[#0F4C3A] px-4 py-2.5 rounded-lg text-xs font-black hover:bg-emerald-100 transition-colors dark:bg-[#133327] dark:border-emerald-800 dark:text-[#22C55E]"
+              >
+                <BookCheck className="w-4 h-4" />
+                <span>استيراد من الكتالوج المعتمد</span>
+              </button>
+              <Link
+                href="/admin/products"
+                className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-text-muted font-bold rounded-lg text-xs transition-colors dark:bg-[#133327] dark:text-slate-200 dark:hover:bg-[#164233]"
+              >
+                إلغاء
+              </Link>
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={isSubmitting}
+                className="flex items-center gap-2 bg-[#0F4C3A] text-white px-5 h-11 rounded-lg text-xs font-black shadow-sm hover:bg-[#0c3f30] transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E]"
+              >
+                {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                <span>{isSubmitting ? "جاري الحفظ..." : "حفظ واعتماد الصنف"}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {/* Mode Switcher */}
+      <div
+        role="tablist"
+        data-tour="products-new-mode-switcher"
+        aria-label="نوع إضافة المنتج"
+        className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white dark:bg-[#0e261d] p-2 rounded-xl border border-border dark:border-emerald-900/40 shadow-sm"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={creationMode === "standard"}
+          onClick={() => setCreationMode("standard")}
+          className={`min-h-[48px] px-4 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
+            creationMode === "standard"
+              ? "bg-[#0F4C3A] text-white shadow-sm"
+              : "bg-slate-50 text-slate-700 hover:bg-slate-100 dark:bg-[#081b14]/60 dark:text-slate-200 dark:hover:bg-[#133327]"
+          }`}
+        >
+          <Package className="w-4 h-4" />
+          <span>منتج مخزني قياسي</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={creationMode === "family"}
+          onClick={() => setCreationMode("family")}
+          className={`min-h-[48px] px-4 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
+            creationMode === "family"
+              ? "bg-[#0F4C3A] text-white shadow-sm"
+              : "bg-slate-50 text-slate-700 hover:bg-slate-100 dark:bg-[#081b14]/60 dark:text-slate-200 dark:hover:bg-[#133327]"
+          }`}
+        >
+          <Layers className="w-4 h-4" />
+          <span>منتج بعائلة / خيارات (أطعم، أحجام)</span>
+        </button>
+      </div>
+
+      {creationMode === "family" ? (
+        <ProductFamilyWizard
+          categories={apiCategories}
+          onCancel={() => router.push("/admin/products")}
+          onCreated={() => router.push("/admin/products")}
+        />
+      ) : (
+        <>
 
       {globalCatalogProductId && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-bold text-[#0F4C3A] flex items-center justify-between gap-2">
@@ -577,13 +669,20 @@ export default function NewProductPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">العلامة التجارية</label>
-                <input
-                  type="text"
-                  placeholder="اسم العلامة التجارية أو الشركة المصنعة"
-                  value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-foreground">العلامة التجارية</label>
+                  <Link href="/admin/products/brands" className="text-[11px] font-bold text-primary hover:underline">
+                    إدارة الشركات
+                  </Link>
+                </div>
+                <BrandCombobox
+                  value={brandId}
+                  brandName={brand}
+                  onChange={(nextId: number | null, selected: BrandOption | null) => {
+                    setBrandId(nextId);
+                    setBrand(selected?.name ?? "");
+                  }}
+                  placeholder="ابحث أو أضف علامة تجارية..."
                 />
               </div>
 
@@ -796,15 +895,24 @@ export default function NewProductPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-3 font-mono">
-                        <input
-                          type="text"
-                          value={unit.barcode}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setUnits(units.map((u) => (u.id === unit.id ? { ...u, barcode: val } : u)));
+                      <td className="py-3 px-3 min-w-[220px]">
+                        <UnitBarcodesControl
+                          primaryBarcode={unit.barcode}
+                          onPrimaryChange={(val) => {
+                            setUnits((prev) =>
+                              prev.map((u) => (u.id === unit.id ? { ...u, barcode: val } : u))
+                            );
                           }}
-                          className="bg-gray-50 border border-border rounded-lg p-1.5 text-xs font-mono font-bold w-36 text-foreground"
+                          barcodes={unit.barcodes}
+                          onBarcodesChange={(nextBarcodes) => {
+                            setUnits((prev) =>
+                              prev.map((u) =>
+                                u.id === unit.id ? { ...u, barcodes: nextBarcodes } : u
+                              )
+                            );
+                          }}
+                          defaultType={unit.type === "large" ? "carton" : "manufacturer"}
+                          placeholder={unit.type === "large" ? "باركود الكرتونة" : "باركود الوحدة"}
                         />
                       </td>
                       <td className="py-3 px-3 text-center">
@@ -1173,6 +1281,8 @@ export default function NewProductPage() {
           <span>{isSubmitting ? "جاري الحفظ..." : "حفظ واعتماد الصنف الجديد"}</span>
         </button>
       </div>
+        </>
+      )}
       <GlobalCatalogImportModal
         open={catalogModalOpen}
         onClose={() => setCatalogModalOpen(false)}
