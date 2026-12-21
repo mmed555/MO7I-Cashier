@@ -252,8 +252,13 @@ class ProductFamilyService
                 'min_price' => $product->min_price !== null ? (float) $product->min_price : null,
                 'stock_quantity' => $stockQty,
                 'min_stock_level' => (float) ($product->min_stock_level ?? 0),
+                'reorder_quantity' => (float) ($product->reorder_quantity ?? 0),
+                'product_type' => (string) ($product->product_type ?? 'standard'),
+                'is_scale_item' => (bool) ($product->is_scale_item ?? false),
+                'expiry_date' => $product->expiry_date ? (string) substr((string) $product->expiry_date, 0, 10) : null,
                 'is_taxable' => (bool) ($product->is_taxable ?? true),
                 'show_in_store' => (bool) ($product->show_in_store ?? true),
+                'allow_online_order' => (bool) ($product->allow_online_order ?? true),
                 'is_active' => $isActive,
                 'image' => $memberImageUrl,
                 'image_url' => $memberImageUrl,
@@ -313,8 +318,15 @@ class ProductFamilyService
                 'logo_url' => $brand->logo_url,
             ] : null,
             'primary_image_url' => $family->primary_image_url,
+            'images' => is_array($family->images_json) ? array_values($family->images_json) : ($family->primary_image_url ? [['url' => $family->primary_image_url, 'is_primary' => true, 'sort_order' => 0]] : []),
             'is_taxable' => (bool) $family->is_taxable,
             'show_in_store' => (bool) $family->show_in_store,
+            'allow_online_order' => (bool) ($family->allow_online_order ?? true),
+            'product_type' => (string) ($family->product_type ?? 'standard'),
+            'is_scale_item' => (bool) ($family->is_scale_item ?? false),
+            'default_min_stock_level' => (float) ($family->default_min_stock_level ?? 0),
+            'reorder_quantity' => (float) ($family->reorder_quantity ?? 0),
+            'expiry_date' => $family->expiry_date ? (string) substr((string) $family->expiry_date, 0, 10) : null,
             'is_active' => (bool) $family->is_active,
             'axes' => $axes,
             'members_count' => count($members),
@@ -352,6 +364,15 @@ class ProductFamilyService
                 : $name;
             $slug = $this->generateUniqueSlug($tenantId, $slugSource);
 
+            $normalizedImages = $this->normalizeImagesInput($payload['images'] ?? $payload['images_json'] ?? null);
+            $primaryImageUrl = $payload['primary_image_url'] ?? $this->pickPrimaryImageUrl($normalizedImages);
+            $productType = in_array(($payload['product_type'] ?? 'standard'), ['standard', 'weighted', 'expiry', 'weighted_expiry', 'service'], true)
+                ? (string) ($payload['product_type'] ?? 'standard')
+                : 'standard';
+            $isScaleItem = array_key_exists('is_scale_item', $payload)
+                ? (bool) $payload['is_scale_item']
+                : in_array($productType, ['weighted', 'weighted_expiry'], true);
+
             $family = ProductFamily::withoutGlobalScopes()->create([
                 'tenant_id' => $tenantId,
                 'name' => $name,
@@ -362,9 +383,16 @@ class ProductFamilyService
                 'description' => $payload['description'] ?? null,
                 'category_id' => $category?->id,
                 'brand_id' => $brand?->id,
-                'primary_image_url' => $payload['primary_image_url'] ?? null,
+                'primary_image_url' => $primaryImageUrl,
+                'images_json' => $normalizedImages !== [] ? $normalizedImages : null,
                 'is_taxable' => array_key_exists('is_taxable', $payload) ? (bool) $payload['is_taxable'] : true,
                 'show_in_store' => array_key_exists('show_in_store', $payload) ? (bool) $payload['show_in_store'] : true,
+                'allow_online_order' => array_key_exists('allow_online_order', $payload) ? (bool) $payload['allow_online_order'] : true,
+                'product_type' => $productType,
+                'is_scale_item' => $isScaleItem,
+                'default_min_stock_level' => (float) ($payload['default_min_stock_level'] ?? 0),
+                'reorder_quantity' => (float) ($payload['reorder_quantity'] ?? 0),
+                'expiry_date' => !empty($payload['expiry_date']) ? (string) $payload['expiry_date'] : null,
                 'is_active' => array_key_exists('is_active', $payload) ? (bool) $payload['is_active'] : true,
             ]);
 
@@ -454,7 +482,27 @@ class ProductFamilyService
             if (array_key_exists('primary_image_url', $payload)) {
                 $updates['primary_image_url'] = $payload['primary_image_url'];
             }
-            foreach (['is_taxable', 'show_in_store', 'is_active'] as $boolField) {
+            if (array_key_exists('images', $payload) || array_key_exists('images_json', $payload)) {
+                $normalizedImages = $this->normalizeImagesInput($payload['images'] ?? $payload['images_json'] ?? null);
+                $updates['images_json'] = $normalizedImages !== [] ? $normalizedImages : null;
+                if (!array_key_exists('primary_image_url', $payload)) {
+                    $updates['primary_image_url'] = $this->pickPrimaryImageUrl($normalizedImages);
+                }
+            }
+            if (array_key_exists('product_type', $payload)) {
+                $pt = (string) ($payload['product_type'] ?? 'standard');
+                $updates['product_type'] = in_array($pt, ['standard', 'weighted', 'expiry', 'weighted_expiry', 'service'], true) ? $pt : 'standard';
+            }
+            if (array_key_exists('default_min_stock_level', $payload)) {
+                $updates['default_min_stock_level'] = (float) ($payload['default_min_stock_level'] ?? 0);
+            }
+            if (array_key_exists('reorder_quantity', $payload)) {
+                $updates['reorder_quantity'] = (float) ($payload['reorder_quantity'] ?? 0);
+            }
+            if (array_key_exists('expiry_date', $payload)) {
+                $updates['expiry_date'] = !empty($payload['expiry_date']) ? (string) $payload['expiry_date'] : null;
+            }
+            foreach (['is_taxable', 'show_in_store', 'allow_online_order', 'is_scale_item', 'is_active'] as $boolField) {
                 if (array_key_exists($boolField, $payload)) {
                     $updates[$boolField] = (bool) $payload[$boolField];
                 }
@@ -1144,16 +1192,28 @@ class ProductFamilyService
             'half_wholesale_price' => array_key_exists('half_wholesale_price', $skuData) ? $skuData['half_wholesale_price'] : null,
             'min_price' => array_key_exists('min_price', $skuData) ? $skuData['min_price'] : null,
             'stock_quantity' => $stockQty,
-            'min_stock_level' => (float) ($skuData['min_stock_level'] ?? 0),
+            'min_stock_level' => array_key_exists('min_stock_level', $skuData)
+                ? (float) $skuData['min_stock_level']
+                : (float) ($family->default_min_stock_level ?? 0),
+            'reorder_quantity' => array_key_exists('reorder_quantity', $skuData)
+                ? (float) $skuData['reorder_quantity']
+                : (float) ($family->reorder_quantity ?? 0),
+            'product_type' => isset($skuData['product_type']) && in_array((string) $skuData['product_type'], ['standard', 'weighted', 'expiry', 'weighted_expiry', 'service'], true)
+                ? (string) $skuData['product_type']
+                : (string) ($family->product_type ?? 'standard'),
+            'expiry_date' => array_key_exists('expiry_date', $skuData)
+                ? (!empty($skuData['expiry_date']) ? (string) $skuData['expiry_date'] : null)
+                : ($family->expiry_date ? (string) substr((string) $family->expiry_date, 0, 10) : null),
             'unit' => isset($skuData['unit']) && trim((string) $skuData['unit']) !== ''
                 ? trim((string) $skuData['unit'])
                 : 'قطعة',
             'is_taxable' => array_key_exists('is_taxable', $skuData) ? (bool) $skuData['is_taxable'] : (bool) $family->is_taxable,
-            'is_scale_item' => (bool) ($skuData['is_scale_item'] ?? false),
+            'is_scale_item' => array_key_exists('is_scale_item', $skuData) ? (bool) $skuData['is_scale_item'] : (bool) ($family->is_scale_item ?? false),
             'show_in_store' => array_key_exists('show_in_store', $skuData) ? (bool) $skuData['show_in_store'] : (bool) $family->show_in_store,
-            'is_active' => array_key_exists('is_active', $skuData) ? (bool) $skuData['is_active'] : true,
-            'image' => isset($skuData['image']) && is_string($skuData['image']) && strlen($skuData['image']) <= 255
-                ? $skuData['image']
+            'allow_online_order' => array_key_exists('allow_online_order', $skuData) ? (bool) $skuData['allow_online_order'] : (bool) ($family->allow_online_order ?? true),
+            'is_active' => array_key_exists('is_active', $skuData) ? (bool) $skuData['is_active'] : (bool) ($family->is_active ?? true),
+            'image' => isset($skuData['image']) && is_string($skuData['image']) && trim($skuData['image']) !== '' && strlen($skuData['image']) <= 255
+                ? trim($skuData['image'])
                 : ($family->primary_image_url && strlen($family->primary_image_url) <= 255 ? $family->primary_image_url : null),
         ];
 
@@ -1170,6 +1230,7 @@ class ProductFamilyService
 
         $this->syncProductAttributeAssignments($tenantId, (int) $product->id, $skuData['_pair_map']);
         $this->syncMemberUnitsAndBarcodes($tenantId, $product, $skuData['units'] ?? []);
+        $this->syncMemberImages($tenantId, $product, $skuData, $family);
 
         return $product;
     }
@@ -1217,6 +1278,16 @@ class ProductFamilyService
         if (array_key_exists('min_stock_level', $skuData)) {
             $updates['min_stock_level'] = (float) $skuData['min_stock_level'];
         }
+        if (array_key_exists('reorder_quantity', $skuData)) {
+            $updates['reorder_quantity'] = (float) $skuData['reorder_quantity'];
+        }
+        if (array_key_exists('product_type', $skuData)) {
+            $pt = (string) ($skuData['product_type'] ?? 'standard');
+            $updates['product_type'] = in_array($pt, ['standard', 'weighted', 'expiry', 'weighted_expiry', 'service'], true) ? $pt : 'standard';
+        }
+        if (array_key_exists('expiry_date', $skuData)) {
+            $updates['expiry_date'] = !empty($skuData['expiry_date']) ? (string) $skuData['expiry_date'] : null;
+        }
         if (array_key_exists('purchase_price', $skuData)) {
             $updates['purchase_price'] = (float) $skuData['purchase_price'];
         }
@@ -1226,7 +1297,10 @@ class ProductFamilyService
             $updates['sale_price'] = $sp;
             $updates['price'] = $sp;
         }
-        foreach (['is_taxable', 'is_scale_item', 'show_in_store', 'is_active'] as $boolField) {
+        if (array_key_exists('image', $skuData) && is_string($skuData['image']) && strlen($skuData['image']) <= 255) {
+            $updates['image'] = trim($skuData['image']) !== '' ? trim($skuData['image']) : null;
+        }
+        foreach (['is_taxable', 'is_scale_item', 'show_in_store', 'allow_online_order', 'is_active'] as $boolField) {
             if (array_key_exists($boolField, $skuData)) {
                 $updates[$boolField] = (bool) $skuData[$boolField];
             }
@@ -1247,6 +1321,9 @@ class ProductFamilyService
 
         if (!empty($skuData['units'])) {
             $this->syncMemberUnitsAndBarcodes($tenantId, $product, $skuData['units']);
+        }
+        if (array_key_exists('images', $skuData) || array_key_exists('image', $skuData)) {
+            $this->syncMemberImages($tenantId, $product, $skuData, $family);
         }
     }
 
@@ -1658,6 +1735,141 @@ class ProductFamilyService
             'is_primary' => (bool) $image->is_primary,
             'sort_order' => (int) $image->sort_order,
         ];
+    }
+
+    /**
+     * @param mixed $rawImages
+     * @return array<int, array<string, mixed>>
+     */
+    private function normalizeImagesInput(mixed $rawImages): array
+    {
+        if (!is_array($rawImages)) {
+            return [];
+        }
+
+        $normalized = [];
+        foreach (array_values($rawImages) as $idx => $img) {
+            if (!is_array($img)) {
+                continue;
+            }
+            $url = trim((string) ($img['url'] ?? ''));
+            if ($url === '') {
+                continue;
+            }
+            $normalized[] = [
+                'url' => Str::limit($url, 1000, ''),
+                'thumbnail_url' => !empty($img['thumbnail_url']) ? Str::limit(trim((string) $img['thumbnail_url']), 1000, '') : Str::limit($url, 1000, ''),
+                'path' => isset($img['path']) && trim((string) $img['path']) !== '' ? Str::limit(trim((string) $img['path']), 500, '') : null,
+                'thumbnail_path' => isset($img['thumbnail_path']) && trim((string) $img['thumbnail_path']) !== '' ? Str::limit(trim((string) $img['thumbnail_path']), 500, '') : null,
+                'disk' => isset($img['disk']) && trim((string) $img['disk']) !== '' ? Str::limit(trim((string) $img['disk']), 32, '') : 'public',
+                'alt_text' => isset($img['alt_text']) && trim((string) $img['alt_text']) !== '' ? Str::limit(trim((string) $img['alt_text']), 255, '') : null,
+                'mime_type' => isset($img['mime_type']) && trim((string) $img['mime_type']) !== '' ? Str::limit(trim((string) $img['mime_type']), 100, '') : null,
+                'size_bytes' => isset($img['size_bytes']) && is_numeric($img['size_bytes']) ? max(0, (int) $img['size_bytes']) : null,
+                'is_primary' => (bool) ($img['is_primary'] ?? false),
+                'sort_order' => isset($img['sort_order']) ? (int) $img['sort_order'] : $idx,
+            ];
+        }
+
+        if ($normalized !== [] && !collect($normalized)->contains('is_primary', true)) {
+            $normalized[0]['is_primary'] = true;
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $images
+     */
+    private function pickPrimaryImageUrl(array $images): ?string
+    {
+        if ($images === []) {
+            return null;
+        }
+        $primary = collect($images)->firstWhere('is_primary', true) ?? $images[0];
+        return isset($primary['url']) && is_string($primary['url']) ? $primary['url'] : null;
+    }
+
+    /**
+     * Sync per-member SKU images (or inherit the family's multi-image gallery when custom images are not provided).
+     *
+     * @param array<string, mixed> $skuData
+     */
+    private function syncMemberImages(int $tenantId, Product $product, array $skuData, ProductFamily $family): void
+    {
+        if (!Schema::hasTable('product_images')) {
+            return;
+        }
+
+        $skuImages = $this->normalizeImagesInput($skuData['images'] ?? null);
+        $singleImageUrl = isset($skuData['image']) && is_string($skuData['image']) ? trim($skuData['image']) : '';
+
+        if ($skuImages === [] && $singleImageUrl !== '') {
+            $skuImages = [[
+                'url' => Str::limit($singleImageUrl, 1000, ''),
+                'thumbnail_url' => Str::limit($singleImageUrl, 1000, ''),
+                'path' => null,
+                'thumbnail_path' => null,
+                'disk' => 'public',
+                'alt_text' => $product->name,
+                'mime_type' => null,
+                'size_bytes' => null,
+                'is_primary' => true,
+                'sort_order' => 0,
+            ]];
+        }
+
+        if ($skuImages === []) {
+            $familyImages = $this->normalizeImagesInput($family->images_json ?? null);
+            if ($familyImages === [] && !empty($family->primary_image_url)) {
+                $familyImages = [[
+                    'url' => Str::limit((string) $family->primary_image_url, 1000, ''),
+                    'thumbnail_url' => Str::limit((string) $family->primary_image_url, 1000, ''),
+                    'path' => null,
+                    'thumbnail_path' => null,
+                    'disk' => 'public',
+                    'alt_text' => $product->name,
+                    'mime_type' => null,
+                    'size_bytes' => null,
+                    'is_primary' => true,
+                    'sort_order' => 0,
+                ]];
+            }
+            $skuImages = $familyImages;
+        }
+
+        if ($skuImages === []) {
+            return;
+        }
+
+        ProductImage::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('product_id', $product->id)
+            ->whereNull('product_unit_id')
+            ->delete();
+
+        foreach ($skuImages as $idx => $img) {
+            ProductImage::withoutGlobalScopes()->create([
+                'tenant_id' => $tenantId,
+                'product_id' => $product->id,
+                'product_unit_id' => null,
+                'disk' => $img['disk'] ?? 'public',
+                'path' => $img['path'] ?? null,
+                'thumbnail_path' => $img['thumbnail_path'] ?? null,
+                'url' => $img['url'],
+                'thumbnail_url' => $img['thumbnail_url'] ?? $img['url'],
+                'alt_text' => $img['alt_text'] ?? $product->name,
+                'mime_type' => $img['mime_type'] ?? null,
+                'size_bytes' => $img['size_bytes'] ?? null,
+                'is_primary' => (bool) ($img['is_primary'] ?? ($idx === 0)),
+                'sort_order' => isset($img['sort_order']) ? (int) $img['sort_order'] : $idx,
+            ]);
+        }
+
+        $primaryUrl = $this->pickPrimaryImageUrl($skuImages);
+        if ($primaryUrl && strlen($primaryUrl) <= 255 && $product->image !== $primaryUrl) {
+            $product->image = $primaryUrl;
+            $product->save();
+        }
     }
 
     private function isUniqueViolation(QueryException $e): bool

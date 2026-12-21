@@ -455,4 +455,126 @@ class ProductFamilyTest extends TestCase
             $this->markTestSkipped('sales_invoices / sales_invoice_items tables not present');
         }
     }
+
+    public function test_creates_family_with_full_parity_fields_and_sku_overrides(): void
+    {
+        [$tenant, $user] = $this->makeTenantUser('tiger-parity');
+        $this->actingAs($user);
+        $this->app->instance('current_tenant_id', $tenant->id);
+
+        $fixtures = $this->seedTigerCatalogFixtures($tenant->id);
+        $service = app(ProductFamilyService::class);
+
+        $payload = [
+            'name' => 'قهوة مختصة',
+            'name_en' => 'Specialty Coffee',
+            'slug' => 'specialty-coffee',
+            'brand_id' => $fixtures['brand']->id,
+            'category_id' => $fixtures['category']->id,
+            'attribute_ids' => [$fixtures['flavorAttr']->id, $fixtures['sizeAttr']->id],
+            'images' => [
+                ['url' => 'https://cdn.example.com/coffee-1.jpg', 'is_primary' => true, 'sort_order' => 0],
+                ['url' => 'https://cdn.example.com/coffee-2.jpg', 'is_primary' => false, 'sort_order' => 1],
+            ],
+            'is_taxable' => false,
+            'show_in_store' => true,
+            'allow_online_order' => false,
+            'product_type' => 'weighted_expiry',
+            'is_scale_item' => true,
+            'expiry_date' => '2027-06-30',
+            'default_min_stock_level' => 7.5,
+            'reorder_quantity' => 25,
+            'is_active' => true,
+            'skus' => [
+                [
+                    'attribute_values' => [
+                        ['attribute_id' => $fixtures['flavorAttr']->id, 'attribute_value_id' => $fixtures['flavors']['جبنة']->id],
+                        ['attribute_id' => $fixtures['sizeAttr']->id, 'attribute_value_id' => $fixtures['sizes']['50جم']->id],
+                    ],
+                    'stock_quantity' => 10,
+                    'min_stock_level' => 3.5,
+                    'image' => 'https://cdn.example.com/sku-override.jpg',
+                    'units' => [
+                        [
+                            'name' => 'عبوة',
+                            'unit_type' => 'base',
+                            'factor' => 1,
+                            'purchase_price' => 40,
+                            'selling_price' => 60,
+                            'is_default_sale' => true,
+                            'is_default_purchase' => false,
+                            'show_in_store' => true,
+                            'barcodes' => [
+                                ['barcode' => '6289000000011', 'type' => 'manufacturer', 'is_primary' => true],
+                                ['barcode' => '6289000000012', 'type' => 'alias', 'is_primary' => false],
+                            ],
+                        ],
+                        [
+                            'name' => 'كرتونة',
+                            'unit_type' => 'large',
+                            'parent_unit_name' => 'عبوة',
+                            'factor' => 12,
+                            'purchase_price' => 460,
+                            'selling_price' => 690,
+                            'is_default_sale' => false,
+                            'is_default_purchase' => true,
+                            'show_in_store' => false,
+                            'barcode' => '6289000000022',
+                        ],
+                    ],
+                ],
+                [
+                    'attribute_values' => [
+                        ['attribute_id' => $fixtures['flavorAttr']->id, 'attribute_value_id' => $fixtures['flavors']['كباب']->id],
+                        ['attribute_id' => $fixtures['sizeAttr']->id, 'attribute_value_id' => $fixtures['sizes']['100جم']->id],
+                    ],
+                    'stock_quantity' => 5,
+                    'units' => [
+                        [
+                            'name' => 'عبوة',
+                            'unit_type' => 'base',
+                            'factor' => 1,
+                            'purchase_price' => 50,
+                            'selling_price' => 75,
+                            'barcode' => '6289000000033',
+                        ],
+                    ],
+                ],
+            ],
+        ];
+
+        $family = $service->createFamilyWithSkus($tenant->id, $payload);
+        $formatted = $service->formatFamily($family);
+
+        $this->assertSame('specialty-coffee', $formatted['slug']);
+        $this->assertFalse($formatted['allow_online_order']);
+        $this->assertSame('weighted_expiry', $formatted['product_type']);
+        $this->assertTrue($formatted['is_scale_item']);
+        $this->assertSame('2027-06-30', $formatted['expiry_date']);
+        $this->assertSame(7.5, (float) $formatted['default_min_stock_level']);
+        $this->assertSame(25.0, (float) $formatted['reorder_quantity']);
+        $this->assertCount(2, $formatted['images']);
+        $this->assertSame('https://cdn.example.com/coffee-1.jpg', $formatted['primary_image_url']);
+
+        $overridden = collect($formatted['members'])->firstWhere('name', 'قهوة مختصة - جبنة - 50جم');
+        $this->assertNotNull($overridden);
+        $this->assertSame(3.5, (float) $overridden['min_stock_level']);
+        $this->assertSame(25.0, (float) $overridden['reorder_quantity']);
+        $this->assertSame('weighted_expiry', $overridden['product_type']);
+        $this->assertFalse($overridden['allow_online_order']);
+        $this->assertTrue($overridden['is_scale_item']);
+        $this->assertSame('2027-06-30', $overridden['expiry_date']);
+        $this->assertSame('https://cdn.example.com/sku-override.jpg', $overridden['image']);
+        $this->assertCount(3, $overridden['barcodes']);
+
+        $cartonUnit = collect($overridden['units'])->firstWhere('name', 'كرتونة');
+        $this->assertNotNull($cartonUnit);
+        $this->assertTrue((bool) $cartonUnit['is_default_purchase']);
+        $this->assertFalse((bool) $cartonUnit['show_in_store']);
+
+        $inherited = collect($formatted['members'])->firstWhere('name', 'قهوة مختصة - كباب - 100جم');
+        $this->assertNotNull($inherited);
+        $this->assertSame(7.5, (float) $inherited['min_stock_level']);
+        $this->assertSame('https://cdn.example.com/coffee-1.jpg', $inherited['image']);
+    }
 }
