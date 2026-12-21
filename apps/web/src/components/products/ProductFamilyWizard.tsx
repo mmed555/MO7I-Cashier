@@ -10,18 +10,21 @@ import {
   Barcode,
   Boxes,
   Calculator,
+  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Coins,
   Download,
+  Globe,
   ImagePlus,
   Layers,
   Loader2,
   Package,
   Plus,
   ScanBarcode,
+  SlidersHorizontal,
   Sparkles,
   Tags,
   Trash2,
@@ -29,7 +32,10 @@ import {
   X,
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
-import { uploadProductImageFile } from "@/lib/image-compression";
+import {
+  type UploadedGalleryImage,
+  uploadProductImageFile,
+} from "@/lib/image-compression";
 import {
   extractImageFileFromTransfer,
   extractImageUrlFromTransfer,
@@ -39,8 +45,10 @@ import {
 } from "@/lib/image-drop-paste";
 import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
+import ProductImageGalleryUploader from "@/components/ProductImageGalleryUploader";
 import BrandCombobox, { type BrandOption } from "@/components/products/BrandCombobox";
 import DecimalInput from "@/components/products/DecimalInput";
+import UnitBarcodesControl, { type UnitBarcodeItem } from "@/components/products/UnitBarcodesControl";
 
 interface ApiCategory {
   id: number;
@@ -77,6 +85,9 @@ interface UnitTemplate {
   name: string;
   unitType: "base" | "large";
   defaultFactor: number;
+  isDefaultSale: boolean;
+  isDefaultPurchase: boolean;
+  showInStore: boolean;
 }
 
 interface GroupUnitRule extends UnitPriceSet {
@@ -110,6 +121,7 @@ interface MatrixUnitCell extends UnitPriceSet {
   enabled: boolean;
   factor: number;
   barcode: string;
+  barcodes: UnitBarcodeItem[];
   check: BarcodeValidationState;
 }
 
@@ -119,6 +131,8 @@ interface MatrixRow {
   pairs: MatrixPair[];
   units: MatrixUnitCell[];
   openingStock: number;
+  minStockLevel: number | null;
+  customImageUrl: string;
 }
 
 interface ProductFamilyWizardProps {
@@ -142,9 +156,36 @@ const UNIT_PRESETS: Array<{ label: string; name: string; factor: number }> = [
 ];
 
 const INITIAL_UNIT_TEMPLATES: UnitTemplate[] = [
-  { id: "base", name: "كيس", unitType: "base", defaultFactor: 1 },
-  { id: "carton", name: "كرتونة", unitType: "large", defaultFactor: 24 },
+  {
+    id: "base",
+    name: "كيس",
+    unitType: "base",
+    defaultFactor: 1,
+    isDefaultSale: true,
+    isDefaultPurchase: true,
+    showInStore: true,
+  },
+  {
+    id: "carton",
+    name: "كرتونة",
+    unitType: "large",
+    defaultFactor: 24,
+    isDefaultSale: false,
+    isDefaultPurchase: false,
+    showInStore: true,
+  },
 ];
+
+function computeProfitMargin(sellingPrice: number, purchasePrice: number): {
+  profit: number;
+  percent: number;
+} {
+  const sell = Number(sellingPrice) || 0;
+  const cost = Number(purchasePrice) || 0;
+  const profit = round2(sell - cost);
+  const percent = cost > 0 ? Math.round(((sell - cost) / cost) * 1000) / 10 : 0;
+  return { profit, percent };
+}
 
 function round2(n: number): number {
   return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
@@ -246,13 +287,22 @@ export default function ProductFamilyWizard({
   const [brandName, setBrandName] = useState("");
   const [description, setDescription] = useState("");
   const [primaryImageUrl, setPrimaryImageUrl] = useState("");
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [isImportingImage, setIsImportingImage] = useState(false);
-  const [isDraggingImage, setIsDraggingImage] = useState(false);
-  const [imageStatusNote, setImageStatusNote] = useState("");
+  const [galleryImages, setGalleryImages] = useState<UploadedGalleryImage[]>([]);
   const [isTaxable, setIsTaxable] = useState(true);
   const [showInStore, setShowInStore] = useState(true);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [allowOnlineOrder, setAllowOnlineOrder] = useState(true);
+  const [isActive, setIsActive] = useState(true);
+  const [slug, setSlug] = useState("");
+  const [productType, setProductType] = useState<
+    "standard" | "weighted" | "expiry" | "weighted_expiry" | "service"
+  >("standard");
+  const [expiryDate, setExpiryDate] = useState("");
+  const [defaultMinStockLevel, setDefaultMinStockLevel] = useState(0);
+  const [reorderQuantity, setReorderQuantity] = useState(0);
+  const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
+  const [uploadingRowKey, setUploadingRowKey] = useState<string | null>(null);
+  const [draggingRowKey, setDraggingRowKey] = useState<string | null>(null);
+  const [rowImageUrlDraft, setRowImageUrlDraft] = useState<Record<string, string>>({});
 
   // Step 2: Attributes & Values
   const [attributes, setAttributes] = useState<ProductAttribute[]>([]);
@@ -407,87 +457,15 @@ export default function ProductFamilyWizard({
     });
   }, [groupingAxis, unitTemplates]);
 
-  const handleImageUpload = async (file: File | null) => {
-    if (!file) return;
-    setErrorMsg("");
-    setImageStatusNote("");
-    setUploadingImage(true);
-    try {
-      const uploaded = await uploadProductImageFile(file, "products");
-      setPrimaryImageUrl(uploaded.url);
-      setImageStatusNote("تم رفع الصورة وحفظها على السيرفر.");
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "تعذر رفع صورة العائلة.");
-    } finally {
-      setUploadingImage(false);
-    }
-  };
-
-  const handleImportImageUrl = async (urlOverride?: string) => {
-    const targetUrl = (urlOverride ?? primaryImageUrl).trim();
-    if (!isRemoteHttpUrl(targetUrl)) return;
-    setErrorMsg("");
-    setImageStatusNote("");
-    setIsImportingImage(true);
-    try {
-      const savedUrl = await importImageFromRemoteUrl(
-        targetUrl,
-        "products",
-        name.trim() || "product-family",
-      );
-      setPrimaryImageUrl(savedUrl);
-      setImageStatusNote("تم تنزيل الصورة وحفظها على السيرفر بنجاح.");
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? `${err.message} — ستُعرض الصورة مؤقتاً من الرابط المباشر حتى ترفع ملفاً.`
-          : "تعذر تنزيل الصورة من الرابط الخارجي.",
-      );
-    } finally {
-      setIsImportingImage(false);
-    }
-  };
-
-  const handleImagePaste = (e: React.ClipboardEvent) => {
-    if (step !== 1) return;
-    const file = extractImageFileFromTransfer(e.clipboardData);
-    if (file) {
-      e.preventDefault();
-      void handleImageUpload(file);
-      return;
-    }
-    const pastedText = e.clipboardData.getData("text/plain")?.trim() ?? "";
-    const target = e.target as HTMLElement | null;
-    const isTextInput = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
-    if (!isTextInput && isRemoteHttpUrl(pastedText)) {
-      e.preventDefault();
-      setPrimaryImageUrl(pastedText);
-      void handleImportImageUrl(pastedText);
-    }
-  };
-
-  const handleImageDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDraggingImage(false);
-    const file = extractImageFileFromTransfer(e.dataTransfer);
-    if (file) {
-      void handleImageUpload(file);
-      return;
-    }
-    const droppedUrl = extractImageUrlFromTransfer(e.dataTransfer);
-    if (droppedUrl) {
-      setPrimaryImageUrl(droppedUrl);
-      void handleImportImageUrl(droppedUrl);
-    }
-  };
-
   const handleAddUnitTemplate = (presetName = "", factor = 12) => {
     const newTpl: UnitTemplate = {
       id: makeUnitId(),
       name: presetName,
       unitType: "large",
       defaultFactor: Math.max(0.0001, factor),
+      isDefaultSale: false,
+      isDefaultPurchase: false,
+      showInStore: true,
     };
     setUnitTemplates((prev) => [...prev, newTpl]);
     setRulesByValueId((prev) => {
@@ -503,6 +481,18 @@ export default function ProductFamilyWizard({
       }
       return next;
     });
+  };
+
+  const handleSetDefaultUnitFlag = (
+    unitId: string,
+    flag: "isDefaultSale" | "isDefaultPurchase",
+  ) => {
+    setUnitTemplates((prev) =>
+      prev.map((u) => ({
+        ...u,
+        [flag]: u.id === unitId,
+      })),
+    );
   };
 
   const handleUpdateUnitTemplate = (unitId: string, patch: Partial<UnitTemplate>) => {
@@ -554,7 +544,15 @@ export default function ProductFamilyWizard({
   const handleRemoveUnitTemplate = (unitId: string) => {
     const target = unitTemplates.find((u) => u.id === unitId);
     if (!target || target.unitType === "base") return;
-    setUnitTemplates((prev) => prev.filter((u) => u.id !== unitId));
+    setUnitTemplates((prev) => {
+      const filtered = prev.filter((u) => u.id !== unitId);
+      const baseId = filtered.find((u) => u.unitType === "base")?.id ?? filtered[0]?.id;
+      return filtered.map((u) => ({
+        ...u,
+        isDefaultSale: target.isDefaultSale ? u.id === baseId : u.isDefaultSale,
+        isDefaultPurchase: target.isDefaultPurchase ? u.id === baseId : u.isDefaultPurchase,
+      }));
+    });
     setRulesByValueId((prev) => {
       const next: Record<number, GroupRule> = {};
       for (const [vid, rule] of Object.entries(prev)) {
@@ -729,6 +727,7 @@ export default function ProductFamilyWizard({
               wholesalePrice: ruleUnit.wholesalePrice,
               minPrice: ruleUnit.minPrice,
               barcode: existingUnit?.barcode ?? "",
+              barcodes: existingUnit?.barcodes ?? [],
               check: existingUnit?.check ?? { status: "idle" },
             };
           });
@@ -760,6 +759,8 @@ export default function ProductFamilyWizard({
             pairs,
             units: nextUnits,
             openingStock: existing?.openingStock ?? 0,
+            minStockLevel: existing?.minStockLevel ?? null,
+            customImageUrl: existing?.customImageUrl ?? "",
           };
         });
       });
@@ -779,30 +780,52 @@ export default function ProductFamilyWizard({
   // Recompute local duplicate conflicts across all enabled units of all matrix rows
   const applyLocalDuplicateFlags = useCallback((rows: MatrixRow[]): MatrixRow[] => {
     const counts = new Map<string, string[]>();
+    const collectUnitCodes = (unit: MatrixUnitCell): string[] => {
+      const seen = new Set<string>();
+      const primary = unit.barcode.trim();
+      if (primary) seen.add(primary);
+      for (const b of unit.barcodes) {
+        const extra = b.barcode.trim();
+        if (extra) seen.add(extra);
+      }
+      return Array.from(seen);
+    };
+
     for (const row of rows) {
       for (const unit of row.units) {
         if (!unit.enabled) continue;
-        const code = unit.barcode.trim();
-        if (!code) continue;
         const owner = `${row.label} (${unit.unitName.trim() || (unit.unitType === "base" ? "أساسي" : "وحدة")})`;
-        counts.set(code, [...(counts.get(code) ?? []), owner]);
+        for (const code of collectUnitCodes(unit)) {
+          counts.set(code, [...(counts.get(code) ?? []), owner]);
+        }
       }
     }
 
     return rows.map((row) => {
       let rowChanged = false;
       const nextUnits = row.units.map((unit) => {
-        const code = unit.barcode.trim();
         const owner = `${row.label} (${unit.unitName.trim() || (unit.unitType === "base" ? "أساسي" : "وحدة")})`;
-        const owners = unit.enabled && code ? counts.get(code) ?? [] : [];
+        const codes = unit.enabled ? collectUnitCodes(unit) : [];
+        let conflictCode: string | null = null;
+        let conflictOther: string | undefined;
+        for (const c of codes) {
+          const owners = counts.get(c) ?? [];
+          if (owners.length > 1) {
+            conflictCode = c;
+            conflictOther = owners.find((o) => o !== owner);
+            break;
+          }
+        }
         let nextCheck = unit.check;
-        if (!unit.enabled || !code) {
+        if (!unit.enabled || codes.length === 0) {
           nextCheck = { status: "idle" };
-        } else if (owners.length > 1) {
-          const other = owners.find((o) => o !== owner);
+        } else if (conflictCode) {
           nextCheck = {
             status: "local_conflict",
-            message: `مكرر داخل الجدول مع: ${other ?? "صف آخر"}`,
+            message:
+              conflictCode !== unit.barcode.trim()
+                ? `باركود بديل (${conflictCode}) مكرر مع: ${conflictOther ?? "صف آخر"}`
+                : `مكرر داخل الجدول مع: ${conflictOther ?? "صف آخر"}`,
           };
         } else if (unit.check.status === "local_conflict") {
           nextCheck = { status: "idle" };
@@ -956,6 +979,95 @@ export default function ProductFamilyWizard({
     );
   };
 
+  const updateRowMeta = (
+    rowKey: string,
+    patch: Partial<Pick<MatrixRow, "minStockLevel" | "customImageUrl">>,
+  ) => {
+    setMatrixRows((prev) =>
+      prev.map((r) => (r.key === rowKey ? { ...r, ...patch } : r)),
+    );
+  };
+
+  const updateRowUnitBarcodes = (
+    rowKey: string,
+    unitId: string,
+    nextBarcodes: UnitBarcodeItem[],
+  ) => {
+    const primaryItem =
+      nextBarcodes.find((b) => b.is_primary) ?? nextBarcodes[0] ?? null;
+    const primaryCode = primaryItem?.barcode.trim() ?? "";
+    setMatrixRows((prev) => {
+      const updated = prev.map((r) => {
+        if (r.key !== rowKey) return r;
+        return {
+          ...r,
+          units: r.units.map((u) =>
+            u.unitId === unitId
+              ? {
+                  ...u,
+                  barcode: primaryCode,
+                  barcodes: nextBarcodes,
+                  check: primaryCode ? u.check : { status: "idle" as const },
+                }
+              : u,
+          ),
+        };
+      });
+      return applyLocalDuplicateFlags(updated);
+    });
+  };
+
+  const handleUploadRowImage = async (rowKey: string, file: File | null) => {
+    if (!file) return;
+    setUploadingRowKey(rowKey);
+    setErrorMsg("");
+    try {
+      const uploaded = await uploadProductImageFile(file, "products");
+      updateRowMeta(rowKey, { customImageUrl: uploaded.url });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "تعذر رفع صورة الطعم.");
+    } finally {
+      setUploadingRowKey(null);
+    }
+  };
+
+  const handleImportRowImageUrl = async (rowKey: string, url: string) => {
+    const target = url.trim();
+    if (!isRemoteHttpUrl(target)) return;
+    setUploadingRowKey(rowKey);
+    setErrorMsg("");
+    try {
+      const rowLabel = matrixRows.find((r) => r.key === rowKey)?.label;
+      const importedUrl = await importImageFromRemoteUrl(
+        target,
+        "products",
+        rowLabel || name.trim() || "product-sku",
+      );
+      updateRowMeta(rowKey, { customImageUrl: importedUrl });
+      setRowImageUrlDraft((prev) => ({ ...prev, [rowKey]: "" }));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "تعذر تنزيل الصورة وحفظها.");
+    } finally {
+      setUploadingRowKey(null);
+    }
+  };
+
+  const handleRowImageDrop = (rowKey: string, e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDraggingRowKey(null);
+    const file = extractImageFileFromTransfer(e.dataTransfer);
+    if (file) {
+      void handleUploadRowImage(rowKey, file);
+      return;
+    }
+    const droppedUrl = extractImageUrlFromTransfer(e.dataTransfer);
+    if (droppedUrl) {
+      setRowImageUrlDraft((prev) => ({ ...prev, [rowKey]: droppedUrl }));
+      void handleImportRowImageUrl(rowKey, droppedUrl);
+    }
+  };
+
   const updateRowUnitField = <K extends keyof MatrixUnitCell>(
     rowKey: string,
     unitId: string,
@@ -1104,16 +1216,36 @@ export default function ProductFamilyWizard({
 
     const resolvedBaseUnit = baseUnitName;
 
+    const resolvedPrimaryImage =
+      galleryImages.find((img) => img.is_primary)?.url ||
+      galleryImages[0]?.url ||
+      primaryImageUrl.trim() ||
+      null;
+    const isScaleItem =
+      productType === "weighted" || productType === "weighted_expiry";
+    const resolvedExpiryDate =
+      (productType === "expiry" || productType === "weighted_expiry") && expiryDate
+        ? expiryDate
+        : null;
+
     const payload = {
       name: trimmedName,
       name_en: nameEn.trim() || null,
+      slug: slug.trim() || null,
       description: description.trim() || null,
       category_id: categoryId ? Number(categoryId) : null,
       brand_id: brandId,
-      primary_image_url: primaryImageUrl.trim() || null,
+      primary_image_url: resolvedPrimaryImage,
+      images: galleryImages.length > 0 ? galleryImages : undefined,
       is_taxable: isTaxable,
       show_in_store: showInStore,
-      is_active: true,
+      allow_online_order: allowOnlineOrder,
+      product_type: productType,
+      is_scale_item: isScaleItem,
+      expiry_date: resolvedExpiryDate,
+      default_min_stock_level: Math.max(0, Number(defaultMinStockLevel) || 0),
+      reorder_quantity: Math.max(0, Number(reorderQuantity) || 0),
+      is_active: isActive,
       attribute_ids: activeComboAxes.map((a) => a.attr.id),
       skus: flagged.map((row) => {
         const enabledUnits = row.units.filter((u) => u.enabled);
@@ -1122,28 +1254,44 @@ export default function ProductFamilyWizard({
         const baseCode = baseUnit?.barcode.trim() ?? "";
 
         const unitsPayload = enabledUnits.map((unit, idx) => {
+          const tpl = unitTemplates.find((t) => t.id === unit.unitId);
           const code = unit.barcode.trim();
           const unitLabel =
             unit.unitName.trim() || (unit.unitType === "base" ? resolvedBaseUnit : "وحدة");
+
+          const mergedBarcodes: UnitBarcodeItem[] = [];
+          const seen = new Set<string>();
+          if (code) {
+            seen.add(code);
+            const existingPrimary = unit.barcodes.find((b) => b.barcode.trim() === code);
+            mergedBarcodes.push({
+              barcode: code,
+              type: existingPrimary?.type ?? (unit.unitType === "base" ? "manufacturer" : "carton"),
+              is_primary: true,
+            });
+          }
+          for (const extra of unit.barcodes) {
+            const c = extra.barcode.trim();
+            if (!c || seen.has(c)) continue;
+            seen.add(c);
+            mergedBarcodes.push({
+              barcode: c,
+              type: extra.type || "alias",
+              is_primary: mergedBarcodes.length === 0,
+            });
+          }
+
           return {
             name: unitLabel,
             unit_type: unit.unitType,
             parent_unit_name: unit.unitType === "base" ? null : resolvedBaseUnit,
             factor:
               unit.unitType === "base" ? 1 : Math.max(0.0001, Number(unit.factor) || 1),
-            barcode: code || null,
-            barcodes: code
-              ? [
-                  {
-                    barcode: code,
-                    type: unit.unitType === "base" ? "manufacturer" : "carton",
-                    is_primary: true,
-                  },
-                ]
-              : [],
-            is_default_sale: unit.unitType === "base",
-            is_default_purchase: unit.unitType === "base",
-            show_in_store: true,
+            barcode: code || mergedBarcodes[0]?.barcode || null,
+            barcodes: mergedBarcodes,
+            is_default_sale: tpl ? tpl.isDefaultSale : unit.unitType === "base",
+            is_default_purchase: tpl ? tpl.isDefaultPurchase : unit.unitType === "base",
+            show_in_store: tpl ? tpl.showInStore : true,
             purchase_price: Math.max(0, Number(unit.purchasePrice) || 0),
             selling_price: Math.max(0, Number(unit.sellingPrice) || 0),
             half_wholesale_price:
@@ -1157,6 +1305,12 @@ export default function ProductFamilyWizard({
           };
         });
 
+        const customImg = row.customImageUrl.trim();
+        const effectiveMinStock =
+          row.minStockLevel !== null && Number.isFinite(row.minStockLevel)
+            ? Math.max(0, Number(row.minStockLevel))
+            : Math.max(0, Number(defaultMinStockLevel) || 0);
+
         return {
           name: `${trimmedName} - ${row.pairs.map((p) => p.valueLabel).join(" - ")}`,
           attribute_values: row.pairs.map((p) => ({
@@ -1165,6 +1319,10 @@ export default function ProductFamilyWizard({
           })),
           unit: resolvedBaseUnit,
           barcode: baseCode || null,
+          image: customImg || null,
+          images: customImg
+            ? [{ url: customImg, is_primary: true, sort_order: 0 }]
+            : undefined,
           purchase_price: Math.max(0, Number(baseUnit?.purchasePrice) || 0),
           selling_price: Math.max(0, Number(baseUnit?.sellingPrice) || 0),
           half_wholesale_price:
@@ -1177,9 +1335,15 @@ export default function ProductFamilyWizard({
               : null,
           min_price: Number(baseUnit?.minPrice) > 0 ? Number(baseUnit?.minPrice) : null,
           stock_quantity: Math.max(0, Number(row.openingStock) || 0),
+          min_stock_level: effectiveMinStock,
+          reorder_quantity: Math.max(0, Number(reorderQuantity) || 0),
+          product_type: productType,
+          is_scale_item: isScaleItem,
+          expiry_date: resolvedExpiryDate,
           is_taxable: isTaxable,
           show_in_store: showInStore,
-          is_active: true,
+          allow_online_order: allowOnlineOrder,
+          is_active: isActive,
           units: unitsPayload,
         };
       }),
@@ -1226,7 +1390,7 @@ export default function ProductFamilyWizard({
   };
 
   return (
-    <div className="space-y-6" onPaste={handleImagePaste}>
+    <div className="space-y-6">
       {/* 4-Step Progress Bar */}
       <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -1386,189 +1550,184 @@ export default function ProductFamilyWizard({
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-bold text-ink transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-100 dark:hover:bg-[#133327]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-bold text-ink transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-100 dark:hover:bg-[#133327]">
                 <input
                   type="checkbox"
                   checked={isTaxable}
                   onChange={(e) => setIsTaxable(e.target.checked)}
                   className="h-4 w-4 rounded accent-[#0F4C3A]"
                 />
-                <span>خاضع للضريبة (is_taxable)</span>
+                <span>خاضع للضريبة</span>
               </label>
 
-              <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-bold text-ink transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-100 dark:hover:bg-[#133327]">
+              <label className="flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-bold text-ink transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-100 dark:hover:bg-[#133327]">
                 <input
                   type="checkbox"
                   checked={showInStore}
                   onChange={(e) => setShowInStore(e.target.checked)}
                   className="h-4 w-4 rounded accent-[#0F4C3A]"
                 />
-                <span>إظهار العائلة في المتجر الإلكتروني</span>
+                <span>إظهار في المتجر</span>
+              </label>
+
+              <label className="flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-bold text-ink transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-100 dark:hover:bg-[#133327]">
+                <input
+                  type="checkbox"
+                  checked={allowOnlineOrder}
+                  onChange={(e) => setAllowOnlineOrder(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#0F4C3A]"
+                />
+                <span>متاح للشراء أونلاين</span>
               </label>
             </div>
-          </div>
 
-          {/* Primary Image Panel */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              if (!isDraggingImage) setIsDraggingImage(true);
-            }}
-            onDragEnter={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsDraggingImage(true);
-            }}
-            onDragLeave={(e) => {
-              e.preventDefault();
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                setIsDraggingImage(false);
-              }
-            }}
-            onDrop={handleImageDrop}
-            className={`space-y-4 rounded-xl border p-6 shadow-xs transition-colors ${
-              isDraggingImage
-                ? "border-[#0F4C3A] bg-emerald-50/70 dark:border-[#22C55E] dark:bg-[#133327]"
-                : "border-slate-200 bg-white dark:border-emerald-900/40 dark:bg-[#0e261d]"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-emerald-900/40">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-ink dark:text-slate-100">
-                <ImagePlus className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
-                الصورة الرئيسية للعائلة
-              </h3>
-              {primaryImageUrl.trim() && (
-                <span
-                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    isLocalMediaUrl(primaryImageUrl)
-                      ? "bg-emerald-100 text-[#0F4C3A] dark:bg-[#22C55E]/15 dark:text-[#4ADE80]"
-                      : isRemoteHttpUrl(primaryImageUrl)
-                        ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
-                        : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
-                  }`}
-                >
-                  {isLocalMediaUrl(primaryImageUrl)
-                    ? "محفوظة على السيرفر"
-                    : isRemoteHttpUrl(primaryImageUrl)
-                      ? "رابط خارجي مباشر"
-                      : "مسار محلي"}
+            {/* Collapsible Advanced Family Settings */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 dark:border-emerald-900/50 dark:bg-[#081b14]/60">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedSettings((prev) => !prev)}
+                aria-expanded={showAdvancedSettings}
+                className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 text-xs font-bold text-ink transition-colors hover:text-[#0F4C3A] dark:text-slate-100 dark:hover:text-[#22C55E]"
+              >
+                <span className="flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
+                  إعدادات متقدمة للعائلة (الحالة، الميزان/الصلاحية، حدود المخزون، رابط المتجر)
                 </span>
-              )}
-            </div>
+                {showAdvancedSettings ? (
+                  <ChevronUp className="h-4 w-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0" />
+                )}
+              </button>
 
-            <div
-              className={`relative flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-dashed transition-colors ${
-                isDraggingImage
-                  ? "border-[#0F4C3A] bg-emerald-100/50 dark:border-[#22C55E] dark:bg-[#22C55E]/10"
-                  : "border-slate-300 bg-slate-50 dark:border-emerald-900/60 dark:bg-[#081b14]"
-              }`}
-            >
-              {resolveMediaPreviewUrl(primaryImageUrl) ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={resolveMediaPreviewUrl(primaryImageUrl) || ""}
-                    alt={name || "صورة العائلة"}
-                    className="h-full w-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPrimaryImageUrl("");
-                      setImageStatusNote("");
-                    }}
-                    aria-label="إزالة الصورة"
-                    className="absolute top-2 end-2 flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white hover:bg-red-600"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </>
-              ) : (
-                <div className="p-4 text-center text-slate-500 dark:text-slate-400">
-                  <UploadCloud className="mx-auto mb-2 h-8 w-8 text-[#0F4C3A]/60 dark:text-[#22C55E]/70" />
-                  <p className="text-xs font-bold">
-                    {isDraggingImage
-                      ? "أفلت الصورة هنا الآن..."
-                      : "ارفع صورة أو اسحبها وأفلتها هنا"}
-                  </p>
-                  <p className="mt-1 text-[11px]">
-                    أو الصق صورة مباشرة بـ Ctrl+V أو رابطاً بالأسفل
-                  </p>
+              {showAdvancedSettings && (
+                <div className="space-y-4 border-t border-slate-200 p-4 dark:border-emerald-900/40">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-ink dark:text-slate-200">
+                        حالة التفعيل
+                      </label>
+                      <select
+                        value={isActive ? "active" : "inactive"}
+                        onChange={(e) => setIsActive(e.target.value === "active")}
+                        className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                      >
+                        <option value="active">نشط ومتاح للبيع والشراء</option>
+                        <option value="inactive">موقوف مؤقتاً</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-ink dark:text-slate-200">
+                        نوع وطبيعة الأصناف (افتراضي لكل صف)
+                      </label>
+                      <select
+                        value={productType}
+                        onChange={(e) =>
+                          setProductType(
+                            e.target.value as
+                              | "standard"
+                              | "weighted"
+                              | "expiry"
+                              | "weighted_expiry"
+                              | "service",
+                          )
+                        }
+                        className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                      >
+                        <option value="standard">منتج مخزني قياسي</option>
+                        <option value="weighted">منتج موزون (ميزان)</option>
+                        <option value="expiry">منتج ذو تاريخ صلاحية</option>
+                        <option value="weighted_expiry">موزون مع صلاحية</option>
+                        <option value="service">خدمة غير مخزنية</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {(productType === "expiry" || productType === "weighted_expiry") && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800/60 dark:bg-amber-950/30">
+                      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-200">
+                        <Calendar className="h-3.5 w-3.5" />
+                        تاريخ انتهاء الصلاحية الافتراضي (اختياري)
+                      </label>
+                      <input
+                        type="date"
+                        value={expiryDate}
+                        onChange={(e) => setExpiryDate(e.target.value)}
+                        className="h-10 w-full rounded-lg border border-amber-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-amber-500 sm:w-56 dark:border-amber-800 dark:bg-[#081b14] dark:text-slate-100"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-ink dark:text-slate-200">
+                        الحد الأدنى للتنبيه الافتراضي (لكل صنف)
+                      </label>
+                      <DecimalInput
+                        value={defaultMinStockLevel}
+                        min={0}
+                        aria-label="الحد الأدنى للتنبيه الافتراضي"
+                        onChange={(val) => setDefaultMinStockLevel(Math.max(0, val))}
+                        className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-amber-700 outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-amber-300"
+                      />
+                      <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                        يمكن تعديله لكل طعم/حجم بشكل مستقل من خطوة المصفوفة.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-ink dark:text-slate-200">
+                        كمية إعادة الطلب الافتراضية
+                      </label>
+                      <DecimalInput
+                        value={reorderQuantity}
+                        min={0}
+                        aria-label="كمية إعادة الطلب الافتراضية"
+                        onChange={(val) => setReorderQuantity(Math.max(0, val))}
+                        className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F4C3A] outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-[#22C55E]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-ink dark:text-slate-200">
+                      <Globe className="h-3.5 w-3.5 text-[#0F4C3A] dark:text-[#22C55E]" />
+                      الرابط المخصص للعائلة بالمتجر (Slug - اختياري)
+                    </label>
+                    <div className="flex h-11 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs dark:border-emerald-900/60 dark:bg-[#133327]">
+                      <span className="text-slate-400">/shop/</span>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={slug}
+                        onChange={(e) => setSlug(e.target.value)}
+                        placeholder="tiger-chips (يُولّد تلقائياً لو فارغ)"
+                        className="flex-1 bg-transparent font-bold text-ink outline-none dark:text-slate-100"
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
+          </div>
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                void handleImageUpload(e.target.files?.[0] ?? null);
-                e.currentTarget.value = "";
+          {/* Family Multi-Image Gallery Panel */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
+            <ProductImageGalleryUploader
+              compact
+              title="معرض صور العائلة"
+              subtitle="الصورة الرئيسية تُعرض افتراضياً في الكتالوج والمتجر لجميع الأصناف ما لم تُخصص صورة مستقلة لطعم محدد"
+              images={galleryImages}
+              onChange={(nextImages) => {
+                setGalleryImages(nextImages);
+                const primary = nextImages.find((img) => img.is_primary) ?? nextImages[0];
+                setPrimaryImageUrl(primary?.url ?? "");
               }}
+              maxImages={10}
+              defaultSearchQuery={name.trim() || nameEn.trim()}
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploadingImage || isImportingImage}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#0F4C3A]/30 bg-[#0F4C3A]/5 text-xs font-bold text-[#0F4C3A] transition-colors hover:bg-[#0F4C3A]/10 focus-visible:outline-2 focus-visible:outline-[#22C55E] disabled:opacity-60 dark:border-[#22C55E]/40 dark:bg-[#22C55E]/10 dark:text-[#22C55E]"
-            >
-              {uploadingImage ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <UploadCloud className="h-4 w-4" />
-              )}
-              <span>{uploadingImage ? "جاري رفع الصورة..." : "رفع صورة من الجهاز"}</span>
-            </button>
-
-            <div className="space-y-2">
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                أو رابط الصورة المباشر (URL)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  dir="ltr"
-                  placeholder="https://..."
-                  value={primaryImageUrl}
-                  onChange={(e) => {
-                    setPrimaryImageUrl(e.target.value);
-                    setImageStatusNote("");
-                  }}
-                  onPaste={(e) => {
-                    const pasted = e.clipboardData.getData("text/plain")?.trim() ?? "";
-                    if (isRemoteHttpUrl(pasted)) {
-                      queueMicrotask(() => void handleImportImageUrl(pasted));
-                    }
-                  }}
-                  className="h-11 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                />
-                {isRemoteHttpUrl(primaryImageUrl) && (
-                  <button
-                    type="button"
-                    onClick={() => void handleImportImageUrl()}
-                    disabled={isImportingImage || uploadingImage}
-                    title="تنزيل الصورة وحفظها على السيرفر"
-                    className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-[#0F4C3A] px-3 text-xs font-bold text-white transition-colors hover:bg-[#0c3f30] disabled:opacity-60"
-                  >
-                    {isImportingImage ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                    <span>{isImportingImage ? "تنزيل..." : "تنزيل وحفظ"}</span>
-                  </button>
-                )}
-              </div>
-              {imageStatusNote && (
-                <p className="text-[11px] font-semibold text-[#0F4C3A] dark:text-[#4ADE80]">
-                  {imageStatusNote}
-                </p>
-              )}
-            </div>
           </div>
         </div>
       )}
@@ -1812,6 +1971,45 @@ export default function ProductFamilyWizard({
                   placeholder="كيس / قطعة / زجاجة"
                   className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
                 />
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                  <label className="inline-flex cursor-pointer items-center gap-1">
+                    <input
+                      type="radio"
+                      name="family-default-sale-unit"
+                      checked={baseUnitTemplate.isDefaultSale}
+                      onChange={() =>
+                        handleSetDefaultUnitFlag(baseUnitTemplate.id, "isDefaultSale")
+                      }
+                      className="h-3.5 w-3.5 accent-[#0F4C3A]"
+                    />
+                    <span>افتراضي بيع</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1">
+                    <input
+                      type="radio"
+                      name="family-default-purchase-unit"
+                      checked={baseUnitTemplate.isDefaultPurchase}
+                      onChange={() =>
+                        handleSetDefaultUnitFlag(baseUnitTemplate.id, "isDefaultPurchase")
+                      }
+                      className="h-3.5 w-3.5 accent-[#0F4C3A]"
+                    />
+                    <span>افتراضي شراء</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={baseUnitTemplate.showInStore}
+                      onChange={(e) =>
+                        handleUpdateUnitTemplate(baseUnitTemplate.id, {
+                          showInStore: e.target.checked,
+                        })
+                      }
+                      className="h-3.5 w-3.5 rounded accent-[#0F4C3A]"
+                    />
+                    <span>عرض بالمتجر</span>
+                  </label>
+                </div>
               </div>
 
               <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 self-end rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-ink transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-100">
@@ -1856,41 +2054,82 @@ export default function ProductFamilyWizard({
                   {largeUnitTemplates.map((tpl) => (
                     <div
                       key={tpl.id}
-                      className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 dark:border-emerald-900/50 dark:bg-[#081b14]"
+                      className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 dark:border-emerald-900/50 dark:bg-[#081b14]"
                     >
-                      <input
-                        type="text"
-                        value={tpl.name}
-                        onChange={(e) =>
-                          handleUpdateUnitTemplate(tpl.id, { name: e.target.value })
-                        }
-                        placeholder="اسم الوحدة (علبة/كرتونة)"
-                        className="h-9 w-28 rounded-md border border-slate-200 bg-white px-2 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
-                      />
-                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        تحتوي
-                      </span>
-                      <DecimalInput
-                        value={tpl.defaultFactor}
-                        min={0.0001}
-                        aria-label={`معامل تحويل ${tpl.name}`}
-                        onChange={(val) =>
-                          handleUpdateUnitTemplate(tpl.id, { defaultFactor: val })
-                        }
-                        className="h-9 w-16 rounded-md border border-slate-200 bg-white px-2 text-center text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
-                      />
-                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        {baseUnitName}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveUnitTemplate(tpl.id)}
-                        title="حذف هذه الوحدة"
-                        aria-label={`حذف وحدة ${tpl.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={tpl.name}
+                          onChange={(e) =>
+                            handleUpdateUnitTemplate(tpl.id, { name: e.target.value })
+                          }
+                          placeholder="اسم الوحدة (علبة/كرتونة)"
+                          className="h-9 w-28 rounded-md border border-slate-200 bg-white px-2 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                        />
+                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          تحتوي
+                        </span>
+                        <DecimalInput
+                          value={tpl.defaultFactor}
+                          min={0.0001}
+                          aria-label={`معامل تحويل ${tpl.name}`}
+                          onChange={(val) =>
+                            handleUpdateUnitTemplate(tpl.id, { defaultFactor: val })
+                          }
+                          className="h-9 w-16 rounded-md border border-slate-200 bg-white px-2 text-center text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                        />
+                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          {baseUnitName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveUnitTemplate(tpl.id)}
+                          title="حذف هذه الوحدة"
+                          aria-label={`حذف وحدة ${tpl.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200/80 pt-1.5 text-[10px] font-bold text-slate-600 dark:border-emerald-900/40 dark:text-slate-300">
+                        <label className="inline-flex cursor-pointer items-center gap-1">
+                          <input
+                            type="radio"
+                            name="family-default-sale-unit"
+                            checked={tpl.isDefaultSale}
+                            onChange={() =>
+                              handleSetDefaultUnitFlag(tpl.id, "isDefaultSale")
+                            }
+                            className="h-3.5 w-3.5 accent-[#0F4C3A]"
+                          />
+                          <span>افتراضي بيع</span>
+                        </label>
+                        <label className="inline-flex cursor-pointer items-center gap-1">
+                          <input
+                            type="radio"
+                            name="family-default-purchase-unit"
+                            checked={tpl.isDefaultPurchase}
+                            onChange={() =>
+                              handleSetDefaultUnitFlag(tpl.id, "isDefaultPurchase")
+                            }
+                            className="h-3.5 w-3.5 accent-[#0F4C3A]"
+                          />
+                          <span>افتراضي شراء</span>
+                        </label>
+                        <label className="inline-flex cursor-pointer items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={tpl.showInStore}
+                            onChange={(e) =>
+                              handleUpdateUnitTemplate(tpl.id, {
+                                showInStore: e.target.checked,
+                              })
+                            }
+                            className="h-3.5 w-3.5 rounded accent-[#0F4C3A]"
+                          />
+                          <span>عرض بالمتجر</span>
+                        </label>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2414,21 +2653,41 @@ export default function ProductFamilyWizard({
 
                           {/* Base unit selling price */}
                           <td className="px-3 py-3">
-                            {baseUnit && (
-                              <DecimalInput
-                                value={baseUnit.sellingPrice}
-                                aria-label={`سعر بيع ${baseUnitName} - ${row.label}`}
-                                onChange={(val) =>
-                                  updateRowUnitField(
-                                    row.key,
-                                    baseUnit.unitId,
-                                    "sellingPrice",
-                                    val,
-                                  )
-                                }
-                                className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                              />
-                            )}
+                            {baseUnit && (() => {
+                              const margin = computeProfitMargin(
+                                baseUnit.sellingPrice,
+                                baseUnit.purchasePrice,
+                              );
+                              return (
+                                <div className="space-y-1">
+                                  <DecimalInput
+                                    value={baseUnit.sellingPrice}
+                                    aria-label={`سعر بيع ${baseUnitName} - ${row.label}`}
+                                    onChange={(val) =>
+                                      updateRowUnitField(
+                                        row.key,
+                                        baseUnit.unitId,
+                                        "sellingPrice",
+                                        val,
+                                      )
+                                    }
+                                    className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                  />
+                                  {baseUnit.purchasePrice > 0 && (
+                                    <div
+                                      className={`text-[10px] font-bold tabular-nums ${
+                                        margin.profit >= 0
+                                          ? "text-emerald-700 dark:text-[#4ADE80]"
+                                          : "text-red-600 dark:text-red-400"
+                                      }`}
+                                      title={`هامش الربح: ${margin.profit} ${symbol}`}
+                                    >
+                                      هامش {margin.percent > 0 ? `+${margin.percent}` : margin.percent}%
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           {/* Base unit barcode */}
@@ -2663,22 +2922,195 @@ export default function ProductFamilyWizard({
                           <tr
                             className="bg-slate-50/90 dark:bg-[#081b14]/70"
                           >
-                            <td colSpan={totalColSpan} className="px-4 py-3.5">
-                              <div className="space-y-3">
-                                <div className="text-[11px] font-bold text-[#0F4C3A] dark:text-[#22C55E]">
-                                  تعديل جميع مستويات الأسعار لـ «{row.label}»
+                            <td colSpan={totalColSpan} className="px-4 py-4">
+                              <div className="space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="text-xs font-bold text-[#0F4C3A] dark:text-[#22C55E]">
+                                    تعديل تفاصيل وأسعار «{row.label}»
+                                  </div>
+                                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                    الباركودات البديلة، هامش الربح، الحد الأدنى للمخزون، وصورة مخصصة للطعم
+                                  </span>
                                 </div>
+
+                                {/* SKU-level metadata bar: min stock override & custom flavor image */}
+                                <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3 md:grid-cols-2 dark:border-emerald-900/50 dark:bg-[#0e261d]">
+                                  <div>
+                                    <label className="mb-1 block text-[11px] font-bold text-ink dark:text-slate-200">
+                                      الحد الأدنى للمخزون لهذا الصنف (اختياري)
+                                    </label>
+                                    <div className="flex items-center gap-2">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        step="any"
+                                        value={row.minStockLevel === null ? "" : row.minStockLevel}
+                                        placeholder={`افتراضي العائلة: ${defaultMinStockLevel}`}
+                                        onChange={(e) => {
+                                          const raw = e.target.value;
+                                          updateRowMeta(row.key, {
+                                            minStockLevel:
+                                              raw === "" ? null : Math.max(0, Number(raw) || 0),
+                                          });
+                                        }}
+                                        className="h-10 w-full rounded-md border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                      />
+                                      {row.minStockLevel !== null && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateRowMeta(row.key, { minStockLevel: null })
+                                          }
+                                          className="inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-slate-200 px-2.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100 dark:border-emerald-900/60 dark:text-slate-300 dark:hover:bg-[#133327]"
+                                          title="استخدام القيمة الافتراضية للعائلة"
+                                        >
+                                          افتراضي
+                                        </button>
+                                      )}
+                                    </div>
+                                    <p className="mt-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                      اتركه فارغاً لتطبيق الحد الأدنى الافتراضي للعائلة ({formatArNumber(defaultMinStockLevel)} {baseUnitName}).
+                                    </p>
+                                  </div>
+
+                                  <div
+                                    onDragOver={(e) => {
+                                      e.preventDefault();
+                                      if (draggingRowKey !== row.key) setDraggingRowKey(row.key);
+                                    }}
+                                    onDragLeave={(e) => {
+                                      e.preventDefault();
+                                      if (draggingRowKey === row.key) setDraggingRowKey(null);
+                                    }}
+                                    onDrop={(e) => handleRowImageDrop(row.key, e)}
+                                    className={`rounded-lg border border-dashed p-2.5 transition-colors ${
+                                      draggingRowKey === row.key
+                                        ? "border-[#22C55E] bg-emerald-50/70 dark:bg-[#133327]"
+                                        : "border-slate-300 bg-slate-50/60 dark:border-emerald-900/60 dark:bg-[#081b14]/60"
+                                    }`}
+                                  >
+                                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-ink dark:text-slate-200">
+                                        <ImagePlus className="h-3.5 w-3.5 text-[#0F4C3A] dark:text-[#22C55E]" />
+                                        صورة مخصصة لـ «{row.label}»
+                                      </span>
+                                      {row.customImageUrl && (
+                                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-[#0F4C3A] dark:bg-[#22C55E]/15 dark:text-[#4ADE80]">
+                                          {isLocalMediaUrl(row.customImageUrl)
+                                            ? "محفوظة محلياً"
+                                            : "رابط خارجي"}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2.5">
+                                      <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white dark:border-emerald-900/60 dark:bg-[#0e261d]">
+                                        {row.customImageUrl ? (
+                                          <img
+                                            src={resolveMediaPreviewUrl(row.customImageUrl) ?? row.customImageUrl}
+                                            alt={row.label}
+                                            className="h-full w-full object-cover"
+                                          />
+                                        ) : (
+                                          <ImagePlus className="h-5 w-5 text-slate-400" />
+                                        )}
+                                      </div>
+
+                                      <div className="flex min-w-[180px] flex-1 flex-col gap-1.5">
+                                        <div className="flex items-center gap-1.5">
+                                          <input
+                                            type="url"
+                                            dir="ltr"
+                                            value={rowImageUrlDraft[row.key] ?? ""}
+                                            placeholder="الصق رابط صورة خارجي أو اسحب ملفاً..."
+                                            onChange={(e) =>
+                                              setRowImageUrlDraft((prev) => ({
+                                                ...prev,
+                                                [row.key]: e.target.value,
+                                              }))
+                                            }
+                                            onKeyDown={(e) => {
+                                              if (e.key === "Enter") {
+                                                e.preventDefault();
+                                                void handleImportRowImageUrl(
+                                                  row.key,
+                                                  rowImageUrlDraft[row.key] ?? "",
+                                                );
+                                              }
+                                            }}
+                                            className="h-9 flex-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-ink outline-none focus-visible:border-[#0F4C3A] dark:border-emerald-900/60 dark:bg-[#0e261d] dark:text-slate-100"
+                                          />
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              uploadingRowKey === row.key ||
+                                              !isRemoteHttpUrl(rowImageUrlDraft[row.key] ?? "")
+                                            }
+                                            onClick={() =>
+                                              void handleImportRowImageUrl(
+                                                row.key,
+                                                rowImageUrlDraft[row.key] ?? "",
+                                              )
+                                            }
+                                            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[10px] font-bold text-[#0F4C3A] hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-[#22C55E]"
+                                            title="جلب الصورة وحفظها على السيرفر"
+                                          >
+                                            <Download className="h-3.5 w-3.5" />
+                                            <span>جلب</span>
+                                          </button>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#0F4C3A] px-2.5 text-[10px] font-bold text-white hover:bg-[#0c3f30]">
+                                            {uploadingRowKey === row.key ? (
+                                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                            ) : (
+                                              <UploadCloud className="h-3.5 w-3.5" />
+                                            )}
+                                            <span>رفع صورة</span>
+                                            <input
+                                              type="file"
+                                              accept="image/*"
+                                              className="hidden"
+                                              onChange={(e) => {
+                                                const f = e.target.files?.[0] ?? null;
+                                                e.target.value = "";
+                                                void handleUploadRowImage(row.key, f);
+                                              }}
+                                            />
+                                          </label>
+                                          {row.customImageUrl && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                updateRowMeta(row.key, { customImageUrl: "" })
+                                              }
+                                              className="inline-flex h-8 items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 text-[10px] font-bold text-red-700 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+                                            >
+                                              <X className="h-3 w-3" />
+                                              <span>إزالة</span>
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+
                                 {row.units.map((u) => {
                                   const uLabel =
                                     u.unitName.trim() ||
                                     (u.unitType === "base" ? baseUnitName : "وحدة");
+                                  const unitMargin = computeProfitMargin(
+                                    u.sellingPrice,
+                                    u.purchasePrice,
+                                  );
                                   return (
                                     <div
                                       key={`${row.key}-det-${u.unitId}`}
-                                      className="rounded-lg border border-slate-200 bg-white p-3 dark:border-emerald-900/50 dark:bg-[#0e261d]"
+                                      className="space-y-3 rounded-lg border border-slate-200 bg-white p-3 dark:border-emerald-900/50 dark:bg-[#0e261d]"
                                     >
-                                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex flex-wrap items-center gap-2">
                                           {u.unitType === "large" ? (
                                             <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink dark:text-slate-100">
                                               <input
@@ -2703,6 +3135,20 @@ export default function ProductFamilyWizard({
                                               الوحدة الأساسية: {uLabel}
                                             </span>
                                           )}
+                                          {u.enabled && u.purchasePrice > 0 && (
+                                            <span
+                                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                                                unitMargin.profit >= 0
+                                                  ? "bg-emerald-50 text-emerald-700 dark:bg-[#22C55E]/15 dark:text-[#4ADE80]"
+                                                  : "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                                              }`}
+                                            >
+                                              هامش الربح: {unitMargin.profit >= 0 ? "+" : ""}
+                                              {unitMargin.profit} {symbol} (
+                                              {unitMargin.percent >= 0 ? "+" : ""}
+                                              {unitMargin.percent}%)
+                                            </span>
+                                          )}
                                         </div>
                                         {u.unitType === "large" && u.enabled && (
                                           <button
@@ -2721,93 +3167,126 @@ export default function ProductFamilyWizard({
                                       </div>
 
                                       {u.enabled && (
-                                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                                          <div>
-                                            <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                                              شراء ({symbol})
-                                            </label>
-                                            <DecimalInput
-                                              value={u.purchasePrice}
-                                              onChange={(val) =>
+                                        <>
+                                          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                                            <div>
+                                              <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                                شراء ({symbol})
+                                              </label>
+                                              <DecimalInput
+                                                value={u.purchasePrice}
+                                                onChange={(val) =>
+                                                  updateRowUnitField(
+                                                    row.key,
+                                                    u.unitId,
+                                                    "purchasePrice",
+                                                    val,
+                                                  )
+                                                }
+                                                className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-ink dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                              />
+                                            </div>
+                                            <div>
+                                              <label className="mb-1 block text-[10px] font-bold text-[#0F4C3A] dark:text-[#22C55E]">
+                                                بيع ({symbol})
+                                              </label>
+                                              <DecimalInput
+                                                value={u.sellingPrice}
+                                                onChange={(val) =>
+                                                  updateRowUnitField(
+                                                    row.key,
+                                                    u.unitId,
+                                                    "sellingPrice",
+                                                    val,
+                                                  )
+                                                }
+                                                className="h-9 w-full rounded-md border border-[#0F4C3A]/40 bg-emerald-50/40 px-2 text-xs font-bold text-ink dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
+                                              />
+                                            </div>
+                                            <div>
+                                              <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                                نص جملة ({symbol})
+                                              </label>
+                                              <DecimalInput
+                                                value={u.halfWholesalePrice}
+                                                onChange={(val) =>
+                                                  updateRowUnitField(
+                                                    row.key,
+                                                    u.unitId,
+                                                    "halfWholesalePrice",
+                                                    val,
+                                                  )
+                                                }
+                                                className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-ink dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                              />
+                                            </div>
+                                            <div>
+                                              <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                                جملة ({symbol})
+                                              </label>
+                                              <DecimalInput
+                                                value={u.wholesalePrice}
+                                                onChange={(val) =>
+                                                  updateRowUnitField(
+                                                    row.key,
+                                                    u.unitId,
+                                                    "wholesalePrice",
+                                                    val,
+                                                  )
+                                                }
+                                                className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-ink dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                              />
+                                            </div>
+                                            <div>
+                                              <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                                أقل سعر ({symbol})
+                                              </label>
+                                              <DecimalInput
+                                                value={u.minPrice}
+                                                onChange={(val) =>
+                                                  updateRowUnitField(
+                                                    row.key,
+                                                    u.unitId,
+                                                    "minPrice",
+                                                    val,
+                                                  )
+                                                }
+                                                className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-red-600 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-red-300"
+                                              />
+                                            </div>
+                                          </div>
+
+                                          <div className="border-t border-slate-200/80 pt-2.5 dark:border-emerald-900/40">
+                                            <div className="mb-1.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                              الباركود الأساسي والباركودات البديلة لـ {uLabel}
+                                            </div>
+                                            <UnitBarcodesControl
+                                              primaryBarcode={u.barcode}
+                                              onPrimaryChange={(val) =>
                                                 updateRowUnitField(
                                                   row.key,
                                                   u.unitId,
-                                                  "purchasePrice",
+                                                  "barcode",
                                                   val,
                                                 )
                                               }
-                                              className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-ink dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                                            />
-                                          </div>
-                                          <div>
-                                            <label className="mb-1 block text-[10px] font-bold text-[#0F4C3A] dark:text-[#22C55E]">
-                                              بيع ({symbol})
-                                            </label>
-                                            <DecimalInput
-                                              value={u.sellingPrice}
-                                              onChange={(val) =>
-                                                updateRowUnitField(
+                                              barcodes={u.barcodes}
+                                              onBarcodesChange={(nextBarcodes) =>
+                                                updateRowUnitBarcodes(
                                                   row.key,
                                                   u.unitId,
-                                                  "sellingPrice",
-                                                  val,
+                                                  nextBarcodes,
                                                 )
                                               }
-                                              className="h-9 w-full rounded-md border border-[#0F4C3A]/40 bg-emerald-50/40 px-2 text-xs font-bold text-ink dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
-                                            />
-                                          </div>
-                                          <div>
-                                            <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                                              نص جملة ({symbol})
-                                            </label>
-                                            <DecimalInput
-                                              value={u.halfWholesalePrice}
-                                              onChange={(val) =>
-                                                updateRowUnitField(
-                                                  row.key,
-                                                  u.unitId,
-                                                  "halfWholesalePrice",
-                                                  val,
-                                                )
+                                              defaultType={
+                                                u.unitType === "base"
+                                                  ? "manufacturer"
+                                                  : "carton"
                                               }
-                                              className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-ink dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                              placeholder={`امسح باركود ${uLabel}...`}
                                             />
                                           </div>
-                                          <div>
-                                            <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                                              جملة ({symbol})
-                                            </label>
-                                            <DecimalInput
-                                              value={u.wholesalePrice}
-                                              onChange={(val) =>
-                                                updateRowUnitField(
-                                                  row.key,
-                                                  u.unitId,
-                                                  "wholesalePrice",
-                                                  val,
-                                                )
-                                              }
-                                              className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-ink dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                                            />
-                                          </div>
-                                          <div>
-                                            <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                                              أقل سعر ({symbol})
-                                            </label>
-                                            <DecimalInput
-                                              value={u.minPrice}
-                                              onChange={(val) =>
-                                                updateRowUnitField(
-                                                  row.key,
-                                                  u.unitId,
-                                                  "minPrice",
-                                                  val,
-                                                )
-                                              }
-                                              className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-red-600 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-red-300"
-                                            />
-                                          </div>
-                                        </div>
+                                        </>
                                       )}
                                     </div>
                                   );

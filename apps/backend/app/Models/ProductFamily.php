@@ -18,8 +18,14 @@ class ProductFamily extends Model
     protected $guarded = [];
 
     protected $casts = [
+        'images_json' => 'array',
         'is_taxable' => 'boolean',
         'show_in_store' => 'boolean',
+        'allow_online_order' => 'boolean',
+        'is_scale_item' => 'boolean',
+        'default_min_stock_level' => 'float',
+        'reorder_quantity' => 'float',
+        'expiry_date' => 'date:Y-m-d',
         'is_active' => 'boolean',
     ];
 
