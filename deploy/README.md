@@ -1,17 +1,30 @@
 # Deploy — aaPanel VPS (`187.126.11.41`)
 
-## Target
+## Target Production Stack (ADR 0031)
 
 | Item | Value |
 |---|---|
-| Host | `187.126.11.41` (aaPanel) |
+| Host | `187.126.11.41` (Ubuntu 26.04 LTS + aaPanel) |
 | Platform Host | https://cashier.muqtaren.com (also apex/`www` muqtaren.com) |
 | Tenant Storefront Host | https://{slug}.muqtaren.com (wildcard DNS already on Hostinger) |
 | App path | `/www/wwwroot/cashier.mo7i.cloud` |
-| Web (Next.js) | `127.0.0.1:3100` via PM2 `mo7i-cashier-web` |
-| API (Laravel) | `127.0.0.1:8101` via PM2 `mo7i-cashier-api` |
-| Database | MySQL `mo7i_cashier` |
+| Web (Next.js 16) | `127.0.0.1:3100` via PM2 `mo7i-cashier-web` |
+| API (Laravel 13) | `127.0.0.1:8101` via **Nginx + PHP-FPM 8.4** (`unix:/tmp/php-cgi-84.sock`, `OPcache` 192M, `memory_limit=256M`, `www:www`) |
+| Public API & Storage Routing | Public Nginx vhosts include `/www/server/nginx/conf/mo7i_cashier_api_proxy.conf` to route `/api/*` and `/storage/*` directly to `127.0.0.1:8101` (bypassing Next.js) |
+| Database | **PostgreSQL 18.7** `mo7i_cashier` (`127.0.0.1:5432`, user `mo7i_cashier`, `pdo_pgsql` + `pg_dump` backups) |
+| Cache / Session / Queue | **Redis 7.2** (`127.0.0.1:6379`, `phpredis`, `REDIS_PREFIX=mo7i_cashier_`, `REDIS_DB=2`, `REDIS_CACHE_DB=3`, `maxmemory=512mb`) |
+| Queue Worker | PM2 `mo7i-cashier-queue` (`runuser -u www -- /www/server/php/84/bin/php artisan queue:work redis ...`) |
+| Scheduler (Cron) | `/etc/cron.d/mo7i-cashier-scheduler` (every minute as `www` → `php artisan schedule:run`) |
 | TLS | Let's Encrypt via `certbot` (auto-renew) |
+
+## VPS Config Files
+
+- Internal Laravel API vhost: `/www/server/panel/vhost/nginx/internal_mo7i_cashier_api.conf` (`127.0.0.1:8101`, static `/storage/` served directly by Nginx)
+- Public Nginx API/Storage proxy snippet: `/www/server/nginx/conf/mo7i_cashier_api_proxy.conf` (included in `cashier.muqtaren.com.conf`, `demo.muqtaren.com.conf`, `wildcard.muqtaren.com.conf`, `node_cashier.muqtaren.com.conf`)
+- PHP 8.4 extensions enabled: `pdo_pgsql`, `pgsql`, `redis` (`phpredis`), `Zend OPcache`
+- Scheduler cron: `/etc/cron.d/mo7i-cashier-scheduler`
+
+> **Important:** Never reintroduce `php artisan serve` (`mo7i-cashier-api`) into PM2. Port `127.0.0.1:8101` is owned by Nginx + PHP-FPM 8.4.
 
 ## DNS
 
@@ -19,14 +32,18 @@
 
 ## Continuous Deployment
 
-GitHub Actions workflow: `.github/workflows/deploy.yml`  
-(PR: https://github.com/mmed555/MO7I-Cashier/pull/68 — activates after merge to `main`)
+GitHub Actions workflow: `.github/workflows/deploy.yml`
 
 On every push to `main` (or manual **Actions → Deploy to aaPanel VPS → Run workflow**):
 
-1. Rsync the repo to the VPS app path (preserves `apps/backend/.env` and web env files)
-2. Run `deploy/deploy.sh` (composer, migrate, Next build via `next build --webpack`, PM2 reload). Webpack is required on the VPS: Next 16 Turbopack fails resolving `next/font/google` (`@vercel/turbopack-next/internal/font/google/font`).
-3. Smoke-check `https://cashier.muqtaren.com/super-admin`
+1. Rsync the repo to the VPS app path (preserves `apps/backend/.env`, web env files, and `storage/app/`)
+2. Run `deploy/deploy.sh`:
+   - `composer install`, `php artisan migrate --force`, cache rebuild, and `php artisan queue:restart`
+   - Next.js build (`next build --webpack`; webpack is required on the VPS due to Next 16 Turbopack `next/font/google` resolution)
+   - `chown -R www:www apps/backend/storage apps/backend/bootstrap/cache`
+   - `/etc/init.d/php-fpm-84 reload` (flushes OPcache)
+   - `pm2 startOrReload` for `mo7i-cashier-web` and `mo7i-cashier-queue`
+3. Smoke-check `https://cashier.muqtaren.com/super-admin` and `/api/super-admin/system-health`
 
 Required repository secrets (already configured):
 

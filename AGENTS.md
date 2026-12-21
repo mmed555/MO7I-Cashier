@@ -151,12 +151,32 @@ All commit messages, PR descriptions, Arabic interface strings, and documentatio
 ## 6. Monorepo Structure & Platform Standards
 
 The platform consists of:
-- **`apps/backend`**: Laravel 11 SaaS Core, PostgreSQL row-level tenancy, Sanctum tokens, Stripe/Paymob webhooks, dunning command.
+- **`apps/backend`**: Laravel 13 SaaS Core (PHP 8.4), **PostgreSQL 18** row-level tenancy (`pdo_pgsql`), **Redis 7** (`phpredis`) for Cache/Session/Queue, Sanctum tokens, Stripe/Paymob webhooks, dunning & backup commands.
 - **`apps/web`**: Next.js 16 (App Router), Tailwind CSS, Storefronts, Tenant Admin, Super-Admin portal. Full RTL (`dir="rtl"`) with **Tajawal / Cairo** typography.
 - **`apps/desktop`** / **`apps/mobile`**: **Flutter (Dart)** Merchant Client Apps (ADR 0025) — dedicated UIs for merchant admin/POS (+ storefront modes), offline-first sync, desktop ESC/POS print + drawer kick. Legacy Tauri/Expo scaffolds are superseded for shipping UI; treat them as behaviour references until removed.
 - **`packages/muqtaren_admin`**: Shared Flutter merchant admin screens (dashboard hub and migrated admin pages) for mobile and desktop. ADR 0028. Auth storage, Drift/sync badge, and desktop print/drawer stay in the apps.
 - **`packages/shared-types`**: Canonical TypeScript DTOs (web + reference; Dart DTOs/OpenAPI gen for Flutter clients).
 - **`packages/sync-engine`**: TypeScript offline queue reference; Flutter clients implement equivalent Dart sync against the same batch API.
+
+### 6.1 Production Runtime & Infrastructure Rules (aaPanel VPS — ADR 0031)
+Every agent modifying backend, web routing, caching, queues, or deployment files MUST respect the live production stack documented in [`deploy/README.md`](./deploy/README.md):
+1. **Database is PostgreSQL 18 (`pgsql`) — never MySQL/MariaDB:**
+   - Write migrations, indexes, and raw SQL to be **PostgreSQL-native** (and SQLite-safe for local/CI tests when needed).
+   - Never assume MySQL-specific syntax (`DATE_FORMAT`, `GROUP_CONCAT`, `ENGINE=`, `MODIFY COLUMN`).
+   - Super-Admin backups (`platform:backup`) run `pg_dump` against PostgreSQL.
+2. **Laravel API runs on Nginx + PHP-FPM 8.4 + OPcache (`127.0.0.1:8101`) — never `php artisan serve`:**
+   - Do **not** re-add `mo7i-cashier-api` (`php artisan serve`) to [`deploy/ecosystem.config.cjs`](./deploy/ecosystem.config.cjs).
+   - Public Nginx vhosts route `/api/*` and `/storage/*` **directly** to `127.0.0.1:8101` (bypassing Next.js). Therefore:
+     - **Never add Next.js App Router route handlers under `apps/web/src/app/api/*`** unless Nginx routing is explicitly redesigned.
+     - **Never rely on Next.js middleware headers (`x-tenant-slug`, `x-tenant-custom-domain`) inside Laravel API endpoints** — those headers are only for Next.js SSR pages.
+   - Any code deployment must reload `php-fpm-84` (to flush OPcache) and preserve `www:www` ownership on `apps/backend/storage` and `apps/backend/bootstrap/cache`.
+3. **Cache, Session, and Queue run on Redis (`phpredis`) with strict isolation:**
+   - Production uses `REDIS_PREFIX=mo7i_cashier_`, `REDIS_DB=2` (default/queues/locks), and `REDIS_CACHE_DB=3` (cache) on a shared VPS Redis instance.
+   - **Never** run global `FLUSHALL` on Redis (other aaPanel sites may share the server); only clear scoped Laravel caches (`php artisan cache:clear` or targeted keys).
+   - Queued jobs are processed by PM2 `mo7i-cashier-queue` running as `www`. Always call `php artisan queue:restart` on deploy and keep queueable jobs idempotent and serializable.
+4. **Laravel Scheduler (`routes/console.php`) runs every minute via system cron:**
+   - `/etc/cron.d/mo7i-cashier-scheduler` executes `php artisan schedule:run` as `www` (powers `platform:scheduler_heartbeat`, hourly `tenants:check-subscriptions`, and daily `platform:backup`).
+   - Do not run background CLI processes as `root` if they write to `storage/logs/laravel.log`, or they will break `www` write permissions.
 
 ---
 

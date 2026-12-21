@@ -10,14 +10,18 @@
 ├── apps/
 │   ├── web/        # واجهة الويب (Next.js 16 + Tailwind CSS + Framer Motion)
 │   │               # تشمل: المتجر (Storefront)، لوحة التاجر والـ POS (/admin)، ولوحة الـ Super Admin
-│   ├── backend/    # خادم الـ API (Laravel 11/13 + SQLite/PostgreSQL)
-│   ├── desktop/    # تطبيق الديسك توب (Electron / Tauri مستقبلاً)
-│   └── mobile/     # تطبيق الموبايل (React Native / Expo مستقبلاً)
+│   ├── backend/    # خادم الـ API (Laravel 13 + PHP 8.4 + PostgreSQL 18 + Redis 7)
+│   │               # الإنتاج: Nginx + PHP-FPM 8.4 + OPcache + Queue Worker + Scheduler (انظر deploy/README.md)
+│   ├── desktop/    # تطبيق الديسك توب للتجار (Flutter Desktop — ADR 0025)
+│   └── mobile/     # تطبيق الموبايل للتجار (Flutter Mobile — ADR 0025)
 ├── packages/
-│   ├── shared-types/ # الأنواع المشتركة TypeScript Types
-│   └── sync-engine/  # محرك المزامنة غير المتصل بالإنترنت (Offline Sync Engine)
+│   ├── muqtaren_admin/ # شاشات إدارة التاجر المشتركة بين Flutter Mobile & Desktop (ADR 0028)
+│   ├── shared-types/   # الأنواع المشتركة TypeScript Types
+│   └── sync-engine/    # محرك المزامنة غير المتصل بالإنترنت (Offline Sync Engine)
+├── deploy/             # إعدادات النشر الإنتاجي (PM2 / deploy.sh / توثيق السيرفر)
+├── docs/adr/           # سجلات القرارات المعمارية (ADRs)
 ├── System Specification/ # وثائق ومواصفات كل نظام ووحدة بالتفصيل
-├── PROJECT_STATUS_REPORT.md # تقرير الحالة الشامل التفصيلي للمشروع
+├── AGENTS.md           # قواعد العمل الإلزامية لوكلاء الذكاء الاصطناعي وبنية الإنتاج
 └── README.md
 ```
 
