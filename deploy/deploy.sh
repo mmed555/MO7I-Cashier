@@ -32,6 +32,7 @@ echo "[deploy] composer install"
   php artisan config:cache
   php artisan route:cache || true
   php artisan view:cache || true
+  php artisan queue:restart || true
 )
 
 echo "[deploy] npm install + web build"
@@ -55,7 +56,14 @@ npm --workspace=@mo7i/web run build
 
 chown -R www:www apps/backend/storage apps/backend/bootstrap/cache || true
 
+echo "[deploy] php-fpm-84 reload (flush OPcache)"
+if [ -x /etc/init.d/php-fpm-84 ]; then
+  /etc/init.d/php-fpm-84 reload || true
+fi
+
 echo "[deploy] pm2 reload"
+# Ensure legacy single-threaded php artisan serve process never collides with Nginx on :8101
+pm2 delete mo7i-cashier-api >/dev/null 2>&1 || true
 if [ -f "$APP/deploy/ecosystem.config.cjs" ]; then
   cp "$APP/deploy/ecosystem.config.cjs" "$APP/ecosystem.config.cjs"
 fi

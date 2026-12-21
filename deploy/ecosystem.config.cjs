@@ -1,6 +1,8 @@
 /**
  * PM2 process file for aaPanel VPS (cashier.mo7i.cloud).
- * Ports: web 3100, API 8101 (avoid collision with seha :3000).
+ * - Web (Next.js): 127.0.0.1:3100
+ * - API (Laravel): served by Nginx + PHP-FPM 8.4 on 127.0.0.1:8101 (never via php artisan serve)
+ * - Queue Worker: Laravel Redis queue worker running as www
  */
 module.exports = {
   apps: [
@@ -17,15 +19,16 @@ module.exports = {
       max_memory_restart: "1G",
     },
     {
-      name: "mo7i-cashier-api",
+      name: "mo7i-cashier-queue",
       cwd: "/www/wwwroot/cashier.mo7i.cloud/apps/backend",
-      script: "/www/server/php/84/bin/php",
-      args: "artisan serve --host=127.0.0.1 --port=8101",
+      script: "/usr/sbin/runuser",
+      args: "-u www -- /www/server/php/84/bin/php artisan queue:work redis --sleep=3 --tries=3 --max-time=3600 --memory=256",
       interpreter: "none",
+      autorestart: true,
       env: {
         APP_ENV: "production",
       },
-      max_memory_restart: "512M",
+      max_memory_restart: "384M",
     },
   ],
 };
