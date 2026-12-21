@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
   Edit2,
   ExternalLink,
   ImagePlus,
@@ -25,6 +26,13 @@ import {
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { uploadProductImageFile } from "@/lib/image-compression";
+import {
+  extractImageFileFromTransfer,
+  extractImageUrlFromTransfer,
+  importImageFromRemoteUrl,
+  isLocalMediaUrl,
+  isRemoteHttpUrl,
+} from "@/lib/image-drop-paste";
 import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import { formatArNumber } from "@/lib/store-currency";
 
@@ -106,6 +114,9 @@ export default function BrandsPage() {
   const [editingBrand, setEditingBrand] = useState<BrandRecord | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+  const [isImportingLogo, setIsImportingLogo] = useState(false);
+  const [isDraggingLogo, setIsDraggingLogo] = useState(false);
+  const [logoStatusNote, setLogoStatusNote] = useState("");
   const [formError, setFormError] = useState("");
   const [formData, setFormData] = useState({
     name: "",
@@ -207,6 +218,8 @@ export default function BrandsPage() {
   const openAddModal = (presetName = "", presetNameEn = "") => {
     setEditingBrand(null);
     setFormError("");
+    setLogoStatusNote("");
+    setIsDraggingLogo(false);
     setFormData({
       name: presetName,
       name_en: presetNameEn,
@@ -221,6 +234,8 @@ export default function BrandsPage() {
   const openEditModal = (brand: BrandRecord) => {
     setEditingBrand(brand);
     setFormError("");
+    setLogoStatusNote("");
+    setIsDraggingLogo(false);
     setFormData({
       name: brand.name,
       name_en: brand.name_en || "",
@@ -236,9 +251,11 @@ export default function BrandsPage() {
     if (!file) return;
     setIsUploadingLogo(true);
     setFormError("");
+    setLogoStatusNote("");
     try {
       const uploaded = await uploadProductImageFile(file, "logos");
       setFormData((prev) => ({ ...prev, logo_url: uploaded.url }));
+      setLogoStatusNote("تم رفع الصورة وحفظها على السيرفر.");
     } catch (err) {
       setFormError(
         err instanceof Error
@@ -248,6 +265,62 @@ export default function BrandsPage() {
     } finally {
       setIsUploadingLogo(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleImportLogoUrl = async (urlOverride?: string) => {
+    const targetUrl = (urlOverride ?? formData.logo_url).trim();
+    if (!isRemoteHttpUrl(targetUrl)) return;
+    setIsImportingLogo(true);
+    setFormError("");
+    setLogoStatusNote("");
+    try {
+      const savedUrl = await importImageFromRemoteUrl(targetUrl, "logos", formData.name || "brand-logo");
+      setFormData((prev) => ({ ...prev, logo_url: savedUrl }));
+      setLogoStatusNote("تم تنزيل الشعار وحفظه على السيرفر بنجاح.");
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? `${err.message} — سيُعرض الشعار مؤقتاً من الرابط المباشر حتى ترفع ملفاً.`
+          : "تعذر تنزيل الشعار من الرابط الخارجي؛ سيُعرض من الرابط المباشر."
+      );
+    } finally {
+      setIsImportingLogo(false);
+    }
+  };
+
+  const handleLogoPaste = (e: React.ClipboardEvent) => {
+    const file = extractImageFileFromTransfer(e.clipboardData);
+    if (file) {
+      e.preventDefault();
+      void handleLogoUpload(file);
+      return;
+    }
+    const pastedText = e.clipboardData.getData("text/plain")?.trim() ?? "";
+    if (isRemoteHttpUrl(pastedText)) {
+      const target = e.target as HTMLElement | null;
+      const isTextInput = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
+      if (!isTextInput) {
+        e.preventDefault();
+        setFormData((prev) => ({ ...prev, logo_url: pastedText }));
+        void handleImportLogoUrl(pastedText);
+      }
+    }
+  };
+
+  const handleLogoDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingLogo(false);
+    const file = extractImageFileFromTransfer(e.dataTransfer);
+    if (file) {
+      void handleLogoUpload(file);
+      return;
+    }
+    const droppedUrl = extractImageUrlFromTransfer(e.dataTransfer);
+    if (droppedUrl) {
+      setFormData((prev) => ({ ...prev, logo_url: droppedUrl }));
+      void handleImportLogoUrl(droppedUrl);
     }
   };
 
@@ -874,7 +947,7 @@ export default function BrandsPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="p-5 space-y-4">
+            <form onSubmit={handleSave} onPaste={handleLogoPaste} className="p-5 space-y-4">
               {formError && (
                 <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3 py-2.5 text-xs font-bold text-[#ef4444] flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -883,10 +956,52 @@ export default function BrandsPage() {
               )}
 
               {/* Logo upload & preview */}
-              <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 space-y-3">
-                <label className="block text-xs font-bold text-[#1F2937] dark:text-slate-200">
-                  شعار الشركة (اختياري)
-                </label>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!isDraggingLogo) setIsDraggingLogo(true);
+                }}
+                onDragEnter={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsDraggingLogo(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setIsDraggingLogo(false);
+                  }
+                }}
+                onDrop={handleLogoDrop}
+                className={`p-3.5 rounded-lg border border-dashed transition-colors space-y-3 ${
+                  isDraggingLogo
+                    ? "border-[#0F4C3A] bg-emerald-50/80 dark:border-[#22C55E] dark:bg-[#22C55E]/10"
+                    : "border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="block text-xs font-bold text-[#1F2937] dark:text-slate-200">
+                    شعار الشركة (اختياري)
+                  </label>
+                  {formData.logo_url.trim() && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        isLocalMediaUrl(formData.logo_url)
+                          ? "bg-emerald-100 text-[#0F4C3A] dark:bg-[#22C55E]/15 dark:text-[#4ADE80]"
+                          : isRemoteHttpUrl(formData.logo_url)
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                            : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                      }`}
+                    >
+                      {isLocalMediaUrl(formData.logo_url)
+                        ? "محفوظة على السيرفر"
+                        : isRemoteHttpUrl(formData.logo_url)
+                          ? "رابط خارجي مباشر"
+                          : "مسار محلي"}
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center gap-3">
                   <div className="relative w-16 h-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center overflow-hidden shrink-0">
                     {previewLogoUrl ? (
@@ -898,7 +1013,10 @@ export default function BrandsPage() {
                         />
                         <button
                           type="button"
-                          onClick={() => setFormData((prev) => ({ ...prev, logo_url: "" }))}
+                          onClick={() => {
+                            setFormData((prev) => ({ ...prev, logo_url: "" }));
+                            setLogoStatusNote("");
+                          }}
                           aria-label="إزالة الشعار"
                           className="absolute top-0.5 end-0.5 w-5 h-5 rounded-full bg-slate-900/75 text-white flex items-center justify-center hover:bg-[#ef4444] transition-colors"
                         >
@@ -918,29 +1036,64 @@ export default function BrandsPage() {
                       className="hidden"
                       onChange={(e) => void handleLogoUpload(e.target.files?.[0])}
                     />
-                    <button
-                      type="button"
-                      disabled={isUploadingLogo}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="h-10 px-3.5 rounded-lg border border-[#0F4C3A]/30 dark:border-[#22C55E]/40 bg-white dark:bg-slate-900 text-[#0F4C3A] dark:text-[#4ADE80] text-xs font-bold inline-flex items-center gap-2 hover:bg-[#0F4C3A]/5 dark:hover:bg-[#22C55E]/10 transition-colors disabled:opacity-60"
-                    >
-                      {isUploadingLogo ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <UploadCloud className="w-4 h-4" />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isUploadingLogo || isImportingLogo}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="h-10 px-3.5 rounded-lg border border-[#0F4C3A]/30 dark:border-[#22C55E]/40 bg-white dark:bg-slate-900 text-[#0F4C3A] dark:text-[#4ADE80] text-xs font-bold inline-flex items-center gap-2 hover:bg-[#0F4C3A]/5 dark:hover:bg-[#22C55E]/10 transition-colors disabled:opacity-60"
+                      >
+                        {isUploadingLogo ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <UploadCloud className="w-4 h-4" />
+                        )}
+                        <span>{isUploadingLogo ? "جاري الرفع..." : "رفع صورة الشعار"}</span>
+                      </button>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {isDraggingLogo ? "أفلت الصورة هنا الآن..." : "أو اسحب وأفلت / الصق بـ Ctrl+V"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={formData.logo_url}
+                        onChange={(e) => {
+                          setFormData((prev) => ({ ...prev, logo_url: e.target.value }));
+                          setLogoStatusNote("");
+                        }}
+                        onPaste={(e) => {
+                          const pasted = e.clipboardData.getData("text/plain")?.trim() ?? "";
+                          if (isRemoteHttpUrl(pasted)) {
+                            queueMicrotask(() => void handleImportLogoUrl(pasted));
+                          }
+                        }}
+                        placeholder="https://... أو مسار الصورة"
+                        className="flex-1 min-w-0 h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-mono text-[#1F2937] dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F4C3A]/40"
+                      />
+                      {isRemoteHttpUrl(formData.logo_url) && (
+                        <button
+                          type="button"
+                          disabled={isImportingLogo || isUploadingLogo}
+                          onClick={() => void handleImportLogoUrl()}
+                          title="تنزيل الصورة من الرابط وحفظها على السيرفر"
+                          className="h-9 px-3 shrink-0 rounded-lg bg-[#0F4C3A] text-white text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-[#0c3f30] transition-colors disabled:opacity-60"
+                        >
+                          {isImportingLogo ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isImportingLogo ? "جاري التنزيل..." : "تنزيل وحفظ"}</span>
+                        </button>
                       )}
-                      <span>{isUploadingLogo ? "جاري الرفع..." : "رفع صورة الشعار"}</span>
-                    </button>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={formData.logo_url}
-                      onChange={(e) =>
-                        setFormData((prev) => ({ ...prev, logo_url: e.target.value }))
-                      }
-                      placeholder="https://... أو مسار الصورة"
-                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-mono text-[#1F2937] dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F4C3A]/40"
-                    />
+                    </div>
+                    {logoStatusNote && (
+                      <p className="text-[11px] font-semibold text-[#0F4C3A] dark:text-[#4ADE80]">
+                        {logoStatusNote}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>

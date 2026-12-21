@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -9,9 +9,13 @@ import {
   ArrowRight,
   Barcode,
   Boxes,
+  Calculator,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Coins,
+  Download,
   ImagePlus,
   Layers,
   Loader2,
@@ -26,9 +30,17 @@ import {
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
 import { uploadProductImageFile } from "@/lib/image-compression";
+import {
+  extractImageFileFromTransfer,
+  extractImageUrlFromTransfer,
+  importImageFromRemoteUrl,
+  isLocalMediaUrl,
+  isRemoteHttpUrl,
+} from "@/lib/image-drop-paste";
 import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import BrandCombobox, { type BrandOption } from "@/components/products/BrandCombobox";
+import DecimalInput from "@/components/products/DecimalInput";
 
 interface ApiCategory {
   id: number;
@@ -52,18 +64,31 @@ interface ProductAttribute {
   values: AttributeValue[];
 }
 
+interface UnitPriceSet {
+  purchasePrice: number;
+  sellingPrice: number;
+  halfWholesalePrice: number;
+  wholesalePrice: number;
+  minPrice: number;
+}
+
+interface UnitTemplate {
+  id: string;
+  name: string;
+  unitType: "base" | "large";
+  defaultFactor: number;
+}
+
+interface GroupUnitRule extends UnitPriceSet {
+  unitId: string;
+  enabled: boolean;
+  factor: number;
+}
+
 interface GroupRule {
   valueId: number;
   valueLabel: string;
-  bagPurchasePrice: number;
-  bagSellingPrice: number;
-  bagHalfWholesalePrice: number;
-  bagWholesalePrice: number;
-  bagMinPrice: number;
-  hasCarton: boolean;
-  cartonFactor: number;
-  cartonSellingPrice: number;
-  cartonPurchasePrice: number;
+  unitsById: Record<string, GroupUnitRule>;
 }
 
 interface BarcodeValidationState {
@@ -78,23 +103,21 @@ interface MatrixPair {
   valueLabel: string;
 }
 
+interface MatrixUnitCell extends UnitPriceSet {
+  unitId: string;
+  unitName: string;
+  unitType: "base" | "large";
+  enabled: boolean;
+  factor: number;
+  barcode: string;
+  check: BarcodeValidationState;
+}
+
 interface MatrixRow {
   key: string;
   label: string;
   pairs: MatrixPair[];
-  bagPurchasePrice: number;
-  bagSellingPrice: number;
-  bagHalfWholesalePrice: number;
-  bagWholesalePrice: number;
-  bagMinPrice: number;
-  bagBarcode: string;
-  bagCheck: BarcodeValidationState;
-  hasCarton: boolean;
-  cartonFactor: number;
-  cartonSellingPrice: number;
-  cartonPurchasePrice: number;
-  cartonBarcode: string;
-  cartonCheck: BarcodeValidationState;
+  units: MatrixUnitCell[];
   openingStock: number;
 }
 
@@ -107,9 +130,48 @@ interface ProductFamilyWizardProps {
 const STEPS = [
   { id: 1, title: "بيانات العائلة", subtitle: "الاسم، القسم والشركة", icon: Package },
   { id: 2, title: "المحاور والقيم", subtitle: "الأطعم والأحجام", icon: Tags },
-  { id: 3, title: "قواعد التسعير", subtitle: "التسعير والكرتونة", icon: Coins },
+  { id: 3, title: "قواعد التسعير", subtitle: "الوحدات والأسعار", icon: Coins },
   { id: 4, title: "المصفوفة والسكانر", subtitle: "الباركود والرصيد", icon: ScanBarcode },
 ] as const;
+
+const UNIT_PRESETS: Array<{ label: string; name: string; factor: number }> = [
+  { label: "علبة (6)", name: "علبة", factor: 6 },
+  { label: "علبة (12)", name: "علبة", factor: 12 },
+  { label: "كرتونة (24)", name: "كرتونة", factor: 24 },
+  { label: "صندوق (48)", name: "صندوق", factor: 48 },
+];
+
+const INITIAL_UNIT_TEMPLATES: UnitTemplate[] = [
+  { id: "base", name: "كيس", unitType: "base", defaultFactor: 1 },
+  { id: "carton", name: "كرتونة", unitType: "large", defaultFactor: 24 },
+];
+
+function round2(n: number): number {
+  return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
+}
+
+function makeUnitId(): string {
+  return `unit_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function emptyPrices(): UnitPriceSet {
+  return {
+    purchasePrice: 0,
+    sellingPrice: 0,
+    halfWholesalePrice: 0,
+    wholesalePrice: 0,
+    minPrice: 0,
+  };
+}
+
+function createGroupUnitRule(tpl: UnitTemplate): GroupUnitRule {
+  return {
+    unitId: tpl.id,
+    enabled: true,
+    factor: tpl.unitType === "base" ? 1 : Math.max(0.0001, tpl.defaultFactor || 1),
+    ...emptyPrices(),
+  };
+}
 
 function buildSignatureKey(pairs: MatrixPair[]): string {
   return [...pairs]
@@ -118,20 +180,48 @@ function buildSignatureKey(pairs: MatrixPair[]): string {
     .join("|");
 }
 
-function defaultRule(valueId: number, valueLabel: string): GroupRule {
-  return {
-    valueId,
-    valueLabel,
-    bagPurchasePrice: 0,
-    bagSellingPrice: 0,
-    bagHalfWholesalePrice: 0,
-    bagWholesalePrice: 0,
-    bagMinPrice: 0,
-    hasCarton: true,
-    cartonFactor: 24,
-    cartonSellingPrice: 0,
-    cartonPurchasePrice: 0,
-  };
+function defaultRule(
+  valueId: number,
+  valueLabel: string,
+  templates: UnitTemplate[],
+): GroupRule {
+  const unitsById: Record<string, GroupUnitRule> = {};
+  for (const tpl of templates) {
+    unitsById[tpl.id] = createGroupUnitRule(tpl);
+  }
+  return { valueId, valueLabel, unitsById };
+}
+
+function computeBasePricesFromLarge(
+  large: UnitPriceSet,
+  factor: number,
+  roundSellingToInt: boolean,
+): Partial<UnitPriceSet> {
+  const f = Math.max(0.0001, Number(factor) || 1);
+  const patch: Partial<UnitPriceSet> = {};
+  const roundSell = (val: number) => (roundSellingToInt ? Math.round(val) : round2(val));
+  if (large.purchasePrice > 0) patch.purchasePrice = round2(large.purchasePrice / f);
+  if (large.sellingPrice > 0) patch.sellingPrice = roundSell(large.sellingPrice / f);
+  if (large.halfWholesalePrice > 0) {
+    patch.halfWholesalePrice = roundSell(large.halfWholesalePrice / f);
+  }
+  if (large.wholesalePrice > 0) patch.wholesalePrice = roundSell(large.wholesalePrice / f);
+  if (large.minPrice > 0) patch.minPrice = roundSell(large.minPrice / f);
+  return patch;
+}
+
+function computeLargePricesFromBase(
+  base: UnitPriceSet,
+  factor: number,
+): Partial<UnitPriceSet> {
+  const f = Math.max(0.0001, Number(factor) || 1);
+  const patch: Partial<UnitPriceSet> = {};
+  if (base.purchasePrice > 0) patch.purchasePrice = round2(base.purchasePrice * f);
+  if (base.sellingPrice > 0) patch.sellingPrice = round2(base.sellingPrice * f);
+  if (base.halfWholesalePrice > 0) patch.halfWholesalePrice = round2(base.halfWholesalePrice * f);
+  if (base.wholesalePrice > 0) patch.wholesalePrice = round2(base.wholesalePrice * f);
+  if (base.minPrice > 0) patch.minPrice = round2(base.minPrice * f);
+  return patch;
 }
 
 export default function ProductFamilyWizard({
@@ -157,6 +247,9 @@ export default function ProductFamilyWizard({
   const [description, setDescription] = useState("");
   const [primaryImageUrl, setPrimaryImageUrl] = useState("");
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [isImportingImage, setIsImportingImage] = useState(false);
+  const [isDraggingImage, setIsDraggingImage] = useState(false);
+  const [imageStatusNote, setImageStatusNote] = useState("");
   const [isTaxable, setIsTaxable] = useState(true);
   const [showInStore, setShowInStore] = useState(true);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -171,9 +264,9 @@ export default function ProductFamilyWizard({
   const [newValueByAxis, setNewValueByAxis] = useState<Record<number, string>>({});
   const [creatingValueAxisId, setCreatingValueAxisId] = useState<number | null>(null);
 
-  // Step 3: Pricing rules
-  const [baseUnitName, setBaseUnitName] = useState("كيس");
-  const [largeUnitName, setLargeUnitName] = useState("كرتونة");
+  // Step 3: Pricing rules & dynamic multi-unit templates
+  const [unitTemplates, setUnitTemplates] = useState<UnitTemplate[]>(INITIAL_UNIT_TEMPLATES);
+  const [roundBaseSellingPrice, setRoundBaseSellingPrice] = useState(true);
   const [groupingAxisId, setGroupingAxisId] = useState<number | null>(null);
   const [rulesByValueId, setRulesByValueId] = useState<Record<number, GroupRule>>({});
   const [rulesAppliedNotice, setRulesAppliedNotice] = useState("");
@@ -181,8 +274,19 @@ export default function ProductFamilyWizard({
   // Step 4: Matrix & Scanner Mode
   const [matrixRows, setMatrixRows] = useState<MatrixRow[]>([]);
   const [scannerMode, setScannerMode] = useState(true);
+  const [expandedRowKeys, setExpandedRowKeys] = useState<Record<string, boolean>>({});
   const barcodeInputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const remoteCheckSeqRef = useRef<Record<string, number>>({});
+
+  const baseUnitTemplate = useMemo(
+    () => unitTemplates.find((u) => u.unitType === "base") ?? INITIAL_UNIT_TEMPLATES[0],
+    [unitTemplates],
+  );
+  const largeUnitTemplates = useMemo(
+    () => unitTemplates.filter((u) => u.unitType === "large"),
+    [unitTemplates],
+  );
+  const baseUnitName = baseUnitTemplate.name.trim() || "كيس";
 
   useEffect(() => {
     if (categoriesProp && categoriesProp.length > 0) {
@@ -255,7 +359,7 @@ export default function ProductFamilyWizard({
     return `${activeComboAxes.map((a) => formatArNumber(a.values.length)).join(" × ")} = ${formatArNumber(comboCount)} أصناف`;
   }, [activeComboAxes, comboCount]);
 
-  // Default grouping axis to the second axis (Size) when available.
+  // Default grouping axis to the second axis (Size/Price) when available.
   useEffect(() => {
     if (activeComboAxes.length === 0) {
       setGroupingAxisId(null);
@@ -273,7 +377,7 @@ export default function ProductFamilyWizard({
     [activeComboAxes, groupingAxisId],
   );
 
-  // Ensure a rule card exists for every selected value in the grouping axis.
+  // Ensure a rule card and all unit entries exist for every selected value in the grouping axis.
   useEffect(() => {
     if (!groupingAxis) return;
     setRulesByValueId((prev) => {
@@ -281,26 +385,191 @@ export default function ProductFamilyWizard({
       const next = { ...prev };
       for (const val of groupingAxis.values) {
         if (!next[val.id]) {
-          next[val.id] = defaultRule(val.id, val.value);
+          next[val.id] = defaultRule(val.id, val.value, unitTemplates);
           changed = true;
+        } else {
+          const existingRule = next[val.id];
+          let ruleChanged = false;
+          const unitsById = { ...existingRule.unitsById };
+          for (const tpl of unitTemplates) {
+            if (!unitsById[tpl.id]) {
+              unitsById[tpl.id] = createGroupUnitRule(tpl);
+              ruleChanged = true;
+            }
+          }
+          if (ruleChanged) {
+            next[val.id] = { ...existingRule, unitsById };
+            changed = true;
+          }
         }
       }
       return changed ? next : prev;
     });
-  }, [groupingAxis]);
+  }, [groupingAxis, unitTemplates]);
 
   const handleImageUpload = async (file: File | null) => {
     if (!file) return;
     setErrorMsg("");
+    setImageStatusNote("");
     setUploadingImage(true);
     try {
       const uploaded = await uploadProductImageFile(file, "products");
       setPrimaryImageUrl(uploaded.url);
+      setImageStatusNote("تم رفع الصورة وحفظها على السيرفر.");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "تعذر رفع صورة العائلة.");
     } finally {
       setUploadingImage(false);
     }
+  };
+
+  const handleImportImageUrl = async (urlOverride?: string) => {
+    const targetUrl = (urlOverride ?? primaryImageUrl).trim();
+    if (!isRemoteHttpUrl(targetUrl)) return;
+    setErrorMsg("");
+    setImageStatusNote("");
+    setIsImportingImage(true);
+    try {
+      const savedUrl = await importImageFromRemoteUrl(
+        targetUrl,
+        "products",
+        name.trim() || "product-family",
+      );
+      setPrimaryImageUrl(savedUrl);
+      setImageStatusNote("تم تنزيل الصورة وحفظها على السيرفر بنجاح.");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? `${err.message} — ستُعرض الصورة مؤقتاً من الرابط المباشر حتى ترفع ملفاً.`
+          : "تعذر تنزيل الصورة من الرابط الخارجي.",
+      );
+    } finally {
+      setIsImportingImage(false);
+    }
+  };
+
+  const handleImagePaste = (e: React.ClipboardEvent) => {
+    if (step !== 1) return;
+    const file = extractImageFileFromTransfer(e.clipboardData);
+    if (file) {
+      e.preventDefault();
+      void handleImageUpload(file);
+      return;
+    }
+    const pastedText = e.clipboardData.getData("text/plain")?.trim() ?? "";
+    const target = e.target as HTMLElement | null;
+    const isTextInput = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
+    if (!isTextInput && isRemoteHttpUrl(pastedText)) {
+      e.preventDefault();
+      setPrimaryImageUrl(pastedText);
+      void handleImportImageUrl(pastedText);
+    }
+  };
+
+  const handleImageDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingImage(false);
+    const file = extractImageFileFromTransfer(e.dataTransfer);
+    if (file) {
+      void handleImageUpload(file);
+      return;
+    }
+    const droppedUrl = extractImageUrlFromTransfer(e.dataTransfer);
+    if (droppedUrl) {
+      setPrimaryImageUrl(droppedUrl);
+      void handleImportImageUrl(droppedUrl);
+    }
+  };
+
+  const handleAddUnitTemplate = (presetName = "", factor = 12) => {
+    const newTpl: UnitTemplate = {
+      id: makeUnitId(),
+      name: presetName,
+      unitType: "large",
+      defaultFactor: Math.max(0.0001, factor),
+    };
+    setUnitTemplates((prev) => [...prev, newTpl]);
+    setRulesByValueId((prev) => {
+      const next: Record<number, GroupRule> = {};
+      for (const [vid, rule] of Object.entries(prev)) {
+        next[Number(vid)] = {
+          ...rule,
+          unitsById: {
+            ...rule.unitsById,
+            [newTpl.id]: createGroupUnitRule(newTpl),
+          },
+        };
+      }
+      return next;
+    });
+  };
+
+  const handleUpdateUnitTemplate = (unitId: string, patch: Partial<UnitTemplate>) => {
+    setUnitTemplates((prev) =>
+      prev.map((u) => {
+        if (u.id !== unitId) return u;
+        return {
+          ...u,
+          ...patch,
+          unitType: u.unitType, // never change base <-> large
+          defaultFactor:
+            u.unitType === "base"
+              ? 1
+              : Math.max(0.0001, patch.defaultFactor ?? u.defaultFactor),
+        };
+      }),
+    );
+    if (patch.defaultFactor !== undefined) {
+      const nextFactor = Math.max(0.0001, patch.defaultFactor);
+      setRulesByValueId((prev) => {
+        const next: Record<number, GroupRule> = {};
+        for (const [vid, rule] of Object.entries(prev)) {
+          const existingUnit = rule.unitsById[unitId];
+          next[Number(vid)] = existingUnit
+            ? {
+                ...rule,
+                unitsById: {
+                  ...rule.unitsById,
+                  [unitId]: { ...existingUnit, factor: nextFactor },
+                },
+              }
+            : rule;
+        }
+        return next;
+      });
+    }
+    if (patch.name !== undefined) {
+      setMatrixRows((prev) =>
+        prev.map((row) => ({
+          ...row,
+          units: row.units.map((u) =>
+            u.unitId === unitId ? { ...u, unitName: patch.name ?? u.unitName } : u,
+          ),
+        })),
+      );
+    }
+  };
+
+  const handleRemoveUnitTemplate = (unitId: string) => {
+    const target = unitTemplates.find((u) => u.id === unitId);
+    if (!target || target.unitType === "base") return;
+    setUnitTemplates((prev) => prev.filter((u) => u.id !== unitId));
+    setRulesByValueId((prev) => {
+      const next: Record<number, GroupRule> = {};
+      for (const [vid, rule] of Object.entries(prev)) {
+        const unitsById = { ...rule.unitsById };
+        delete unitsById[unitId];
+        next[Number(vid)] = { ...rule, unitsById };
+      }
+      return next;
+    });
+    setMatrixRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        units: row.units.filter((u) => u.unitId !== unitId),
+      })),
+    );
   };
 
   const handleToggleAxis = (axisId: number) => {
@@ -425,159 +694,185 @@ export default function ProductFamilyWizard({
             : pairs[0];
           const rule = matchedRulePair
             ? rulesByValueId[matchedRulePair.valueId] ??
-              defaultRule(matchedRulePair.valueId, matchedRulePair.valueLabel)
-            : defaultRule(0, "");
+              defaultRule(matchedRulePair.valueId, matchedRulePair.valueLabel, unitTemplates)
+            : defaultRule(0, "", unitTemplates);
 
           const label = pairs.map((p) => p.valueLabel).join(" / ");
 
-          if (existing && preserveAllPrices) {
-            return { ...existing, label, pairs };
+          const nextUnits: MatrixUnitCell[] = unitTemplates.map((tpl) => {
+            const ruleUnit = rule.unitsById[tpl.id] ?? createGroupUnitRule(tpl);
+            const existingUnit = existing?.units.find(
+              (u) => u.unitId === tpl.id || (tpl.name.trim() !== "" && u.unitName.trim() === tpl.name.trim()),
+            );
+
+            if (existingUnit && preserveAllPrices) {
+              return {
+                ...existingUnit,
+                unitId: tpl.id,
+                unitName: tpl.name,
+                unitType: tpl.unitType,
+              };
+            }
+
+            return {
+              unitId: tpl.id,
+              unitName: tpl.name,
+              unitType: tpl.unitType,
+              enabled: tpl.unitType === "base" ? true : ruleUnit.enabled,
+              factor:
+                tpl.unitType === "base"
+                  ? 1
+                  : Math.max(0.0001, Number(ruleUnit.factor) || tpl.defaultFactor || 1),
+              purchasePrice: ruleUnit.purchasePrice,
+              sellingPrice: ruleUnit.sellingPrice,
+              halfWholesalePrice: ruleUnit.halfWholesalePrice,
+              wholesalePrice: ruleUnit.wholesalePrice,
+              minPrice: ruleUnit.minPrice,
+              barcode: existingUnit?.barcode ?? "",
+              check: existingUnit?.check ?? { status: "idle" },
+            };
+          });
+
+          const baseCell = nextUnits.find((u) => u.unitType === "base");
+          const largeSource = nextUnits.find(
+            (u) =>
+              u.unitType === "large" &&
+              u.enabled &&
+              (u.purchasePrice > 0 || u.sellingPrice > 0),
+          );
+          if (
+            baseCell &&
+            largeSource &&
+            baseCell.purchasePrice <= 0 &&
+            baseCell.sellingPrice <= 0
+          ) {
+            const patch = computeBasePricesFromLarge(
+              largeSource,
+              largeSource.factor,
+              roundBaseSellingPrice,
+            );
+            Object.assign(baseCell, patch);
           }
 
           return {
             key,
             label,
             pairs,
-            bagPurchasePrice: rule.bagPurchasePrice,
-            bagSellingPrice: rule.bagSellingPrice,
-            bagHalfWholesalePrice: rule.bagHalfWholesalePrice,
-            bagWholesalePrice: rule.bagWholesalePrice,
-            bagMinPrice: rule.bagMinPrice,
-            // Preserve per-SKU barcodes & opening stock overrides!
-            bagBarcode: existing?.bagBarcode ?? "",
-            bagCheck: existing?.bagCheck ?? { status: "idle" },
-            hasCarton: rule.hasCarton,
-            cartonFactor: Math.max(0.0001, rule.cartonFactor || 1),
-            cartonSellingPrice: rule.cartonSellingPrice,
-            cartonPurchasePrice: rule.cartonPurchasePrice,
-            cartonBarcode: existing?.cartonBarcode ?? "",
-            cartonCheck: existing?.cartonCheck ?? { status: "idle" },
+            units: nextUnits,
             openingStock: existing?.openingStock ?? 0,
           };
         });
       });
     },
-    [activeComboAxes, groupingAxis, rulesByValueId],
+    [activeComboAxes, groupingAxis, roundBaseSellingPrice, rulesByValueId, unitTemplates],
   );
 
   const handleApplyRules = () => {
     setErrorMsg("");
     generateMatrix(false);
     setRulesAppliedNotice(
-      `تم تطبيق قواعد التسعير على ${formatArNumber(comboCount)} أصناف مع الحفاظ على الباركود والرصيد المدخل مسبقاً.`,
+      `تم تطبيق قواعد التسعير والوحدات على ${formatArNumber(comboCount)} أصناف مع الحفاظ على الباركود والرصيد المدخل مسبقاً.`,
     );
     setTimeout(() => setRulesAppliedNotice(""), 4000);
   };
 
-  // Recompute local duplicate conflicts across all matrix rows
+  // Recompute local duplicate conflicts across all enabled units of all matrix rows
   const applyLocalDuplicateFlags = useCallback((rows: MatrixRow[]): MatrixRow[] => {
     const counts = new Map<string, string[]>();
     for (const row of rows) {
-      const bag = row.bagBarcode.trim();
-      if (bag) {
-        counts.set(bag, [...(counts.get(bag) ?? []), `${row.label} (${baseUnitName || "أساسي"})`]);
-      }
-      if (row.hasCarton) {
-        const carton = row.cartonBarcode.trim();
-        if (carton) {
-          counts.set(carton, [
-            ...(counts.get(carton) ?? []),
-            `${row.label} (${largeUnitName || "كرتونة"})`,
-          ]);
-        }
+      for (const unit of row.units) {
+        if (!unit.enabled) continue;
+        const code = unit.barcode.trim();
+        if (!code) continue;
+        const owner = `${row.label} (${unit.unitName.trim() || (unit.unitType === "base" ? "أساسي" : "وحدة")})`;
+        counts.set(code, [...(counts.get(code) ?? []), owner]);
       }
     }
 
     return rows.map((row) => {
-      const bag = row.bagBarcode.trim();
-      const bagOwners = bag ? counts.get(bag) ?? [] : [];
-      let nextBagCheck = row.bagCheck;
-      if (!bag) {
-        nextBagCheck = { status: "idle" };
-      } else if (bagOwners.length > 1) {
-        const other = bagOwners.find(
-          (o) => o !== `${row.label} (${baseUnitName || "أساسي"})`,
-        );
-        nextBagCheck = {
-          status: "local_conflict",
-          message: `مكرر داخل الجدول مع: ${other ?? "صف آخر"}`,
-        };
-      } else if (row.bagCheck.status === "local_conflict") {
-        nextBagCheck = { status: "idle" };
-      }
-
-      const carton = row.cartonBarcode.trim();
-      const cartonOwners = row.hasCarton && carton ? counts.get(carton) ?? [] : [];
-      let nextCartonCheck = row.cartonCheck;
-      if (!row.hasCarton || !carton) {
-        nextCartonCheck = { status: "idle" };
-      } else if (cartonOwners.length > 1) {
-        const other = cartonOwners.find(
-          (o) => o !== `${row.label} (${largeUnitName || "كرتونة"})`,
-        );
-        nextCartonCheck = {
-          status: "local_conflict",
-          message: `مكرر داخل الجدول مع: ${other ?? "صف آخر"}`,
-        };
-      } else if (row.cartonCheck.status === "local_conflict") {
-        nextCartonCheck = { status: "idle" };
-      }
-
-      if (nextBagCheck === row.bagCheck && nextCartonCheck === row.cartonCheck) {
-        return row;
-      }
-      return { ...row, bagCheck: nextBagCheck, cartonCheck: nextCartonCheck };
+      let rowChanged = false;
+      const nextUnits = row.units.map((unit) => {
+        const code = unit.barcode.trim();
+        const owner = `${row.label} (${unit.unitName.trim() || (unit.unitType === "base" ? "أساسي" : "وحدة")})`;
+        const owners = unit.enabled && code ? counts.get(code) ?? [] : [];
+        let nextCheck = unit.check;
+        if (!unit.enabled || !code) {
+          nextCheck = { status: "idle" };
+        } else if (owners.length > 1) {
+          const other = owners.find((o) => o !== owner);
+          nextCheck = {
+            status: "local_conflict",
+            message: `مكرر داخل الجدول مع: ${other ?? "صف آخر"}`,
+          };
+        } else if (unit.check.status === "local_conflict") {
+          nextCheck = { status: "idle" };
+        }
+        if (nextCheck !== unit.check) {
+          rowChanged = true;
+          return { ...unit, check: nextCheck };
+        }
+        return unit;
+      });
+      return rowChanged ? { ...row, units: nextUnits } : row;
     });
-  }, [baseUnitName, largeUnitName]);
+  }, []);
 
   const validateBarcodeCell = useCallback(
-    async (rowKey: string, field: "bag" | "carton", explicitCode?: string) => {
+    async (rowKey: string, unitId: string, explicitCode?: string) => {
       const targetRow = matrixRows.find((r) => r.key === rowKey);
-      if (!targetRow) return;
-      const code = (
-        explicitCode !== undefined
-          ? explicitCode
-          : field === "bag"
-          ? targetRow.bagBarcode
-          : targetRow.cartonBarcode
-      ).trim();
-
-      const checkKey = field === "bag" ? "bagCheck" : "cartonCheck";
+      const targetUnit = targetRow?.units.find((u) => u.unitId === unitId);
+      if (!targetRow || !targetUnit) return;
+      const code = (explicitCode !== undefined ? explicitCode : targetUnit.barcode).trim();
 
       if (!code) {
         setMatrixRows((prev) =>
           applyLocalDuplicateFlags(
             prev.map((r) =>
-              r.key === rowKey ? { ...r, [checkKey]: { status: "idle" } } : r,
+              r.key === rowKey
+                ? {
+                    ...r,
+                    units: r.units.map((u) =>
+                      u.unitId === unitId ? { ...u, check: { status: "idle" } } : u,
+                    ),
+                  }
+                : r,
             ),
           ),
         );
         return;
       }
 
-      // Check local conflict first
       const snapshot = matrixRows.map((r) =>
         r.key === rowKey
           ? {
               ...r,
-              [field === "bag" ? "bagBarcode" : "cartonBarcode"]: code,
+              units: r.units.map((u) => (u.unitId === unitId ? { ...u, barcode: code } : u)),
             }
           : r,
       );
       const flagged = applyLocalDuplicateFlags(snapshot);
-      const flaggedRow = flagged.find((r) => r.key === rowKey);
-      if (flaggedRow?.[checkKey].status === "local_conflict") {
+      const flaggedUnit = flagged
+        .find((r) => r.key === rowKey)
+        ?.units.find((u) => u.unitId === unitId);
+      if (flaggedUnit?.check.status === "local_conflict") {
         setMatrixRows(flagged);
         return;
       }
 
-      const seqId = `${rowKey}:${field}`;
+      const seqId = `${rowKey}:${unitId}`;
       const nextSeq = (remoteCheckSeqRef.current[seqId] ?? 0) + 1;
       remoteCheckSeqRef.current[seqId] = nextSeq;
 
       setMatrixRows(
         flagged.map((r) =>
-          r.key === rowKey ? { ...r, [checkKey]: { status: "checking" } } : r,
+          r.key === rowKey
+            ? {
+                ...r,
+                units: r.units.map((u) =>
+                  u.unitId === unitId ? { ...u, check: { status: "checking" } } : u,
+                ),
+              }
+            : r,
         ),
       );
 
@@ -588,6 +883,7 @@ export default function ProductFamilyWizard({
         const json = await res.json().catch(() => null);
         if (remoteCheckSeqRef.current[seqId] !== nextSeq) return;
 
+        let nextCheck: BarcodeValidationState = { status: "idle" };
         if (res.ok && json?.available === false) {
           const conflict = json?.conflict as
             | { product_name?: string; unit_name?: string }
@@ -595,33 +891,35 @@ export default function ProductFamilyWizard({
           const detail = conflict?.product_name
             ? `مستخدم في: ${conflict.product_name}${conflict.unit_name ? ` (${conflict.unit_name})` : ""}`
             : "الباركود مستخدم مسبقاً في هذا المتجر";
-          setMatrixRows((prev) =>
-            prev.map((r) =>
-              r.key === rowKey
-                ? { ...r, [checkKey]: { status: "remote_conflict", message: detail } }
-                : r,
-            ),
-          );
+          nextCheck = { status: "remote_conflict", message: detail };
         } else if (res.ok && json?.available === true) {
-          setMatrixRows((prev) =>
-            prev.map((r) =>
-              r.key === rowKey
-                ? { ...r, [checkKey]: { status: "ok", message: "متاح" } }
-                : r,
-            ),
-          );
-        } else {
-          setMatrixRows((prev) =>
-            prev.map((r) =>
-              r.key === rowKey ? { ...r, [checkKey]: { status: "idle" } } : r,
-            ),
-          );
+          nextCheck = { status: "ok", message: "متاح" };
         }
+
+        setMatrixRows((prev) =>
+          prev.map((r) =>
+            r.key === rowKey
+              ? {
+                  ...r,
+                  units: r.units.map((u) =>
+                    u.unitId === unitId ? { ...u, check: nextCheck } : u,
+                  ),
+                }
+              : r,
+          ),
+        );
       } catch {
         if (remoteCheckSeqRef.current[seqId] !== nextSeq) return;
         setMatrixRows((prev) =>
           prev.map((r) =>
-            r.key === rowKey ? { ...r, [checkKey]: { status: "idle" } } : r,
+            r.key === rowKey
+              ? {
+                  ...r,
+                  units: r.units.map((u) =>
+                    u.unitId === unitId ? { ...u, check: { status: "idle" } } : u,
+                  ),
+                }
+              : r,
           ),
         );
       }
@@ -632,13 +930,13 @@ export default function ProductFamilyWizard({
   const handleBarcodeKeyDown = (
     e: React.KeyboardEvent<HTMLInputElement>,
     rowKey: string,
-    field: "bag" | "carton",
+    unitId: string,
     flatRefIndex: number,
   ) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
     const currentValue = (e.currentTarget.value || "").trim();
-    void validateBarcodeCell(rowKey, field, currentValue);
+    void validateBarcodeCell(rowKey, unitId, currentValue);
 
     if (scannerMode) {
       for (let i = flatRefIndex + 1; i < barcodeInputRefs.current.length; i++) {
@@ -652,44 +950,92 @@ export default function ProductFamilyWizard({
     }
   };
 
-  const updateRowField = <K extends keyof MatrixRow>(
+  const updateRowOpeningStock = (rowKey: string, openingStock: number) => {
+    setMatrixRows((prev) =>
+      prev.map((r) => (r.key === rowKey ? { ...r, openingStock: Math.max(0, openingStock) } : r)),
+    );
+  };
+
+  const updateRowUnitField = <K extends keyof MatrixUnitCell>(
     rowKey: string,
+    unitId: string,
     field: K,
-    value: MatrixRow[K],
+    value: MatrixUnitCell[K],
   ) => {
     setMatrixRows((prev) => {
-      const updated = prev.map((r) => (r.key === rowKey ? { ...r, [field]: value } : r));
-      if (field === "bagBarcode" || field === "cartonBarcode") {
-        return applyLocalDuplicateFlags(
-          updated.map((r) =>
-            r.key === rowKey
-              ? {
-                  ...r,
-                  [field === "bagBarcode" ? "bagCheck" : "cartonCheck"]: { status: "idle" },
-                }
-              : r,
-          ),
-        );
+      const updated = prev.map((r) => {
+        if (r.key !== rowKey) return r;
+        const nextUnits = r.units.map((u) => {
+          if (u.unitId !== unitId) return u;
+          const nextUnit = { ...u, [field]: value };
+          if (field === "barcode") {
+            nextUnit.check = { status: "idle" };
+          }
+          return nextUnit;
+        });
+        const changed = nextUnits.find((u) => u.unitId === unitId);
+        const shouldDeriveBase =
+          changed?.unitType === "large" &&
+          (field === "purchasePrice" ||
+            field === "sellingPrice" ||
+            field === "halfWholesalePrice" ||
+            field === "wholesalePrice" ||
+            field === "minPrice" ||
+            field === "factor");
+        if (changed && shouldDeriveBase) {
+          const derived = computeBasePricesFromLarge(
+            changed,
+            changed.factor,
+            roundBaseSellingPrice,
+          );
+          return {
+            ...r,
+            units: nextUnits.map((u) =>
+              u.unitType === "base" ? { ...u, ...derived } : u,
+            ),
+          };
+        }
+        return { ...r, units: nextUnits };
+      });
+      if (field === "barcode" || field === "enabled") {
+        return applyLocalDuplicateFlags(updated);
       }
       return updated;
     });
   };
 
+  const applyReverseCalcOnRow = (rowKey: string, sourceUnitId: string) => {
+    setMatrixRows((prev) =>
+      prev.map((row) => {
+        if (row.key !== rowKey) return row;
+        const source = row.units.find((u) => u.unitId === sourceUnitId);
+        if (!source) return row;
+        const basePatch = computeBasePricesFromLarge(
+          source,
+          source.factor,
+          roundBaseSellingPrice,
+        );
+        if (Object.keys(basePatch).length === 0) return row;
+        return {
+          ...row,
+          units: row.units.map((u) =>
+            u.unitType === "base" ? { ...u, ...basePatch } : u,
+          ),
+        };
+      }),
+    );
+  };
+
   const conflictCount = useMemo(() => {
     let count = 0;
     for (const row of matrixRows) {
-      if (
-        row.bagCheck.status === "local_conflict" ||
-        row.bagCheck.status === "remote_conflict"
-      ) {
-        count++;
-      }
-      if (
-        row.hasCarton &&
-        (row.cartonCheck.status === "local_conflict" ||
-          row.cartonCheck.status === "remote_conflict")
-      ) {
-        count++;
+      for (const unit of row.units) {
+        if (
+          unit.enabled &&
+          (unit.check.status === "local_conflict" || unit.check.status === "remote_conflict")
+        ) {
+          count++;
+        }
       }
     }
     return count;
@@ -741,22 +1087,22 @@ export default function ProductFamilyWizard({
 
     const flagged = applyLocalDuplicateFlags(matrixRows);
     setMatrixRows(flagged);
-    const hasConflict = flagged.some(
-      (row) =>
-        row.bagCheck.status === "local_conflict" ||
-        row.bagCheck.status === "remote_conflict" ||
-        (row.hasCarton &&
-          (row.cartonCheck.status === "local_conflict" ||
-            row.cartonCheck.status === "remote_conflict")),
+    const hasConflict = flagged.some((row) =>
+      row.units.some(
+        (u) =>
+          u.enabled &&
+          (u.check.status === "local_conflict" || u.check.status === "remote_conflict"),
+      ),
     );
 
     if (hasConflict) {
-      setErrorMsg("يوجد تعارض في الباركود داخل المصفوفة أو مع أصناف مسجلة. يرجى تصحيح الخانات المحددة بالأحمر قبل الحفظ.");
+      setErrorMsg(
+        "يوجد تعارض في الباركود داخل المصفوفة أو مع أصناف مسجلة. يرجى تصحيح الخانات المحددة بالأحمر قبل الحفظ.",
+      );
       return;
     }
 
-    const resolvedBaseUnit = baseUnitName.trim() || "كيس";
-    const resolvedLargeUnit = largeUnitName.trim() || "كرتونة";
+    const resolvedBaseUnit = baseUnitName;
 
     const payload = {
       name: trimmedName,
@@ -770,55 +1116,46 @@ export default function ProductFamilyWizard({
       is_active: true,
       attribute_ids: activeComboAxes.map((a) => a.attr.id),
       skus: flagged.map((row) => {
-        const bagCode = row.bagBarcode.trim();
-        const cartonCode = row.cartonBarcode.trim();
-        const units: Array<Record<string, unknown>> = [
-          {
-            name: resolvedBaseUnit,
-            unit_type: "base",
-            parent_unit_name: null,
-            factor: 1,
-            barcode: bagCode || null,
-            barcodes: bagCode
-              ? [{ barcode: bagCode, type: "manufacturer", is_primary: true }]
+        const enabledUnits = row.units.filter((u) => u.enabled);
+        const baseUnit =
+          enabledUnits.find((u) => u.unitType === "base") ?? enabledUnits[0];
+        const baseCode = baseUnit?.barcode.trim() ?? "";
+
+        const unitsPayload = enabledUnits.map((unit, idx) => {
+          const code = unit.barcode.trim();
+          const unitLabel =
+            unit.unitName.trim() || (unit.unitType === "base" ? resolvedBaseUnit : "وحدة");
+          return {
+            name: unitLabel,
+            unit_type: unit.unitType,
+            parent_unit_name: unit.unitType === "base" ? null : resolvedBaseUnit,
+            factor:
+              unit.unitType === "base" ? 1 : Math.max(0.0001, Number(unit.factor) || 1),
+            barcode: code || null,
+            barcodes: code
+              ? [
+                  {
+                    barcode: code,
+                    type: unit.unitType === "base" ? "manufacturer" : "carton",
+                    is_primary: true,
+                  },
+                ]
               : [],
-            is_default_sale: true,
-            is_default_purchase: true,
+            is_default_sale: unit.unitType === "base",
+            is_default_purchase: unit.unitType === "base",
             show_in_store: true,
-            purchase_price: Math.max(0, Number(row.bagPurchasePrice) || 0),
-            selling_price: Math.max(0, Number(row.bagSellingPrice) || 0),
+            purchase_price: Math.max(0, Number(unit.purchasePrice) || 0),
+            selling_price: Math.max(0, Number(unit.sellingPrice) || 0),
             half_wholesale_price:
-              Number(row.bagHalfWholesalePrice) > 0
-                ? Number(row.bagHalfWholesalePrice)
+              Number(unit.halfWholesalePrice) > 0
+                ? Number(unit.halfWholesalePrice)
                 : null,
             wholesale_price:
-              Number(row.bagWholesalePrice) > 0
-                ? Number(row.bagWholesalePrice)
-                : null,
-            min_price:
-              Number(row.bagMinPrice) > 0 ? Number(row.bagMinPrice) : null,
-            sort_order: 0,
-          },
-        ];
-
-        if (row.hasCarton) {
-          units.push({
-            name: resolvedLargeUnit,
-            unit_type: "large",
-            parent_unit_name: resolvedBaseUnit,
-            factor: Math.max(0.0001, Number(row.cartonFactor) || 1),
-            barcode: cartonCode || null,
-            barcodes: cartonCode
-              ? [{ barcode: cartonCode, type: "carton", is_primary: true }]
-              : [],
-            is_default_sale: false,
-            is_default_purchase: false,
-            show_in_store: true,
-            purchase_price: Math.max(0, Number(row.cartonPurchasePrice) || 0),
-            selling_price: Math.max(0, Number(row.cartonSellingPrice) || 0),
-            sort_order: 1,
-          });
-        }
+              Number(unit.wholesalePrice) > 0 ? Number(unit.wholesalePrice) : null,
+            min_price: Number(unit.minPrice) > 0 ? Number(unit.minPrice) : null,
+            sort_order: idx,
+          };
+        });
 
         return {
           name: `${trimmedName} - ${row.pairs.map((p) => p.valueLabel).join(" - ")}`,
@@ -827,24 +1164,23 @@ export default function ProductFamilyWizard({
             attribute_value_id: p.valueId,
           })),
           unit: resolvedBaseUnit,
-          barcode: bagCode || null,
-          purchase_price: Math.max(0, Number(row.bagPurchasePrice) || 0),
-          selling_price: Math.max(0, Number(row.bagSellingPrice) || 0),
+          barcode: baseCode || null,
+          purchase_price: Math.max(0, Number(baseUnit?.purchasePrice) || 0),
+          selling_price: Math.max(0, Number(baseUnit?.sellingPrice) || 0),
           half_wholesale_price:
-            Number(row.bagHalfWholesalePrice) > 0
-              ? Number(row.bagHalfWholesalePrice)
+            Number(baseUnit?.halfWholesalePrice) > 0
+              ? Number(baseUnit?.halfWholesalePrice)
               : null,
           wholesale_price:
-            Number(row.bagWholesalePrice) > 0
-              ? Number(row.bagWholesalePrice)
+            Number(baseUnit?.wholesalePrice) > 0
+              ? Number(baseUnit?.wholesalePrice)
               : null,
-          min_price:
-            Number(row.bagMinPrice) > 0 ? Number(row.bagMinPrice) : null,
+          min_price: Number(baseUnit?.minPrice) > 0 ? Number(baseUnit?.minPrice) : null,
           stock_quantity: Math.max(0, Number(row.openingStock) || 0),
           is_taxable: isTaxable,
           show_in_store: showInStore,
           is_active: true,
-          units,
+          units: unitsPayload,
         };
       }),
     };
@@ -883,14 +1219,14 @@ export default function ProductFamilyWizard({
     }
   };
 
-  // Keep refs array aligned with matrix rows
+  // Keep refs array aligned with matrix rows & enabled units
   barcodeInputRefs.current = [];
   const registerBarcodeRef = (index: number) => (el: HTMLInputElement | null) => {
     barcodeInputRefs.current[index] = el;
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onPaste={handleImagePaste}>
       {/* 4-Step Progress Bar */}
       <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -1074,13 +1410,61 @@ export default function ProductFamilyWizard({
           </div>
 
           {/* Primary Image Panel */}
-          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
-            <h3 className="flex items-center gap-2 border-b border-slate-200 pb-3 text-sm font-bold text-ink dark:border-emerald-900/40 dark:text-slate-100">
-              <ImagePlus className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
-              الصورة الرئيسية للعائلة
-            </h3>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!isDraggingImage) setIsDraggingImage(true);
+            }}
+            onDragEnter={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDraggingImage(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setIsDraggingImage(false);
+              }
+            }}
+            onDrop={handleImageDrop}
+            className={`space-y-4 rounded-xl border p-6 shadow-xs transition-colors ${
+              isDraggingImage
+                ? "border-[#0F4C3A] bg-emerald-50/70 dark:border-[#22C55E] dark:bg-[#133327]"
+                : "border-slate-200 bg-white dark:border-emerald-900/40 dark:bg-[#0e261d]"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-emerald-900/40">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-ink dark:text-slate-100">
+                <ImagePlus className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
+                الصورة الرئيسية للعائلة
+              </h3>
+              {primaryImageUrl.trim() && (
+                <span
+                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    isLocalMediaUrl(primaryImageUrl)
+                      ? "bg-emerald-100 text-[#0F4C3A] dark:bg-[#22C55E]/15 dark:text-[#4ADE80]"
+                      : isRemoteHttpUrl(primaryImageUrl)
+                        ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                        : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                  }`}
+                >
+                  {isLocalMediaUrl(primaryImageUrl)
+                    ? "محفوظة على السيرفر"
+                    : isRemoteHttpUrl(primaryImageUrl)
+                      ? "رابط خارجي مباشر"
+                      : "مسار محلي"}
+                </span>
+              )}
+            </div>
 
-            <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-dashed border-slate-300 bg-slate-50 dark:border-emerald-900/60 dark:bg-[#081b14]">
+            <div
+              className={`relative flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-dashed transition-colors ${
+                isDraggingImage
+                  ? "border-[#0F4C3A] bg-emerald-100/50 dark:border-[#22C55E] dark:bg-[#22C55E]/10"
+                  : "border-slate-300 bg-slate-50 dark:border-emerald-900/60 dark:bg-[#081b14]"
+              }`}
+            >
               {resolveMediaPreviewUrl(primaryImageUrl) ? (
                 <>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1091,7 +1475,10 @@ export default function ProductFamilyWizard({
                   />
                   <button
                     type="button"
-                    onClick={() => setPrimaryImageUrl("")}
+                    onClick={() => {
+                      setPrimaryImageUrl("");
+                      setImageStatusNote("");
+                    }}
                     aria-label="إزالة الصورة"
                     className="absolute top-2 end-2 flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white hover:bg-red-600"
                   >
@@ -1101,8 +1488,14 @@ export default function ProductFamilyWizard({
               ) : (
                 <div className="p-4 text-center text-slate-500 dark:text-slate-400">
                   <UploadCloud className="mx-auto mb-2 h-8 w-8 text-[#0F4C3A]/60 dark:text-[#22C55E]/70" />
-                  <p className="text-xs font-bold">ارفع صورة أو الصق رابطاً</p>
-                  <p className="mt-1 text-[11px]">تُستخدم كغلاف موحد في المتجر والكاشير</p>
+                  <p className="text-xs font-bold">
+                    {isDraggingImage
+                      ? "أفلت الصورة هنا الآن..."
+                      : "ارفع صورة أو اسحبها وأفلتها هنا"}
+                  </p>
+                  <p className="mt-1 text-[11px]">
+                    أو الصق صورة مباشرة بـ Ctrl+V أو رابطاً بالأسفل
+                  </p>
                 </div>
               )}
             </div>
@@ -1120,7 +1513,7 @@ export default function ProductFamilyWizard({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              disabled={uploadingImage}
+              disabled={uploadingImage || isImportingImage}
               className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#0F4C3A]/30 bg-[#0F4C3A]/5 text-xs font-bold text-[#0F4C3A] transition-colors hover:bg-[#0F4C3A]/10 focus-visible:outline-2 focus-visible:outline-[#22C55E] disabled:opacity-60 dark:border-[#22C55E]/40 dark:bg-[#22C55E]/10 dark:text-[#22C55E]"
             >
               {uploadingImage ? (
@@ -1131,18 +1524,50 @@ export default function ProductFamilyWizard({
               <span>{uploadingImage ? "جاري رفع الصورة..." : "رفع صورة من الجهاز"}</span>
             </button>
 
-            <div>
-              <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+            <div className="space-y-2">
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
                 أو رابط الصورة المباشر (URL)
               </label>
-              <input
-                type="url"
-                dir="ltr"
-                placeholder="https://..."
-                value={primaryImageUrl}
-                onChange={(e) => setPrimaryImageUrl(e.target.value)}
-                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  dir="ltr"
+                  placeholder="https://..."
+                  value={primaryImageUrl}
+                  onChange={(e) => {
+                    setPrimaryImageUrl(e.target.value);
+                    setImageStatusNote("");
+                  }}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData("text/plain")?.trim() ?? "";
+                    if (isRemoteHttpUrl(pasted)) {
+                      queueMicrotask(() => void handleImportImageUrl(pasted));
+                    }
+                  }}
+                  className="h-11 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                />
+                {isRemoteHttpUrl(primaryImageUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleImportImageUrl()}
+                    disabled={isImportingImage || uploadingImage}
+                    title="تنزيل الصورة وحفظها على السيرفر"
+                    className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-[#0F4C3A] px-3 text-xs font-bold text-white transition-colors hover:bg-[#0c3f30] disabled:opacity-60"
+                  >
+                    {isImportingImage ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    <span>{isImportingImage ? "تنزيل..." : "تنزيل وحفظ"}</span>
+                  </button>
+                )}
+              </div>
+              {imageStatusNote && (
+                <p className="text-[11px] font-semibold text-[#0F4C3A] dark:text-[#4ADE80]">
+                  {imageStatusNote}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -1355,59 +1780,146 @@ export default function ProductFamilyWizard({
       {step === 3 && (
         <div className="space-y-5">
           {/* Controls bar */}
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs md:grid-cols-4 dark:border-emerald-900/40 dark:bg-[#0e261d]">
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-ink dark:text-slate-200">
-                تجميع قواعد التسعير حسب
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-ink dark:text-slate-200">
+                  تجميع قواعد التسعير حسب
+                </label>
+                <select
+                  value={groupingAxis?.attr.id ?? ""}
+                  onChange={(e) => setGroupingAxisId(Number(e.target.value) || null)}
+                  className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                >
+                  {activeComboAxes.map((a) => (
+                    <option key={a.attr.id} value={a.attr.id}>
+                      {a.attr.name} ({formatArNumber(a.values.length)} قيم)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-ink dark:text-slate-200">
+                  اسم الوحدة الأساسية (الصغرى)
+                </label>
+                <input
+                  type="text"
+                  value={baseUnitTemplate.name}
+                  onChange={(e) =>
+                    handleUpdateUnitTemplate(baseUnitTemplate.id, { name: e.target.value })
+                  }
+                  placeholder="كيس / قطعة / زجاجة"
+                  className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                />
+              </div>
+
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 self-end rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-ink transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-100">
+                <input
+                  type="checkbox"
+                  checked={roundBaseSellingPrice}
+                  onChange={(e) => setRoundBaseSellingPrice(e.target.checked)}
+                  className="h-4 w-4 shrink-0 rounded accent-[#0F4C3A]"
+                />
+                <span>تقريب سعر البيع لأقرب رقم صحيح</span>
               </label>
-              <select
-                value={groupingAxis?.attr.id ?? ""}
-                onChange={(e) => setGroupingAxisId(Number(e.target.value) || null)}
-                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-              >
-                {activeComboAxes.map((a) => (
-                  <option key={a.attr.id} value={a.attr.id}>
-                    {a.attr.name} ({formatArNumber(a.values.length)} قيم)
-                  </option>
+
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={handleApplyRules}
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C3A] px-4 text-xs font-bold text-white transition-colors hover:bg-[#0c3f30] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E]"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>تطبيق على كل الصفوف المطابقة</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Dynamic Large Units Manager */}
+            <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-emerald-900/40">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Boxes className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
+                  <span className="text-xs font-bold text-ink dark:text-slate-100">
+                    وحدات التعبئة الكبرى (يمكنك إضافة أكثر من وحدة: علبة، كرتونة، صندوق...)
+                  </span>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  اكتب سعر الوحدة الكبيرة فيُحسب سعر {baseUnitName} تلقائياً. مثال: كرتونة شراء 100 وبيع 110 ÷ 24 ⇒ شراء {baseUnitName} = 4.17 · بيع ={" "}
+                  {roundBaseSellingPrice ? "5 (مقرّب من 4.58)" : "4.58"}
+                </span>
+              </div>
+
+              {largeUnitTemplates.length > 0 && (
+                <div className="flex flex-wrap gap-2.5">
+                  {largeUnitTemplates.map((tpl) => (
+                    <div
+                      key={tpl.id}
+                      className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 dark:border-emerald-900/50 dark:bg-[#081b14]"
+                    >
+                      <input
+                        type="text"
+                        value={tpl.name}
+                        onChange={(e) =>
+                          handleUpdateUnitTemplate(tpl.id, { name: e.target.value })
+                        }
+                        placeholder="اسم الوحدة (علبة/كرتونة)"
+                        className="h-9 w-28 rounded-md border border-slate-200 bg-white px-2 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                      />
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        تحتوي
+                      </span>
+                      <DecimalInput
+                        value={tpl.defaultFactor}
+                        min={0.0001}
+                        aria-label={`معامل تحويل ${tpl.name}`}
+                        onChange={(val) =>
+                          handleUpdateUnitTemplate(tpl.id, { defaultFactor: val })
+                        }
+                        className="h-9 w-16 rounded-md border border-slate-200 bg-white px-2 text-center text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                      />
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {baseUnitName}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveUnitTemplate(tpl.id)}
+                        title="حذف هذه الوحدة"
+                        aria-label={`حذف وحدة ${tpl.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  إضافة سريعة:
+                </span>
+                {UNIT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => handleAddUnitTemplate(preset.name, preset.factor)}
+                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-[11px] font-bold text-[#0F4C3A] transition-colors hover:border-[#0F4C3A]/40 hover:bg-emerald-50 dark:border-emerald-900/50 dark:bg-[#133327] dark:text-[#22C55E]"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>{preset.label}</span>
+                  </button>
                 ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-ink dark:text-slate-200">
-                اسم الوحدة الأساسية
-              </label>
-              <input
-                type="text"
-                value={baseUnitName}
-                onChange={(e) => setBaseUnitName(e.target.value)}
-                placeholder="كيس / قطعة"
-                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-ink dark:text-slate-200">
-                اسم الوحدة الكبرى
-              </label>
-              <input
-                type="text"
-                value={largeUnitName}
-                onChange={(e) => setLargeUnitName(e.target.value)}
-                placeholder="كرتونة / علبة"
-                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-              />
-            </div>
-
-            <div className="flex items-end">
-              <button
-                type="button"
-                onClick={handleApplyRules}
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C3A] px-4 text-xs font-bold text-white transition-colors hover:bg-[#0c3f30] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E]"
-              >
-                <Sparkles className="h-4 w-4" />
-                <span>تطبيق على كل الصفوف المطابقة</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddUnitTemplate("", 12)}
+                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-dashed border-[#0F4C3A]/40 bg-[#0F4C3A]/5 px-3 text-[11px] font-bold text-[#0F4C3A] transition-colors hover:bg-[#0F4C3A]/10 dark:border-[#22C55E]/40 dark:bg-[#22C55E]/10 dark:text-[#22C55E]"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>وحدة مخصصة</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1421,13 +1933,58 @@ export default function ProductFamilyWizard({
           {/* One rule card per selected value of grouping axis */}
           <div className="space-y-4">
             {groupingAxis?.values.map((val) => {
-              const rule = rulesByValueId[val.id] ?? defaultRule(val.id, val.value);
-              const updateRule = (patch: Partial<GroupRule>) => {
-                setRulesByValueId((prev) => ({
-                  ...prev,
-                  [val.id]: { ...rule, ...patch },
-                }));
+              const rule =
+                rulesByValueId[val.id] ?? defaultRule(val.id, val.value, unitTemplates);
+              const baseRule =
+                rule.unitsById[baseUnitTemplate.id] ?? createGroupUnitRule(baseUnitTemplate);
+
+              const updateUnitRule = (unitId: string, patch: Partial<GroupUnitRule>) => {
+                setRulesByValueId((prev) => {
+                  const currentRule =
+                    prev[val.id] ?? defaultRule(val.id, val.value, unitTemplates);
+                  const tpl =
+                    unitTemplates.find((u) => u.id === unitId) ?? baseUnitTemplate;
+                  const currentUnit =
+                    currentRule.unitsById[unitId] ?? createGroupUnitRule(tpl);
+                  const nextUnit = { ...currentUnit, ...patch };
+                  const unitsById = {
+                    ...currentRule.unitsById,
+                    [unitId]: nextUnit,
+                  };
+                  const priceKeys: Array<keyof GroupUnitRule> = [
+                    "purchasePrice",
+                    "sellingPrice",
+                    "halfWholesalePrice",
+                    "wholesalePrice",
+                    "minPrice",
+                    "factor",
+                  ];
+                  if (
+                    tpl.unitType === "large" &&
+                    priceKeys.some((key) => key in patch)
+                  ) {
+                    const baseId = baseUnitTemplate.id;
+                    const baseUnit =
+                      unitsById[baseId] ?? createGroupUnitRule(baseUnitTemplate);
+                    const derived = computeBasePricesFromLarge(
+                      nextUnit,
+                      nextUnit.factor,
+                      roundBaseSellingPrice,
+                    );
+                    if (Object.keys(derived).length > 0) {
+                      unitsById[baseId] = { ...baseUnit, ...derived };
+                    }
+                  }
+                  return {
+                    ...prev,
+                    [val.id]: {
+                      ...currentRule,
+                      unitsById,
+                    },
+                  };
+                });
               };
+
               const matchingCount = activeComboAxes.reduce(
                 (acc, a) =>
                   a.attr.id === groupingAxis.attr.id ? acc : acc * a.values.length,
@@ -1437,9 +1994,9 @@ export default function ProductFamilyWizard({
               return (
                 <div
                   key={val.id}
-                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]"
+                  className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]"
                 >
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-emerald-900/40">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-emerald-900/40">
                     <div className="flex items-center gap-2.5">
                       <span className="rounded-lg bg-[#0F4C3A] px-3 py-1 text-xs font-bold text-white dark:bg-[#22C55E] dark:text-[#081b14]">
                         {groupingAxis.attr.name}: {val.value}
@@ -1448,156 +2005,291 @@ export default function ProductFamilyWizard({
                         ينطبق على {formatArNumber(matchingCount)} أصناف
                       </span>
                     </div>
-
-                    <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink dark:text-slate-200">
-                      <input
-                        type="checkbox"
-                        checked={rule.hasCarton}
-                        onChange={(e) => updateRule({ hasCarton: e.target.checked })}
-                        className="h-4 w-4 rounded accent-[#0F4C3A]"
-                      />
-                      <span>تفعيل وحدة {largeUnitName || "كرتونة"}</span>
-                    </label>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                        سعر شراء {baseUnitName || "الكيس"} ({symbol})
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={rule.bagPurchasePrice}
-                        onChange={(e) =>
-                          updateRule({ bagPurchasePrice: parseFloat(e.target.value) || 0 })
-                        }
-                        className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                      />
+                  {/* Base Unit: All 5 Price Tiers */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-[#0F4C3A] dark:bg-[#22C55E]/15 dark:text-[#4ADE80]">
+                        الوحدة الأساسية: {baseUnitName}
+                      </span>
                     </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-[#0F4C3A] dark:text-[#22C55E]">
-                        سعر بيع {baseUnitName || "الكيس"} ({symbol})
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={rule.bagSellingPrice}
-                        onChange={(e) =>
-                          updateRule({ bagSellingPrice: parseFloat(e.target.value) || 0 })
-                        }
-                        className="h-11 w-full rounded-lg border border-[#0F4C3A]/40 bg-emerald-50/40 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                        نص جملة ({symbol})
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={rule.bagHalfWholesalePrice}
-                        onChange={(e) =>
-                          updateRule({
-                            bagHalfWholesalePrice: parseFloat(e.target.value) || 0,
-                          })
-                        }
-                        className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                        جملة ({symbol})
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={rule.bagWholesalePrice}
-                        onChange={(e) =>
-                          updateRule({
-                            bagWholesalePrice: parseFloat(e.target.value) || 0,
-                          })
-                        }
-                        className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                        أقل سعر ({symbol})
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={rule.bagMinPrice}
-                        onChange={(e) =>
-                          updateRule({ bagMinPrice: parseFloat(e.target.value) || 0 })
-                        }
-                        className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-red-600 outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-red-300"
-                      />
-                    </div>
-                  </div>
-
-                  {rule.hasCarton && (
-                    <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50/80 p-3.5 sm:grid-cols-3 dark:border-emerald-900/40 dark:bg-[#081b14]/60">
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                       <div>
-                        <label className="mb-1 flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                          <Boxes className="h-3.5 w-3.5 text-[#0F4C3A] dark:text-[#22C55E]" />
-                          معامل التحويل (عدد {baseUnitName || "الأكياس"} في {largeUnitName || "الكرتونة"})
+                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                          سعر شراء {baseUnitName} ({symbol})
                         </label>
-                        <input
-                          type="number"
-                          min="0.0001"
-                          step="any"
-                          value={rule.cartonFactor}
-                          onChange={(e) =>
-                            updateRule({
-                              cartonFactor: Math.max(0.0001, parseFloat(e.target.value) || 1),
-                            })
+                        <DecimalInput
+                          value={baseRule.purchasePrice}
+                          aria-label={`سعر شراء ${baseUnitName}`}
+                          onChange={(next) =>
+                            updateUnitRule(baseUnitTemplate.id, { purchasePrice: next })
                           }
-                          className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                          className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
                         />
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] font-bold text-[#0F4C3A] dark:text-[#22C55E]">
-                          سعر بيع {largeUnitName || "الكرتونة"} ({symbol})
+                          سعر بيع {baseUnitName} ({symbol})
                         </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={rule.cartonSellingPrice}
-                          onChange={(e) =>
-                            updateRule({
-                              cartonSellingPrice: parseFloat(e.target.value) || 0,
-                            })
+                        <DecimalInput
+                          value={baseRule.sellingPrice}
+                          aria-label={`سعر بيع ${baseUnitName}`}
+                          onChange={(next) =>
+                            updateUnitRule(baseUnitTemplate.id, { sellingPrice: next })
                           }
-                          className="h-11 w-full rounded-lg border border-[#0F4C3A]/40 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
+                          className="h-11 w-full rounded-lg border border-[#0F4C3A]/40 bg-emerald-50/40 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                          سعر شراء {largeUnitName || "الكرتونة"} ({symbol})
+                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                          نص جملة ({symbol})
                         </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={rule.cartonPurchasePrice}
-                          onChange={(e) =>
-                            updateRule({
-                              cartonPurchasePrice: parseFloat(e.target.value) || 0,
-                            })
+                        <DecimalInput
+                          value={baseRule.halfWholesalePrice}
+                          aria-label={`نص جملة ${baseUnitName}`}
+                          onChange={(next) =>
+                            updateUnitRule(baseUnitTemplate.id, { halfWholesalePrice: next })
                           }
-                          className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                          className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                          جملة ({symbol})
+                        </label>
+                        <DecimalInput
+                          value={baseRule.wholesalePrice}
+                          aria-label={`جملة ${baseUnitName}`}
+                          onChange={(next) =>
+                            updateUnitRule(baseUnitTemplate.id, { wholesalePrice: next })
+                          }
+                          className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                          أقل سعر ({symbol})
+                        </label>
+                        <DecimalInput
+                          value={baseRule.minPrice}
+                          aria-label={`أقل سعر ${baseUnitName}`}
+                          onChange={(next) =>
+                            updateUnitRule(baseUnitTemplate.id, { minPrice: next })
+                          }
+                          className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-red-600 outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-red-300"
                         />
                       </div>
                     </div>
-                  )}
+                  </div>
+
+                  {/* Every Large Unit Template */}
+                  {largeUnitTemplates.map((tpl) => {
+                    const unitRule = rule.unitsById[tpl.id] ?? createGroupUnitRule(tpl);
+                    const unitLabel = tpl.name.trim() || "وحدة كبرى";
+                    const f = Math.max(0.0001, Number(unitRule.factor) || 1);
+                    const previewBasePurchase =
+                      unitRule.purchasePrice > 0 ? round2(unitRule.purchasePrice / f) : null;
+                    const rawPreviewBaseSelling =
+                      unitRule.sellingPrice > 0 ? round2(unitRule.sellingPrice / f) : null;
+                    const roundedPreviewBaseSelling =
+                      rawPreviewBaseSelling !== null
+                        ? roundBaseSellingPrice
+                          ? Math.round(rawPreviewBaseSelling)
+                          : rawPreviewBaseSelling
+                        : null;
+                    const wasRounded =
+                      roundBaseSellingPrice &&
+                      rawPreviewBaseSelling !== null &&
+                      roundedPreviewBaseSelling !== rawPreviewBaseSelling;
+
+                    return (
+                      <div
+                        key={tpl.id}
+                        className={`space-y-3 rounded-lg border p-3.5 transition-colors ${
+                          unitRule.enabled
+                            ? "border-slate-200 bg-slate-50/80 dark:border-emerald-900/40 dark:bg-[#081b14]/60"
+                            : "border-dashed border-slate-200 bg-slate-50/40 opacity-75 dark:border-emerald-900/30 dark:bg-[#081b14]/30"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink dark:text-slate-100">
+                            <input
+                              type="checkbox"
+                              checked={unitRule.enabled}
+                              onChange={(e) =>
+                                updateUnitRule(tpl.id, { enabled: e.target.checked })
+                              }
+                              className="h-4 w-4 rounded accent-[#0F4C3A]"
+                            />
+                            <Boxes className="h-3.5 w-3.5 text-[#0F4C3A] dark:text-[#22C55E]" />
+                            <span>وحدة {unitLabel}</span>
+                          </label>
+
+                          {unitRule.enabled && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const patch = computeBasePricesFromLarge(
+                                    unitRule,
+                                    f,
+                                    roundBaseSellingPrice,
+                                  );
+                                  if (Object.keys(patch).length > 0) {
+                                    updateUnitRule(baseUnitTemplate.id, patch);
+                                  }
+                                }}
+                                disabled={
+                                  unitRule.purchasePrice <= 0 &&
+                                  unitRule.sellingPrice <= 0 &&
+                                  unitRule.halfWholesalePrice <= 0 &&
+                                  unitRule.wholesalePrice <= 0 &&
+                                  unitRule.minPrice <= 0
+                                }
+                                className="inline-flex h-8 items-center gap-1 rounded-md bg-[#0F4C3A] px-2.5 text-[11px] font-bold text-white transition-colors hover:bg-[#0c3f30] disabled:opacity-40"
+                              >
+                                <Calculator className="h-3 w-3" />
+                                <span>
+                                  احسب سعر {baseUnitName} من {unitLabel}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const patch = computeLargePricesFromBase(baseRule, f);
+                                  if (Object.keys(patch).length > 0) {
+                                    updateUnitRule(tpl.id, patch);
+                                  }
+                                }}
+                                disabled={
+                                  baseRule.purchasePrice <= 0 &&
+                                  baseRule.sellingPrice <= 0 &&
+                                  baseRule.halfWholesalePrice <= 0 &&
+                                  baseRule.wholesalePrice <= 0 &&
+                                  baseRule.minPrice <= 0
+                                }
+                                className="inline-flex h-8 items-center gap-1 rounded-md border border-[#0F4C3A]/30 bg-white px-2.5 text-[11px] font-bold text-[#0F4C3A] transition-colors hover:bg-emerald-50 disabled:opacity-40 dark:border-[#22C55E]/40 dark:bg-[#133327] dark:text-[#22C55E]"
+                              >
+                                <Calculator className="h-3 w-3" />
+                                <span>
+                                  احسب {unitLabel} من {baseUnitName}
+                                </span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {unitRule.enabled && (
+                          <>
+                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                              <div>
+                                <label className="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                  عدد {baseUnitName} في {unitLabel}
+                                </label>
+                                <DecimalInput
+                                  value={unitRule.factor}
+                                  min={0.0001}
+                                  aria-label={`معامل تحويل ${unitLabel}`}
+                                  onChange={(next) =>
+                                    updateUnitRule(tpl.id, {
+                                      factor: Math.max(0.0001, next || 1),
+                                    })
+                                  }
+                                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                  سعر شراء {unitLabel} ({symbol})
+                                </label>
+                                <DecimalInput
+                                  value={unitRule.purchasePrice}
+                                  aria-label={`سعر شراء ${unitLabel}`}
+                                  onChange={(next) =>
+                                    updateUnitRule(tpl.id, { purchasePrice: next })
+                                  }
+                                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-[11px] font-bold text-[#0F4C3A] dark:text-[#22C55E]">
+                                  سعر بيع {unitLabel} ({symbol})
+                                </label>
+                                <DecimalInput
+                                  value={unitRule.sellingPrice}
+                                  aria-label={`سعر بيع ${unitLabel}`}
+                                  onChange={(next) =>
+                                    updateUnitRule(tpl.id, { sellingPrice: next })
+                                  }
+                                  className="h-11 w-full rounded-lg border border-[#0F4C3A]/40 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                  نص جملة ({symbol})
+                                </label>
+                                <DecimalInput
+                                  value={unitRule.halfWholesalePrice}
+                                  aria-label={`نص جملة ${unitLabel}`}
+                                  onChange={(next) =>
+                                    updateUnitRule(tpl.id, { halfWholesalePrice: next })
+                                  }
+                                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                  جملة ({symbol})
+                                </label>
+                                <DecimalInput
+                                  value={unitRule.wholesalePrice}
+                                  aria-label={`جملة ${unitLabel}`}
+                                  onChange={(next) =>
+                                    updateUnitRule(tpl.id, { wholesalePrice: next })
+                                  }
+                                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                  أقل سعر ({symbol})
+                                </label>
+                                <DecimalInput
+                                  value={unitRule.minPrice}
+                                  aria-label={`أقل سعر ${unitLabel}`}
+                                  onChange={(next) =>
+                                    updateUnitRule(tpl.id, { minPrice: next })
+                                  }
+                                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-red-600 outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-red-300"
+                                />
+                              </div>
+                            </div>
+
+                            {(previewBasePurchase !== null ||
+                              roundedPreviewBaseSelling !== null) && (
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-emerald-50/90 px-3 py-1.5 text-[11px] font-bold text-[#0F4C3A] dark:bg-[#133327] dark:text-[#4ADE80]">
+                                <span>
+                                  معاينة القسمة ({unitLabel} ÷ {f}):
+                                </span>
+                                {previewBasePurchase !== null && (
+                                  <span>
+                                    شراء {baseUnitName} ≈ {previewBasePurchase} {symbol}
+                                  </span>
+                                )}
+                                {roundedPreviewBaseSelling !== null && (
+                                  <span>
+                                    بيع {baseUnitName} ≈ {roundedPreviewBaseSelling} {symbol}
+                                    {wasRounded ? ` (مقرّب من ${rawPreviewBaseSelling})` : ""}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               );
             })}
@@ -1608,311 +2300,532 @@ export default function ProductFamilyWizard({
       {/* ===================================================
           STEP 4: MATRIX & SCANNER AUTO-ADVANCE
          =================================================== */}
-      {step === 4 && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
-            <div className="flex flex-wrap items-center gap-3">
+      {step === 4 && (() => {
+        let flatBarcodeCursor = 0;
+        const totalColSpan = 4 + 2 + largeUnitTemplates.length * 3;
+        return (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setScannerMode((prev) => !prev)}
+                  className={`inline-flex h-11 items-center gap-2 rounded-lg border px-4 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
+                    scannerMode
+                      ? "border-[#0F4C3A] bg-[#0F4C3A] text-white dark:border-[#22C55E] dark:bg-[#22C55E] dark:text-[#081b14]"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-200"
+                  }`}
+                >
+                  <ScanBarcode className="h-4 w-4" />
+                  <span>
+                    وضع السكانر السريع (Enter ينتقل للخانة التالية) —{" "}
+                    {scannerMode ? "مفعّل" : "متوقف"}
+                  </span>
+                </button>
+
+                <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-ink dark:bg-[#133327] dark:text-slate-200">
+                  {formatArNumber(matrixRows.length)} أصناف •{" "}
+                  {formatArNumber(unitTemplates.length)} وحدات • الرصيد الكلي:{" "}
+                  {formatArNumber(totalOpeningStock)} {baseUnitName}
+                </span>
+
+                {conflictCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-red-100 px-3 py-2 text-xs font-bold text-red-700 dark:bg-red-950/60 dark:text-red-200">
+                    <AlertTriangle className="h-4 w-4" />
+                    {formatArNumber(conflictCount)} تعارض باركود
+                  </span>
+                )}
+              </div>
+
               <button
                 type="button"
-                onClick={() => setScannerMode((prev) => !prev)}
-                className={`inline-flex h-11 items-center gap-2 rounded-lg border px-4 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
-                  scannerMode
-                    ? "border-[#0F4C3A] bg-[#0F4C3A] text-white dark:border-[#22C55E] dark:bg-[#22C55E] dark:text-[#081b14]"
-                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-200"
-                }`}
+                onClick={handleApplyRules}
+                className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#22C55E] dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200"
               >
-                <ScanBarcode className="h-4 w-4" />
-                <span>
-                  وضع السكانر السريع (Enter ينتقل للخانة التالية) —{" "}
-                  {scannerMode ? "مفعّل" : "متوقف"}
-                </span>
+                <Sparkles className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
+                <span>إعادة تطبيق قواعد الأسعار</span>
               </button>
-
-              <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-ink dark:bg-[#133327] dark:text-slate-200">
-                {formatArNumber(matrixRows.length)} أصناف • الرصيد الكلي:{" "}
-                {formatArNumber(totalOpeningStock)} {baseUnitName || "كيس"}
-              </span>
-
-              {conflictCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-lg bg-red-100 px-3 py-2 text-xs font-bold text-red-700 dark:bg-red-950/60 dark:text-red-200">
-                  <AlertTriangle className="h-4 w-4" />
-                  {formatArNumber(conflictCount)} تعارض باركود
-                </span>
-              )}
             </div>
 
-            <button
-              type="button"
-              onClick={handleApplyRules}
-              className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#22C55E] dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200"
-            >
-              <Sparkles className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
-              <span>إعادة تطبيق قواعد الأسعار</span>
-            </button>
-          </div>
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[980px] text-start text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-emerald-900/40 dark:bg-[#081b14] dark:text-slate-300">
+                    <tr>
+                      <th className="px-3 py-3 text-start font-bold">الطعم / الحجم</th>
+                      <th className="px-3 py-3 text-start font-bold">
+                        بيع {baseUnitName}
+                      </th>
+                      <th className="px-3 py-3 text-start font-bold">
+                        باركود {baseUnitName}
+                      </th>
+                      {largeUnitTemplates.map((tpl) => {
+                        const label = tpl.name.trim() || "وحدة";
+                        return (
+                          <Fragment key={tpl.id}>
+                            <th className="px-3 py-3 text-start font-bold">
+                              عدد {label}
+                            </th>
+                            <th className="px-3 py-3 text-start font-bold">
+                              بيع {label}
+                            </th>
+                            <th className="px-3 py-3 text-start font-bold">
+                              باركود {label}
+                            </th>
+                          </Fragment>
+                        );
+                      })}
+                      <th className="px-3 py-3 text-start font-bold">الرصيد الافتتاحي</th>
+                      <th className="px-3 py-3 text-center font-bold">كل الأسعار</th>
+                      <th className="px-3 py-3 text-center font-bold">حذف</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-emerald-900/40">
+                    {matrixRows.map((row) => {
+                      const baseUnit =
+                        row.units.find((u) => u.unitType === "base") ?? row.units[0];
+                      const baseError =
+                        baseUnit &&
+                        (baseUnit.check.status === "local_conflict" ||
+                          baseUnit.check.status === "remote_conflict");
+                      const baseRefIndex = flatBarcodeCursor++;
+                      const isExpanded = Boolean(expandedRowKeys[row.key]);
 
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] text-start text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-emerald-900/40 dark:bg-[#081b14] dark:text-slate-300">
-                  <tr>
-                    <th className="px-3 py-3 text-start font-bold">الطعم / الحجم</th>
-                    <th className="px-3 py-3 text-start font-bold">
-                      سعر {baseUnitName || "الكيس"}
-                    </th>
-                    <th className="px-3 py-3 text-start font-bold">
-                      باركود {baseUnitName || "الكيس"}
-                    </th>
-                    <th className="px-3 py-3 text-start font-bold">
-                      عدد {largeUnitName || "الكرتونة"}
-                    </th>
-                    <th className="px-3 py-3 text-start font-bold">
-                      سعر {largeUnitName || "الكرتونة"}
-                    </th>
-                    <th className="px-3 py-3 text-start font-bold">
-                      باركود {largeUnitName || "الكرتونة"}
-                    </th>
-                    <th className="px-3 py-3 text-start font-bold">الرصيد الافتتاحي</th>
-                    <th className="px-3 py-3 text-center font-bold">حذف</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-emerald-900/40">
-                  {matrixRows.map((row, rowIdx) => {
-                    const bagError =
-                      row.bagCheck.status === "local_conflict" ||
-                      row.bagCheck.status === "remote_conflict";
-                    const cartonError =
-                      row.hasCarton &&
-                      (row.cartonCheck.status === "local_conflict" ||
-                        row.cartonCheck.status === "remote_conflict");
-
-                    const bagRefIndex = rowIdx * 2;
-                    const cartonRefIndex = rowIdx * 2 + 1;
-
-                    return (
-                      <tr
-                        key={row.key}
-                        className="align-top transition-colors hover:bg-slate-50/70 dark:hover:bg-[#133327]/40"
-                      >
-                        <td className="px-3 py-3">
-                          <div className="font-bold text-ink dark:text-slate-100">
-                            {row.label}
-                          </div>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {row.pairs.map((p) => (
-                              <span
-                                key={`${row.key}-${p.attributeId}`}
-                                className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-[#081b14] dark:text-slate-300"
-                              >
-                                {p.attributeName}: {p.valueLabel}
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-
-                        <td className="px-3 py-3">
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={row.bagSellingPrice}
-                            onChange={(e) =>
-                              updateRowField(
-                                row.key,
-                                "bagSellingPrice",
-                                parseFloat(e.target.value) || 0,
-                              )
-                            }
-                            className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                          />
-                        </td>
-
-                        <td className="px-3 py-3">
-                          <div className="space-y-1">
-                            <div className="relative">
-                              <Barcode className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                              <input
-                                ref={registerBarcodeRef(bagRefIndex)}
-                                type="text"
-                                dir="ltr"
-                                placeholder="امسح أو اكتب..."
-                                value={row.bagBarcode}
-                                onChange={(e) =>
-                                  updateRowField(row.key, "bagBarcode", e.target.value)
-                                }
-                                onBlur={() => void validateBarcodeCell(row.key, "bag")}
-                                onKeyDown={(e) =>
-                                  handleBarcodeKeyDown(e, row.key, "bag", bagRefIndex)
-                                }
-                                className={`h-11 w-44 rounded-lg border ps-8 pe-7 font-mono text-xs font-bold outline-none focus-visible:ring-2 ${
-                                  bagError
-                                    ? "border-red-500 bg-red-50 text-red-900 focus-visible:ring-red-300 dark:border-red-500 dark:bg-red-950/40 dark:text-red-100"
-                                    : row.bagCheck.status === "ok"
-                                    ? "border-emerald-500 bg-emerald-50/40 text-ink focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E] dark:bg-[#133327] dark:text-white"
-                                    : "border-slate-200 bg-slate-50 text-ink focus-visible:border-[#0F4C3A] focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                                }`}
-                              />
-                              {row.bagCheck.status === "checking" && (
-                                <Loader2 className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-slate-400" />
-                              )}
-                              {row.bagCheck.status === "ok" && (
-                                <CheckCircle2 className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#16A34A] dark:text-[#22C55E]" />
-                              )}
-                              {bagError && (
-                                <AlertCircle className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-red-600" />
-                              )}
+                      return (
+                        <Fragment key={row.key}>
+                        <tr
+                          className="align-top transition-colors hover:bg-slate-50/70 dark:hover:bg-[#133327]/40"
+                        >
+                          <td className="px-3 py-3">
+                            <div className="font-bold text-ink dark:text-slate-100">
+                              {row.label}
                             </div>
-                            {bagError && row.bagCheck.message && (
-                              <p className="max-w-[176px] text-[10px] font-bold text-red-600 dark:text-red-300">
-                                {row.bagCheck.message}
-                              </p>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {row.pairs.map((p) => (
+                                <span
+                                  key={`${row.key}-${p.attributeId}`}
+                                  className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-[#081b14] dark:text-slate-300"
+                                >
+                                  {p.attributeName}: {p.valueLabel}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+
+                          {/* Base unit selling price */}
+                          <td className="px-3 py-3">
+                            {baseUnit && (
+                              <DecimalInput
+                                value={baseUnit.sellingPrice}
+                                aria-label={`سعر بيع ${baseUnitName} - ${row.label}`}
+                                onChange={(val) =>
+                                  updateRowUnitField(
+                                    row.key,
+                                    baseUnit.unitId,
+                                    "sellingPrice",
+                                    val,
+                                  )
+                                }
+                                className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                              />
                             )}
-                          </div>
-                        </td>
+                          </td>
 
-                        <td className="px-3 py-3">
-                          {row.hasCarton ? (
-                            <input
-                              type="number"
-                              min="0.0001"
-                              step="any"
-                              value={row.cartonFactor}
-                              onChange={(e) =>
-                                updateRowField(
-                                  row.key,
-                                  "cartonFactor",
-                                  Math.max(0.0001, parseFloat(e.target.value) || 1),
-                                )
-                              }
-                              className="h-11 w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                            />
-                          ) : (
-                            <span className="text-[11px] text-slate-400">—</span>
-                          )}
-                        </td>
-
-                        <td className="px-3 py-3">
-                          {row.hasCarton ? (
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={row.cartonSellingPrice}
-                              onChange={(e) =>
-                                updateRowField(
-                                  row.key,
-                                  "cartonSellingPrice",
-                                  parseFloat(e.target.value) || 0,
-                                )
-                              }
-                              className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                            />
-                          ) : (
-                            <span className="text-[11px] text-slate-400">—</span>
-                          )}
-                        </td>
-
-                        <td className="px-3 py-3">
-                          {row.hasCarton ? (
-                            <div className="space-y-1">
-                              <div className="relative">
-                                <Barcode className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                                <input
-                                  ref={registerBarcodeRef(cartonRefIndex)}
-                                  type="text"
-                                  dir="ltr"
-                                  placeholder="باركود الكرتونة..."
-                                  value={row.cartonBarcode}
-                                  onChange={(e) =>
-                                    updateRowField(
-                                      row.key,
-                                      "cartonBarcode",
-                                      e.target.value,
-                                    )
-                                  }
-                                  onBlur={() =>
-                                    void validateBarcodeCell(row.key, "carton")
-                                  }
-                                  onKeyDown={(e) =>
-                                    handleBarcodeKeyDown(
-                                      e,
-                                      row.key,
-                                      "carton",
-                                      cartonRefIndex,
-                                    )
-                                  }
-                                  className={`h-11 w-44 rounded-lg border ps-8 pe-7 font-mono text-xs font-bold outline-none focus-visible:ring-2 ${
-                                    cartonError
-                                      ? "border-red-500 bg-red-50 text-red-900 focus-visible:ring-red-300 dark:border-red-500 dark:bg-red-950/40 dark:text-red-100"
-                                      : row.cartonCheck.status === "ok"
-                                      ? "border-emerald-500 bg-emerald-50/40 text-ink focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E] dark:bg-[#133327] dark:text-white"
-                                      : "border-slate-200 bg-slate-50 text-ink focus-visible:border-[#0F4C3A] focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                                  }`}
-                                />
-                                {row.cartonCheck.status === "checking" && (
-                                  <Loader2 className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-slate-400" />
-                                )}
-                                {row.cartonCheck.status === "ok" && (
-                                  <CheckCircle2 className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#16A34A] dark:text-[#22C55E]" />
-                                )}
-                                {cartonError && (
-                                  <AlertCircle className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-red-600" />
+                          {/* Base unit barcode */}
+                          <td className="px-3 py-3">
+                            {baseUnit && (
+                              <div className="space-y-1">
+                                <div className="relative">
+                                  <Barcode className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                  <input
+                                    ref={registerBarcodeRef(baseRefIndex)}
+                                    type="text"
+                                    dir="ltr"
+                                    placeholder="امسح أو اكتب..."
+                                    value={baseUnit.barcode}
+                                    onChange={(e) =>
+                                      updateRowUnitField(
+                                        row.key,
+                                        baseUnit.unitId,
+                                        "barcode",
+                                        e.target.value,
+                                      )
+                                    }
+                                    onBlur={() =>
+                                      void validateBarcodeCell(row.key, baseUnit.unitId)
+                                    }
+                                    onKeyDown={(e) =>
+                                      handleBarcodeKeyDown(
+                                        e,
+                                        row.key,
+                                        baseUnit.unitId,
+                                        baseRefIndex,
+                                      )
+                                    }
+                                    className={`h-11 w-40 rounded-lg border ps-8 pe-7 font-mono text-xs font-bold outline-none focus-visible:ring-2 ${
+                                      baseError
+                                        ? "border-red-500 bg-red-50 text-red-900 focus-visible:ring-red-300 dark:border-red-500 dark:bg-red-950/40 dark:text-red-100"
+                                        : baseUnit.check.status === "ok"
+                                          ? "border-emerald-500 bg-emerald-50/40 text-ink focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E] dark:bg-[#133327] dark:text-white"
+                                          : "border-slate-200 bg-slate-50 text-ink focus-visible:border-[#0F4C3A] focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                    }`}
+                                  />
+                                  {baseUnit.check.status === "checking" && (
+                                    <Loader2 className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-slate-400" />
+                                  )}
+                                  {baseUnit.check.status === "ok" && (
+                                    <CheckCircle2 className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#16A34A] dark:text-[#22C55E]" />
+                                  )}
+                                  {baseError && (
+                                    <AlertCircle className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-red-600" />
+                                  )}
+                                </div>
+                                {baseError && baseUnit.check.message && (
+                                  <p className="max-w-[160px] text-[10px] font-bold text-red-600 dark:text-red-300">
+                                    {baseUnit.check.message}
+                                  </p>
                                 )}
                               </div>
-                              {cartonError && row.cartonCheck.message && (
-                                <p className="max-w-[176px] text-[10px] font-bold text-red-600 dark:text-red-300">
-                                  {row.cartonCheck.message}
-                                </p>
+                            )}
+                          </td>
+
+                          {/* Dynamic Large Units Columns */}
+                          {largeUnitTemplates.map((tpl) => {
+                            const unit = row.units.find((u) => u.unitId === tpl.id);
+                            const label = tpl.name.trim() || "وحدة";
+                            if (!unit || !unit.enabled) {
+                              return (
+                                <Fragment key={`${row.key}-${tpl.id}`}>
+                                  <td className="px-3 py-3 text-center text-[11px] text-slate-400">
+                                    —
+                                  </td>
+                                  <td className="px-3 py-3 text-center text-[11px] text-slate-400">
+                                    —
+                                  </td>
+                                  <td className="px-3 py-3 text-[11px] text-slate-400">
+                                    غير مفعلة
+                                  </td>
+                                </Fragment>
+                              );
+                            }
+
+                            const uError =
+                              unit.check.status === "local_conflict" ||
+                              unit.check.status === "remote_conflict";
+                            const uRefIndex = flatBarcodeCursor++;
+
+                            return (
+                              <Fragment key={`${row.key}-${tpl.id}`}>
+                                <td className="px-3 py-3">
+                                  <DecimalInput
+                                    value={unit.factor}
+                                    min={0.0001}
+                                    aria-label={`معامل ${label} - ${row.label}`}
+                                    onChange={(val) =>
+                                      updateRowUnitField(
+                                        row.key,
+                                        unit.unitId,
+                                        "factor",
+                                        Math.max(0.0001, val || 1),
+                                      )
+                                    }
+                                    className="h-11 w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                  />
+                                </td>
+                                <td className="px-3 py-3">
+                                  <DecimalInput
+                                    value={unit.sellingPrice}
+                                    aria-label={`سعر بيع ${label} - ${row.label}`}
+                                    onChange={(val) =>
+                                      updateRowUnitField(
+                                        row.key,
+                                        unit.unitId,
+                                        "sellingPrice",
+                                        val,
+                                      )
+                                    }
+                                    className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                  />
+                                </td>
+                                <td className="px-3 py-3">
+                                  <div className="space-y-1">
+                                    <div className="relative">
+                                      <Barcode className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                      <input
+                                        ref={registerBarcodeRef(uRefIndex)}
+                                        type="text"
+                                        dir="ltr"
+                                        placeholder={`باركود ${label}...`}
+                                        value={unit.barcode}
+                                        onChange={(e) =>
+                                          updateRowUnitField(
+                                            row.key,
+                                            unit.unitId,
+                                            "barcode",
+                                            e.target.value,
+                                          )
+                                        }
+                                        onBlur={() =>
+                                          void validateBarcodeCell(row.key, unit.unitId)
+                                        }
+                                        onKeyDown={(e) =>
+                                          handleBarcodeKeyDown(
+                                            e,
+                                            row.key,
+                                            unit.unitId,
+                                            uRefIndex,
+                                          )
+                                        }
+                                        className={`h-11 w-40 rounded-lg border ps-8 pe-7 font-mono text-xs font-bold outline-none focus-visible:ring-2 ${
+                                          uError
+                                            ? "border-red-500 bg-red-50 text-red-900 focus-visible:ring-red-300 dark:border-red-500 dark:bg-red-950/40 dark:text-red-100"
+                                            : unit.check.status === "ok"
+                                              ? "border-emerald-500 bg-emerald-50/40 text-ink focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E] dark:bg-[#133327] dark:text-white"
+                                              : "border-slate-200 bg-slate-50 text-ink focus-visible:border-[#0F4C3A] focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                        }`}
+                                      />
+                                      {unit.check.status === "checking" && (
+                                        <Loader2 className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-slate-400" />
+                                      )}
+                                      {unit.check.status === "ok" && (
+                                        <CheckCircle2 className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#16A34A] dark:text-[#22C55E]" />
+                                      )}
+                                      {uError && (
+                                        <AlertCircle className="absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-red-600" />
+                                      )}
+                                    </div>
+                                    {uError && unit.check.message && (
+                                      <p className="max-w-[160px] text-[10px] font-bold text-red-600 dark:text-red-300">
+                                        {unit.check.message}
+                                      </p>
+                                    )}
+                                  </div>
+                                </td>
+                              </Fragment>
+                            );
+                          })}
+
+                          {/* Opening Stock */}
+                          <td className="px-3 py-3">
+                            <DecimalInput
+                              value={row.openingStock}
+                              aria-label={`الرصيد الافتتاحي - ${row.label}`}
+                              onChange={(val) => updateRowOpeningStock(row.key, val)}
+                              className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                            />
+                          </td>
+
+                          {/* Expand all 5 prices button */}
+                          <td className="px-3 py-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedRowKeys((prev) => ({
+                                  ...prev,
+                                  [row.key]: !prev[row.key],
+                                }))
+                              }
+                              className={`inline-flex h-10 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold transition-colors ${
+                                isExpanded
+                                  ? "border-[#0F4C3A] bg-[#0F4C3A] text-white dark:border-[#22C55E] dark:bg-[#22C55E] dark:text-[#081b14]"
+                                  : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200"
+                              }`}
+                            >
+                              {isExpanded ? (
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5" />
                               )}
-                            </div>
-                          ) : (
-                            <span className="text-[11px] text-slate-400">بدون كرتونة</span>
-                          )}
-                        </td>
+                              <span>الأسعار</span>
+                            </button>
+                          </td>
 
-                        <td className="px-3 py-3">
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={row.openingStock}
-                            onChange={(e) =>
-                              updateRowField(
-                                row.key,
-                                "openingStock",
-                                Math.max(0, parseFloat(e.target.value) || 0),
-                              )
-                            }
-                            className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                          />
-                        </td>
-
-                        <td className="px-3 py-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMatrixRows((prev) =>
-                                applyLocalDuplicateFlags(
-                                  prev.filter((r) => r.key !== row.key),
-                                ),
-                              )
-                            }
-                            disabled={matrixRows.length <= 1}
-                            title="حذف هذا التركيب من المصفوفة"
-                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-red-400 disabled:opacity-40 dark:hover:bg-red-950/40"
+                          {/* Delete row */}
+                          <td className="px-3 py-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMatrixRows((prev) =>
+                                  applyLocalDuplicateFlags(
+                                    prev.filter((r) => r.key !== row.key),
+                                  ),
+                                )
+                              }
+                              disabled={matrixRows.length <= 1}
+                              title="حذف هذا التركيب من المصفوفة"
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-red-400 disabled:opacity-40 dark:hover:bg-red-950/40"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr
+                            className="bg-slate-50/90 dark:bg-[#081b14]/70"
                           >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                            <td colSpan={totalColSpan} className="px-4 py-3.5">
+                              <div className="space-y-3">
+                                <div className="text-[11px] font-bold text-[#0F4C3A] dark:text-[#22C55E]">
+                                  تعديل جميع مستويات الأسعار لـ «{row.label}»
+                                </div>
+                                {row.units.map((u) => {
+                                  const uLabel =
+                                    u.unitName.trim() ||
+                                    (u.unitType === "base" ? baseUnitName : "وحدة");
+                                  return (
+                                    <div
+                                      key={`${row.key}-det-${u.unitId}`}
+                                      className="rounded-lg border border-slate-200 bg-white p-3 dark:border-emerald-900/50 dark:bg-[#0e261d]"
+                                    >
+                                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                          {u.unitType === "large" ? (
+                                            <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink dark:text-slate-100">
+                                              <input
+                                                type="checkbox"
+                                                checked={u.enabled}
+                                                onChange={(e) =>
+                                                  updateRowUnitField(
+                                                    row.key,
+                                                    u.unitId,
+                                                    "enabled",
+                                                    e.target.checked,
+                                                  )
+                                                }
+                                                className="h-4 w-4 rounded accent-[#0F4C3A]"
+                                              />
+                                              <span>
+                                                {uLabel} (معامل {u.factor})
+                                              </span>
+                                            </label>
+                                          ) : (
+                                            <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-[#0F4C3A] dark:bg-[#22C55E]/15 dark:text-[#4ADE80]">
+                                              الوحدة الأساسية: {uLabel}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {u.unitType === "large" && u.enabled && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              applyReverseCalcOnRow(row.key, u.unitId)
+                                            }
+                                            className="inline-flex h-8 items-center gap-1 rounded-md bg-[#0F4C3A] px-2.5 text-[11px] font-bold text-white hover:bg-[#0c3f30]"
+                                          >
+                                            <Calculator className="h-3 w-3" />
+                                            <span>
+                                              احسب سعر {baseUnitName} من {uLabel}
+                                            </span>
+                                          </button>
+                                        )}
+                                      </div>
+
+                                      {u.enabled && (
+                                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                                          <div>
+                                            <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                              شراء ({symbol})
+                                            </label>
+                                            <DecimalInput
+                                              value={u.purchasePrice}
+                                              onChange={(val) =>
+                                                updateRowUnitField(
+                                                  row.key,
+                                                  u.unitId,
+                                                  "purchasePrice",
+                                                  val,
+                                                )
+                                              }
+                                              className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-ink dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                            />
+                                          </div>
+                                          <div>
+                                            <label className="mb-1 block text-[10px] font-bold text-[#0F4C3A] dark:text-[#22C55E]">
+                                              بيع ({symbol})
+                                            </label>
+                                            <DecimalInput
+                                              value={u.sellingPrice}
+                                              onChange={(val) =>
+                                                updateRowUnitField(
+                                                  row.key,
+                                                  u.unitId,
+                                                  "sellingPrice",
+                                                  val,
+                                                )
+                                              }
+                                              className="h-9 w-full rounded-md border border-[#0F4C3A]/40 bg-emerald-50/40 px-2 text-xs font-bold text-ink dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
+                                            />
+                                          </div>
+                                          <div>
+                                            <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                              نص جملة ({symbol})
+                                            </label>
+                                            <DecimalInput
+                                              value={u.halfWholesalePrice}
+                                              onChange={(val) =>
+                                                updateRowUnitField(
+                                                  row.key,
+                                                  u.unitId,
+                                                  "halfWholesalePrice",
+                                                  val,
+                                                )
+                                              }
+                                              className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-ink dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                            />
+                                          </div>
+                                          <div>
+                                            <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                              جملة ({symbol})
+                                            </label>
+                                            <DecimalInput
+                                              value={u.wholesalePrice}
+                                              onChange={(val) =>
+                                                updateRowUnitField(
+                                                  row.key,
+                                                  u.unitId,
+                                                  "wholesalePrice",
+                                                  val,
+                                                )
+                                              }
+                                              className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-ink dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                                            />
+                                          </div>
+                                          <div>
+                                            <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                              أقل سعر ({symbol})
+                                            </label>
+                                            <DecimalInput
+                                              value={u.minPrice}
+                                              onChange={(val) =>
+                                                updateRowUnitField(
+                                                  row.key,
+                                                  u.unitId,
+                                                  "minPrice",
+                                                  val,
+                                                )
+                                              }
+                                              className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-bold text-red-600 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-red-300"
+                                            />
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Navigation Footer */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
