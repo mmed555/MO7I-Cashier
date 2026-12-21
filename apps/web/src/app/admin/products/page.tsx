@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { Fragment, useState, useEffect, useCallback, useMemo } from "react";
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
@@ -39,8 +39,15 @@ import {
   ImagePlus,
   BookCheck,
   Share2,
+  ChevronDown,
+  ChevronLeft,
+  Tag,
 } from "lucide-react";
 import GlobalCatalogImportModal from "@/components/GlobalCatalogImportModal";
+import BulkPriceByAttributeModal, {
+  type ProductFamilySummary,
+} from "@/components/products/BulkPriceByAttributeModal";
+import type { BrandOption } from "@/components/products/BrandCombobox";
 import { nominateProductForCatalog } from "@/lib/global-catalog-api";
 
 export interface ProductUnit {
@@ -86,6 +93,8 @@ export interface FullProduct {
   category: string;
   subCategory: string;
   brand: string;
+  brandId: number | null;
+  productFamilyId: number | null;
   productType: "standard" | "weighted" | "expiry" | "weighted_expiry" | "service";
   stockBaseQuantity: number;
   baseUnit: string;
@@ -216,7 +225,24 @@ function mapApiProduct(raw: Record<string, unknown>): FullProduct {
     barcode,
     category,
     subCategory: String(raw.sub_category ?? ""),
-    brand: String(raw.brand ?? ""),
+    brand:
+      typeof raw.brand === "string"
+        ? raw.brand
+        : raw.brand && typeof raw.brand === "object" && "name" in raw.brand
+        ? String((raw.brand as { name?: unknown }).name ?? "")
+        : "",
+    brandId:
+      raw.brand_id !== null && raw.brand_id !== undefined && raw.brand_id !== ""
+        ? Number(raw.brand_id)
+        : raw.brand && typeof raw.brand === "object" && "id" in raw.brand
+        ? Number((raw.brand as { id?: unknown }).id) || null
+        : null,
+    productFamilyId:
+      raw.product_family_id !== null &&
+      raw.product_family_id !== undefined &&
+      raw.product_family_id !== ""
+        ? Number(raw.product_family_id)
+        : null,
     productType: (raw.product_type as FullProduct["productType"]) ?? "standard",
     stockBaseQuantity: stock,
     baseUnit: baseUnitObj?.name || unit,
@@ -256,6 +282,8 @@ export default function ProductsDirectoryPage() {
   const router = useRouter();
   const { symbol: currencySymbol } = useStoreCurrency();
   const [products, setProducts] = useState<FullProduct[]>([]);
+  const [families, setFamilies] = useState<ProductFamilySummary[]>([]);
+  const [apiBrands, setApiBrands] = useState<BrandOption[]>([]);
   const [apiCategories, setApiCategories] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [actionBanner, setActionBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -268,6 +296,9 @@ export default function ProductsDirectoryPage() {
   const [supplierFilter, setSupplierFilter] = useState("all");
   const [brandFilter, setBrandFilter] = useState("all");
   const [storefrontFilter, setStorefrontFilter] = useState<"all" | "online" | "offline">("all");
+  const [groupByFamily, setGroupByFamily] = useState(true);
+  const [expandedFamilyIds, setExpandedFamilyIds] = useState<Record<number, boolean>>({});
+  const [bulkPriceFamily, setBulkPriceFamily] = useState<ProductFamilySummary | null>(null);
 
   const [selectedProduct, setSelectedProduct] = useState<FullProduct | null>(null);
   const [unitsModalOpen, setUnitsModalOpen] = useState(false);
@@ -298,16 +329,22 @@ export default function ProductsDirectoryPage() {
   const fetchProducts = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [prodRes, catRes] = await Promise.all([
-        authFetch("/api/products?per_page=500"),
+      const [prodRes, catRes, brandRes] = await Promise.all([
+        authFetch("/api/products?group_by_family=1&per_page=500"),
         authFetch("/api/product-categories").catch(() => null),
+        authFetch("/api/brands").catch(() => null),
       ]);
       const data = await prodRes.json();
       if (data.status === "success") {
         const rows = (data.data?.data ?? data.data ?? []) as Record<string, unknown>[];
+        const famRows = Array.isArray(data.data?.families)
+          ? (data.data.families as ProductFamilySummary[])
+          : [];
         setProducts(rows.map(mapApiProduct));
+        setFamilies(famRows);
       } else {
         setProducts([]);
+        setFamilies([]);
       }
       if (catRes) {
         const catJson = await catRes.json().catch(() => null);
@@ -316,9 +353,17 @@ export default function ProductsDirectoryPage() {
           setApiCategories(catRows.map((c) => String(c.name ?? "").trim()).filter(Boolean));
         }
       }
+      if (brandRes) {
+        const brandJson = await brandRes.json().catch(() => null);
+        const brandRows = Array.isArray(brandJson?.data)
+          ? (brandJson.data as BrandOption[])
+          : [];
+        setApiBrands(brandRows);
+      }
     } catch (err) {
       console.error("Error fetching products:", err);
       setProducts([]);
+      setFamilies([]);
     } finally {
       setIsLoading(false);
     }
@@ -351,7 +396,9 @@ export default function ProductsDirectoryPage() {
     }
 
     const matchesSupplier = supplierFilter === "all" || p.suppliers.some((s) => s.name === supplierFilter);
-    const matchesBrand = brandFilter === "all" || p.brand === brandFilter;
+    const matchesBrand =
+      brandFilter === "all" ||
+      (p.brandId !== null && String(p.brandId) === brandFilter);
     const matchesStorefront =
       storefrontFilter === "all" ||
       (storefrontFilter === "online" && p.showInStore) ||
@@ -360,8 +407,48 @@ export default function ProductsDirectoryPage() {
     return matchesSearch && matchesCategory && matchesType && matchesStatus && matchesStock && matchesSupplier && matchesBrand && matchesStorefront;
   });
 
+  const groupedView = useMemo(() => {
+    if (!groupByFamily || families.length === 0) {
+      return {
+        active: false,
+        familyGroups: [] as Array<{ family: ProductFamilySummary; items: FullProduct[] }>,
+        standaloneItems: filteredProducts,
+      };
+    }
+
+    const itemsByFamily = new Map<number, FullProduct[]>();
+    const standaloneItems: FullProduct[] = [];
+
+    for (const p of filteredProducts) {
+      if (p.productFamilyId !== null) {
+        const list = itemsByFamily.get(p.productFamilyId) ?? [];
+        list.push(p);
+        itemsByFamily.set(p.productFamilyId, list);
+      } else {
+        standaloneItems.push(p);
+      }
+    }
+
+    const familyGroups: Array<{ family: ProductFamilySummary; items: FullProduct[] }> = [];
+    for (const fam of families) {
+      const items = itemsByFamily.get(fam.id);
+      if (items && items.length > 0) {
+        familyGroups.push({ family: fam, items });
+      }
+    }
+
+    return {
+      active: true,
+      familyGroups,
+      standaloneItems,
+    };
+  }, [groupByFamily, families, filteredProducts]);
+
+  const toggleFamilyExpanded = (familyId: number) => {
+    setExpandedFamilyIds((prev) => ({ ...prev, [familyId]: !prev[familyId] }));
+  };
+
   const categoriesList = Array.from(new Set([...apiCategories, ...products.map((p) => p.category).filter(Boolean)]));
-  const brandsList = Array.from(new Set(products.map((p) => p.brand).filter(Boolean)));
   const suppliersList = Array.from(new Set(products.flatMap((p) => p.suppliers.map((s) => s.name))));
 
   const totalItemsCount = products.length;
@@ -756,8 +843,23 @@ export default function ProductsDirectoryPage() {
             ))}
           </div>
 
-          {/* Supplier & Storefront Quick Select */}
-          <div className="flex items-center gap-2">
+          {/* Brand, Supplier & Storefront Quick Select */}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              data-tour="products-brand-filter"
+              value={brandFilter}
+              onChange={(e) => setBrandFilter(e.target.value)}
+              aria-label="تصفية حسب العلامة التجارية"
+              className="bg-gray-50 dark:bg-[#081b14] border border-border dark:border-emerald-900/50 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-foreground dark:text-slate-100 outline-none focus-visible:border-[#0F4C3A]"
+            >
+              <option value="all">كل الشركات والعلامات</option>
+              {apiBrands.map((b) => (
+                <option key={b.id} value={String(b.id)}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+
             <select
               value={supplierFilter}
               onChange={(e) => setSupplierFilter(e.target.value)}
@@ -781,7 +883,7 @@ export default function ProductsDirectoryPage() {
               <option value="offline">داخل الفرع فقط</option>
             </select>
 
-            {(searchQuery || categoryFilter !== "all" || typeFilter !== "all" || statusFilter !== "all" || stockLevelFilter !== "all" || supplierFilter !== "all" || storefrontFilter !== "all") && (
+            {(searchQuery || categoryFilter !== "all" || typeFilter !== "all" || statusFilter !== "all" || stockLevelFilter !== "all" || supplierFilter !== "all" || brandFilter !== "all" || storefrontFilter !== "all") && (
               <button
                 onClick={() => {
                   setSearchQuery("");
@@ -790,6 +892,7 @@ export default function ProductsDirectoryPage() {
                   setStatusFilter("all");
                   setStockLevelFilter("all");
                   setSupplierFilter("all");
+                  setBrandFilter("all");
                   setStorefrontFilter("all");
                 }}
                 className="text-[11px] text-danger hover:underline font-bold px-2 py-1"
@@ -803,11 +906,40 @@ export default function ProductsDirectoryPage() {
 
       {/* 5. MASTER PRODUCT CATALOG TABLE */}
       <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-border bg-gray-50/70 flex items-center justify-between">
+        <div className="p-4 border-b border-border bg-gray-50/70 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-black text-foreground">
             قائمة الأصناف المعروضة ({formatArNumber(filteredProducts.length)} من أصل {formatArNumber(products.length)})
+            {groupedView.active && (
+              <span className="ms-2 inline-flex items-center gap-1 rounded-full bg-[#0F4C3A]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#0F4C3A] dark:bg-[#22C55E]/15 dark:text-[#22C55E]">
+                {formatArNumber(groupedView.familyGroups.length)} عائلات
+              </span>
+            )}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-tour="products-group-family-btn"
+              onClick={() => setGroupByFamily((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-3 h-9 rounded-lg border text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
+                groupByFamily
+                  ? "bg-[#0F4C3A] border-[#0F4C3A] text-white"
+                  : "bg-white border-border text-text-muted hover:text-foreground dark:bg-[#133327] dark:border-emerald-900/50 dark:text-slate-200"
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>تجميع حسب العائلة</span>
+              {families.length > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                    groupByFamily
+                      ? "bg-white/20 text-white"
+                      : "bg-gray-100 text-text-muted dark:bg-[#081b14] dark:text-slate-300"
+                  }`}
+                >
+                  {formatArNumber(families.length)}
+                </span>
+              )}
+            </button>
             <button
               onClick={() => window.print()}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-border hover:bg-gray-100 text-text-muted hover:text-foreground rounded-xl text-xs font-bold transition-all"
@@ -860,16 +992,23 @@ export default function ProductsDirectoryPage() {
                     <p className="text-[11px] mt-1">جرب تغيير كلمات البحث أو إعادة ضبط الفلاتر</p>
                   </td>
                 </tr>
-              ) : (
-                filteredProducts.map((item) => {
+              ) : (() => {
+                const renderProductRow = (item: FullProduct, isNested = false) => {
                   const profitMargin = item.retailPrice - item.costPrice;
                   const profitPercent = item.costPrice > 0 ? formatArNumber((profitMargin / item.costPrice) * 100, { maximumFractionDigits: 0 }) : formatArNumber(0);
                   const preferredSupplier = item.suppliers.find(s => s.isPreferred) || item.suppliers[0];
 
                   return (
-                    <tr key={item.id} className="hover:bg-gray-50/80 transition-colors">
+                    <tr
+                      key={item.id}
+                      className={`transition-colors ${
+                        isNested
+                          ? "bg-emerald-50/20 hover:bg-emerald-50/50 dark:bg-[#133327]/25 dark:hover:bg-[#133327]/50 border-s-4 border-s-[#0F4C3A] dark:border-s-[#22C55E]"
+                          : "hover:bg-gray-50/80 dark:hover:bg-[#133327]/35"
+                      }`}
+                    >
                       {/* Product Name & Identifiers */}
-                      <td className="py-3 px-4">
+                      <td className={`py-3 ${isNested ? "ps-8 pe-4" : "px-4"}`}>
                         <div className="flex items-start gap-2.5">
                           <div className="w-11 h-11 rounded-xl bg-gray-100 border border-border flex items-center justify-center text-text-muted flex-shrink-0 overflow-hidden">
                             {resolveMediaPreviewUrl(item.thumbnailUrl || item.imageUrl) ? (
@@ -1126,8 +1265,138 @@ export default function ProductsDirectoryPage() {
                       </td>
                     </tr>
                   );
-                })
-              )}
+                };
+
+                if (!groupedView.active) {
+                  return filteredProducts.map((item) => renderProductRow(item, false));
+                }
+
+                return (
+                  <>
+                    {groupedView.familyGroups.map(({ family, items }) => {
+                      const isExpanded = Boolean(expandedFamilyIds[family.id]);
+                      const priceMin = family.price_min;
+                      const priceMax = family.price_max;
+                      const hasPriceRange =
+                        priceMin !== null &&
+                        priceMin !== undefined &&
+                        priceMax !== null &&
+                        priceMax !== undefined;
+                      const priceLabel = hasPriceRange
+                        ? priceMin === priceMax
+                          ? `${formatArNumber(priceMin, { maximumFractionDigits: 2 })} ${currencySymbol}`
+                          : `من ${formatArNumber(priceMin, { maximumFractionDigits: 2 })} إلى ${formatArNumber(priceMax, { maximumFractionDigits: 2 })} ${currencySymbol}`
+                        : "—";
+
+                      return (
+                        <Fragment key={`family-${family.id}`}>
+                          <tr className="bg-emerald-50/70 hover:bg-emerald-50 dark:bg-[#133327]/70 dark:hover:bg-[#164233]/70 border-y border-emerald-200/80 dark:border-emerald-900/60 transition-colors">
+                            <td colSpan={8} className="px-4 py-3.5">
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleFamilyExpanded(family.id)}
+                                    aria-expanded={isExpanded}
+                                    aria-label={isExpanded ? `طي ${family.name}` : `توسيع ${family.name}`}
+                                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-emerald-200 bg-white text-[#0F4C3A] transition-colors hover:bg-[#0F4C3A] hover:text-white focus-visible:outline-2 focus-visible:outline-[#22C55E] dark:border-emerald-800 dark:bg-[#081b14] dark:text-[#22C55E]"
+                                  >
+                                    {isExpanded ? (
+                                      <ChevronDown className="h-4 w-4" />
+                                    ) : (
+                                      <ChevronLeft className="h-4 w-4" />
+                                    )}
+                                  </button>
+
+                                  <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-emerald-200 bg-white flex items-center justify-center dark:border-emerald-800 dark:bg-[#081b14]">
+                                    {resolveMediaPreviewUrl(family.primary_image_url) ? (
+                                      // eslint-disable-next-line @next/next/no-img-element
+                                      <img
+                                        src={resolveMediaPreviewUrl(family.primary_image_url) || ""}
+                                        alt={family.name}
+                                        className="h-full w-full object-cover"
+                                        loading="lazy"
+                                      />
+                                    ) : (
+                                      <Layers className="h-5 w-5 text-[#0F4C3A] dark:text-[#22C55E]" />
+                                    )}
+                                  </div>
+
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleFamilyExpanded(family.id)}
+                                        className="text-sm font-black text-foreground hover:text-[#0F4C3A] dark:text-slate-100 dark:hover:text-[#22C55E] text-start"
+                                      >
+                                        {family.name} — {formatArNumber(family.members_count)} متغيرات
+                                      </button>
+                                      {family.brand?.name && (
+                                        <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#0F4C3A] border border-emerald-200 dark:bg-[#081b14] dark:border-emerald-800 dark:text-[#22C55E]">
+                                          <Tag className="h-3 w-3" />
+                                          {family.brand.name}
+                                        </span>
+                                      )}
+                                      {family.category?.name && (
+                                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-[#081b14]/70 dark:text-slate-300">
+                                          {family.category.name}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                      <span>
+                                        إجمالي الرصيد الأساسي:{" "}
+                                        <strong className="text-foreground dark:text-white">
+                                          {formatArNumber(family.total_stock_quantity)}
+                                        </strong>
+                                      </span>
+                                      <span>•</span>
+                                      <span>
+                                        نطاق السعر:{" "}
+                                        <strong className="text-[#0F4C3A] dark:text-[#22C55E]">
+                                          {priceLabel}
+                                        </strong>
+                                      </span>
+                                      {items.length !== family.members_count && (
+                                        <>
+                                          <span>•</span>
+                                          <span className="text-amber-700 dark:text-amber-300">
+                                            المطابق للتصفية: {formatArNumber(items.length)}
+                                          </span>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setBulkPriceFamily(family)}
+                                    className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-[#0F4C3A] px-4 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#0c3f30] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E]"
+                                  >
+                                    <Coins className="h-4 w-4" />
+                                    <span>تعديل أسعار جماعي بالحجم</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleFamilyExpanded(family.id)}
+                                    className="inline-flex h-11 items-center gap-1 rounded-lg border border-emerald-200 bg-white px-3.5 text-xs font-bold text-[#0F4C3A] transition-colors hover:bg-emerald-100/70 focus-visible:outline-2 focus-visible:outline-[#22C55E] dark:border-emerald-800 dark:bg-[#081b14] dark:text-[#22C55E]"
+                                  >
+                                    <span>{isExpanded ? "إخفاء المتغيرات" : `عرض المتغيرات (${formatArNumber(items.length)})`}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                          {isExpanded && items.map((member) => renderProductRow(member, true))}
+                        </Fragment>
+                      );
+                    })}
+                    {groupedView.standaloneItems.map((item) => renderProductRow(item, false))}
+                  </>
+                );
+              })()}
             </tbody>
           </table>
         </div>
@@ -1712,6 +1981,20 @@ export default function ProductsDirectoryPage() {
           }
         }}
       />
+      {bulkPriceFamily && (
+        <BulkPriceByAttributeModal
+          open={true}
+          family={bulkPriceFamily}
+          onClose={() => setBulkPriceFamily(null)}
+          onUpdated={() => {
+            setActionBanner({
+              type: "success",
+              text: `تم تحديث أسعار عائلة "${bulkPriceFamily.name}" بنجاح.`,
+            });
+            fetchProducts();
+          }}
+        />
+      )}
     </div>
   );
 }

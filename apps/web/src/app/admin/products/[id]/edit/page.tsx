@@ -6,6 +6,8 @@ import { useParams, useRouter } from "next/navigation";
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import ProductImageGalleryUploader from "@/components/ProductImageGalleryUploader";
+import BrandCombobox from "@/components/products/BrandCombobox";
+import UnitBarcodesControl, { type UnitBarcodeItem } from "@/components/products/UnitBarcodesControl";
 import type { UploadedGalleryImage } from "@/lib/image-compression";
 import { nominateProductForCatalog } from "@/lib/global-catalog-api";
 import {
@@ -34,6 +36,7 @@ interface ProductUnit {
   parentUnit: string;
   factor: number;
   barcode: string;
+  barcodes: UnitBarcodeItem[];
   isDefaultSale: boolean;
   isDefaultPurchase: boolean;
   showInStore: boolean;
@@ -87,6 +90,7 @@ export default function EditProductPage() {
   const [categoryId, setCategoryId] = useState<string>("");
   const [categoryName, setCategoryName] = useState("");
   const [subCategory, setSubCategory] = useState("");
+  const [brandId, setBrandId] = useState<number | null>(null);
   const [brand, setBrand] = useState("");
   const [productType, setProductType] = useState<"standard" | "weighted" | "expiry" | "weighted_expiry" | "service">("standard");
   const [stockQuantity, setStockQuantity] = useState(0);
@@ -103,6 +107,7 @@ export default function EditProductPage() {
       parentUnit: "مرجعية أساسية",
       factor: 1,
       barcode: "",
+      barcodes: [],
       isDefaultSale: true,
       isDefaultPurchase: true,
       showInStore: true,
@@ -148,11 +153,29 @@ export default function EditProductPage() {
       const unitName = String(p.unit || "قطعة");
       const barcode = String(p.barcode ?? "");
 
+      const rawBrandObj =
+        p.brand && typeof p.brand === "object"
+          ? (p.brand as Record<string, unknown>)
+          : null;
+      const resolvedBrandId =
+        typeof p.brand_id === "number"
+          ? p.brand_id
+          : rawBrandObj && typeof rawBrandObj.id === "number"
+            ? rawBrandObj.id
+            : null;
+      const resolvedBrandName =
+        typeof p.brand === "string"
+          ? p.brand
+          : typeof rawBrandObj?.name === "string"
+            ? rawBrandObj.name
+            : "";
+
       setNameAr(String(p.name ?? ""));
       setSku(String(p.sku ?? `PRD-${String(p.id ?? productId).padStart(4, "0")}`));
       setCategoryId(p.category_id ? String(p.category_id) : "");
       setCategoryName(String(p.category ?? ""));
-      setBrand(String(p.brand ?? ""));
+      setBrandId(resolvedBrandId);
+      setBrand(resolvedBrandName);
       setStockQuantity(Number(p.stock_quantity ?? 0));
       setMinStockLimit(Number(p.min_stock_level ?? 0));
       setExpiryDate(p.expiry_date ? String(p.expiry_date).slice(0, 10) : "");
@@ -214,6 +237,46 @@ export default function EditProductPage() {
                     ]
                   : [];
 
+            const rawBarcodes = Array.isArray(u.barcodes)
+              ? (u.barcodes as Array<Record<string, unknown>>)
+              : [];
+            const defaultBarcodeType: UnitBarcodeItem["type"] =
+              u.unit_type === "large" && Number(u.factor ?? 1) > 1 ? "carton" : "manufacturer";
+            const unitBarcodeStr = String(u.barcode ?? "");
+            const hydratedBarcodes: UnitBarcodeItem[] =
+              rawBarcodes.length > 0
+                ? rawBarcodes
+                    .map((bc) => {
+                      const rawType = String(bc.type ?? defaultBarcodeType);
+                      const validType: UnitBarcodeItem["type"] =
+                        rawType === "manufacturer" ||
+                        rawType === "carton" ||
+                        rawType === "internal" ||
+                        rawType === "alias"
+                          ? rawType
+                          : defaultBarcodeType;
+                      return {
+                        id: typeof bc.id === "number" ? bc.id : undefined,
+                        barcode: String(bc.barcode ?? "").trim(),
+                        type: validType,
+                        is_primary: Boolean(bc.is_primary),
+                      };
+                    })
+                    .filter((bc) => bc.barcode !== "")
+                : unitBarcodeStr.trim() !== ""
+                  ? [
+                      {
+                        barcode: unitBarcodeStr.trim(),
+                        type: defaultBarcodeType,
+                        is_primary: true,
+                      },
+                    ]
+                  : [];
+            const primaryBarcodeFromList =
+              hydratedBarcodes.find((bc) => bc.is_primary)?.barcode ??
+              hydratedBarcodes[0]?.barcode ??
+              unitBarcodeStr;
+
             return {
               id: u.id ? `db_${u.id}` : `u_${idx}_${Date.now()}`,
               dbId: typeof u.id === "number" ? u.id : null,
@@ -221,7 +284,8 @@ export default function EditProductPage() {
               type: (u.unit_type === "base" || idx === 0) ? "base" : "large",
               parentUnit: String(u.parent_unit_name || (idx === 0 ? "مرجعية أساسية" : unitName)),
               factor: Number(u.factor ?? 1) || 1,
-              barcode: String(u.barcode ?? ""),
+              barcode: primaryBarcodeFromList,
+              barcodes: hydratedBarcodes,
               isDefaultSale: Boolean(u.is_default_sale ?? idx === 0),
               isDefaultPurchase: Boolean(u.is_default_purchase ?? idx === 0),
               showInStore: u.show_in_store !== false,
@@ -245,6 +309,9 @@ export default function EditProductPage() {
             parentUnit: "مرجعية أساسية",
             factor: 1,
             barcode,
+            barcodes: barcode.trim()
+              ? [{ barcode: barcode.trim(), type: "manufacturer", is_primary: true }]
+              : [],
             isDefaultSale: true,
             isDefaultPurchase: true,
             showInStore: true,
@@ -286,6 +353,7 @@ export default function EditProductPage() {
         parentUnit: baseUnitName,
         factor: presetFactor,
         barcode: "",
+        barcodes: [],
         isDefaultSale: false,
         isDefaultPurchase: false,
         showInStore: true,
@@ -337,6 +405,7 @@ export default function EditProductPage() {
         barcode: baseUnit?.barcode?.trim() || null,
         category_id: selectedCat ? selectedCat.id : categoryId ? Number(categoryId) : null,
         category: selectedCat ? selectedCat.name : categoryName || null,
+        brand_id: brandId,
         brand: brand.trim() || null,
         description: shortDesc.trim() || null,
         price: retailPrice,
@@ -358,27 +427,62 @@ export default function EditProductPage() {
           ...img,
           sort_order: idx,
         })),
-        units: units.map((u, idx) => ({
-          id: u.dbId ?? undefined,
-          name: u.name.trim() || (idx === 0 ? "قطعة" : `وحدة ${idx + 1}`),
-          unit_type: u.type === "base" ? "base" : "large",
-          parent_unit_name: u.type === "base" ? null : (units[0]?.name || "قطعة"),
-          factor: u.type === "base" ? 1 : Math.max(0.0001, Number(u.factor) || 1),
-          barcode: u.barcode.trim() || null,
-          is_default_sale: u.isDefaultSale,
-          is_default_purchase: u.isDefaultPurchase,
-          show_in_store: u.showInStore,
-          purchase_price: Number(u.costPrice) || 0,
-          selling_price: Number(u.salePriceRetail) || 0,
-          half_wholesale_price: u.salePriceSemiWholesale !== "" ? Number(u.salePriceSemiWholesale) : null,
-          wholesale_price: u.salePriceWholesale !== "" ? Number(u.salePriceWholesale) : null,
-          min_price: u.minSalePrice !== "" ? Number(u.minSalePrice) : null,
-          sort_order: idx,
-          images: u.images.map((img, imgIdx) => ({
-            ...img,
-            sort_order: imgIdx,
-          })),
-        })),
+        units: units.map((u, idx) => {
+          const defaultBarcodeType: UnitBarcodeItem["type"] =
+            u.type === "large" && Number(u.factor) > 1 ? "carton" : "manufacturer";
+          const primaryCode = u.barcode.trim();
+          const existingPrimaryType =
+            u.barcodes.find((bc) => bc.is_primary)?.type ?? defaultBarcodeType;
+          const syncedBarcodes: Array<{
+            barcode: string;
+            type: UnitBarcodeItem["type"];
+            is_primary: boolean;
+          }> = [];
+          const seenCodes = new Set<string>();
+
+          if (primaryCode) {
+            syncedBarcodes.push({
+              barcode: primaryCode,
+              type: existingPrimaryType,
+              is_primary: true,
+            });
+            seenCodes.add(primaryCode);
+          }
+
+          for (const bc of u.barcodes) {
+            const code = bc.barcode.trim();
+            if (!code || seenCodes.has(code)) continue;
+            seenCodes.add(code);
+            syncedBarcodes.push({
+              barcode: code,
+              type: bc.type || "alias",
+              is_primary: syncedBarcodes.length === 0,
+            });
+          }
+
+          return {
+            id: u.dbId ?? undefined,
+            name: u.name.trim() || (idx === 0 ? "قطعة" : `وحدة ${idx + 1}`),
+            unit_type: u.type === "base" ? "base" : "large",
+            parent_unit_name: u.type === "base" ? null : (units[0]?.name || "قطعة"),
+            factor: u.type === "base" ? 1 : Math.max(0.0001, Number(u.factor) || 1),
+            barcode: primaryCode || null,
+            barcodes: syncedBarcodes,
+            is_default_sale: u.isDefaultSale,
+            is_default_purchase: u.isDefaultPurchase,
+            show_in_store: u.showInStore,
+            purchase_price: Number(u.costPrice) || 0,
+            selling_price: Number(u.salePriceRetail) || 0,
+            half_wholesale_price: u.salePriceSemiWholesale !== "" ? Number(u.salePriceSemiWholesale) : null,
+            wholesale_price: u.salePriceWholesale !== "" ? Number(u.salePriceWholesale) : null,
+            min_price: u.minSalePrice !== "" ? Number(u.minSalePrice) : null,
+            sort_order: idx,
+            images: u.images.map((img, imgIdx) => ({
+              ...img,
+              sort_order: imgIdx,
+            })),
+          };
+        }),
       };
 
       const res = await authFetch(`/api/products/${productId}`, {
@@ -593,12 +697,13 @@ export default function EditProductPage() {
 
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1">العلامة التجارية</label>
-                <input
-                  type="text"
-                  value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
-                  placeholder="مثال: اسم العلامة التجارية"
-                  className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
+                <BrandCombobox
+                  value={brandId}
+                  brandName={brand}
+                  onChange={(nextBrandId, selectedBrand) => {
+                    setBrandId(nextBrandId);
+                    setBrand(selectedBrand?.name ?? "");
+                  }}
                 />
               </div>
             </div>
@@ -716,7 +821,7 @@ export default function EditProductPage() {
                     <th className="py-3 px-3">اسم الوحدة</th>
                     <th className="py-3 px-3">النوع</th>
                     <th className="py-3 px-3">معامل التحويل للأساسية</th>
-                    <th className="py-3 px-3">باركود الوحدة</th>
+                    <th className="py-3 px-3 min-w-[240px]">باركود الوحدة</th>
                     <th className="py-3 px-3 text-center">افتراضي بيع</th>
                     <th className="py-3 px-3 text-center">افتراضي شراء</th>
                     <th className="py-3 px-3 text-center">عرض بالمتجر</th>
@@ -769,16 +874,28 @@ export default function EditProductPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="text"
-                          value={unit.barcode}
-                          onChange={(e) => {
-                            const updated = [...units];
-                            updated[idx].barcode = e.target.value;
-                            setUnits(updated);
+                      <td className="py-3 px-3 align-top">
+                        <UnitBarcodesControl
+                          primaryBarcode={unit.barcode}
+                          onPrimaryChange={(val) => {
+                            setUnits((prev) =>
+                              prev.map((u) => (u.id === unit.id ? { ...u, barcode: val } : u))
+                            );
                           }}
-                          className="w-full bg-white border border-border rounded-lg p-2 text-xs font-mono"
+                          barcodes={unit.barcodes}
+                          onBarcodesChange={(nextBarcodes) => {
+                            setUnits((prev) =>
+                              prev.map((u) =>
+                                u.id === unit.id ? { ...u, barcodes: nextBarcodes } : u
+                              )
+                            );
+                          }}
+                          unitId={unit.dbId ?? null}
+                          defaultType={
+                            unit.type === "large" && Number(unit.factor) > 1
+                              ? "carton"
+                              : "manufacturer"
+                          }
                         />
                       </td>
                       <td className="py-3 px-3 text-center">

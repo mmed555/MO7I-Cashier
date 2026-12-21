@@ -41,4 +41,11 @@ class ProductUnit extends Model
             ->orderBy('sort_order')
             ->orderBy('id');
     }
+
+    public function barcodes(): HasMany
+    {
+        return $this->hasMany(ProductBarcode::class, 'product_unit_id')
+            ->orderByDesc('is_primary')
+            ->orderBy('id');
+    }
 }

@@ -67,6 +67,39 @@ export interface StorefrontProductUnit {
   images?: StorefrontProductImage[];
 }
 
+export interface StorefrontBrand {
+  id: number;
+  name: string;
+  name_en?: string | null;
+  slug?: string | null;
+  logo_url?: string | null;
+}
+
+export interface StorefrontFamilyAxisValue {
+  id: number;
+  attribute_id: number;
+  value: string;
+  color_hex?: string | null;
+  sort_order?: number;
+}
+
+export interface StorefrontFamilyAxis {
+  id: number;
+  name: string;
+  code: string;
+  sort_order?: number;
+  values: StorefrontFamilyAxisValue[];
+}
+
+export interface StorefrontFamilyAttributeAssignment {
+  attribute_id: number;
+  attribute_name: string;
+  attribute_code: string;
+  attribute_value_id: number;
+  value: string;
+  color_hex?: string | null;
+}
+
 export interface StorefrontProduct {
   id: number;
   name: string;
@@ -79,12 +112,47 @@ export interface StorefrontProduct {
   selling_price?: number;
   stock_quantity: number;
   unit?: string | null;
+  brand_id?: number | null;
   brand?: string | null;
+  product_family_id?: number | null;
   description?: string | null;
   image_url?: string | null;
   thumbnail_url?: string | null;
   images?: StorefrontProductImage[];
   units?: StorefrontProductUnit[];
+}
+
+export interface StorefrontProductFamilyMember extends Omit<StorefrontProduct, "brand" | "category"> {
+  product_family_id?: number | null;
+  variant_signature?: string | null;
+  brand?: StorefrontBrand | string | null;
+  category?: StorefrontCategory | string | null;
+  is_active?: boolean;
+  attribute_values?: StorefrontFamilyAttributeAssignment[];
+}
+
+export interface StorefrontProductFamily {
+  id: number;
+  tenant_id?: number;
+  name: string;
+  name_en?: string | null;
+  slug: string;
+  description?: string | null;
+  category_id?: number | null;
+  category?: StorefrontCategory | null;
+  brand_id?: number | null;
+  brand?: StorefrontBrand | null;
+  primary_image_url?: string | null;
+  is_taxable?: boolean;
+  show_in_store?: boolean;
+  is_active?: boolean;
+  axes: StorefrontFamilyAxis[];
+  members_count: number;
+  active_members_count?: number;
+  total_stock_quantity?: number;
+  price_min: number | null;
+  price_max: number | null;
+  members: StorefrontProductFamilyMember[];
 }
 
 export interface StorefrontPromotion {
@@ -161,8 +229,12 @@ interface StorefrontContextValue {
   storageReady: boolean;
   store: StorefrontStoreInfo | null;
   categories: StorefrontCategory[];
+  brands: StorefrontBrand[];
+  productFamilies: StorefrontProductFamily[];
   products: StorefrontProduct[];
   promotions: StorefrontPromotion[];
+  selectedBrandId: number | null;
+  setSelectedBrandId: (brandId: number | null) => void;
   loading: boolean;
   storeUnavailable: boolean;
   currencyCode: string;
@@ -284,12 +356,16 @@ function safeWriteJson(key: string, value: unknown): void {
 }
 
 const EMPTY_CATEGORIES: StorefrontCategory[] = [];
+const EMPTY_BRANDS: StorefrontBrand[] = [];
+const EMPTY_PRODUCT_FAMILIES: StorefrontProductFamily[] = [];
 const EMPTY_PRODUCTS: StorefrontProduct[] = [];
 const EMPTY_PROMOTIONS: StorefrontPromotion[] = [];
 
 type CachedCatalogState = {
   store: StorefrontStoreInfo;
   categories: StorefrontCategory[];
+  brands?: StorefrontBrand[];
+  productFamilies?: StorefrontProductFamily[];
   products: StorefrontProduct[];
   promotions: StorefrontPromotion[];
 };
@@ -423,28 +499,39 @@ export function StorefrontProvider({
     key: string;
     store: StorefrontStoreInfo | null;
     categories: StorefrontCategory[];
+    brands: StorefrontBrand[];
+    productFamilies: StorefrontProductFamily[];
     products: StorefrontProduct[];
     promotions: StorefrontPromotion[];
     unavailable: boolean;
-  }>(() =>
-    initialCatalog?.store
-      ? {
-          key: buildInitialCatalogKey(initialTenantSlug, initialCustomDomain),
-          store: initialCatalog.store,
-          categories: initialCatalog.categories,
-          products: initialCatalog.products,
-          promotions: initialCatalog.promotions,
-          unavailable: false,
-        }
-      : {
-          key: "",
-          store: null,
-          categories: EMPTY_CATEGORIES,
-          products: EMPTY_PRODUCTS,
-          promotions: EMPTY_PROMOTIONS,
-          unavailable: false,
-        }
-  );
+  }>(() => {
+    if (initialCatalog?.store) {
+      return {
+        key: buildInitialCatalogKey(initialTenantSlug, initialCustomDomain),
+        store: initialCatalog.store,
+        categories: initialCatalog.categories,
+        brands: Array.isArray(initialCatalog.brands) ? initialCatalog.brands : EMPTY_BRANDS,
+        productFamilies: Array.isArray(initialCatalog.product_families)
+          ? initialCatalog.product_families
+          : EMPTY_PRODUCT_FAMILIES,
+        products: initialCatalog.products,
+        promotions: initialCatalog.promotions,
+        unavailable: false,
+      };
+    }
+    return {
+      key: "",
+      store: null,
+      categories: EMPTY_CATEGORIES,
+      brands: EMPTY_BRANDS,
+      productFamilies: EMPTY_PRODUCT_FAMILIES,
+      products: EMPTY_PRODUCTS,
+      promotions: EMPTY_PROMOTIONS,
+      unavailable: false,
+    };
+  });
+
+  const [selectedBrandId, setSelectedBrandId] = useState<number | null>(null);
 
   const [cartItems, setCartItems] = useState<StorefrontCartItem[]>([]);
   const [wishlistIds, setWishlistIds] = useState<number[]>([]);
@@ -514,6 +601,10 @@ export function StorefrontProvider({
                 key: requestKey,
                 store: cached.store,
                 categories: cached.categories,
+                brands: Array.isArray(cached.brands) ? cached.brands : EMPTY_BRANDS,
+                productFamilies: Array.isArray(cached.productFamilies)
+                  ? cached.productFamilies
+                  : EMPTY_PRODUCT_FAMILIES,
                 products: cached.products,
                 promotions: cached.promotions,
                 unavailable: false,
@@ -547,15 +638,21 @@ export function StorefrontProvider({
             key: requestKey,
             store: null,
             categories: EMPTY_CATEGORIES,
+            brands: EMPTY_BRANDS,
+            productFamilies: EMPTY_PRODUCT_FAMILIES,
             products: EMPTY_PRODUCTS,
             promotions: EMPTY_PROMOTIONS,
             unavailable: true,
           });
           return;
         }
-        const nextState: CachedCatalogState = {
+        const nextState: Required<CachedCatalogState> = {
           store: data.store,
           categories: Array.isArray(data.categories) ? data.categories : EMPTY_CATEGORIES,
+          brands: Array.isArray(data.brands) ? data.brands : EMPTY_BRANDS,
+          productFamilies: Array.isArray(data.product_families)
+            ? data.product_families
+            : EMPTY_PRODUCT_FAMILIES,
           products: Array.isArray(data.products) ? data.products : EMPTY_PRODUCTS,
           promotions: Array.isArray(data.promotions) ? data.promotions : EMPTY_PROMOTIONS,
         };
@@ -573,6 +670,8 @@ export function StorefrontProvider({
           key: requestKey,
           store: null,
           categories: EMPTY_CATEGORIES,
+          brands: EMPTY_BRANDS,
+          productFamilies: EMPTY_PRODUCT_FAMILIES,
           products: EMPTY_PRODUCTS,
           promotions: EMPTY_PROMOTIONS,
           unavailable: true,
@@ -589,6 +688,12 @@ export function StorefrontProvider({
   const store = isTenantContext && fetchState.key === requestKey ? fetchState.store : null;
   const categories =
     isTenantContext && fetchState.key === requestKey ? fetchState.categories : EMPTY_CATEGORIES;
+  const brands =
+    isTenantContext && fetchState.key === requestKey ? fetchState.brands : EMPTY_BRANDS;
+  const productFamilies =
+    isTenantContext && fetchState.key === requestKey
+      ? fetchState.productFamilies
+      : EMPTY_PRODUCT_FAMILIES;
   const products =
     isTenantContext && fetchState.key === requestKey ? fetchState.products : EMPTY_PRODUCTS;
   const promotions =
@@ -840,8 +945,12 @@ export function StorefrontProvider({
     storageReady,
     store,
     categories,
+    brands,
+    productFamilies,
     products,
     promotions,
+    selectedBrandId,
+    setSelectedBrandId,
     loading,
     storeUnavailable,
     currencyCode,

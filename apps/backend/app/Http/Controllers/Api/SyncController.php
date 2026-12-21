@@ -4,13 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\RegisteredDevice;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
-use App\Models\StockTransaction;
 use App\Models\SyncEventLog;
 use App\Models\Warehouse;
-use App\Models\WarehouseInventory;
+use App\Services\Catalog\ProductBarcodeService;
+use App\Services\Inventory\InventoryLedgerService;
 use Carbon\Carbon;
 use Closure;
 use Illuminate\Http\Request;
@@ -20,6 +21,12 @@ use Illuminate\Support\Facades\DB;
 
 class SyncController extends Controller implements HasMiddleware
 {
+    public function __construct(
+        protected InventoryLedgerService $inventoryLedger,
+        protected ProductBarcodeService $barcodeService,
+    ) {
+    }
+
     public static function middleware(): array
     {
         if (class_exists(\Laravel\Sanctum\SanctumServiceProvider::class) || config()->has('auth.guards.sanctum')) {
@@ -216,65 +223,87 @@ class SyncController extends Controller implements HasMiddleware
 
             foreach ($payload['items'] as $item) {
                 $requestedProductId = $item['product_id'] ?? $item['productId'] ?? null;
+                $itemBarcode = isset($item['barcode']) ? trim((string) $item['barcode']) : '';
                 $product = !empty($requestedProductId)
-                    ? Product::where('tenant_id', $tenantId)->lockForUpdate()->find($requestedProductId)
+                    ? Product::with('units')->where('tenant_id', $tenantId)->find($requestedProductId)
                     : null;
 
+                $matchedUnit = null;
+                if (!$product && $itemBarcode !== '') {
+                    $resolvedUnit = $this->barcodeService->resolveByCode($tenantId, $itemBarcode);
+                    if ($resolvedUnit && $resolvedUnit->product && (int) $resolvedUnit->product->tenant_id === $tenantId) {
+                        $matchedUnit = $resolvedUnit;
+                        $product = $resolvedUnit->product;
+                    }
+                }
+
+                if ($product && !$matchedUnit) {
+                    $requestedUnitId = $item['product_unit_id'] ?? $item['productUnitId'] ?? null;
+                    $itemUnitName = $item['unit_name'] ?? $item['unitName'] ?? null;
+
+                    if (!empty($requestedUnitId)) {
+                        $matchedUnit = $product->units->firstWhere('id', (int) $requestedUnitId);
+                    }
+                    if (!$matchedUnit && $itemBarcode !== '') {
+                        $matchedUnit = $product->units->firstWhere('barcode', $itemBarcode);
+                        if (!$matchedUnit) {
+                            $matchedUnit = ProductUnit::where('tenant_id', $tenantId)
+                                ->where('product_id', $product->id)
+                                ->where('barcode', $itemBarcode)
+                                ->first();
+                        }
+                        if (!$matchedUnit) {
+                            $resolvedUnit = $this->barcodeService->resolveByCode($tenantId, $itemBarcode);
+                            if ($resolvedUnit && (int) $resolvedUnit->product_id === (int) $product->id) {
+                                $matchedUnit = $resolvedUnit;
+                            }
+                        }
+                    }
+                    if (!$matchedUnit && !empty($itemUnitName)) {
+                        $matchedUnit = $product->units->firstWhere('name', (string) $itemUnitName);
+                    }
+                }
+
                 $quantity = (float) ($item['quantity'] ?? 1);
+                $explicitFactor = $item['conversion_factor'] ?? $item['conversionFactor'] ?? null;
+                $conversionFactor = $this->inventoryLedger->resolveConversionFactor($matchedUnit, $explicitFactor);
+                $baseQty = $this->inventoryLedger->calculateBaseQuantity($quantity, $conversionFactor);
 
                 SalesInvoiceItem::create([
+                    'tenant_id' => $tenantId,
                     'invoice_id' => $invoice->id,
                     'product_id' => $product?->id,
+                    'product_unit_id' => $matchedUnit?->id,
                     'product_name' => $item['product_name'] ?? $item['productName'] ?? ($product?->name ?? 'منتج'),
-                    'barcode' => $item['barcode'] ?? ($product?->barcode ?? ''),
+                    'sku' => $item['sku'] ?? $product?->sku,
+                    'barcode' => $item['barcode'] ?? ($matchedUnit?->barcode ?? $product?->barcode ?? ''),
+                    'unit_name' => $item['unit_name'] ?? $item['unitName'] ?? $matchedUnit?->name ?? $product?->unit ?? 'قطعة',
+                    'conversion_factor' => $conversionFactor,
+                    'base_quantity' => $baseQty,
                     'quantity' => $quantity,
                     'unit_price' => $item['unit_price'] ?? $item['unitPrice'] ?? 0,
                     'discount_amount' => $item['discount'] ?? $item['discount_amount'] ?? 0,
                     'total_price' => $item['total'] ?? $item['total_price'] ?? 0,
                 ]);
 
-                // Optimistic stock update: allow inventory below zero on concurrent depletion.
+                // Optimistic stock update: allow inventory below zero on concurrent offline depletion.
                 if (!$product || $quantity <= 0) {
                     continue;
                 }
 
-                $preSaleCatalogStock = (float) ($product->stock_quantity ?? 0);
-                $product->decrement('stock_quantity', $quantity);
-
-                if (!$warehouse) {
-                    continue;
-                }
-
-                $inventory = WarehouseInventory::firstOrNew([
-                    'warehouse_id' => $warehouse->id,
-                    'product_id' => $product->id,
-                ]);
-
-                if (!$inventory->exists) {
-                    $inventory->tenant_id = $tenantId;
-                    $hasOtherWarehouseRows = WarehouseInventory::withoutGlobalScopes()
-                        ->where('product_id', $product->id)
-                        ->exists();
-                    $inventory->quantity = (!$hasOtherWarehouseRows && $preSaleCatalogStock > 0)
-                        ? $preSaleCatalogStock
-                        : 0;
-                    $inventory->reserved_quantity = 0;
-                }
-
-                $inventory->quantity = round((float) $inventory->quantity - $quantity, 3);
-                $inventory->save();
-
-                StockTransaction::create([
-                    'tenant_id' => $tenantId,
-                    'warehouse_id' => $warehouse->id,
-                    'product_id' => $product->id,
-                    'type' => 'out',
-                    'quantity' => $quantity,
-                    'balance_after' => $inventory->quantity,
-                    'reference_type' => 'sales_invoice',
-                    'reference_id' => $invoice->id,
-                    'notes' => "صرف مبيعات متزامنة فاتورة [{$invoice->invoice_no}]",
-                ]);
+                $this->inventoryLedger->applyMovement(
+                    tenantId: $tenantId,
+                    productId: (int) $product->id,
+                    warehouse: $warehouse,
+                    quantity: $quantity,
+                    conversionFactor: $conversionFactor,
+                    direction: 'out',
+                    referenceType: 'sales_invoice',
+                    referenceId: (int) $invoice->id,
+                    notes: "صرف مبيعات متزامنة فاتورة [{$invoice->invoice_no}]",
+                    userId: $invoice->cashier_id ? (int) $invoice->cashier_id : null,
+                    allowNegative: true,
+                );
             }
         }
     }

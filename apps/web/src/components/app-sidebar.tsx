@@ -165,6 +165,7 @@ const NAVIGATION_ITEMS: NavSection[] = [
           { title: "دليل وقائمة الأصناف", url: "/admin/products", icon: Package },
           { title: "إضافة صنف جديد", url: "/admin/products/new", icon: Sparkles },
           { title: "إدارة الأقسام والتصنيفات", url: "/admin/products/categories", icon: FolderTree },
+          { title: "العلامات التجارية والشركات", url: "/admin/products/brands", icon: Tag },
           { title: "إدارة الباركود والموازين", url: "/admin/products/barcodes", icon: Printer },
           { title: "سجل حركة الصنف والتدقيق", url: "/admin/products/movement", icon: History },
           { title: "متابعة الصلاحيات والتشغيلات", url: "/admin/products/expiries", icon: Calendar },

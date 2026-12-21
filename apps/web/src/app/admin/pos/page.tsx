@@ -46,6 +46,14 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
+import FamilyVariantPickerDrawer, {
+  type PosBrand,
+  type PosProductBarcode,
+  type PosProductFamily,
+  type PosProductFamilyMember,
+  type PosProductImage,
+  type PosProductUnit,
+} from "@/components/pos/FamilyVariantPickerDrawer";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import { warmPosMediaCache } from "@/lib/offline-media-cache";
@@ -57,30 +65,6 @@ import {
   getCurrencyDenominations,
 } from "@/lib/store-currency";
 
-interface PosProductImage {
-  id?: number;
-  product_unit_id?: number | null;
-  url: string;
-  thumbnail_url?: string | null;
-  alt_text?: string | null;
-  is_primary?: boolean;
-}
-
-interface PosProductUnit {
-  id?: number | null;
-  name: string;
-  unit_type?: string;
-  factor: number;
-  barcode?: string | null;
-  is_default_sale?: boolean;
-  selling_price: number;
-  wholesale_price?: number | null;
-  image_url?: string | null;
-  thumbnail_url?: string | null;
-  images?: PosProductImage[];
-  available_stock?: number;
-}
-
 interface Product {
   id: number;
   name: string;
@@ -89,6 +73,9 @@ interface Product {
   price?: number;
   wholesale_price?: number;
   category?: { name: string } | string;
+  brand_id?: number | null;
+  brand?: string | null;
+  product_family_id?: number | null;
   stock_quantity?: number;
   stock?: number;
   unit?: string;
@@ -97,6 +84,78 @@ interface Product {
   thumbnail_url?: string | null;
   images?: PosProductImage[];
   units?: PosProductUnit[];
+}
+
+function extractBrandName(rawBrand: unknown): string | null {
+  if (typeof rawBrand === "string") {
+    const trimmed = rawBrand.trim();
+    return trimmed ? trimmed : null;
+  }
+  if (rawBrand && typeof rawBrand === "object" && "name" in rawBrand) {
+    const maybeName = (rawBrand as { name?: unknown }).name;
+    if (typeof maybeName === "string" && maybeName.trim()) {
+      return maybeName.trim();
+    }
+  }
+  return null;
+}
+
+function extractBrandId(rawBrandId: unknown, rawBrand: unknown): number | null {
+  if (typeof rawBrandId === "number" && Number.isFinite(rawBrandId) && rawBrandId > 0) {
+    return rawBrandId;
+  }
+  if (typeof rawBrandId === "string" && /^\d+$/.test(rawBrandId.trim())) {
+    const parsed = Number(rawBrandId.trim());
+    if (parsed > 0) return parsed;
+  }
+  if (rawBrand && typeof rawBrand === "object" && "id" in rawBrand) {
+    const maybeId = (rawBrand as { id?: unknown }).id;
+    if (typeof maybeId === "number" && Number.isFinite(maybeId) && maybeId > 0) {
+      return maybeId;
+    }
+  }
+  return null;
+}
+
+function normalizePosUnits(rawUnits: unknown, fallbackSalePrice: number, baseStock: number, fallbackUnitName: string): PosProductUnit[] {
+  if (!Array.isArray(rawUnits)) return [];
+  return rawUnits.map((u: any) => {
+    const factor = Math.max(0.0001, Number(u.factor ?? 1));
+    const barcodes: PosProductBarcode[] = Array.isArray(u.barcodes)
+      ? u.barcodes
+          .filter((bc: any) => bc && typeof bc.barcode === "string" && bc.barcode.trim() !== "")
+          .map((bc: any) => ({
+            id: bc.id ?? null,
+            product_unit_id: bc.product_unit_id ?? u.id ?? null,
+            barcode: String(bc.barcode).trim(),
+            type: bc.type || "manufacturer",
+            is_primary: Boolean(bc.is_primary),
+          }))
+      : [];
+    return {
+      id: u.id ?? null,
+      product_id: u.product_id ?? undefined,
+      name: String(u.name || fallbackUnitName || "قطعة"),
+      unit_type: u.unit_type || "base",
+      factor,
+      barcode: u.barcode || null,
+      barcodes,
+      is_default_sale: Boolean(u.is_default_sale),
+      selling_price: Number(u.selling_price ?? u.price ?? fallbackSalePrice * factor),
+      price: Number(u.price ?? u.selling_price ?? fallbackSalePrice * factor),
+      wholesale_price:
+        u.wholesale_price !== null && u.wholesale_price !== undefined
+          ? Number(u.wholesale_price)
+          : null,
+      image_url: u.image_url || u.image || null,
+      thumbnail_url: u.thumbnail_url || u.image_url || u.image || null,
+      images: Array.isArray(u.images) ? u.images : [],
+      available_stock:
+        u.available_stock !== undefined
+          ? Number(u.available_stock)
+          : Number((baseStock / factor).toFixed(2)),
+    };
+  });
 }
 
 interface CartItem {
@@ -141,6 +200,11 @@ function PosPageContent() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<string[]>(["الكل"]);
   const [activeCategory, setActiveCategory] = useState("الكل");
+  const [brands, setBrands] = useState<PosBrand[]>([]);
+  const [selectedBrand, setSelectedBrand] = useState<string>("all");
+  const [families, setFamilies] = useState<PosProductFamily[]>([]);
+  const [activeFamily, setActiveFamily] = useState<PosProductFamily | null>(null);
+  const [isBarcodeLookupLoading, setIsBarcodeLookupLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [selectedUnitKeyByProduct, setSelectedUnitKeyByProduct] = useState<Record<number, string>>({});
@@ -310,11 +374,43 @@ function PosPageContent() {
     return Number(unit.selling_price ?? product.sale_price ?? 0);
   };
 
+  // Fetch Brands
+  const fetchBrands = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/brands?active_only=1`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) return;
+      const payload = await res.json();
+      const rawBrands = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.data)
+          ? payload.data
+          : [];
+      if (Array.isArray(rawBrands)) {
+        const normalized: PosBrand[] = rawBrands
+          .filter((b: any) => b && b.id !== undefined && typeof b.name === "string" && b.name.trim() !== "")
+          .map((b: any) => ({
+            id: Number(b.id),
+            name: String(b.name).trim(),
+            name_en: b.name_en ?? null,
+            slug: b.slug ?? null,
+            logo_url: b.logo_url ?? null,
+            products_count: Number(b.products_count ?? 0),
+            families_count: Number(b.families_count ?? 0),
+          }));
+        setBrands(normalized);
+      }
+    } catch {
+      // Graceful fallback to unique product.brand strings handled in derived list
+    }
+  };
+
   // Fetch Products
   const fetchProducts = async () => {
     setIsLoadingProducts(true);
     try {
-      const res = await fetch(`${API_BASE}/products?per_page=100`, {
+      const res = await fetch(`${API_BASE}/products?per_page=100&group_by_family=1`, {
         headers: getAuthHeaders(),
       });
       const data = await res.json();
@@ -323,6 +419,13 @@ function PosPageContent() {
         : Array.isArray(data?.data)
           ? data.data
           : data?.data?.data ?? [];
+
+      const rawFamilies = Array.isArray(data?.data?.families)
+        ? data.data.families
+        : Array.isArray(data?.families)
+          ? data.families
+          : [];
+      setFamilies(rawFamilies as PosProductFamily[]);
 
       if (Array.isArray(rawList)) {
         const fetched: Product[] = rawList.map((p: any) => {
@@ -334,30 +437,7 @@ function PosPageContent() {
           const baseWholesale =
             Number(p.wholesale_price) || baseSale;
           const baseStock = Number(p.stock_quantity ?? p.stock ?? 0);
-          const rawUnits = Array.isArray(p.units) ? p.units : [];
-          const normalizedUnits: PosProductUnit[] = rawUnits.map((u: any) => {
-            const factor = Math.max(0.0001, Number(u.factor ?? 1));
-            return {
-              id: u.id ?? null,
-              name: String(u.name || p.unit || "قطعة"),
-              unit_type: u.unit_type || "base",
-              factor,
-              barcode: u.barcode || null,
-              is_default_sale: Boolean(u.is_default_sale),
-              selling_price: Number(u.selling_price ?? baseSale * factor),
-              wholesale_price:
-                u.wholesale_price !== null && u.wholesale_price !== undefined
-                  ? Number(u.wholesale_price)
-                  : null,
-              image_url: u.image_url || u.image || null,
-              thumbnail_url: u.thumbnail_url || u.image_url || u.image || null,
-              images: Array.isArray(u.images) ? u.images : [],
-              available_stock:
-                u.available_stock !== undefined
-                  ? Number(u.available_stock)
-                  : Number((baseStock / factor).toFixed(2)),
-            };
-          });
+          const normalizedUnits = normalizePosUnits(p.units, baseSale, baseStock, p.unit || "قطعة");
 
           return {
             id: p.id,
@@ -366,6 +446,12 @@ function PosPageContent() {
             sale_price: baseSale,
             wholesale_price: baseWholesale,
             category: (typeof p.category === "object" ? p.category?.name : p.category) || "عام",
+            brand_id: extractBrandId(p.brand_id, p.brand),
+            brand: extractBrandName(p.brand),
+            product_family_id:
+              p.product_family_id !== undefined && p.product_family_id !== null
+                ? Number(p.product_family_id)
+                : null,
             stock: baseStock,
             stock_quantity: baseStock,
             unit: p.unit || "قطعة",
@@ -451,6 +537,7 @@ function PosPageContent() {
 
   useEffect(() => {
     fetchProducts();
+    fetchBrands();
     fetchShift();
     fetchHeldInvoices();
     fetchDrawerStatus();
@@ -666,6 +753,7 @@ function PosPageContent() {
         setShortcutsModalOpen(false);
         setHeldInvoicesModalOpen(false);
         setPreviewProduct(null);
+        setActiveFamily(null);
       }
     };
 
@@ -673,12 +761,12 @@ function PosPageContent() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   });
 
-  // Decode Scale Barcode, Unit Barcode, or Product Barcode
-  const parseBarcode = (code: string) => {
+  // Decode Scale Barcode, Unit Barcode (primary + aliases), or Product Barcode
+  const parseBarcode = (code: string, allowPartialFallback = true) => {
     const trimmed = code.trim();
     if (!trimmed) return null;
 
-    // Scale barcode: usually 13 digits starting with 20 or 21
+    // Scale barcode: usually 13 digits starting with 20, 21, or 99
     if (trimmed.length === 13 && (trimmed.startsWith("20") || trimmed.startsWith("21") || trimmed.startsWith("99"))) {
       const plu = trimmed.substring(2, 6); // 4-digit PLU
       const valStr = trimmed.substring(6, 11); // 5-digit weight/price
@@ -690,7 +778,11 @@ function PosPageContent() {
           p.barcode.includes(plu) ||
           String(p.id).padStart(4, "0") === plu ||
           p.name.includes(plu) ||
-          p.units?.some((u) => (u.barcode || "").includes(plu)),
+          p.units?.some(
+            (u) =>
+              (u.barcode || "").includes(plu) ||
+              Boolean(u.barcodes?.some((bc) => bc.barcode.includes(plu))),
+          ),
       );
 
       if (matched) {
@@ -703,10 +795,14 @@ function PosPageContent() {
       }
     }
 
-    // 1. Exact unit-level barcode match (e.g. carton vs piece barcode)
+    // 1. Exact unit-level barcode match (primary OR alias barcode from product_barcodes)
     for (const p of products) {
       if (p.units && p.units.length > 0) {
-        const matchedUnit = p.units.find((u) => (u.barcode || "").trim() === trimmed);
+        const matchedUnit = p.units.find(
+          (u) =>
+            (u.barcode || "").trim() === trimmed ||
+            Boolean(u.barcodes?.some((bc) => bc.barcode.trim() === trimmed)),
+        );
         if (matchedUnit) {
           return {
             product: p,
@@ -719,7 +815,7 @@ function PosPageContent() {
     }
 
     // 2. Exact product barcode match
-    const exactProductMatch = products.find((p) => p.barcode === trimmed);
+    const exactProductMatch = products.find((p) => (p.barcode || "").trim() === trimmed);
     if (exactProductMatch) {
       return {
         product: exactProductMatch,
@@ -729,19 +825,105 @@ function PosPageContent() {
       };
     }
 
-    // 3. Name partial fallback
-    const lower = trimmed.toLowerCase();
-    const nameMatch = products.find((p) => p.name.toLowerCase().includes(lower));
-    if (nameMatch) {
-      return {
-        product: nameMatch,
-        unit: getActiveUnitForProduct(nameMatch),
-        qty: 1,
-        isScale: false,
-      };
+    // 3. Name partial fallback (only after backend barcode lookup fails)
+    if (allowPartialFallback) {
+      const lower = trimmed.toLowerCase();
+      const nameMatch = products.find((p) => p.name.toLowerCase().includes(lower));
+      if (nameMatch) {
+        return {
+          product: nameMatch,
+          unit: getActiveUnitForProduct(nameMatch),
+          qty: 1,
+          isScale: false,
+        };
+      }
     }
 
     return null;
+  };
+
+  // Resolve scanned barcode via backend ProductBarcodeService (zero-modal)
+  const lookupBarcodeFromApi = async (
+    rawCode: string,
+  ): Promise<{ product: Product; unit: PosProductUnit; qty: number; isScale: boolean } | null> => {
+    const trimmed = rawCode.trim();
+    if (!trimmed) return null;
+    try {
+      const res = await fetch(`${API_BASE}/sales/price-check/${encodeURIComponent(trimmed)}`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      const item = json?.data;
+      if (json?.status !== "success" || !item?.id) return null;
+
+      const baseStock = Number(item.stock_quantity ?? item.stock ?? 0);
+      const baseSale = Number(item.sale_price ?? item.price ?? 0);
+      const units = normalizePosUnits(item.units, baseSale, baseStock, item.unit || "قطعة");
+
+      const matchedUnitFromApi: PosProductUnit | undefined = item.matched_unit
+        ? {
+            id: item.matched_unit.id ?? null,
+            product_id: item.id,
+            name: String(item.matched_unit.name || item.unit || "قطعة"),
+            unit_type: item.matched_unit.unit_type || "base",
+            factor: Math.max(0.0001, Number(item.matched_unit.factor ?? item.conversion_factor ?? 1)),
+            barcode: item.matched_barcode || item.matched_unit.barcode || item.barcode || null,
+            is_default_sale: false,
+            selling_price: Number(item.matched_unit.selling_price ?? baseSale),
+            price: Number(item.matched_unit.selling_price ?? baseSale),
+            image_url: item.matched_unit.image_url || item.image_url || null,
+            thumbnail_url: item.matched_unit.image_url || item.image_url || null,
+            available_stock: Number(
+              (baseStock / Math.max(0.0001, Number(item.matched_unit.factor ?? item.conversion_factor ?? 1))).toFixed(2),
+            ),
+          }
+        : undefined;
+
+      const matchedUnit =
+        (item.product_unit_id ? units.find((u) => u.id === Number(item.product_unit_id)) : undefined) ??
+        matchedUnitFromApi ??
+        units.find((u) => u.is_default_sale) ??
+        units[0];
+
+      const resolvedProduct: Product = {
+        id: Number(item.id),
+        name: String(item.name || "صنف"),
+        barcode: String(item.matched_barcode || item.barcode || ""),
+        sale_price: baseSale,
+        wholesale_price: Number(item.wholesale_price ?? baseSale),
+        category: (typeof item.category === "object" ? item.category?.name : item.category) || "عام",
+        brand_id: extractBrandId(item.brand_id, item.brand),
+        brand: extractBrandName(item.brand),
+        product_family_id:
+          item.product_family_id !== undefined && item.product_family_id !== null
+            ? Number(item.product_family_id)
+            : null,
+        stock: baseStock,
+        stock_quantity: baseStock,
+        unit: item.unit || matchedUnit?.name || "قطعة",
+        is_scale_item: Boolean(item.is_scale_item),
+        image_url: item.image_url || null,
+        thumbnail_url: item.image_url || null,
+        images: [],
+        units,
+      };
+
+      const isScale =
+        Boolean(item.is_scale_item) &&
+        trimmed.length === 13 &&
+        (trimmed.startsWith("20") || trimmed.startsWith("21") || trimmed.startsWith("99"));
+      const scaleQty = isScale ? parseInt(trimmed.substring(6, 11), 10) / 1000 || 1 : 1;
+
+      return {
+        product: resolvedProduct,
+        unit: matchedUnit ?? getDefaultUnit(resolvedProduct),
+        qty: scaleQty,
+        isScale,
+      };
+    } catch {
+      return null;
+    }
   };
 
   // Add to cart (unit-aware)
@@ -848,25 +1030,46 @@ function PosPageContent() {
     });
   };
 
-  // Barcode input enter
-  const handleBarcodeSubmit = (e: React.FormEvent) => {
+  // Barcode input enter (zero-modal for bag, carton, and alias barcodes)
+  const handleBarcodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim()) {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
       alert("أدخل اسم صنف أو باركود للإضافة إلى السلة، أو استخدم «صنف جديد» لإنشاء منتج.");
       return;
     }
 
-    const parsed = parseBarcode(searchQuery);
-    if (parsed) {
-      addToCart(parsed.product, parsed.qty, parsed.isScale, parsed.unit);
+    const exactLocal = parseBarcode(trimmed, false);
+    if (exactLocal) {
+      addToCart(exactLocal.product, exactLocal.qty, exactLocal.isScale, exactLocal.unit);
       setSearchQuery("");
-    } else {
-      const createNew = window.confirm(
-        "لم يتم العثور على الصنف. هل تريد فتح نموذج إضافة صنف جديد؟",
-      );
-      if (createNew) {
-        window.location.href = "/admin/products/new";
+      return;
+    }
+
+    setIsBarcodeLookupLoading(true);
+    try {
+      const apiMatch = await lookupBarcodeFromApi(trimmed);
+      if (apiMatch) {
+        addToCart(apiMatch.product, apiMatch.qty, apiMatch.isScale, apiMatch.unit);
+        setSearchQuery("");
+        return;
       }
+    } finally {
+      setIsBarcodeLookupLoading(false);
+    }
+
+    const partialLocal = parseBarcode(trimmed, true);
+    if (partialLocal) {
+      addToCart(partialLocal.product, partialLocal.qty, partialLocal.isScale, partialLocal.unit);
+      setSearchQuery("");
+      return;
+    }
+
+    const createNew = window.confirm(
+      "لم يتم العثور على الصنف. هل تريد فتح نموذج إضافة صنف جديد؟",
+    );
+    if (createNew) {
+      window.location.href = "/admin/products/new";
     }
   };
 
@@ -1279,6 +1482,32 @@ function PosPageContent() {
               };
             }),
           );
+          setFamilies((prev) =>
+            prev.map((family) => {
+              let touched = false;
+              const nextMembers = (family.members ?? []).map((member) => {
+                const soldBaseQty = soldBaseQuantities.get(member.id);
+                if (!soldBaseQty) return member;
+                touched = true;
+                const nextStock = Math.max(0, Number(((member.stock_quantity ?? 0) - soldBaseQty).toFixed(3)));
+                return {
+                  ...member,
+                  stock_quantity: nextStock,
+                  units: member.units?.map((u) => ({
+                    ...u,
+                    available_stock: Number((nextStock / Math.max(0.0001, u.factor || 1)).toFixed(2)),
+                  })),
+                };
+              });
+              if (!touched) return family;
+              const totalStock = nextMembers.reduce((sum, m) => sum + Number(m.stock_quantity ?? 0), 0);
+              return {
+                ...family,
+                total_stock_quantity: Number(totalStock.toFixed(3)),
+                members: nextMembers,
+              };
+            }),
+          );
         }
 
         setCompletedInvoice(normalizedInvoice);
@@ -1302,15 +1531,160 @@ function PosPageContent() {
     }
   };
 
+  // Derive Brand Filter Chips (API /api/brands with graceful fallback to unique product.brand strings)
+  const brandFilterOptions: Array<{ key: string; label: string; brandId: number | null; logoUrl: string | null }> = (() => {
+    if (brands.length > 0) {
+      return brands.map((b) => ({
+        key: `id:${b.id}`,
+        label: b.name,
+        brandId: b.id,
+        logoUrl: resolveMediaPreviewUrl(b.logo_url ?? null),
+      }));
+    }
+    const uniqueNames = new Set<string>();
+    for (const p of products) {
+      if (p.brand && p.brand.trim()) uniqueNames.add(p.brand.trim());
+    }
+    for (const f of families) {
+      if (f.brand?.name && f.brand.name.trim()) uniqueNames.add(f.brand.name.trim());
+    }
+    return Array.from(uniqueNames).map((name) => ({
+      key: `name:${name.toLowerCase()}`,
+      label: name,
+      brandId: null,
+      logoUrl: null,
+    }));
+  })();
+
+  const matchesBrandFilter = (brandId: number | null | undefined, brandName: string | null | undefined): boolean => {
+    if (selectedBrand === "all") return true;
+    if (selectedBrand.startsWith("id:")) {
+      const targetId = Number(selectedBrand.slice(3));
+      if (brandId !== null && brandId !== undefined && Number(brandId) === targetId) return true;
+      const targetOption = brandFilterOptions.find((opt) => opt.key === selectedBrand);
+      if (targetOption && brandName) {
+        return brandName.trim().toLowerCase() === targetOption.label.trim().toLowerCase();
+      }
+      return false;
+    }
+    if (selectedBrand.startsWith("name:")) {
+      const targetName = selectedBrand.slice(5);
+      return Boolean(brandName && brandName.trim().toLowerCase() === targetName);
+    }
+    return true;
+  };
+
   const filteredProducts = products.filter((p) => {
     const matchesCategory = activeCategory === "الكل" || p.category === activeCategory;
+    const matchesBrand = matchesBrandFilter(p.brand_id, p.brand);
     const q = searchQuery.toLowerCase();
     const matchesSearch =
       p.name.toLowerCase().includes(q) ||
       p.barcode.includes(searchQuery) ||
-      Boolean(p.units?.some((u) => (u.barcode || "").includes(searchQuery)));
-    return matchesCategory && matchesSearch;
+      Boolean(p.brand?.toLowerCase().includes(q)) ||
+      Boolean(
+        p.units?.some(
+          (u) =>
+            (u.barcode || "").includes(searchQuery) ||
+            Boolean(u.barcodes?.some((bc) => bc.barcode.includes(searchQuery))),
+        ),
+      );
+    return matchesCategory && matchesBrand && matchesSearch;
   });
+
+  // Collapse SKUs sharing a product_family_id into one touch tile; standalone products stay direct-add.
+  const gridEntries: Array<
+    | { kind: "family"; key: string; family: PosProductFamily }
+    | { kind: "product"; key: string; product: Product }
+  > = (() => {
+    const familyById = new Map<number, PosProductFamily>();
+    for (const f of families) {
+      if (f && f.id !== undefined && Array.isArray(f.members) && f.members.length > 0) {
+        familyById.set(Number(f.id), f);
+      }
+    }
+
+    const seenFamilyIds = new Set<number>();
+    const entries: Array<
+      | { kind: "family"; key: string; family: PosProductFamily }
+      | { kind: "product"; key: string; product: Product }
+    > = [];
+
+    for (const p of filteredProducts) {
+      const fid = p.product_family_id ? Number(p.product_family_id) : null;
+      if (fid && familyById.has(fid)) {
+        if (!seenFamilyIds.has(fid)) {
+          seenFamilyIds.add(fid);
+          entries.push({ kind: "family", key: `family-${fid}`, family: familyById.get(fid)! });
+        }
+        continue;
+      }
+      entries.push({ kind: "product", key: `product-${p.id}`, product: p });
+    }
+
+    // Also include families whose name/brand matches the current filters even if not yet represented in filteredProducts
+    const q = searchQuery.toLowerCase();
+    for (const family of familyById.values()) {
+      if (seenFamilyIds.has(family.id)) continue;
+      const catName = family.category?.name || "عام";
+      const matchesCat = activeCategory === "الكل" || catName === activeCategory;
+      const matchesBr = matchesBrandFilter(family.brand_id ?? family.brand?.id, family.brand?.name);
+      const matchesQ =
+        q === "" ||
+        family.name.toLowerCase().includes(q) ||
+        Boolean(family.brand?.name?.toLowerCase().includes(q)) ||
+        family.members.some(
+          (m) =>
+            m.name.toLowerCase().includes(q) ||
+            (m.barcode || "").includes(searchQuery) ||
+            Boolean(
+              m.units?.some(
+                (u) =>
+                  (u.barcode || "").includes(searchQuery) ||
+                  Boolean(u.barcodes?.some((bc) => bc.barcode.includes(searchQuery))),
+              ),
+            ),
+        );
+      if (matchesCat && matchesBr && matchesQ) {
+        seenFamilyIds.add(family.id);
+        entries.push({ kind: "family", key: `family-${family.id}`, family });
+      }
+    }
+
+    return entries;
+  })();
+
+  const handleSelectFamilyVariant = (member: PosProductFamilyMember, selectedUnit: PosProductUnit) => {
+    const baseSale = Number(member.sale_price ?? member.selling_price ?? member.price ?? 0);
+    const baseStock = Number(member.stock_quantity ?? 0);
+    const normalizedUnits =
+      Array.isArray(member.units) && member.units.length > 0
+        ? member.units
+        : [selectedUnit];
+
+    const mappedProduct: Product = {
+      id: member.id,
+      name: member.name,
+      barcode: String(selectedUnit.barcode || member.barcode || ""),
+      sale_price: baseSale,
+      wholesale_price: Number(member.wholesale_price ?? baseSale),
+      category:
+        (typeof member.category === "object" ? member.category?.name : member.category) || "عام",
+      brand_id: extractBrandId(member.brand_id, member.brand),
+      brand: extractBrandName(member.brand),
+      product_family_id: member.product_family_id ?? null,
+      stock: baseStock,
+      stock_quantity: baseStock,
+      unit: member.unit || selectedUnit.name || "قطعة",
+      is_scale_item: Boolean(member.is_scale_item),
+      image_url: member.image_url || member.image || null,
+      thumbnail_url: member.thumbnail_url || member.image_url || member.image || null,
+      images: Array.isArray(member.images) ? member.images : [],
+      units: normalizedUnits,
+    };
+
+    addToCart(mappedProduct, 1, false, selectedUnit);
+  };
 
   return (
     <div className="h-[calc(100vh-5rem)] flex flex-col gap-3">
@@ -1504,10 +1878,15 @@ function PosPageContent() {
               </div>
               <button
                 type="submit"
-                className="bg-primary hover:bg-[#0A3A2C] text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                disabled={isBarcodeLookupLoading}
+                className="bg-primary hover:bg-[#0A3A2C] disabled:opacity-70 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                 title="إضافة الصنف المطابق إلى السلة"
               >
-                <Plus className="w-4 h-4" />
+                {isBarcodeLookupLoading ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
                 إضافة للسلة
               </button>
               <Link
@@ -1536,6 +1915,56 @@ function PosPageContent() {
                 </button>
               ))}
             </div>
+
+            {/* Brand Filter Chip Strip */}
+            {brandFilterOptions.length > 0 && (
+              <div
+                data-tour="pos-brand-chips"
+                aria-label="تصفية حسب الشركة أو العلامة التجارية"
+                className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none"
+              >
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0 pe-1">
+                  <Tag className="w-3 h-3 text-[#0F4C3A] dark:text-[#22C55E]" />
+                  <span>الشركة:</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBrand("all")}
+                  className={`min-h-[32px] px-3 py-1 rounded-[8px] text-[11px] font-bold whitespace-nowrap transition-all duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-[#22C55E] ${
+                    selectedBrand === "all"
+                      ? "bg-[#0F4C3A] text-white shadow-xs"
+                      : "bg-white dark:bg-slate-800 text-[#334155] dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-[#0F4C3A]/60"
+                  }`}
+                >
+                  الكل
+                </button>
+                {brandFilterOptions.map((opt) => {
+                  const isSelected = selectedBrand === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setSelectedBrand(opt.key)}
+                      className={`min-h-[32px] px-3 py-1 rounded-[8px] text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition-all duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-[#22C55E] ${
+                        isSelected
+                          ? "bg-[#0F4C3A] text-white shadow-xs"
+                          : "bg-white dark:bg-slate-800 text-[#334155] dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-[#0F4C3A]/60"
+                      }`}
+                    >
+                      {opt.logoUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={opt.logoUrl}
+                          alt={opt.label}
+                          className="w-3.5 h-3.5 rounded-sm object-cover shrink-0"
+                        />
+                      )}
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Products Grid */}
@@ -1558,13 +1987,116 @@ function PosPageContent() {
                   </div>
                 </div>
               ))
-            ) : filteredProducts.length === 0 ? (
+            ) : gridEntries.length === 0 ? (
               <div className="col-span-full py-16 text-center text-slate-400">
                 <Barcode className="w-10 h-10 stroke-1 mx-auto mb-2 text-slate-300" />
                 <p className="text-xs font-bold">لا توجد أصناف مطابقة للبحث</p>
               </div>
             ) : (
-              filteredProducts.map((p) => {
+              gridEntries.map((entry) => {
+                if (entry.kind === "family") {
+                  const fam = entry.family;
+                  const famMembers = (fam.members ?? []).filter((m) => m.is_active !== false);
+                  const activeCount = famMembers.length > 0 ? famMembers.length : (fam.members ?? []).length;
+                  const firstMember = famMembers[0] ?? fam.members?.[0];
+                  const famImage = resolveMediaPreviewUrl(
+                    fam.primary_image_url ||
+                      firstMember?.thumbnail_url ||
+                      firstMember?.image_url ||
+                      firstMember?.image ||
+                      null,
+                  );
+                  const famBrandLogo = resolveMediaPreviewUrl(fam.brand?.logo_url ?? null);
+                  const priceValues = (famMembers.length > 0 ? famMembers : fam.members ?? []).map((m) =>
+                    Number(m.sale_price ?? m.selling_price ?? m.price ?? 0),
+                  );
+                  const priceMin =
+                    fam.price_min !== null && fam.price_min !== undefined
+                      ? Number(fam.price_min)
+                      : priceValues.length > 0
+                        ? Math.min(...priceValues)
+                        : 0;
+                  const priceMax =
+                    fam.price_max !== null && fam.price_max !== undefined
+                      ? Number(fam.price_max)
+                      : priceValues.length > 0
+                        ? Math.max(...priceValues)
+                        : priceMin;
+                  const priceRangeText =
+                    priceMax > priceMin
+                      ? `${priceMin.toFixed(0)} - ${priceMax.toFixed(0)} ${currencySymbol}`
+                      : `${priceMin.toFixed(2)} ${currencySymbol}`;
+                  const famStock =
+                    fam.total_stock_quantity !== undefined && fam.total_stock_quantity !== null
+                      ? Number(fam.total_stock_quantity)
+                      : (fam.members ?? []).reduce((sum, m) => sum + Number(m.stock_quantity ?? 0), 0);
+
+                  return (
+                    <button
+                      key={entry.key}
+                      type="button"
+                      onClick={() => setActiveFamily(fam)}
+                      className="p-2.5 bg-[#ECFDF5]/45 dark:bg-[#0F4C3A]/20 hover:bg-[#ECFDF5] dark:hover:bg-[#0F4C3A]/35 border border-[#0F4C3A]/25 dark:border-[#22C55E]/35 hover:border-[#0F4C3A] dark:hover:border-[#22C55E] rounded-[8px] text-start flex flex-col justify-between transition-all duration-150 motion-reduce:transition-none cursor-pointer group active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-[#22C55E]"
+                    >
+                      <div className="w-full">
+                        <div className="relative h-20 rounded-[8px] bg-white dark:bg-slate-800 border border-[#0F4C3A]/15 dark:border-slate-700 mb-2 overflow-hidden flex items-center justify-center">
+                          {famImage ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={famImage}
+                              alt={fam.name}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            />
+                          ) : (
+                            <Package className="w-7 h-7 text-[#0F4C3A]/40 dark:text-slate-500" />
+                          )}
+
+                          <span className="absolute top-1 start-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] bg-[#0F4C3A] text-white text-[9px] font-bold shadow-xs">
+                            <Layers className="w-2.5 h-2.5 text-[#22C55E]" />
+                            <span>{`${formatArNumber(activeCount)} خيارات`}</span>
+                          </span>
+
+                          <span className="absolute bottom-1 start-1 px-1.5 py-0.5 rounded bg-black/65 text-white text-[9px] font-bold">
+                            {famStock <= 0 ? "نفد" : `متاح: ${formatArNumber(famStock)}`}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1 mb-1 min-h-[1rem]">
+                          {fam.brand?.name && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] bg-[#0F4C3A]/10 dark:bg-[#22C55E]/15 text-[#0F4C3A] dark:text-[#4ADE80] text-[9px] font-bold max-w-full">
+                              {famBrandLogo ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={famBrandLogo}
+                                  alt={fam.brand.name}
+                                  className="w-3 h-3 rounded-sm object-cover shrink-0"
+                                />
+                              ) : (
+                                <Tag className="w-2.5 h-2.5 shrink-0" />
+                              )}
+                              <span className="truncate">{fam.brand.name}</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="font-bold text-xs text-[#1F2937] dark:text-slate-100 line-clamp-2 group-hover:text-[#0F4C3A] dark:group-hover:text-[#4ADE80]">
+                          {fam.name}
+                        </p>
+                      </div>
+
+                      <div className="w-full mt-2.5 pt-2 border-t border-[#0F4C3A]/15 dark:border-slate-700 flex items-baseline justify-between gap-1">
+                        <span className="text-[10px] font-bold text-[#16A34A] dark:text-[#4ADE80]">
+                          اختر الخيار
+                        </span>
+                        <span className="font-black text-xs text-[#0F4C3A] dark:text-emerald-200 font-mono">
+                          {priceRangeText}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                }
+
+                const p = entry.product;
                 const activeUnit = getActiveUnitForProduct(p);
                 const price = getUnitPrice(p, activeUnit, invoiceType);
                 const cardImage = resolveUnitImage(p, activeUnit);
@@ -2817,6 +3349,16 @@ function PosPageContent() {
           </div>
         </div>
       )}
+
+      {/* Product Family Variant Picker Drawer */}
+      <FamilyVariantPickerDrawer
+        open={activeFamily !== null}
+        family={activeFamily}
+        invoiceType={invoiceType}
+        currencySymbol={currencySymbol}
+        onClose={() => setActiveFamily(null)}
+        onSelect={handleSelectFamilyVariant}
+      />
     </div>
   );
 }
