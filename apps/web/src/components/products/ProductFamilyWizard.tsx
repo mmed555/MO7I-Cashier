@@ -195,6 +195,29 @@ function makeUnitId(): string {
   return `unit_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+// Prefix "29" avoids POS scale barcode prefixes ("20", "21", "99")
+function generateInternalEan13(seedIndex: number, used: Set<string>): string {
+  const baseStamp = String(Date.now()).slice(-7);
+  let attempt = seedIndex;
+  for (let i = 0; i < 500; i++) {
+    const seq = String(attempt % 1000).padStart(3, "0");
+    const body12 = `29${baseStamp}${seq}`;
+    let sum = 0;
+    for (let d = 0; d < 12; d++) {
+      const digit = Number(body12[d]);
+      sum += d % 2 === 0 ? digit : digit * 3;
+    }
+    const check = (10 - (sum % 10)) % 10;
+    const candidate = `${body12}${check}`;
+    if (!used.has(candidate)) {
+      used.add(candidate);
+      return candidate;
+    }
+    attempt++;
+  }
+  return `29${Date.now()}${Math.floor(Math.random() * 90 + 10)}`.slice(0, 13);
+}
+
 function emptyPrices(): UnitPriceSet {
   return {
     purchasePrice: 0,
@@ -320,6 +343,7 @@ export default function ProductFamilyWizard({
   const [groupingAxisId, setGroupingAxisId] = useState<number | null>(null);
   const [rulesByValueId, setRulesByValueId] = useState<Record<number, GroupRule>>({});
   const [rulesAppliedNotice, setRulesAppliedNotice] = useState("");
+  const [rulesDirty, setRulesDirty] = useState(false);
 
   // Step 4: Matrix & Scanner Mode
   const [matrixRows, setMatrixRows] = useState<MatrixRow[]>([]);
@@ -771,10 +795,49 @@ export default function ProductFamilyWizard({
   const handleApplyRules = () => {
     setErrorMsg("");
     generateMatrix(false);
+    setRulesDirty(false);
     setRulesAppliedNotice(
       `تم تطبيق قواعد التسعير والوحدات على ${formatArNumber(comboCount)} أصناف مع الحفاظ على الباركود والرصيد المدخل مسبقاً.`,
     );
     setTimeout(() => setRulesAppliedNotice(""), 4000);
+  };
+
+  const handleGenerateMissingBarcodes = () => {
+    const used = new Set<string>();
+    for (const row of matrixRows) {
+      for (const unit of row.units) {
+        if (unit.barcode.trim()) used.add(unit.barcode.trim());
+        for (const extra of unit.barcodes) {
+          if (extra.barcode.trim()) used.add(extra.barcode.trim());
+        }
+      }
+    }
+    let generatedCount = 0;
+    const updated = matrixRows.map((row) => ({
+      ...row,
+      units: row.units.map((unit) => {
+        if (!unit.enabled || unit.barcode.trim() !== "") return unit;
+        const code = generateInternalEan13(generatedCount + 1, used);
+        generatedCount++;
+        const nextBarcodes: UnitBarcodeItem[] = [
+          { barcode: code, type: "internal", is_primary: true },
+          ...unit.barcodes.filter((b) => b.barcode.trim() !== "" && b.barcode.trim() !== code),
+        ];
+        return {
+          ...unit,
+          barcode: code,
+          barcodes: nextBarcodes,
+          check: { status: "idle" as const },
+        };
+      }),
+    }));
+    if (generatedCount > 0) {
+      setMatrixRows(applyLocalDuplicateFlags(updated));
+      setRulesAppliedNotice(
+        `تم توليد ${formatArNumber(generatedCount)} باركود داخلي (يبدأ بـ 29 لتجنّب تعارض الميزان) للخانات الفارغة.`,
+      );
+      setTimeout(() => setRulesAppliedNotice(""), 5000);
+    }
   };
 
   // Recompute local duplicate conflicts across all enabled units of all matrix rows
@@ -1173,6 +1236,7 @@ export default function ProductFamilyWizard({
     if (target === 4) {
       if (matrixRows.length === 0) {
         generateMatrix(false);
+        setRulesDirty(false);
       } else {
         generateMatrix(true);
       }
@@ -1590,9 +1654,16 @@ export default function ProductFamilyWizard({
                 aria-expanded={showAdvancedSettings}
                 className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 text-xs font-bold text-ink transition-colors hover:text-[#0F4C3A] dark:text-slate-100 dark:hover:text-[#22C55E]"
               >
-                <span className="flex items-center gap-2">
-                  <SlidersHorizontal className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
-                  إعدادات متقدمة للعائلة (الحالة، الميزان/الصلاحية، حدود المخزون، رابط المتجر)
+                <span className="flex min-w-0 items-center gap-2.5 text-start">
+                  <SlidersHorizontal className="h-4 w-4 shrink-0 text-[#0F4C3A] dark:text-[#22C55E]" />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold text-ink dark:text-slate-100">
+                      إعدادات متقدمة للعائلة
+                    </span>
+                    <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      الحالة، الميزان والصلاحية، حدود المخزون، ورابط المتجر
+                    </span>
+                  </span>
                 </span>
                 {showAdvancedSettings ? (
                   <ChevronUp className="h-4 w-4 shrink-0" />
@@ -1714,11 +1785,11 @@ export default function ProductFamilyWizard({
           </div>
 
           {/* Family Multi-Image Gallery Panel */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
+          <div className="self-start lg:sticky lg:top-4">
             <ProductImageGalleryUploader
               compact
               title="معرض صور العائلة"
-              subtitle="الصورة الرئيسية تُعرض افتراضياً في الكتالوج والمتجر لجميع الأصناف ما لم تُخصص صورة مستقلة لطعم محدد"
+              subtitle="تُعرض الصورة الرئيسية افتراضياً لجميع الأصناف ما لم تُخصص صورة مستقلة لطعم محدد"
               images={galleryImages}
               onChange={(nextImages) => {
                 setGalleryImages(nextImages);
@@ -1940,7 +2011,7 @@ export default function ProductFamilyWizard({
         <div className="space-y-5">
           {/* Controls bar */}
           <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+            <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-3">
               <div>
                 <label className="mb-1.5 block text-xs font-bold text-ink dark:text-slate-200">
                   تجميع قواعد التسعير حسب
@@ -1971,48 +2042,9 @@ export default function ProductFamilyWizard({
                   placeholder="كيس / قطعة / زجاجة"
                   className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
                 />
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                  <label className="inline-flex cursor-pointer items-center gap-1">
-                    <input
-                      type="radio"
-                      name="family-default-sale-unit"
-                      checked={baseUnitTemplate.isDefaultSale}
-                      onChange={() =>
-                        handleSetDefaultUnitFlag(baseUnitTemplate.id, "isDefaultSale")
-                      }
-                      className="h-3.5 w-3.5 accent-[#0F4C3A]"
-                    />
-                    <span>افتراضي بيع</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1">
-                    <input
-                      type="radio"
-                      name="family-default-purchase-unit"
-                      checked={baseUnitTemplate.isDefaultPurchase}
-                      onChange={() =>
-                        handleSetDefaultUnitFlag(baseUnitTemplate.id, "isDefaultPurchase")
-                      }
-                      className="h-3.5 w-3.5 accent-[#0F4C3A]"
-                    />
-                    <span>افتراضي شراء</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1">
-                    <input
-                      type="checkbox"
-                      checked={baseUnitTemplate.showInStore}
-                      onChange={(e) =>
-                        handleUpdateUnitTemplate(baseUnitTemplate.id, {
-                          showInStore: e.target.checked,
-                        })
-                      }
-                      className="h-3.5 w-3.5 rounded accent-[#0F4C3A]"
-                    />
-                    <span>عرض بالمتجر</span>
-                  </label>
-                </div>
               </div>
 
-              <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 self-end rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-ink transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-100">
+              <label className="flex h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-bold text-ink transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-100">
                 <input
                   type="checkbox"
                   checked={roundBaseSellingPrice}
@@ -2021,17 +2053,48 @@ export default function ProductFamilyWizard({
                 />
                 <span>تقريب سعر البيع لأقرب رقم صحيح</span>
               </label>
+            </div>
 
-              <div className="flex items-end">
-                <button
-                  type="button"
-                  onClick={handleApplyRules}
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C3A] px-4 text-xs font-bold text-white transition-colors hover:bg-[#0c3f30] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E]"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  <span>تطبيق على كل الصفوف المطابقة</span>
-                </button>
-              </div>
+            {/* Base unit default flags strip */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-emerald-100 bg-emerald-50/50 px-3.5 py-2.5 text-[11px] font-bold text-[#0F4C3A] dark:border-emerald-900/50 dark:bg-[#081b14]/70 dark:text-[#4ADE80]">
+              <span className="shrink-0">إعدادات الوحدة الأساسية ({baseUnitName}):</span>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-ink dark:text-slate-200">
+                <input
+                  type="radio"
+                  name="family-default-sale-unit"
+                  checked={baseUnitTemplate.isDefaultSale}
+                  onChange={() =>
+                    handleSetDefaultUnitFlag(baseUnitTemplate.id, "isDefaultSale")
+                  }
+                  className="h-3.5 w-3.5 accent-[#0F4C3A]"
+                />
+                <span>افتراضي بيع</span>
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-ink dark:text-slate-200">
+                <input
+                  type="radio"
+                  name="family-default-purchase-unit"
+                  checked={baseUnitTemplate.isDefaultPurchase}
+                  onChange={() =>
+                    handleSetDefaultUnitFlag(baseUnitTemplate.id, "isDefaultPurchase")
+                  }
+                  className="h-3.5 w-3.5 accent-[#0F4C3A]"
+                />
+                <span>افتراضي شراء</span>
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-ink dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={baseUnitTemplate.showInStore}
+                  onChange={(e) =>
+                    handleUpdateUnitTemplate(baseUnitTemplate.id, {
+                      showInStore: e.target.checked,
+                    })
+                  }
+                  className="h-3.5 w-3.5 rounded accent-[#0F4C3A]"
+                />
+                <span>عرض بالمتجر</span>
+              </label>
             </div>
 
             {/* Dynamic Large Units Manager */}
@@ -2178,6 +2241,7 @@ export default function ProductFamilyWizard({
                 rule.unitsById[baseUnitTemplate.id] ?? createGroupUnitRule(baseUnitTemplate);
 
               const updateUnitRule = (unitId: string, patch: Partial<GroupUnitRule>) => {
+                setRulesDirty(true);
                 setRulesByValueId((prev) => {
                   const currentRule =
                     prev[val.id] ?? defaultRule(val.id, val.value, unitTemplates);
@@ -2253,7 +2317,7 @@ export default function ProductFamilyWizard({
                         الوحدة الأساسية: {baseUnitName}
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                    <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-5">
                       <div>
                         <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
                           سعر شراء {baseUnitName} ({symbol})
@@ -2421,7 +2485,7 @@ export default function ProductFamilyWizard({
 
                         {unitRule.enabled && (
                           <>
-                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                            <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-6">
                               <div>
                                 <label className="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
                                   عدد {baseUnitName} في {unitLabel}
@@ -2542,48 +2606,95 @@ export default function ProductFamilyWizard({
       {step === 4 && (() => {
         let flatBarcodeCursor = 0;
         const totalColSpan = 4 + 2 + largeUnitTemplates.length * 3;
+        const missingBarcodeCount = matrixRows.reduce(
+          (sum, r) =>
+            sum + r.units.filter((u) => u.enabled && u.barcode.trim() === "").length,
+          0,
+        );
         return (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
-              <div className="flex flex-wrap items-center gap-3">
+            {rulesDirty && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+                <span className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  عدّلت قواعد الأسعار في الخطوة 3 — اضغط «إعادة تطبيق» لتحديث الصفوف بالأسعار الجديدة.
+                </span>
                 <button
                   type="button"
-                  onClick={() => setScannerMode((prev) => !prev)}
-                  className={`inline-flex h-11 items-center gap-2 rounded-lg border px-4 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
-                    scannerMode
-                      ? "border-[#0F4C3A] bg-[#0F4C3A] text-white dark:border-[#22C55E] dark:bg-[#22C55E] dark:text-[#081b14]"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-200"
-                  }`}
+                  onClick={handleApplyRules}
+                  className="inline-flex h-8 items-center gap-1 rounded-md bg-amber-600 px-3 text-[11px] font-bold text-white hover:bg-amber-700"
                 >
-                  <ScanBarcode className="h-4 w-4" />
-                  <span>
-                    وضع السكانر السريع (Enter ينتقل للخانة التالية) —{" "}
-                    {scannerMode ? "مفعّل" : "متوقف"}
-                  </span>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>تطبيق الآن</span>
                 </button>
+              </div>
+            )}
 
-                <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-ink dark:bg-[#133327] dark:text-slate-200">
-                  {formatArNumber(matrixRows.length)} أصناف •{" "}
-                  {formatArNumber(unitTemplates.length)} وحدات • الرصيد الكلي:{" "}
-                  {formatArNumber(totalOpeningStock)} {baseUnitName}
-                </span>
+            {rulesAppliedNotice && (
+              <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{rulesAppliedNotice}</span>
+              </div>
+            )}
 
-                {conflictCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-red-100 px-3 py-2 text-xs font-bold text-red-700 dark:bg-red-950/60 dark:text-red-200">
-                    <AlertTriangle className="h-4 w-4" />
-                    {formatArNumber(conflictCount)} تعارض باركود
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setScannerMode((prev) => !prev)}
+                    className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
+                      scannerMode
+                        ? "border-[#0F4C3A] bg-[#0F4C3A] text-white dark:border-[#22C55E] dark:bg-[#22C55E] dark:text-[#081b14]"
+                        : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-200"
+                    }`}
+                  >
+                    <ScanBarcode className="h-4 w-4" />
+                    <span>وضع السكانر — {scannerMode ? "مفعّل" : "متوقف"}</span>
+                  </button>
+
+                  <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-ink dark:bg-[#133327] dark:text-slate-200">
+                    {formatArNumber(matrixRows.length)} أصناف •{" "}
+                    {formatArNumber(unitTemplates.length)} وحدات • الرصيد:{" "}
+                    {formatArNumber(totalOpeningStock)} {baseUnitName}
                   </span>
-                )}
+
+                  {conflictCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-red-100 px-3 py-2 text-xs font-bold text-red-700 dark:bg-red-950/60 dark:text-red-200">
+                      <AlertTriangle className="h-4 w-4" />
+                      {formatArNumber(conflictCount)} تعارض باركود
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {missingBarcodeCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleGenerateMissingBarcodes}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-bold text-[#0F4C3A] transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-[#22C55E] dark:border-emerald-800/70 dark:bg-[#133327] dark:text-[#4ADE80] dark:hover:bg-[#194232]"
+                      title="يولّد باركود داخلي EAN-13 يبدأ بـ 29 لتجنّب تعارض الميزان"
+                    >
+                      <Barcode className="h-4 w-4" />
+                      <span>توليد باركود داخلي ({formatArNumber(missingBarcodeCount)})</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleApplyRules}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#22C55E] dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200"
+                  >
+                    <Sparkles className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
+                    <span>إعادة تطبيق الأسعار</span>
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleApplyRules}
-                className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#22C55E] dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200"
-              >
-                <Sparkles className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
-                <span>إعادة تطبيق قواعد الأسعار</span>
-              </button>
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600 dark:bg-[#081b14] dark:text-slate-300">
+                <strong className="font-bold text-[#0F4C3A] dark:text-[#4ADE80]">معلومة للبقالة:</strong>{" "}
+                الأصناف بدون باركود (مثل اللبان أو حلويات بجنيه) يمكنك ترك باركودها فارغاً وبيعها بالضغط من شاشة الكاشير، أو الضغط على «توليد باركود داخلي» لطباعة ورقة باركود على الكاونتر.
+              </p>
             </div>
 
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
@@ -2591,11 +2702,13 @@ export default function ProductFamilyWizard({
                 <table className="w-full min-w-[980px] text-start text-xs">
                   <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-emerald-900/40 dark:bg-[#081b14] dark:text-slate-300">
                     <tr>
-                      <th className="px-3 py-3 text-start font-bold">الطعم / الحجم</th>
-                      <th className="px-3 py-3 text-start font-bold">
+                      <th className="sticky start-0 z-10 min-w-[160px] border-e border-slate-200 bg-slate-50 px-3 py-3 text-start font-bold dark:border-emerald-900/50 dark:bg-[#081b14]">
+                        الطعم / الحجم
+                      </th>
+                      <th className="bg-emerald-50/50 px-3 py-3 text-start font-bold text-[#0F4C3A] dark:bg-[#133327]/60 dark:text-[#4ADE80]">
                         بيع {baseUnitName}
                       </th>
-                      <th className="px-3 py-3 text-start font-bold">
+                      <th className="border-e border-slate-200 bg-emerald-50/50 px-3 py-3 text-start font-bold text-[#0F4C3A] dark:border-emerald-900/50 dark:bg-[#133327]/60 dark:text-[#4ADE80]">
                         باركود {baseUnitName}
                       </th>
                       {largeUnitTemplates.map((tpl) => {
@@ -2608,14 +2721,14 @@ export default function ProductFamilyWizard({
                             <th className="px-3 py-3 text-start font-bold">
                               بيع {label}
                             </th>
-                            <th className="px-3 py-3 text-start font-bold">
+                            <th className="border-e border-slate-200 px-3 py-3 text-start font-bold dark:border-emerald-900/50">
                               باركود {label}
                             </th>
                           </Fragment>
                         );
                       })}
                       <th className="px-3 py-3 text-start font-bold">الرصيد الافتتاحي</th>
-                      <th className="px-3 py-3 text-center font-bold">كل الأسعار</th>
+                      <th className="px-3 py-3 text-center font-bold">التفاصيل</th>
                       <th className="px-3 py-3 text-center font-bold">حذف</th>
                     </tr>
                   </thead>
@@ -2629,13 +2742,17 @@ export default function ProductFamilyWizard({
                           baseUnit.check.status === "remote_conflict");
                       const baseRefIndex = flatBarcodeCursor++;
                       const isExpanded = Boolean(expandedRowKeys[row.key]);
+                      const hasRowOverrides =
+                        row.minStockLevel !== null ||
+                        row.customImageUrl.trim() !== "" ||
+                        row.units.some((u) => u.barcodes.length > 1);
 
                       return (
                         <Fragment key={row.key}>
                         <tr
-                          className="align-top transition-colors hover:bg-slate-50/70 dark:hover:bg-[#133327]/40"
+                          className="group align-top transition-colors hover:bg-slate-50/70 dark:hover:bg-[#133327]/40"
                         >
-                          <td className="px-3 py-3">
+                          <td className="sticky start-0 z-10 min-w-[160px] border-e border-slate-200 bg-white px-3 py-3 group-hover:bg-slate-50 dark:border-emerald-900/50 dark:bg-[#0e261d] dark:group-hover:bg-[#133327]">
                             <div className="font-bold text-ink dark:text-slate-100">
                               {row.label}
                             </div>
@@ -2691,7 +2808,7 @@ export default function ProductFamilyWizard({
                           </td>
 
                           {/* Base unit barcode */}
-                          <td className="px-3 py-3">
+                          <td className="border-e border-slate-200 px-3 py-3 dark:border-emerald-900/50">
                             {baseUnit && (
                               <div className="space-y-1">
                                 <div className="relative">
@@ -2761,7 +2878,7 @@ export default function ProductFamilyWizard({
                                   <td className="px-3 py-3 text-center text-[11px] text-slate-400">
                                     —
                                   </td>
-                                  <td className="px-3 py-3 text-[11px] text-slate-400">
+                                  <td className="border-e border-slate-200 px-3 py-3 text-[11px] text-slate-400 dark:border-emerald-900/50">
                                     غير مفعلة
                                   </td>
                                 </Fragment>
@@ -2806,7 +2923,7 @@ export default function ProductFamilyWizard({
                                     className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
                                   />
                                 </td>
-                                <td className="px-3 py-3">
+                                <td className="border-e border-slate-200 px-3 py-3 dark:border-emerald-900/50">
                                   <div className="space-y-1">
                                     <div className="relative">
                                       <Barcode className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -2895,7 +3012,17 @@ export default function ProductFamilyWizard({
                               ) : (
                                 <ChevronDown className="h-3.5 w-3.5" />
                               )}
-                              <span>الأسعار</span>
+                              <span>التفاصيل</span>
+                              {hasRowOverrides && (
+                                <span
+                                  className={`h-2 w-2 rounded-full ${
+                                    isExpanded
+                                      ? "bg-white dark:bg-[#081b14]"
+                                      : "bg-[#16A34A] dark:bg-[#22C55E]"
+                                  }`}
+                                  title="يحتوي هذا الصنف على تخصيصات (صورة / حد أدنى / باركودات بديلة)"
+                                />
+                              )}
                             </button>
                           </td>
 
@@ -2923,7 +3050,7 @@ export default function ProductFamilyWizard({
                             className="bg-slate-50/90 dark:bg-[#081b14]/70"
                           >
                             <td colSpan={totalColSpan} className="px-4 py-4">
-                              <div className="space-y-4">
+                              <div className="sticky start-0 max-w-[min(100%,calc(100vw-4rem))] space-y-4">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="text-xs font-bold text-[#0F4C3A] dark:text-[#22C55E]">
                                     تعديل تفاصيل وأسعار «{row.label}»
@@ -3093,6 +3220,9 @@ export default function ProductFamilyWizard({
                                         </div>
                                       </div>
                                     </div>
+                                    <p className="mt-1.5 text-[10px] text-slate-500 dark:text-slate-400">
+                                      اتركها فارغة لوراثة صور العائلة تلقائياً.
+                                    </p>
                                   </div>
                                 </div>
 
@@ -3307,7 +3437,7 @@ export default function ProductFamilyWizard({
       })()}
 
       {/* Navigation Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
+      <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/95 p-4 shadow-md backdrop-blur-sm dark:border-emerald-900/50 dark:bg-[#0e261d]/95">
         <div className="flex items-center gap-2">
           {onCancel && step === 1 && (
             <button
@@ -3330,7 +3460,24 @@ export default function ProductFamilyWizard({
           )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {step === 3 && matrixRows.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                handleApplyRules();
+                setStep(4);
+              }}
+              className={`inline-flex h-12 items-center justify-center gap-2 rounded-lg border px-4 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E] ${
+                rulesDirty
+                  ? "border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/70 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-950/80"
+                  : "border-slate-200 bg-white text-[#0F4C3A] hover:bg-emerald-50 dark:border-emerald-900/50 dark:bg-[#133327] dark:text-[#4ADE80] dark:hover:bg-[#184031]"
+              }`}
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>تطبيق قواعد الأسعار</span>
+            </button>
+          )}
           {step < 4 ? (
             <button
               type="button"
