@@ -191,6 +191,49 @@ function round2(n: number): number {
   return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
 }
 
+/**
+ * Round UP to the next whole currency unit so dividing a carton/pack selling price
+ * never rounds down and causes a loss per piece (e.g. 110 / 12 = 9.166 -> 10).
+ * Guards against IEEE-754 noise such as 12.000000000000002 -> 12.
+ */
+function roundUpToInt(n: number): number {
+  const safe = Number.isFinite(n) ? n : 0;
+  return Math.ceil(Math.round(safe * 1e6) / 1e6);
+}
+
+function getUnitPriceWarnings(prices: UnitPriceSet, unitLabel: string): string[] {
+  const warnings: string[] = [];
+  const cost = Number(prices.purchasePrice) || 0;
+  const sell = Number(prices.sellingPrice) || 0;
+  const half = Number(prices.halfWholesalePrice) || 0;
+  const whole = Number(prices.wholesalePrice) || 0;
+  const min = Number(prices.minPrice) || 0;
+
+  if (cost > 0 && sell > 0 && sell < cost) {
+    warnings.push(`بيع ${unitLabel} (${sell}) أقل من الشراء (${cost})`);
+  }
+  if (half > 0 && sell > 0 && half > sell) {
+    warnings.push(`نص جملة ${unitLabel} (${half}) أعلى من البيع (${sell})`);
+  }
+  if (whole > 0 && sell > 0 && whole > sell) {
+    warnings.push(`جملة ${unitLabel} (${whole}) أعلى من البيع (${sell})`);
+  }
+  if (min > 0 && sell > 0 && min > sell) {
+    warnings.push(`أقل سعر لـ ${unitLabel} (${min}) أعلى من البيع (${sell})`);
+  } else if (min > 0 && cost > 0 && min < cost) {
+    warnings.push(`أقل سعر لـ ${unitLabel} (${min}) أقل من الشراء (${cost})`);
+  }
+  return warnings;
+}
+
+function hasExtraPriceTiers(prices: UnitPriceSet): boolean {
+  return (
+    (Number(prices.halfWholesalePrice) || 0) > 0 ||
+    (Number(prices.wholesalePrice) || 0) > 0 ||
+    (Number(prices.minPrice) || 0) > 0
+  );
+}
+
 function makeUnitId(): string {
   return `unit_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -263,7 +306,7 @@ function computeBasePricesFromLarge(
 ): Partial<UnitPriceSet> {
   const f = Math.max(0.0001, Number(factor) || 1);
   const patch: Partial<UnitPriceSet> = {};
-  const roundSell = (val: number) => (roundSellingToInt ? Math.round(val) : round2(val));
+  const roundSell = (val: number) => (roundSellingToInt ? roundUpToInt(val) : round2(val));
   if (large.purchasePrice > 0) patch.purchasePrice = round2(large.purchasePrice / f);
   if (large.sellingPrice > 0) patch.sellingPrice = roundSell(large.sellingPrice / f);
   if (large.halfWholesalePrice > 0) {
@@ -344,6 +387,8 @@ export default function ProductFamilyWizard({
   const [rulesByValueId, setRulesByValueId] = useState<Record<number, GroupRule>>({});
   const [rulesAppliedNotice, setRulesAppliedNotice] = useState("");
   const [rulesDirty, setRulesDirty] = useState(false);
+  const [showWholesaleTiers, setShowWholesaleTiers] = useState(false);
+  const [collapsedRuleIds, setCollapsedRuleIds] = useState<Record<number, boolean>>({});
 
   // Step 4: Matrix & Scanner Mode
   const [matrixRows, setMatrixRows] = useState<MatrixRow[]>([]);
@@ -2044,14 +2089,21 @@ export default function ProductFamilyWizard({
                 />
               </div>
 
-              <label className="flex h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-bold text-ink transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-100">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-emerald-200/80 bg-emerald-50/50 px-3.5 py-2 text-xs font-bold text-ink transition-colors hover:bg-emerald-50 dark:border-emerald-800/60 dark:bg-[#081b14] dark:text-slate-100">
                 <input
                   type="checkbox"
                   checked={roundBaseSellingPrice}
                   onChange={(e) => setRoundBaseSellingPrice(e.target.checked)}
                   className="h-4 w-4 shrink-0 rounded accent-[#0F4C3A]"
                 />
-                <span>تقريب سعر البيع لأقرب رقم صحيح</span>
+                <div className="min-w-0 leading-tight">
+                  <div>تقريب البيع للأعلى لأقرب جنيه (↑)</div>
+                  <div className="mt-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                    {roundBaseSellingPrice
+                      ? "مثال: 110 ÷ 12 = 9.17 ← 10 ج"
+                      : "يحافظ على الكسور كما هي (9.17)"}
+                  </div>
+                </div>
               </label>
             </div>
 
@@ -2099,16 +2151,15 @@ export default function ProductFamilyWizard({
 
             {/* Dynamic Large Units Manager */}
             <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-emerald-900/40">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2">
-                  <Boxes className="h-4 w-4 text-[#0F4C3A] dark:text-[#22C55E]" />
+                  <Boxes className="h-4 w-4 shrink-0 text-[#0F4C3A] dark:text-[#22C55E]" />
                   <span className="text-xs font-bold text-ink dark:text-slate-100">
-                    وحدات التعبئة الكبرى (يمكنك إضافة أكثر من وحدة: علبة، كرتونة، صندوق...)
+                    وحدات التعبئة الكبرى (علبة، كرتونة، صندوق...)
                   </span>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  اكتب سعر الوحدة الكبيرة فيُحسب سعر {baseUnitName} تلقائياً. مثال: كرتونة شراء 100 وبيع 110 ÷ 24 ⇒ شراء {baseUnitName} = 4.17 · بيع ={" "}
-                  {roundBaseSellingPrice ? "5 (مقرّب من 4.58)" : "4.58"}
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  أدخل سعر الوحدة الكبيرة ليُحسب سعر {baseUnitName} تلقائياً دون خسارة كسور.
                 </span>
               </div>
 
@@ -2232,13 +2283,100 @@ export default function ProductFamilyWizard({
             </div>
           )}
 
+          {/* Step 3 View Controls Toolbar */}
+          {groupingAxis && groupingAxis.values.length > 0 && (() => {
+            const groupsWithExtras = groupingAxis.values.filter((v) => {
+              const r = rulesByValueId[v.id];
+              if (!r) return false;
+              return Object.values(r.unitsById).some((u) => u.enabled && hasExtraPriceTiers(u));
+            }).length;
+            const allCollapsed =
+              groupingAxis.values.length > 1 &&
+              groupingAxis.values.every((v) => Boolean(collapsedRuleIds[v.id]));
+
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowWholesaleTiers((prev) => !prev)}
+                    className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
+                      showWholesaleTiers
+                        ? "border-[#0F4C3A] bg-[#0F4C3A] text-white dark:border-[#22C55E] dark:bg-[#22C55E] dark:text-[#081b14]"
+                        : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-200 dark:hover:bg-[#133327]"
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>
+                      {showWholesaleTiers
+                        ? "إخفاء نص الجملة والجملة وأقل سعر"
+                        : "إظهار أسعار الجملة وأقل سعر"}
+                    </span>
+                    {groupsWithExtras > 0 && !showWholesaleTiers && (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
+                        {formatArNumber(groupsWithExtras)} بها قيم
+                      </span>
+                    )}
+                  </button>
+
+                  {!showWholesaleTiers && (
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      مخفية لتبسيط الصفحة — يمكنك إظهارها عند الحاجة.
+                    </span>
+                  )}
+                </div>
+
+                {groupingAxis.values.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next: Record<number, boolean> = {};
+                      if (!allCollapsed) {
+                        for (const v of groupingAxis.values) next[v.id] = true;
+                      }
+                      setCollapsedRuleIds(next);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[11px] font-bold text-slate-600 transition-colors hover:bg-slate-50 dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200"
+                  >
+                    {allCollapsed ? (
+                      <>
+                        <ChevronDown className="h-3.5 w-3.5" />
+                        <span>فتح كل الفئات</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronUp className="h-3.5 w-3.5" />
+                        <span>طي كل الفئات</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
           {/* One rule card per selected value of grouping axis */}
-          <div className="space-y-4">
+          <div className="space-y-3">
             {groupingAxis?.values.map((val) => {
               const rule =
                 rulesByValueId[val.id] ?? defaultRule(val.id, val.value, unitTemplates);
               const baseRule =
                 rule.unitsById[baseUnitTemplate.id] ?? createGroupUnitRule(baseUnitTemplate);
+              const isCollapsed = Boolean(collapsedRuleIds[val.id]);
+              const baseMargin = computeProfitMargin(
+                baseRule.sellingPrice,
+                baseRule.purchasePrice,
+              );
+              const showBaseExtras = showWholesaleTiers || hasExtraPriceTiers(baseRule);
+
+              const groupWarnings: string[] = [
+                ...getUnitPriceWarnings(baseRule, baseUnitName),
+                ...largeUnitTemplates.flatMap((tpl) => {
+                  const u = rule.unitsById[tpl.id];
+                  if (!u || !u.enabled) return [];
+                  return getUnitPriceWarnings(u, tpl.name.trim() || "وحدة كبرى");
+                }),
+              ];
 
               const updateUnitRule = (unitId: string, patch: Partial<GroupUnitRule>) => {
                 setRulesDirty(true);
@@ -2297,248 +2435,181 @@ export default function ProductFamilyWizard({
               return (
                 <div
                   key={val.id}
-                  className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]"
+                  className={`rounded-xl border bg-white shadow-xs transition-colors dark:bg-[#0e261d] ${
+                    groupWarnings.length > 0
+                      ? "border-amber-300 dark:border-amber-700/70"
+                      : "border-slate-200 dark:border-emerald-900/40"
+                  }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-emerald-900/40">
-                    <div className="flex items-center gap-2.5">
-                      <span className="rounded-lg bg-[#0F4C3A] px-3 py-1 text-xs font-bold text-white dark:bg-[#22C55E] dark:text-[#081b14]">
+                  {/* Compact Collapsible Summary Header */}
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 ${
+                      !isCollapsed
+                        ? "border-b border-slate-200/80 dark:border-emerald-900/40"
+                        : ""
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg bg-[#0F4C3A] px-2.5 py-1 text-xs font-bold text-white dark:bg-[#22C55E] dark:text-[#081b14]">
                         {groupingAxis.attr.name}: {val.value}
                       </span>
-                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        ينطبق على {formatArNumber(matchingCount)} أصناف
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {formatArNumber(matchingCount)} أصناف
                       </span>
+
+                      {baseRule.sellingPrice > 0 && (
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-ink tabular-nums dark:bg-[#133327] dark:text-slate-100">
+                          بيع {baseUnitName}: {baseRule.sellingPrice} {symbol}
+                        </span>
+                      )}
+
+                      {baseRule.purchasePrice > 0 && baseRule.sellingPrice > 0 && (
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                            baseMargin.profit >= 0
+                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-[#4ADE80]"
+                              : "bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300"
+                          }`}
+                        >
+                          {baseMargin.profit >= 0
+                            ? `ربح +${baseMargin.profit} ${symbol} (${baseMargin.percent}%)`
+                            : `خسارة ${baseMargin.profit} ${symbol}`}
+                        </span>
+                      )}
+
+                      {groupWarnings.length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          <span>{formatArNumber(groupWarnings.length)} تنبيه تسعير</span>
+                        </span>
+                      )}
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedRuleIds((prev) => ({
+                          ...prev,
+                          [val.id]: !prev[val.id],
+                        }))
+                      }
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-600 transition-colors hover:bg-slate-100 dark:border-emerald-900/50 dark:bg-[#081b14] dark:text-slate-300 dark:hover:bg-[#133327]"
+                    >
+                      {isCollapsed ? (
+                        <>
+                          <ChevronDown className="h-3.5 w-3.5" />
+                          <span>تعديل</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronUp className="h-3.5 w-3.5" />
+                          <span>طي</span>
+                        </>
+                      )}
+                    </button>
                   </div>
 
-                  {/* Base Unit: All 5 Price Tiers */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-[#0F4C3A] dark:bg-[#22C55E]/15 dark:text-[#4ADE80]">
-                        الوحدة الأساسية: {baseUnitName}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                          سعر شراء {baseUnitName} ({symbol})
-                        </label>
-                        <DecimalInput
-                          value={baseRule.purchasePrice}
-                          aria-label={`سعر شراء ${baseUnitName}`}
-                          onChange={(next) =>
-                            updateUnitRule(baseUnitTemplate.id, { purchasePrice: next })
-                          }
-                          className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-[#0F4C3A] dark:text-[#22C55E]">
-                          سعر بيع {baseUnitName} ({symbol})
-                        </label>
-                        <DecimalInput
-                          value={baseRule.sellingPrice}
-                          aria-label={`سعر بيع ${baseUnitName}`}
-                          onChange={(next) =>
-                            updateUnitRule(baseUnitTemplate.id, { sellingPrice: next })
-                          }
-                          className="h-11 w-full rounded-lg border border-[#0F4C3A]/40 bg-emerald-50/40 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                          نص جملة ({symbol})
-                        </label>
-                        <DecimalInput
-                          value={baseRule.halfWholesalePrice}
-                          aria-label={`نص جملة ${baseUnitName}`}
-                          onChange={(next) =>
-                            updateUnitRule(baseUnitTemplate.id, { halfWholesalePrice: next })
-                          }
-                          className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                          جملة ({symbol})
-                        </label>
-                        <DecimalInput
-                          value={baseRule.wholesalePrice}
-                          aria-label={`جملة ${baseUnitName}`}
-                          onChange={(next) =>
-                            updateUnitRule(baseUnitTemplate.id, { wholesalePrice: next })
-                          }
-                          className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                          أقل سعر ({symbol})
-                        </label>
-                        <DecimalInput
-                          value={baseRule.minPrice}
-                          aria-label={`أقل سعر ${baseUnitName}`}
-                          onChange={(next) =>
-                            updateUnitRule(baseUnitTemplate.id, { minPrice: next })
-                          }
-                          className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-red-600 outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-red-300"
-                        />
-                      </div>
-                    </div>
-                  </div>
+                  {!isCollapsed && (
+                    <div className="space-y-4 p-4">
+                      {groupWarnings.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                          <AlertTriangle className="h-4 w-4 shrink-0" />
+                          <span>تنبيه تسعير:</span>
+                          <span className="font-semibold">
+                            {groupWarnings.join(" · ")}
+                          </span>
+                        </div>
+                      )}
 
-                  {/* Every Large Unit Template */}
-                  {largeUnitTemplates.map((tpl) => {
-                    const unitRule = rule.unitsById[tpl.id] ?? createGroupUnitRule(tpl);
-                    const unitLabel = tpl.name.trim() || "وحدة كبرى";
-                    const f = Math.max(0.0001, Number(unitRule.factor) || 1);
-                    const previewBasePurchase =
-                      unitRule.purchasePrice > 0 ? round2(unitRule.purchasePrice / f) : null;
-                    const rawPreviewBaseSelling =
-                      unitRule.sellingPrice > 0 ? round2(unitRule.sellingPrice / f) : null;
-                    const roundedPreviewBaseSelling =
-                      rawPreviewBaseSelling !== null
-                        ? roundBaseSellingPrice
-                          ? Math.round(rawPreviewBaseSelling)
-                          : rawPreviewBaseSelling
-                        : null;
-                    const wasRounded =
-                      roundBaseSellingPrice &&
-                      rawPreviewBaseSelling !== null &&
-                      roundedPreviewBaseSelling !== rawPreviewBaseSelling;
-
-                    return (
-                      <div
-                        key={tpl.id}
-                        className={`space-y-3 rounded-lg border p-3.5 transition-colors ${
-                          unitRule.enabled
-                            ? "border-slate-200 bg-slate-50/80 dark:border-emerald-900/40 dark:bg-[#081b14]/60"
-                            : "border-dashed border-slate-200 bg-slate-50/40 opacity-75 dark:border-emerald-900/30 dark:bg-[#081b14]/30"
-                        }`}
-                      >
+                      {/* Base Unit */}
+                      <div className="space-y-2.5 rounded-lg border border-emerald-200/70 bg-emerald-50/35 p-3.5 dark:border-emerald-900/50 dark:bg-[#081b14]/50">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink dark:text-slate-100">
-                            <input
-                              type="checkbox"
-                              checked={unitRule.enabled}
-                              onChange={(e) =>
-                                updateUnitRule(tpl.id, { enabled: e.target.checked })
-                              }
-                              className="h-4 w-4 rounded accent-[#0F4C3A]"
-                            />
-                            <Boxes className="h-3.5 w-3.5 text-[#0F4C3A] dark:text-[#22C55E]" />
-                            <span>وحدة {unitLabel}</span>
-                          </label>
-
-                          {unitRule.enabled && (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const patch = computeBasePricesFromLarge(
-                                    unitRule,
-                                    f,
-                                    roundBaseSellingPrice,
-                                  );
-                                  if (Object.keys(patch).length > 0) {
-                                    updateUnitRule(baseUnitTemplate.id, patch);
-                                  }
-                                }}
-                                disabled={
-                                  unitRule.purchasePrice <= 0 &&
-                                  unitRule.sellingPrice <= 0 &&
-                                  unitRule.halfWholesalePrice <= 0 &&
-                                  unitRule.wholesalePrice <= 0 &&
-                                  unitRule.minPrice <= 0
-                                }
-                                className="inline-flex h-8 items-center gap-1 rounded-md bg-[#0F4C3A] px-2.5 text-[11px] font-bold text-white transition-colors hover:bg-[#0c3f30] disabled:opacity-40"
-                              >
-                                <Calculator className="h-3 w-3" />
-                                <span>
-                                  احسب سعر {baseUnitName} من {unitLabel}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const patch = computeLargePricesFromBase(baseRule, f);
-                                  if (Object.keys(patch).length > 0) {
-                                    updateUnitRule(tpl.id, patch);
-                                  }
-                                }}
-                                disabled={
-                                  baseRule.purchasePrice <= 0 &&
-                                  baseRule.sellingPrice <= 0 &&
-                                  baseRule.halfWholesalePrice <= 0 &&
-                                  baseRule.wholesalePrice <= 0 &&
-                                  baseRule.minPrice <= 0
-                                }
-                                className="inline-flex h-8 items-center gap-1 rounded-md border border-[#0F4C3A]/30 bg-white px-2.5 text-[11px] font-bold text-[#0F4C3A] transition-colors hover:bg-emerald-50 disabled:opacity-40 dark:border-[#22C55E]/40 dark:bg-[#133327] dark:text-[#22C55E]"
-                              >
-                                <Calculator className="h-3 w-3" />
-                                <span>
-                                  احسب {unitLabel} من {baseUnitName}
-                                </span>
-                              </button>
-                            </div>
+                          <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-[#0F4C3A] dark:bg-[#22C55E]/15 dark:text-[#4ADE80]">
+                            الوحدة الأساسية: {baseUnitName}
+                          </span>
+                          {hasExtraPriceTiers(baseRule) && !showWholesaleTiers && (
+                            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                              أُظهرت الأسعار الإضافية لوجود قيم مدخلة
+                            </span>
                           )}
                         </div>
 
-                        {unitRule.enabled && (
-                          <>
-                            <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                              <div>
-                                <label className="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                                  عدد {baseUnitName} في {unitLabel}
-                                </label>
-                                <DecimalInput
-                                  value={unitRule.factor}
-                                  min={0.0001}
-                                  aria-label={`معامل تحويل ${unitLabel}`}
-                                  onChange={(next) =>
-                                    updateUnitRule(tpl.id, {
-                                      factor: Math.max(0.0001, next || 1),
-                                    })
-                                  }
-                                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
-                                />
-                              </div>
-                              <div>
-                                <label className="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                                  سعر شراء {unitLabel} ({symbol})
-                                </label>
-                                <DecimalInput
-                                  value={unitRule.purchasePrice}
-                                  aria-label={`سعر شراء ${unitLabel}`}
-                                  onChange={(next) =>
-                                    updateUnitRule(tpl.id, { purchasePrice: next })
-                                  }
-                                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
-                                />
-                              </div>
-                              <div>
-                                <label className="mb-1 block text-[11px] font-bold text-[#0F4C3A] dark:text-[#22C55E]">
-                                  سعر بيع {unitLabel} ({symbol})
-                                </label>
-                                <DecimalInput
-                                  value={unitRule.sellingPrice}
-                                  aria-label={`سعر بيع ${unitLabel}`}
-                                  onChange={(next) =>
-                                    updateUnitRule(tpl.id, { sellingPrice: next })
-                                  }
-                                  className="h-11 w-full rounded-lg border border-[#0F4C3A]/40 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
-                                />
-                              </div>
+                        <div
+                          className={`grid grid-cols-1 items-end gap-3 sm:grid-cols-2 ${
+                            showBaseExtras ? "lg:grid-cols-5" : "lg:grid-cols-3"
+                          }`}
+                        >
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                              سعر شراء {baseUnitName} ({symbol})
+                            </label>
+                            <DecimalInput
+                              value={baseRule.purchasePrice}
+                              aria-label={`سعر شراء ${baseUnitName}`}
+                              onChange={(next) =>
+                                updateUnitRule(baseUnitTemplate.id, { purchasePrice: next })
+                              }
+                              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#0e261d] dark:text-slate-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-[#0F4C3A] dark:text-[#4ADE80]">
+                              سعر بيع {baseUnitName} ({symbol})
+                            </label>
+                            <DecimalInput
+                              value={baseRule.sellingPrice}
+                              aria-label={`سعر بيع ${baseUnitName}`}
+                              onChange={(next) =>
+                                updateUnitRule(baseUnitTemplate.id, { sellingPrice: next })
+                              }
+                              className="h-10 w-full rounded-lg border border-[#0F4C3A]/45 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
+                            />
+                          </div>
+
+                          {!showBaseExtras && (
+                            <div className="flex h-10 items-center rounded-lg border border-dashed border-slate-200 bg-white/70 px-3 text-[11px] font-bold dark:border-emerald-900/40 dark:bg-[#0e261d]/60">
+                              {baseRule.purchasePrice > 0 && baseRule.sellingPrice > 0 ? (
+                                <span
+                                  className={`tabular-nums ${
+                                    baseMargin.profit >= 0
+                                      ? "text-emerald-700 dark:text-[#4ADE80]"
+                                      : "text-red-600 dark:text-red-400"
+                                  }`}
+                                >
+                                  هامش {baseUnitName}:{" "}
+                                  {baseMargin.profit >= 0 ? `+${baseMargin.profit}` : baseMargin.profit}{" "}
+                                  {symbol} ({baseMargin.percent}%)
+                                </span>
+                              ) : (
+                                <span className="font-medium text-slate-400 dark:text-slate-500">
+                                  يُحسب هامش الربح تلقائياً
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {showBaseExtras && (
+                            <>
                               <div>
                                 <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
                                   نص جملة ({symbol})
                                 </label>
                                 <DecimalInput
-                                  value={unitRule.halfWholesalePrice}
-                                  aria-label={`نص جملة ${unitLabel}`}
+                                  value={baseRule.halfWholesalePrice}
+                                  placeholder="اختياري"
+                                  aria-label={`نص جملة ${baseUnitName}`}
                                   onChange={(next) =>
-                                    updateUnitRule(tpl.id, { halfWholesalePrice: next })
+                                    updateUnitRule(baseUnitTemplate.id, {
+                                      halfWholesalePrice: next,
+                                    })
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                  className={`h-10 w-full rounded-lg border px-3 text-xs font-bold outline-none focus-visible:ring-2 ${
+                                    baseRule.halfWholesalePrice > 0 &&
+                                    baseRule.sellingPrice > 0 &&
+                                    baseRule.halfWholesalePrice > baseRule.sellingPrice
+                                      ? "border-amber-400 bg-amber-50 text-amber-900 focus-visible:ring-amber-300 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100"
+                                      : "border-slate-200 bg-white text-ink focus-visible:border-[#0F4C3A] focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#0e261d] dark:text-slate-100"
+                                  }`}
                                 />
                               </div>
                               <div>
@@ -2546,12 +2617,19 @@ export default function ProductFamilyWizard({
                                   جملة ({symbol})
                                 </label>
                                 <DecimalInput
-                                  value={unitRule.wholesalePrice}
-                                  aria-label={`جملة ${unitLabel}`}
+                                  value={baseRule.wholesalePrice}
+                                  placeholder="اختياري"
+                                  aria-label={`جملة ${baseUnitName}`}
                                   onChange={(next) =>
-                                    updateUnitRule(tpl.id, { wholesalePrice: next })
+                                    updateUnitRule(baseUnitTemplate.id, { wholesalePrice: next })
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                  className={`h-10 w-full rounded-lg border px-3 text-xs font-bold outline-none focus-visible:ring-2 ${
+                                    baseRule.wholesalePrice > 0 &&
+                                    baseRule.sellingPrice > 0 &&
+                                    baseRule.wholesalePrice > baseRule.sellingPrice
+                                      ? "border-amber-400 bg-amber-50 text-amber-900 focus-visible:ring-amber-300 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100"
+                                      : "border-slate-200 bg-white text-ink focus-visible:border-[#0F4C3A] focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#0e261d] dark:text-slate-100"
+                                  }`}
                                 />
                               </div>
                               <div>
@@ -2559,40 +2637,301 @@ export default function ProductFamilyWizard({
                                   أقل سعر ({symbol})
                                 </label>
                                 <DecimalInput
-                                  value={unitRule.minPrice}
-                                  aria-label={`أقل سعر ${unitLabel}`}
+                                  value={baseRule.minPrice}
+                                  placeholder="اختياري"
+                                  aria-label={`أقل سعر ${baseUnitName}`}
                                   onChange={(next) =>
-                                    updateUnitRule(tpl.id, { minPrice: next })
+                                    updateUnitRule(baseUnitTemplate.id, { minPrice: next })
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-red-600 outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-red-300"
+                                  className={`h-10 w-full rounded-lg border px-3 text-xs font-bold outline-none focus-visible:ring-2 ${
+                                    baseRule.minPrice > 0 &&
+                                    ((baseRule.sellingPrice > 0 &&
+                                      baseRule.minPrice > baseRule.sellingPrice) ||
+                                      (baseRule.purchasePrice > 0 &&
+                                        baseRule.minPrice < baseRule.purchasePrice))
+                                      ? "border-amber-400 bg-amber-50 text-amber-900 focus-visible:ring-amber-300 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100"
+                                      : "border-slate-200 bg-white text-ink focus-visible:border-[#0F4C3A] focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#0e261d] dark:text-slate-100"
+                                  }`}
                                 />
                               </div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Every Large Unit Template */}
+                      {largeUnitTemplates.map((tpl) => {
+                        const unitRule = rule.unitsById[tpl.id] ?? createGroupUnitRule(tpl);
+                        const unitLabel = tpl.name.trim() || "وحدة كبرى";
+                        const f = Math.max(0.0001, Number(unitRule.factor) || 1);
+                        const showUnitExtras =
+                          showWholesaleTiers || hasExtraPriceTiers(unitRule);
+                        const previewBasePurchase =
+                          unitRule.purchasePrice > 0
+                            ? round2(unitRule.purchasePrice / f)
+                            : null;
+                        const exactBaseSelling =
+                          unitRule.sellingPrice > 0 ? unitRule.sellingPrice / f : null;
+                        const rawPreviewBaseSelling =
+                          exactBaseSelling !== null ? round2(exactBaseSelling) : null;
+                        const roundedPreviewBaseSelling =
+                          exactBaseSelling !== null
+                            ? roundBaseSellingPrice
+                              ? roundUpToInt(exactBaseSelling)
+                              : round2(exactBaseSelling)
+                            : null;
+                        const wasRounded =
+                          roundBaseSellingPrice &&
+                          exactBaseSelling !== null &&
+                          roundedPreviewBaseSelling !== rawPreviewBaseSelling;
+                        const sellingOutOfSync =
+                          roundedPreviewBaseSelling !== null &&
+                          baseRule.sellingPrice !== roundedPreviewBaseSelling;
+
+                        return (
+                          <div
+                            key={tpl.id}
+                            className={`space-y-3 rounded-lg border p-3.5 transition-colors ${
+                              unitRule.enabled
+                                ? "border-slate-200 bg-slate-50/70 dark:border-emerald-900/40 dark:bg-[#081b14]/50"
+                                : "border-dashed border-slate-200 bg-slate-50/35 opacity-75 dark:border-emerald-900/30 dark:bg-[#081b14]/25"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink dark:text-slate-100">
+                                <input
+                                  type="checkbox"
+                                  checked={unitRule.enabled}
+                                  onChange={(e) =>
+                                    updateUnitRule(tpl.id, { enabled: e.target.checked })
+                                  }
+                                  className="h-4 w-4 rounded accent-[#0F4C3A]"
+                                />
+                                <Boxes className="h-3.5 w-3.5 text-[#0F4C3A] dark:text-[#22C55E]" />
+                                <span>
+                                  {unitLabel}{" "}
+                                  <span className="font-medium text-slate-500 dark:text-slate-400">
+                                    (×{f} {baseUnitName})
+                                  </span>
+                                </span>
+                              </label>
+
+                              {unitRule.enabled && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const patch = computeBasePricesFromLarge(
+                                        unitRule,
+                                        f,
+                                        roundBaseSellingPrice,
+                                      );
+                                      if (Object.keys(patch).length > 0) {
+                                        updateUnitRule(baseUnitTemplate.id, patch);
+                                      }
+                                    }}
+                                    disabled={
+                                      unitRule.purchasePrice <= 0 &&
+                                      unitRule.sellingPrice <= 0 &&
+                                      unitRule.halfWholesalePrice <= 0 &&
+                                      unitRule.wholesalePrice <= 0 &&
+                                      unitRule.minPrice <= 0
+                                    }
+                                    title={`يقسم أسعار ${unitLabel} على ${f} لتحديث ${baseUnitName}`}
+                                    className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 transition-colors hover:border-[#0F4C3A]/40 hover:bg-emerald-50 hover:text-[#0F4C3A] disabled:opacity-40 dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200 dark:hover:text-[#4ADE80]"
+                                  >
+                                    <Calculator className="h-3 w-3" />
+                                    <span>÷ احسب {baseUnitName}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const patch = computeLargePricesFromBase(baseRule, f);
+                                      if (Object.keys(patch).length > 0) {
+                                        updateUnitRule(tpl.id, patch);
+                                      }
+                                    }}
+                                    disabled={
+                                      baseRule.purchasePrice <= 0 &&
+                                      baseRule.sellingPrice <= 0 &&
+                                      baseRule.halfWholesalePrice <= 0 &&
+                                      baseRule.wholesalePrice <= 0 &&
+                                      baseRule.minPrice <= 0
+                                    }
+                                    title={`يضرب أسعار ${baseUnitName} في ${f} لتحديث ${unitLabel}`}
+                                    className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 transition-colors hover:border-[#0F4C3A]/40 hover:bg-emerald-50 hover:text-[#0F4C3A] disabled:opacity-40 dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200 dark:hover:text-[#4ADE80]"
+                                  >
+                                    <Calculator className="h-3 w-3" />
+                                    <span>× احسب {unitLabel}</span>
+                                  </button>
+                                </div>
+                              )}
                             </div>
 
-                            {(previewBasePurchase !== null ||
-                              roundedPreviewBaseSelling !== null) && (
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-emerald-50/90 px-3 py-1.5 text-[11px] font-bold text-[#0F4C3A] dark:bg-[#133327] dark:text-[#4ADE80]">
-                                <span>
-                                  معاينة القسمة ({unitLabel} ÷ {f}):
-                                </span>
-                                {previewBasePurchase !== null && (
-                                  <span>
-                                    شراء {baseUnitName} ≈ {previewBasePurchase} {symbol}
-                                  </span>
+                            {unitRule.enabled && (
+                              <>
+                                <div
+                                  className={`grid grid-cols-1 items-end gap-3 sm:grid-cols-3 ${
+                                    showUnitExtras ? "lg:grid-cols-6" : "lg:grid-cols-3"
+                                  }`}
+                                >
+                                  <div>
+                                    <label className="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                      عدد {baseUnitName} في {unitLabel}
+                                    </label>
+                                    <DecimalInput
+                                      value={unitRule.factor}
+                                      min={0.0001}
+                                      aria-label={`معامل تحويل ${unitLabel}`}
+                                      onChange={(next) =>
+                                        updateUnitRule(tpl.id, {
+                                          factor: Math.max(0.0001, next || 1),
+                                        })
+                                      }
+                                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                      سعر شراء {unitLabel} ({symbol})
+                                    </label>
+                                    <DecimalInput
+                                      value={unitRule.purchasePrice}
+                                      aria-label={`سعر شراء ${unitLabel}`}
+                                      onChange={(next) =>
+                                        updateUnitRule(tpl.id, { purchasePrice: next })
+                                      }
+                                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="mb-1 block text-[11px] font-bold text-[#0F4C3A] dark:text-[#4ADE80]">
+                                      سعر بيع {unitLabel} ({symbol})
+                                    </label>
+                                    <DecimalInput
+                                      value={unitRule.sellingPrice}
+                                      aria-label={`سعر بيع ${unitLabel}`}
+                                      onChange={(next) =>
+                                        updateUnitRule(tpl.id, { sellingPrice: next })
+                                      }
+                                      className="h-10 w-full rounded-lg border border-[#0F4C3A]/45 bg-white px-3 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-[#22C55E]/50 dark:bg-[#133327] dark:text-white"
+                                    />
+                                  </div>
+
+                                  {showUnitExtras && (
+                                    <>
+                                      <div>
+                                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                          نص جملة ({symbol})
+                                        </label>
+                                        <DecimalInput
+                                          value={unitRule.halfWholesalePrice}
+                                          placeholder="اختياري"
+                                          aria-label={`نص جملة ${unitLabel}`}
+                                          onChange={(next) =>
+                                            updateUnitRule(tpl.id, {
+                                              halfWholesalePrice: next,
+                                            })
+                                          }
+                                          className={`h-10 w-full rounded-lg border px-3 text-xs font-bold outline-none focus-visible:ring-2 ${
+                                            unitRule.halfWholesalePrice > 0 &&
+                                            unitRule.sellingPrice > 0 &&
+                                            unitRule.halfWholesalePrice > unitRule.sellingPrice
+                                              ? "border-amber-400 bg-amber-50 text-amber-900 focus-visible:ring-amber-300 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100"
+                                              : "border-slate-200 bg-white text-ink focus-visible:border-[#0F4C3A] focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                          }`}
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                          جملة ({symbol})
+                                        </label>
+                                        <DecimalInput
+                                          value={unitRule.wholesalePrice}
+                                          placeholder="اختياري"
+                                          aria-label={`جملة ${unitLabel}`}
+                                          onChange={(next) =>
+                                            updateUnitRule(tpl.id, { wholesalePrice: next })
+                                          }
+                                          className={`h-10 w-full rounded-lg border px-3 text-xs font-bold outline-none focus-visible:ring-2 ${
+                                            unitRule.wholesalePrice > 0 &&
+                                            unitRule.sellingPrice > 0 &&
+                                            unitRule.wholesalePrice > unitRule.sellingPrice
+                                              ? "border-amber-400 bg-amber-50 text-amber-900 focus-visible:ring-amber-300 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100"
+                                              : "border-slate-200 bg-white text-ink focus-visible:border-[#0F4C3A] focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                          }`}
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                          أقل سعر ({symbol})
+                                        </label>
+                                        <DecimalInput
+                                          value={unitRule.minPrice}
+                                          placeholder="اختياري"
+                                          aria-label={`أقل سعر ${unitLabel}`}
+                                          onChange={(next) =>
+                                            updateUnitRule(tpl.id, { minPrice: next })
+                                          }
+                                          className={`h-10 w-full rounded-lg border px-3 text-xs font-bold outline-none focus-visible:ring-2 ${
+                                            unitRule.minPrice > 0 &&
+                                            ((unitRule.sellingPrice > 0 &&
+                                              unitRule.minPrice > unitRule.sellingPrice) ||
+                                              (unitRule.purchasePrice > 0 &&
+                                                unitRule.minPrice < unitRule.purchasePrice))
+                                              ? "border-amber-400 bg-amber-50 text-amber-900 focus-visible:ring-amber-300 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100"
+                                              : "border-slate-200 bg-white text-ink focus-visible:border-[#0F4C3A] focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#133327] dark:text-slate-100"
+                                          }`}
+                                        />
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+
+                                {(previewBasePurchase !== null ||
+                                  roundedPreviewBaseSelling !== null) && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-emerald-50/90 px-3 py-1.5 text-[11px] font-bold text-[#0F4C3A] dark:bg-[#133327] dark:text-[#4ADE80]">
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                      <span>
+                                        معاينة القسمة ({unitLabel} ÷ {f}):
+                                      </span>
+                                      {previewBasePurchase !== null && (
+                                        <span className="tabular-nums">
+                                          شراء {baseUnitName} ≈ {previewBasePurchase} {symbol}
+                                        </span>
+                                      )}
+                                      {roundedPreviewBaseSelling !== null && (
+                                        <span className="tabular-nums">
+                                          بيع {baseUnitName} = {roundedPreviewBaseSelling}{" "}
+                                          {symbol}
+                                          {wasRounded
+                                            ? ` (مقرّب للأعلى ↑ من ${rawPreviewBaseSelling})`
+                                            : ""}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {sellingOutOfSync && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateUnitRule(baseUnitTemplate.id, {
+                                            sellingPrice: roundedPreviewBaseSelling,
+                                          })
+                                        }
+                                        className="rounded-md bg-[#0F4C3A] px-2 py-0.5 text-[10px] font-bold text-white transition-colors hover:bg-[#0c3f30] dark:bg-[#22C55E] dark:text-[#081b14]"
+                                      >
+                                        تطبيق {roundedPreviewBaseSelling} {symbol}
+                                      </button>
+                                    )}
+                                  </div>
                                 )}
-                                {roundedPreviewBaseSelling !== null && (
-                                  <span>
-                                    بيع {baseUnitName} ≈ {roundedPreviewBaseSelling} {symbol}
-                                    {wasRounded ? ` (مقرّب من ${rawPreviewBaseSelling})` : ""}
-                                  </span>
-                                )}
-                              </div>
+                              </>
                             )}
-                          </>
-                        )}
-                      </div>
-                    );
-                  })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}

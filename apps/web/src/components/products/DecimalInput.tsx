@@ -132,7 +132,7 @@ export default function DecimalInput({
       onChange={handleChange}
       onFocus={handleFocus}
       onBlur={handleBlur}
-      className={className}
+      className={`placeholder:text-slate-400 dark:placeholder:text-slate-500 ${className}`}
     />
   );
 }
