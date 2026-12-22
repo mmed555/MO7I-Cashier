@@ -425,10 +425,14 @@ export default function NewProductPage() {
           </Link>
           <div>
             <h2 className="text-xl font-black text-foreground flex items-center gap-2">
-              إضافة صنف جديد إلى النظام
+              {creationMode === "family"
+                ? "إضافة عائلة منتجات بخيارات متعددة"
+                : "إضافة صنف جديد إلى النظام"}
             </h2>
             <p className="text-xs text-text-muted mt-0.5">
-              تعريف الصنف، الوحدات والباركود، مصفوفة الأسعار، وحدود المخزون
+              {creationMode === "family"
+                ? "أنشئ عائلة (أطعم × أحجام) بأسعار ووحدات وباركود لكل صنف دفعة واحدة"
+                : "تعريف الصنف، الوحدات والباركود، مصفوفة الأسعار، وحدود المخزون"}
             </p>
           </div>
         </div>

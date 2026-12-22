@@ -407,30 +407,30 @@ export default function ProductImageGalleryUploader({
     <div
       tabIndex={0}
       onPaste={handlePaste}
-      className={`rounded-2xl border border-border bg-white transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20 ${
-        compact ? "p-3.5 space-y-3" : "p-5 space-y-4"
+      className={`rounded-xl border border-slate-200 bg-white shadow-xs transition-colors focus:outline-none focus:ring-2 focus:ring-[#22C55E]/30 dark:border-emerald-900/40 dark:bg-[#0e261d] ${
+        compact ? "p-4 space-y-3" : "p-5 space-y-4"
       }`}
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary dark:bg-[#22C55E]/15 dark:text-[#22C55E] flex items-center justify-center shrink-0">
             <ImagePlus className="w-4 h-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h4 className="text-xs font-extrabold text-foreground">{title}</h4>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="text-xs font-extrabold text-foreground dark:text-slate-100">{title}</h4>
               {badgeLabel && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#0F4C3A] border border-emerald-200">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#0F4C3A] border border-emerald-200 dark:bg-[#22C55E]/15 dark:text-[#4ADE80] dark:border-emerald-800/60">
                   {badgeLabel}
                 </span>
               )}
-              <span className="text-[10px] font-bold text-text-muted">
+              <span className="text-[10px] font-bold text-text-muted dark:text-slate-400">
                 ({images.length}/{maxImages})
               </span>
             </div>
             {subtitle && (
-              <p className="text-[11px] text-text-muted mt-0.5">{subtitle}</p>
+              <p className="text-[11px] text-text-muted dark:text-slate-400 mt-0.5 leading-relaxed">{subtitle}</p>
             )}
           </div>
         </div>
@@ -440,7 +440,7 @@ export default function ProductImageGalleryUploader({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={isUploading || images.length >= maxImages}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-white text-[11px] font-bold hover:bg-primary/90 transition-colors disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 px-3 rounded-lg bg-[#0F4C3A] text-white text-[11px] font-bold hover:bg-[#0c3f30] transition-colors disabled:opacity-50"
           >
             {isUploading ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -456,7 +456,7 @@ export default function ProductImageGalleryUploader({
               onClick={openSearchModal}
               disabled={images.length >= maxImages}
               title="البحث عن صور المنتج بالاسم"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#0F4C3A] border border-emerald-200 text-[11px] font-bold transition-colors disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#0F4C3A] border border-emerald-200 text-[11px] font-bold transition-colors disabled:opacity-50 dark:bg-[#133327] dark:hover:bg-[#194232] dark:text-[#4ADE80] dark:border-emerald-800/60"
             >
               <Search className="w-3.5 h-3.5" />
               <span>بحث بالاسم</span>
@@ -468,7 +468,7 @@ export default function ProductImageGalleryUploader({
             onClick={() => cameraInputRef.current?.click()}
             disabled={isUploading || images.length >= maxImages}
             title="التقاط صورة بالكاميرا"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-foreground text-[11px] font-bold transition-colors disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-foreground text-[11px] font-bold transition-colors disabled:opacity-50 dark:bg-[#081b14] dark:hover:bg-[#133327] dark:text-slate-200 dark:border dark:border-emerald-900/50"
           >
             <Camera className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">كاميرا</span>
@@ -479,7 +479,7 @@ export default function ProductImageGalleryUploader({
             onClick={() => setShowUrlInput((prev) => !prev)}
             disabled={images.length >= maxImages}
             title="إضافة عبر رابط خارجي"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-foreground text-[11px] font-bold transition-colors disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-foreground text-[11px] font-bold transition-colors disabled:opacity-50 dark:bg-[#081b14] dark:hover:bg-[#133327] dark:text-slate-200 dark:border dark:border-emerald-900/50"
           >
             <Link2 className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">رابط</span>
@@ -517,7 +517,7 @@ export default function ProductImageGalleryUploader({
 
       {/* External URL Input */}
       {showUrlInput && (
-        <div className="flex items-center gap-2 bg-gray-50 p-2 rounded-xl border border-border">
+        <div className="flex items-center gap-2 bg-slate-50 dark:bg-[#081b14] p-2 rounded-xl border border-slate-200 dark:border-emerald-900/50">
           <input
             type="url"
             dir="ltr"
@@ -530,12 +530,12 @@ export default function ProductImageGalleryUploader({
               }
             }}
             placeholder="https://example.com/product.jpg"
-            className="flex-1 bg-white border border-border rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+            className="flex-1 bg-white dark:bg-[#0e261d] border border-slate-200 dark:border-emerald-900/60 text-foreground dark:text-slate-100 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-[#0F4C3A]"
           />
           <button
             type="button"
             onClick={handleAddExternalUrl}
-            className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary/90"
+            className="px-3 py-1.5 rounded-lg bg-[#0F4C3A] text-white text-xs font-bold hover:bg-[#0c3f30]"
           >
             إضافة
           </button>
@@ -543,7 +543,7 @@ export default function ProductImageGalleryUploader({
       )}
 
       {errorMsg && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-bold text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-bold text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
           {errorMsg}
         </div>
       )}
@@ -568,16 +568,16 @@ export default function ProductImageGalleryUploader({
           }
         }}
         className={`rounded-xl border-2 border-dashed cursor-pointer transition-all text-center ${
-          compact ? "py-3 px-3" : "py-5 px-4"
+          compact ? "py-3.5 px-3" : "py-5 px-4"
         } ${
           isDragging
-            ? "border-primary bg-emerald-50/70"
-            : "border-gray-200 hover:border-primary/50 bg-gray-50/60"
+            ? "border-[#22C55E] bg-emerald-50/70 dark:bg-[#133327]"
+            : "border-slate-200 hover:border-[#0F4C3A]/50 bg-slate-50/60 dark:border-emerald-900/60 dark:bg-[#081b14]/60 dark:hover:border-[#22C55E]/60"
         }`}
       >
-        <div className="flex flex-col items-center justify-center gap-1 text-text-muted">
-          <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-            <UploadCloud className="w-4 h-4 text-primary" />
+        <div className="flex flex-col items-center justify-center gap-1 text-text-muted dark:text-slate-400">
+          <div className="flex items-center gap-2 text-xs font-bold text-foreground dark:text-slate-100">
+            <UploadCloud className="w-4 h-4 text-[#0F4C3A] dark:text-[#22C55E]" />
             <span>اسحب الصور وأفلتها هنا أو انقر للاختيار</span>
           </div>
           <span className="inline-flex items-center gap-1 text-[10px]">
@@ -592,7 +592,7 @@ export default function ProductImageGalleryUploader({
         <div
           className={`grid gap-2.5 ${
             compact
-              ? "grid-cols-3 sm:grid-cols-5"
+              ? "grid-cols-2 sm:grid-cols-3"
               : "grid-cols-2 sm:grid-cols-4 md:grid-cols-5"
           }`}
         >
@@ -602,13 +602,13 @@ export default function ProductImageGalleryUploader({
             return (
               <div
                 key={`${img.url}-${idx}`}
-                className={`group relative rounded-xl border overflow-hidden bg-gray-50 ${
+                className={`group relative rounded-xl border overflow-hidden bg-slate-50 dark:bg-[#081b14] ${
                   img.is_primary
-                    ? "border-primary ring-2 ring-primary/20"
-                    : "border-border"
+                    ? "border-[#0F4C3A] ring-2 ring-[#0F4C3A]/20 dark:border-[#22C55E] dark:ring-[#22C55E]/25"
+                    : "border-slate-200 dark:border-emerald-900/50"
                 }`}
               >
-                <div className="aspect-square w-full overflow-hidden bg-white">
+                <div className="aspect-square w-full overflow-hidden bg-white dark:bg-[#0e261d]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={previewSrc}
@@ -620,7 +620,7 @@ export default function ProductImageGalleryUploader({
 
                 {/* Primary badge */}
                 {img.is_primary && (
-                  <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-primary text-white text-[9px] font-black shadow-xs flex items-center gap-0.5">
+                  <span className="absolute top-1.5 start-1.5 px-1.5 py-0.5 rounded-md bg-[#0F4C3A] text-white text-[9px] font-black shadow-xs flex items-center gap-0.5 dark:bg-[#22C55E] dark:text-[#081b14]">
                     <Star className="w-2.5 h-2.5 fill-current" />
                     رئيسية
                   </span>
