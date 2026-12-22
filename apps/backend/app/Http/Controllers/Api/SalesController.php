@@ -110,14 +110,28 @@ class SalesController extends Controller
             ->count();
         $shift->setAttribute('tenant_shift_number', $tenantShiftNumber);
 
-        // Calculate shift summary
-        $invoices = SalesInvoice::where('shift_id', $shift->id)->where('status', '!=', 'voided')->get();
-        $returns = SalesReturnsInvoice::where('shift_id', $shift->id)->get();
+        // Calculate shift summary with SQL aggregates (PostgreSQL & SQLite safe)
+        $invoiceStats = SalesInvoice::query()
+            ->where('shift_id', $shift->id)
+            ->where('status', '!=', 'voided')
+            ->selectRaw('COUNT(*) as invoices_count')
+            ->selectRaw('COALESCE(SUM(total_net), 0) as total_sales')
+            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN paid_amount ELSE 0 END), 0) as total_cash")
+            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method IN ('card', 'visa', 'mastercard') THEN paid_amount ELSE 0 END), 0) as total_card")
+            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method = 'credit' THEN total_net ELSE 0 END), 0) as total_credit")
+            ->first();
 
-        $totalCash = $invoices->where('payment_method', 'cash')->sum('paid_amount');
-        $totalCard = $invoices->where('payment_method', 'card')->sum('paid_amount');
-        $totalCredit = $invoices->where('payment_method', 'credit')->sum('total_net');
-        $totalRefunds = $returns->where('refund_method', 'cash')->sum('net_refund');
+        $totalRefunds = (float) SalesReturnsInvoice::query()
+            ->where('shift_id', $shift->id)
+            ->where('refund_method', 'cash')
+            ->sum('net_refund');
+
+        $totalCash = round((float) ($invoiceStats->total_cash ?? 0), 2);
+        $totalCard = round((float) ($invoiceStats->total_card ?? 0), 2);
+        $totalCredit = round((float) ($invoiceStats->total_credit ?? 0), 2);
+        $totalSales = round((float) ($invoiceStats->total_sales ?? 0), 2);
+        $invoicesCount = (int) ($invoiceStats->invoices_count ?? 0);
+        $totalRefunds = round($totalRefunds, 2);
 
         return response()->json([
             'status' => 'success',
@@ -125,13 +139,13 @@ class SalesController extends Controller
                 'shift' => $shift,
                 'tenant_shift_number' => $tenantShiftNumber,
                 'summary' => [
-                    'invoices_count' => $invoices->count(),
-                    'total_sales' => $invoices->sum('total_net'),
+                    'invoices_count' => $invoicesCount,
+                    'total_sales' => $totalSales,
                     'total_cash' => $totalCash,
                     'total_card' => $totalCard,
                     'total_credit' => $totalCredit,
                     'total_refunds' => $totalRefunds,
-                    'current_drawer_cash' => $shift->opening_balance + $totalCash - $totalRefunds,
+                    'current_drawer_cash' => round((float) $shift->opening_balance + $totalCash - $totalRefunds, 2),
                 ]
             ]
         ]);
@@ -179,6 +193,9 @@ class SalesController extends Controller
             'items' => 'required|array|min:1',
             'payment_method' => 'required|string',
             'paid_amount' => 'nullable|numeric|min:0',
+            'cash_amount' => 'nullable|numeric|min:0',
+            'card_amount' => 'nullable|numeric|min:0',
+            'invoice_type' => 'nullable|string|max:50',
             'discount_amount' => 'nullable|numeric|min:0',
             'delivery_fee' => 'nullable|numeric|min:0',
             'customer_id' => 'nullable|integer',
@@ -280,9 +297,17 @@ class SalesController extends Controller
             $tax = $breakdown['tax'];
             $totalNet = round($breakdown['gross'] + $deliveryFee, 2);
 
-            $paid = $request->has('paid_amount') && $request->paid_amount !== null
-                ? (float) $request->paid_amount
-                : ($request->payment_method === 'credit' ? 0.0 : $totalNet);
+            $isSplitMethod = in_array($request->payment_method, ['split', 'mixed'], true);
+            $splitCashRequested = $request->filled('cash_amount') ? round((float) $request->cash_amount, 2) : 0.0;
+            $splitCardRequested = $request->filled('card_amount') ? round((float) $request->card_amount, 2) : 0.0;
+
+            if ($request->has('paid_amount') && $request->paid_amount !== null) {
+                $paid = (float) $request->paid_amount;
+            } elseif ($isSplitMethod && ($request->filled('cash_amount') || $request->filled('card_amount'))) {
+                $paid = round($splitCashRequested + $splitCardRequested, 2);
+            } else {
+                $paid = $request->payment_method === 'credit' ? 0.0 : $totalNet;
+            }
             $remaining = max(0.0, round($totalNet - $paid, 2));
             $change = max(0.0, round($paid - $totalNet, 2));
 
@@ -368,43 +393,84 @@ class SalesController extends Controller
 
             // Record in Treasury Safe if paid > 0
             $effectiveCollected = min($paid, $totalNet);
+            $splitCardCollected = $isSplitMethod
+                ? round(min($splitCardRequested, $effectiveCollected), 2)
+                : 0.0;
+            $splitCashCollected = $isSplitMethod
+                ? round(max(0.0, $effectiveCollected - $splitCardCollected), 2)
+                : 0.0;
+
             if ($effectiveCollected > 0) {
                 try {
-                    $safe = null;
-                    if ($request->filled('safe_id')) {
-                        $safe = Safe::find($request->safe_id);
-                    }
-                    if (!$safe) {
-                        if (in_array($request->payment_method, ['card', 'visa', 'mastercard'])) {
-                            $safe = Safe::where('type', 'bank_account')->where('status', 'active')->first();
-                        } elseif (in_array($request->payment_method, ['wallet', 'instapay', 'vodafone_cash'])) {
-                            $safe = Safe::where('type', 'digital_wallet')->where('status', 'active')->first();
-                        }
-                    }
-                    if (!$safe) {
-                        $safe = Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
-                            ?? Safe::where('status', 'active')->first();
-                    }
+                    $txMeta = [
+                        'shift_id' => $shift?->id,
+                        'source_document_type' => 'SalesInvoice',
+                        'source_document_id' => $invoice->id,
+                        'source_document_number' => $invoice->invoice_no,
+                        'entity_type' => 'customer',
+                        'entity_id' => $customer?->id,
+                        'entity_name' => $invoice->client_name,
+                        'created_by' => auth()->id() ?? optional(User::first())->id,
+                    ];
 
-                    if ($safe) {
-                        $txType = in_array($request->payment_method, ['card', 'visa']) ? 'sales_card' : 'sales_cash';
-                        $this->treasuryService->recordTransaction(
-                            $safe->id,
-                            'debit',
-                            $txType,
-                            (float) $effectiveCollected,
-                            "تحصيل مبيعات فاتورة [{$invoice->invoice_no}] - العميل: {$invoice->client_name}",
-                            [
-                                'shift_id' => $shift?->id,
-                                'source_document_type' => 'SalesInvoice',
-                                'source_document_id' => $invoice->id,
-                                'source_document_number' => $invoice->invoice_no,
-                                'entity_type' => 'customer',
-                                'entity_id' => $customer?->id,
-                                'entity_name' => $invoice->client_name,
-                                'created_by' => auth()->id() ?? optional(User::first())->id,
-                            ]
-                        );
+                    if ($isSplitMethod && ($splitCashCollected > 0 || $splitCardCollected > 0)) {
+                        if ($splitCashCollected > 0) {
+                            $cashSafe = Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
+                                ?? Safe::where('status', 'active')->first();
+                            if ($cashSafe) {
+                                $this->treasuryService->recordTransaction(
+                                    $cashSafe->id,
+                                    'debit',
+                                    'sales_cash',
+                                    (float) $splitCashCollected,
+                                    "تحصيل نقدي (دفع مقسم) فاتورة [{$invoice->invoice_no}] - العميل: {$invoice->client_name}",
+                                    $txMeta
+                                );
+                            }
+                        }
+                        if ($splitCardCollected > 0) {
+                            $cardSafe = Safe::where('type', 'bank_account')->where('status', 'active')->first()
+                                ?? Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
+                                ?? Safe::where('status', 'active')->first();
+                            if ($cardSafe) {
+                                $this->treasuryService->recordTransaction(
+                                    $cardSafe->id,
+                                    'debit',
+                                    'sales_card',
+                                    (float) $splitCardCollected,
+                                    "تحصيل شبكة (دفع مقسم) فاتورة [{$invoice->invoice_no}] - العميل: {$invoice->client_name}",
+                                    $txMeta
+                                );
+                            }
+                        }
+                    } else {
+                        $safe = null;
+                        if ($request->filled('safe_id')) {
+                            $safe = Safe::find($request->safe_id);
+                        }
+                        if (!$safe) {
+                            if (in_array($request->payment_method, ['card', 'visa', 'mastercard'])) {
+                                $safe = Safe::where('type', 'bank_account')->where('status', 'active')->first();
+                            } elseif (in_array($request->payment_method, ['wallet', 'instapay', 'vodafone_cash'])) {
+                                $safe = Safe::where('type', 'digital_wallet')->where('status', 'active')->first();
+                            }
+                        }
+                        if (!$safe) {
+                            $safe = Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
+                                ?? Safe::where('status', 'active')->first();
+                        }
+
+                        if ($safe) {
+                            $txType = in_array($request->payment_method, ['card', 'visa']) ? 'sales_card' : 'sales_cash';
+                            $this->treasuryService->recordTransaction(
+                                $safe->id,
+                                'debit',
+                                $txType,
+                                (float) $effectiveCollected,
+                               "تحصيل مبيعات فاتورة [{$invoice->invoice_no}] - العميل: {$invoice->client_name}",
+                                $txMeta
+                            );
+                        }
                     }
                 } catch (\Exception $e) {
                     Log::warning("Treasury auto-record skipped for invoice {$invoice->invoice_no}: " . $e->getMessage());
@@ -412,7 +478,18 @@ class SalesController extends Controller
             }
 
             // Auto-post balanced double-entry journal entry
-            $this->postSaleJournalEntry($invoice, $tenantId ? (int) $tenantId : null, (float) $effectiveCollected, (float) $remaining, (float) $tax, (float) $totalCost);
+            $splitBreakdown = $isSplitMethod
+                ? ['cash' => $splitCashCollected, 'card' => $splitCardCollected]
+                : null;
+            $this->postSaleJournalEntry(
+                $invoice,
+                $tenantId ? (int) $tenantId : null,
+                (float) $effectiveCollected,
+                (float) $remaining,
+                (float) $tax,
+                (float) $totalCost,
+                $splitBreakdown
+            );
 
             return response()->json([
                 'status' => 'success',
@@ -971,6 +1048,9 @@ class SalesController extends Controller
         );
     }
 
+    /**
+     * @param array{cash?: float, card?: float}|null $splitBreakdown
+     */
     protected function postSaleJournalEntry(
         SalesInvoice $invoice,
         ?int $tenantId,
@@ -978,6 +1058,7 @@ class SalesController extends Controller
         float $remaining,
         float $tax,
         float $totalCost,
+        ?array $splitBreakdown = null,
     ): void {
         try {
             if (!$tenantId || (float) $invoice->total_net <= 0) {
@@ -1002,7 +1083,30 @@ class SalesController extends Controller
             $tax = round($tax, 2);
             $netRevenue = round(max(0.0, (float) $invoice->total_net - $tax), 2);
 
-            if ($collected > 0) {
+            if ($splitBreakdown !== null && $collected > 0) {
+                $splitCash = round((float) ($splitBreakdown['cash'] ?? 0), 2);
+                $splitCard = round((float) ($splitBreakdown['card'] ?? 0), 2);
+                $drawerAccount = ChartOfAccount::where('code', '1112')->first()
+                    ?? ChartOfAccount::where('code', '1111')->first();
+                $bankAccount = ChartOfAccount::where('code', '1120')->first() ?? $drawerAccount;
+
+                if ($splitCash > 0 && $drawerAccount) {
+                    $lines[] = [
+                        'account_id' => $drawerAccount->id,
+                        'debit' => $splitCash,
+                        'credit' => 0,
+                        'description' => "تحصيل نقدي (مقسم) فاتورة مبيعات [{$invoice->invoice_no}]",
+                    ];
+                }
+                if ($splitCard > 0 && $bankAccount) {
+                    $lines[] = [
+                        'account_id' => $bankAccount->id,
+                        'debit' => $splitCard,
+                        'credit' => 0,
+                        'description' => "تحصيل شبكة (مقسم) فاتورة مبيعات [{$invoice->invoice_no}]",
+                    ];
+                }
+            } elseif ($collected > 0) {
                 $lines[] = [
                     'account_id' => $cashAccount->id,
                     'debit' => $collected,

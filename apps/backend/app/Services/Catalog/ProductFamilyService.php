@@ -70,35 +70,64 @@ class ProductFamilyService
         return implode('|', $parts);
     }
 
-    /**
-     * Build a rich DTO for a ProductFamily including brand, category, axes, summary metrics, and member SKUs.
-     *
-     * @return array<string, mixed>
-     */
-    public function formatFamily(ProductFamily $family): array
+    private ?bool $hasAssignmentsTable = null;
+    private ?bool $hasBarcodesTable = null;
+
+    private function hasAssignmentsTable(): bool
     {
-        $family->loadMissing([
+        return $this->hasAssignmentsTable ??= Schema::hasTable('product_attribute_value_assignments');
+    }
+
+    private function hasBarcodesTable(): bool
+    {
+        return $this->hasBarcodesTable ??= Schema::hasTable('product_barcodes');
+    }
+
+    /**
+     * Build rich DTOs for a collection of ProductFamily models using batched queries (no N+1).
+     *
+     * @param Collection<int, ProductFamily> $families
+     * @return array<int, array<string, mixed>>
+     */
+    public function formatFamiliesCollection(Collection $families, bool $compact = false): array
+    {
+        if ($families->isEmpty()) {
+            return [];
+        }
+
+        $relations = [
             'brand',
             'category',
             'attributes.values',
             'products.images',
             'products.units.images',
-        ]);
+        ];
+        if (method_exists($families, 'loadMissing')) {
+            $families->loadMissing($relations);
+        } else {
+            foreach ($families as $family) {
+                $family->loadMissing($relations);
+            }
+        }
 
-        $tenantId = (int) $family->tenant_id;
-        /** @var Collection<int, Product> $products */
-        $products = $family->products;
-        $productIds = $products->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $tenantId = (int) $families->first()->tenant_id;
+        $allProducts = $families->flatMap(fn (ProductFamily $f) => $f->products);
+        $allProductIds = $allProducts->pluck('id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $allUnitIds = $allProducts
+            ->flatMap(fn (Product $p) => $p->units->pluck('id'))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
 
-        // Batch-load attribute value assignments for all member SKUs.
         $assignmentsByProduct = [];
-        $usedValueIdsByAttribute = [];
-        if ($productIds !== [] && Schema::hasTable('product_attribute_value_assignments')) {
+        $usedValuesByProductAndAttr = [];
+        if ($allProductIds !== [] && $this->hasAssignmentsTable()) {
             $rows = DB::table('product_attribute_value_assignments as pava')
                 ->join('product_attributes as pa', 'pa.id', '=', 'pava.attribute_id')
                 ->join('product_attribute_values as pav', 'pav.id', '=', 'pava.attribute_value_id')
                 ->where('pava.tenant_id', $tenantId)
-                ->whereIn('pava.product_id', $productIds)
+                ->whereIn('pava.product_id', $allProductIds)
                 ->select([
                     'pava.product_id',
                     'pava.attribute_id',
@@ -128,7 +157,7 @@ class ProductFamilyService
                     'color_hex' => $row->color_hex,
                 ];
 
-                $usedValueIdsByAttribute[$aid][$vid] = [
+                $usedValuesByProductAndAttr[$pid][$aid][$vid] = [
                     'id' => $vid,
                     'attribute_id' => $aid,
                     'value' => (string) $row->value,
@@ -138,15 +167,8 @@ class ProductFamilyService
             }
         }
 
-        // Batch-load barcodes from product_barcodes if table exists.
-        $allUnitIds = $products
-            ->flatMap(fn (Product $p) => $p->units->pluck('id'))
-            ->map(fn ($id) => (int) $id)
-            ->values()
-            ->all();
-
         $barcodesByUnit = [];
-        if ($allUnitIds !== [] && Schema::hasTable('product_barcodes')) {
+        if ($allUnitIds !== [] && $this->hasBarcodesTable()) {
             $barcodeRows = DB::table('product_barcodes')
                 ->where('tenant_id', $tenantId)
                 ->whereIn('product_unit_id', $allUnitIds)
@@ -163,6 +185,60 @@ class ProductFamilyService
                     'type' => (string) ($bRow->type ?? 'manufacturer'),
                     'is_primary' => (bool) $bRow->is_primary,
                 ];
+            }
+        }
+
+        return $families->map(function (ProductFamily $family) use (
+            $assignmentsByProduct,
+            $usedValuesByProductAndAttr,
+            $barcodesByUnit,
+            $compact
+        ): array {
+            return $this->assembleFamilyDto(
+                $family,
+                $assignmentsByProduct,
+                $usedValuesByProductAndAttr,
+                $barcodesByUnit,
+                $compact
+            );
+        })->values()->all();
+    }
+
+    /**
+     * Build a rich DTO for a ProductFamily including brand, category, axes, summary metrics, and member SKUs.
+     *
+     * @return array<string, mixed>
+     */
+    public function formatFamily(ProductFamily $family): array
+    {
+        $batch = $this->formatFamiliesCollection(collect([$family]), false);
+        return $batch[0];
+    }
+
+    /**
+     * @param array<int, array<int, array<string, mixed>>> $assignmentsByProduct
+     * @param array<int, array<int, array<int, array<string, mixed>>>> $usedValuesByProductAndAttr
+     * @param array<int, array<int, array<string, mixed>>> $barcodesByUnit
+     * @return array<string, mixed>
+     */
+    private function assembleFamilyDto(
+        ProductFamily $family,
+        array $assignmentsByProduct,
+        array $usedValuesByProductAndAttr,
+        array $barcodesByUnit,
+        bool $compact = false
+    ): array {
+        $tenantId = (int) $family->tenant_id;
+        /** @var Collection<int, Product> $products */
+        $products = $family->products;
+
+        $usedValueIdsByAttribute = [];
+        foreach ($products as $p) {
+            $pid = (int) $p->id;
+            foreach ($usedValuesByProductAndAttr[$pid] ?? [] as $aid => $vals) {
+                foreach ($vals as $vid => $valDto) {
+                    $usedValueIdsByAttribute[$aid][$vid] = $valDto;
+                }
             }
         }
 
@@ -183,12 +259,14 @@ class ProductFamilyService
                 $prices[] = $salePrice;
             }
 
-            $formattedUnits = $product->units->map(function (ProductUnit $unit) use ($stockQty, $barcodesByUnit) {
+            $formattedUnits = $product->units->map(function (ProductUnit $unit) use ($stockQty, $barcodesByUnit, $compact) {
                 $uid = (int) $unit->id;
                 $factor = max(0.0001, (float) ($unit->factor ?? 1));
-                $unitImages = $unit->images->map(fn (ProductImage $img) => $this->formatImage($img))->values()->all();
                 $primaryImg = $unit->images->firstWhere('is_primary', true) ?? $unit->images->first();
                 $imageUrl = $primaryImg?->url ?? ($unit->image ?: null);
+                $unitImages = $compact
+                    ? []
+                    : $unit->images->map(fn (ProductImage $img) => $this->formatImage($img))->values()->all();
 
                 $unitBarcodes = $barcodesByUnit[$uid] ?? [];
                 if ($unitBarcodes === [] && !empty($unit->barcode)) {
@@ -227,9 +305,11 @@ class ProductFamilyService
                 ];
             })->values()->all();
 
-            $memberImages = $product->images->map(fn (ProductImage $img) => $this->formatImage($img))->values()->all();
             $primaryImg = $product->images->firstWhere('is_primary', true) ?? $product->images->first();
             $memberImageUrl = $primaryImg?->url ?? ($product->image ?: $family->primary_image_url);
+            $memberImages = $compact
+                ? []
+                : $product->images->map(fn (ProductImage $img) => $this->formatImage($img))->values()->all();
 
             $members[] = [
                 'id' => $pid,

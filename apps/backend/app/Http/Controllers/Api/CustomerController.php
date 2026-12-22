@@ -22,7 +22,24 @@ class CustomerController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Customer::with(['parent', 'subAccounts'])->orderBy('id', 'desc');
+        $isLight = $request->boolean('light');
+
+        $query = $isLight
+            ? Customer::query()
+                ->select([
+                    'id',
+                    'tenant_id',
+                    'code',
+                    'name',
+                    'phone_1',
+                    'current_balance',
+                    'credit_limit',
+                    'loyalty_points',
+                    'discount_percentage',
+                    'credit_status',
+                ])
+                ->orderBy('id', 'desc')
+            : Customer::with(['parent', 'subAccounts'])->orderBy('id', 'desc');
 
         // Search Filter
         if ($request->filled('search')) {
@@ -57,6 +74,16 @@ class CustomerController extends Controller
             $query->where('monthly_payment_day', intval($request->payment_day));
         }
 
+        $perPage = min(max((int) $request->get('per_page', $isLight ? 100 : 15), 1), 200);
+        $customers = $query->paginate($perPage);
+
+        if ($isLight) {
+            return response()->json([
+                'status' => 'success',
+                'data' => $customers,
+            ]);
+        }
+
         // KPIs calculation
         $totalCustomers = Customer::count();
         $totalDebit = (float) Customer::where('current_balance', '>', 0)->sum('current_balance');
@@ -66,9 +93,6 @@ class CustomerController extends Controller
         $overdueCount = Customer::where('credit_status', 'overdue')->orWhere(function($q) use ($todayDay) {
             $q->where('monthly_payment_day', '<', $todayDay)->where('current_balance', '>', 0);
         })->count();
-
-        $perPage = $request->get('per_page', 15);
-        $customers = $query->paginate($perPage);
 
         return response()->json([
             'status' => 'success',
