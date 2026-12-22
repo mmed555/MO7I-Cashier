@@ -170,19 +170,43 @@ export function cacheStoreVat(vatRate: number, vatMode: VatMode): void {
   localStorage.setItem(VAT_MODE_KEY, vatMode);
 }
 
+const STORE_NAME_KEY = "casher_store_name";
+const TAX_NUMBER_KEY = "casher_store_tax_number";
+
+function readCachedStoreName(): string {
+  if (typeof window === "undefined") return "متجر مقترن";
+  try {
+    return localStorage.getItem(STORE_NAME_KEY) || "متجر مقترن";
+  } catch {
+    return "متجر مقترن";
+  }
+}
+
+function readCachedTaxNumber(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(TAX_NUMBER_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
 export function useStoreCurrency() {
   const [currencyCode, setCurrencyCode] = useState<string>(() => readCachedCurrency());
   const [vatRate, setVatRate] = useState<number>(() => readCachedVatRate());
   const [vatMode, setVatMode] = useState<VatMode>(() => readCachedVatMode());
+  const [storeName, setStoreName] = useState<string>(() => readCachedStoreName());
+  const [taxNumber, setTaxNumber] = useState<string | null>(() => readCachedTaxNumber());
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE}/store/settings`, { headers: getAuthHeaders() });
       const json = await res.json();
+      const storedUser = getStoredUser() as { tenant?: { currency?: string; name?: string } } | null;
       const code =
         json?.data?.currency ||
-        (getStoredUser() as { tenant?: { currency?: string } } | null)?.tenant?.currency ||
+        storedUser?.tenant?.currency ||
         "SAR";
       const normalized = String(code).toUpperCase();
       const defaults = defaultsForCurrency(normalized);
@@ -194,23 +218,45 @@ export function useStoreCurrency() {
         json?.data?.vat_mode === "exclusive" || json?.data?.vat_mode === "inclusive"
           ? json.data.vat_mode
           : defaults.vatMode;
+      const nextStoreName = String(
+        json?.data?.store_name ||
+          json?.data?.name ||
+          storedUser?.tenant?.name ||
+          readCachedStoreName() ||
+          "متجر مقترن",
+      ).trim();
+      const rawTax = json?.data?.tax_number ?? json?.data?.vat_number ?? null;
+      const nextTaxNumber = rawTax ? String(rawTax).trim() : null;
 
       cacheStoreCurrency(normalized);
       cacheStoreVat(nextRate, nextMode);
+      if (typeof window !== "undefined") {
+        try {
+          if (nextStoreName) localStorage.setItem(STORE_NAME_KEY, nextStoreName);
+          if (nextTaxNumber) localStorage.setItem(TAX_NUMBER_KEY, nextTaxNumber);
+          else localStorage.removeItem(TAX_NUMBER_KEY);
+        } catch {
+          // ignore storage quota errors
+        }
+      }
       setCurrencyCode(normalized);
       setVatRate(nextRate);
       setVatMode(nextMode);
+      setStoreName(nextStoreName);
+      setTaxNumber(nextTaxNumber);
     } catch {
       setCurrencyCode(readCachedCurrency());
       setVatRate(readCachedVatRate());
       setVatMode(readCachedVatMode());
+      setStoreName(readCachedStoreName());
+      setTaxNumber(readCachedTaxNumber());
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    refresh();
+    void Promise.resolve().then(() => refresh());
   }, [refresh]);
 
   const symbol = currencySymbol(currencyCode);
@@ -220,6 +266,8 @@ export function useStoreCurrency() {
     symbol,
     vatRate,
     vatMode,
+    storeName,
+    taxNumber,
     loading,
     refresh,
     format: (amount: number) => formatMoney(amount, currencyCode),

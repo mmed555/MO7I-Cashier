@@ -49,6 +49,7 @@ export function SaqrFloatingWidget({
   const { activeTour, currentPageTour, startCurrentPageTour } = useTour();
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const mascotGazeRef = useRef<HTMLDivElement | null>(null);
   const leaveTimerRef = useRef<number | null>(null);
   const hoverEnteredAtRef = useRef<number>(0);
   const hasGreetedRef = useRef<boolean>(false);
@@ -57,7 +58,6 @@ export function SaqrFloatingWidget({
   const [greetingLine, setGreetingLine] = useState<string>("أهلاً بك! أنا صقر");
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [lookAt, setLookAt] = useState<{ x: number; y: number }>({ x: 0.25, y: -0.1 });
 
   const isHiddenByOverlay = Boolean(activeTour || isAssistantOpen);
   const isStandingOpen = hovered || pinned;
@@ -97,23 +97,39 @@ export function SaqrFloatingWidget({
     return () => window.clearTimeout(resetTimer);
   }, [isHiddenByOverlay]);
 
-  // Track mouse gaze smoothly when Saqr is visible (standing or peeking)
+  // Track mouse gaze with RAF-throttled DOM transform (zero React re-renders)
   useEffect(() => {
-    if (isHiddenByOverlay) return;
+    if (isHiddenByOverlay || reduceMotion) return;
+
+    let rafId = 0;
+    let latestDx = 0.25;
+    let latestDy = -0.1;
 
     const handleMouseMove = (e: MouseEvent) => {
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 720;
       const anchorX = 76;
       const anchorY = vh - 84;
-      const dx = Math.max(-1, Math.min(1, (e.clientX - anchorX) / (vw * 0.45)));
-      const dy = Math.max(-1, Math.min(1, (e.clientY - anchorY) / (vh * 0.45)));
-      setLookAt({ x: dx, y: dy });
+      latestDx = Math.max(-1, Math.min(1, (e.clientX - anchorX) / (vw * 0.45)));
+      latestDy = Math.max(-1, Math.min(1, (e.clientY - anchorY) / (vh * 0.45)));
+
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        if (mascotGazeRef.current) {
+          const rotY = (latestDx * 8).toFixed(2);
+          const rotX = (-latestDy * 6).toFixed(2);
+          mascotGazeRef.current.style.transform = `perspective(680px) rotateX(${rotX}deg) rotateY(${rotY}deg)`;
+        }
+      });
     };
 
     window.addEventListener("mousemove", handleMouseMove, { passive: true });
-    return () => window.removeEventListener("mousemove", handleMouseMove);
-  }, [isHiddenByOverlay]);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+    };
+  }, [isHiddenByOverlay, reduceMotion]);
 
   // Click outside to gracefully tuck Saqr back into the side edge when pinned open
   useEffect(() => {
@@ -347,11 +363,13 @@ export function SaqrFloatingWidget({
         aria-label={isTucked ? "إظهار صقر المساعد الذكي" : "فتح صقر المساعد الذكي"}
         title={isTucked ? "اضغط أو قف بالماوس لإظهار صقر" : "صقر — المساعد الذكي"}
       >
-        <SaqrAvatar3D
-          mood={isGreetingVisible ? "celebrate" : "idle"}
-          lookAt={isGreetingVisible ? { x: 0.35, y: -0.15 } : lookAt}
-          size={118}
-        />
+        <div ref={mascotGazeRef} className="will-change-transform transition-transform duration-75">
+          <SaqrAvatar3D
+            mood={isGreetingVisible ? "celebrate" : "idle"}
+            lookAt={isGreetingVisible ? { x: 0.35, y: -0.15 } : { x: 0.25, y: -0.1 }}
+            size={118}
+          />
+        </div>
 
         {/* Sleek name badge fades in when Saqr glides out to greet or stand normally */}
         <motion.span
