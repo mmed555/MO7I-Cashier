@@ -294,7 +294,7 @@ export function PosCartPanel({
             <PosCartItemRow
               key={item.cart_key}
               item={item}
-              liveUnits={productById.get(item.product_id)?.units}
+              liveUnits={item.product_id ? productById.get(item.product_id)?.units : undefined}
               currencySymbol={currencySymbol}
               onUpdateQuantity={onUpdateQuantity}
               onSetQuantity={onSetQuantity}

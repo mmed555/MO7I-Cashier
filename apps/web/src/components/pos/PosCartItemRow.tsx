@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Package, X } from "lucide-react";
+import { Package, X, Zap } from "lucide-react";
 import type { PosProductUnit } from "@/components/pos/FamilyVariantPickerDrawer";
 import { getUnitKey, type PosCartItem } from "@/lib/pos-helpers";
 
@@ -24,6 +24,7 @@ export const PosCartItemRow = React.memo(function PosCartItemRow({
   onSwitchUnit,
   onRemove,
 }: PosCartItemRowProps) {
+  const isDigitalService = item.item_type === "digital_service";
   const unitOptions = liveUnits && liveUnits.length > 0 ? liveUnits : item.available_units ?? [];
   const currentUnitKey =
     item.product_unit_id !== undefined && item.product_unit_id !== null
@@ -51,6 +52,59 @@ export const PosCartItemRow = React.memo(function PosCartItemRow({
       setQtyDraft(String(rounded));
     }
   };
+
+  if (isDigitalService) {
+    return (
+      <div className="p-2.5 bg-sky-50/40 dark:bg-sky-950/20 hover:bg-sky-50/80 dark:hover:bg-sky-950/35 transition-colors flex items-center justify-between gap-2">
+        <div className="w-10 h-10 rounded-[8px] bg-sky-100 dark:bg-sky-900/50 border border-sky-200 dark:border-sky-800 shrink-0 flex items-center justify-center text-sky-600 dark:text-sky-400">
+          <Zap className="w-4 h-4" />
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5">
+            <p className="font-bold text-xs text-[#1F2937] dark:text-slate-100 truncate">
+              {item.name}
+            </p>
+            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300 shrink-0">
+              خدمة رقمية
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
+            {item.customer_identifier && (
+              <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                رقم: {item.customer_identifier}
+              </span>
+            )}
+            <span>•</span>
+            <span className="font-mono">
+              شحن {(item.service_amount ?? item.unit_price).toFixed(2)}
+              {(item.service_fee ?? 0) > 0 ? ` + رسوم ${(item.service_fee ?? 0).toFixed(2)}` : ""}{" "}
+              {currencySymbol}
+            </span>
+          </div>
+        </div>
+
+        <div className="px-2.5 py-1 rounded-[8px] bg-sky-100/70 dark:bg-sky-900/40 text-sky-800 dark:text-sky-200 text-[10px] font-bold shrink-0">
+          1 عملية
+        </div>
+
+        <div className="text-left min-w-[4.5rem] shrink-0">
+          <span className="font-black text-xs text-[#0F4C3A] dark:text-[#4ADE80] font-mono block">
+            {item.subtotal.toFixed(2)} {currencySymbol}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          aria-label={`حذف ${item.name}`}
+          onClick={() => onRemove(item.cart_key)}
+          className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors shrink-0 cursor-pointer rounded-[6px]"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="p-2.5 hover:bg-slate-50/70 dark:hover:bg-slate-800/60 transition-colors flex items-center justify-between gap-2">

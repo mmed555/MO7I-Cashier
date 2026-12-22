@@ -97,15 +97,15 @@ export function PosTopBar({
             <span className="hidden md:inline">فاحص الأسعار</span>
           </Link>
 
-          {/* Digital Services & Quick Top-Up */}
+          {/* Digital Wallets & Services Management */}
           <Link
             href="/admin/digital-services"
             target="_blank"
             className="min-h-[38px] px-2.5 py-1.5 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200 rounded-[8px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="شحن رصيد ودفع فواتير رقمية"
+            title="إدارة محافظ الخدمات الرقمية وتغذيتها من الموردين"
           >
             <Zap className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            <span className="hidden md:inline">خدمات وفواتير</span>
+            <span className="hidden md:inline">إدارة المحافظ</span>
           </Link>
 
           {/* Change Request Button */}
