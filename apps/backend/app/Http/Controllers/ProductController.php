@@ -112,7 +112,33 @@ class ProductController extends Controller
         ];
     }
 
-    private function formatUnit(ProductUnit $unit, float $stockQty): array
+    /**
+     * Precompute 1-based tenant product sequences in a single query when any product is missing SKU.
+     *
+     * @param \Illuminate\Support\Collection<int, Product> $products
+     * @return array<int, int>
+     */
+    private function resolveTenantProductSequenceMap(int $tenantId, $products): array
+    {
+        $needsFallback = $products->contains(fn (Product $p) => empty($p->sku));
+        if (!$needsFallback) {
+            return [];
+        }
+
+        $ids = Product::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->orderBy('id', 'asc')
+            ->pluck('id');
+
+        $map = [];
+        foreach ($ids as $idx => $id) {
+            $map[(int) $id] = $idx + 1;
+        }
+
+        return $map;
+    }
+
+    private function formatUnit(ProductUnit $unit, float $stockQty, bool $compact = false): array
     {
         $unitImages = $unit->relationLoaded('images') ? $unit->images : $unit->images()->get();
         $unitBarcodes = $unit->relationLoaded('barcodes') ? $unit->barcodes : $unit->barcodes()->get();
@@ -147,29 +173,34 @@ class ProductController extends Controller
             'image' => $primaryUrl,
             'image_url' => $primaryUrl,
             'thumbnail_url' => $thumbUrl,
-            'images' => $unitImages->map(fn (ProductImage $img) => $this->formatImage($img))->values()->all(),
+            'images' => $compact ? [] : $unitImages->map(fn (ProductImage $img) => $this->formatImage($img))->values()->all(),
             'available_stock' => round($stockQty / $factor, 3),
             'sort_order' => (int) $unit->sort_order,
         ];
     }
 
-    private function formatProduct(Product $product): array
+    private function formatProduct(Product $product, ?int $precomputedSequence = null, bool $compact = false): array
     {
-        $product->loadMissing(['images', 'units.images']);
+        $product->loadMissing(['images', 'units.images', 'units.barcodes']);
 
         $salePrice = $product->selling_price ?? $product->sale_price ?? $product->price ?? 0;
         $stockQty = (float) ($product->stock_quantity ?? 0);
-        $sku = !empty($product->sku)
-            ? $product->sku
-            : ('PRD-' . str_pad((string) $this->resolveTenantProductSequence($product), 4, '0', STR_PAD_LEFT));
+        if (!empty($product->sku)) {
+            $sku = $product->sku;
+        } else {
+            $seq = $precomputedSequence ?? $this->resolveTenantProductSequence($product);
+            $sku = 'PRD-' . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+        }
 
-        $productImages = $product->images
-            ->map(fn (ProductImage $img) => $this->formatImage($img))
-            ->values()
-            ->all();
+        $productImages = $compact
+            ? []
+            : $product->images
+                ->map(fn (ProductImage $img) => $this->formatImage($img))
+                ->values()
+                ->all();
 
         $formattedUnits = $product->units
-            ->map(fn (ProductUnit $unit) => $this->formatUnit($unit, $stockQty))
+            ->map(fn (ProductUnit $unit) => $this->formatUnit($unit, $stockQty, $compact))
             ->values()
             ->all();
 
@@ -217,16 +248,60 @@ class ProductController extends Controller
             ? $brandRelation->name
             : (is_string($product->getRawOriginal('brand')) ? $product->getRawOriginal('brand') : (is_string($product->brand) ? $product->brand : null));
 
+        $brandDetails = $brandRelation instanceof Brand ? [
+            'id' => $brandRelation->id,
+            'name' => $brandRelation->name,
+            'name_en' => $brandRelation->name_en,
+            'slug' => $brandRelation->slug,
+            'logo_url' => $brandRelation->logo_url,
+        ] : null;
+
+        if ($compact) {
+            return [
+                'id' => $product->id,
+                'tenant_id' => $product->tenant_id,
+                'product_family_id' => $product->product_family_id,
+                'variant_signature' => $product->variant_signature,
+                'name' => $product->name,
+                'name_en' => $product->name_en,
+                'sku' => $sku,
+                'barcode' => $product->barcode,
+                'brand' => $brandName,
+                'brand_id' => $product->brand_id,
+                'brand_details' => $brandDetails,
+                'category' => $product->category,
+                'category_id' => $product->category_id,
+                'category_name' => $product->category ?? 'عام',
+                'unit' => $product->unit,
+                'sale_price' => (float) $salePrice,
+                'price' => (float) ($product->price ?? $salePrice),
+                'selling_price' => (float) ($product->selling_price ?? $salePrice),
+                'purchase_price' => (float) ($product->purchase_price ?? 0),
+                'wholesale_price' => $product->wholesale_price !== null ? (float) $product->wholesale_price : null,
+                'half_wholesale_price' => $product->half_wholesale_price !== null ? (float) $product->half_wholesale_price : null,
+                'min_price' => $product->min_price !== null ? (float) $product->min_price : null,
+                'stock_quantity' => $stockQty,
+                'min_stock_level' => (float) ($product->min_stock_level ?? 0),
+                'reorder_quantity' => (float) ($product->reorder_quantity ?? 0),
+                'product_type' => (string) ($product->product_type ?? 'standard'),
+                'is_scale_item' => (bool) ($product->is_scale_item ?? false),
+                'expiry_date' => $product->expiry_date ? (string) substr((string) $product->expiry_date, 0, 10) : null,
+                'is_taxable' => (bool) ($product->is_taxable ?? true),
+                'show_in_store' => (bool) ($product->show_in_store ?? true),
+                'allow_online_order' => (bool) ($product->allow_online_order ?? true),
+                'is_active' => (bool) ($product->is_active ?? true),
+                'image' => $resolvedImageUrl,
+                'image_url' => $resolvedImageUrl,
+                'thumbnail_url' => $resolvedThumbnailUrl,
+                'images' => [],
+                'units' => $formattedUnits,
+            ];
+        }
+
         return array_merge($product->toArray(), [
             'brand' => $brandName,
             'brand_id' => $product->brand_id,
-            'brand_details' => $brandRelation instanceof Brand ? [
-                'id' => $brandRelation->id,
-                'name' => $brandRelation->name,
-                'name_en' => $brandRelation->name_en,
-                'slug' => $brandRelation->slug,
-                'logo_url' => $brandRelation->logo_url,
-            ] : null,
+            'brand_details' => $brandDetails,
             'sku' => $sku,
             'sale_price' => (float) $salePrice,
             'price' => (float) ($product->price ?? $salePrice),
@@ -660,6 +735,9 @@ class ProductController extends Controller
             ]);
         }
 
+        $isPosCompact = $request->boolean('pos_compact');
+        $groupByFamily = $request->boolean('group_by_family');
+
         $query = Product::query()->with(['images', 'units.images', 'units.barcodes', 'brand']);
 
         if ($request->filled('category_id')) {
@@ -678,43 +756,121 @@ class ProductController extends Controller
             $query->where('product_family_id', (int) $request->query('family_id'));
         }
 
-        if ($request->filled('search')) {
-            $term = mb_strtolower(trim((string) $request->search), 'UTF-8');
-            $query->where(function ($q) use ($term) {
-                $q->whereRaw('LOWER(COALESCE(name, \'\')) LIKE ?', ["%{$term}%"])
-                    ->orWhereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$term}%"])
-                    ->orWhereRaw('LOWER(COALESCE(sku, \'\')) LIKE ?', ["%{$term}%"])
-                    ->orWhereHas('units', function ($uq) use ($term) {
-                        $uq->whereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$term}%"])
-                            ->orWhereHas('barcodes', function ($bq) use ($term) {
-                                $bq->whereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$term}%"]);
+        $searchTerm = $request->filled('search')
+            ? mb_strtolower(trim((string) $request->search), 'UTF-8')
+            : null;
+
+        if ($searchTerm !== null && $searchTerm !== '') {
+            $query->where(function ($q) use ($searchTerm) {
+                $q->whereRaw('LOWER(COALESCE(name, \'\')) LIKE ?', ["%{$searchTerm}%"])
+                    ->orWhereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$searchTerm}%"])
+                    ->orWhereRaw('LOWER(COALESCE(sku, \'\')) LIKE ?', ["%{$searchTerm}%"])
+                    ->orWhereHas('units', function ($uq) use ($searchTerm) {
+                        $uq->whereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$searchTerm}%"])
+                            ->orWhereHas('barcodes', function ($bq) use ($searchTerm) {
+                                $bq->whereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$searchTerm}%"]);
                             });
                     });
             });
         }
 
-        $productModels = $query->orderBy('id', 'asc')->get();
-        $products = $productModels->map(fn (Product $product) => $this->formatProduct($product));
+        $excludeFamilyMembersFromList = $isPosCompact && $groupByFamily && !$request->filled('family_id');
+        if ($excludeFamilyMembersFromList) {
+            $query->whereNull('product_family_id');
+        }
+
+        $paginator = null;
+        if ($isPosCompact && $request->filled('per_page')) {
+            $perPage = min(max((int) $request->query('per_page', 120), 1), 500);
+            $paginator = $query->orderBy('id', 'asc')->paginate($perPage);
+            $productModels = collect($paginator->items());
+        } else {
+            $productModels = $query->orderBy('id', 'asc')->get();
+        }
+
+        $seqMap = $this->resolveTenantProductSequenceMap($tenantId, $productModels);
+        $products = $productModels->map(
+            fn (Product $product) => $this->formatProduct($product, $seqMap[(int) $product->id] ?? null, $isPosCompact)
+        );
 
         $payload = [
             'data' => $products,
-            'total' => $products->count(),
+            'total' => $paginator ? $paginator->total() : $products->count(),
         ];
 
-        if ($request->boolean('group_by_family')) {
-            $familyIds = $productModels->pluck('product_family_id')->filter()->unique()->values()->all();
-            $families = $familyIds === []
-                ? []
-                : ProductFamily::query()
-                    ->where('tenant_id', $tenantId)
-                    ->whereIn('id', $familyIds)
-                    ->with(['brand', 'category', 'attributes.values'])
-                    ->orderBy('name')
-                    ->get()
-                    ->map(fn (ProductFamily $f) => $this->familyService->formatFamily($f))
-                    ->values()
-                    ->all();
-            $payload['families'] = $families;
+        if ($paginator) {
+            $payload['current_page'] = $paginator->currentPage();
+            $payload['last_page'] = $paginator->lastPage();
+            $payload['per_page'] = $paginator->perPage();
+        }
+
+        if ($groupByFamily) {
+            if ($excludeFamilyMembersFromList) {
+                $page = max(1, (int) $request->query('page', 1));
+                if ($page > 1) {
+                    $payload['families'] = [];
+                } else {
+                    $familyQuery = ProductFamily::query()->where('tenant_id', $tenantId);
+
+                    if ($request->filled('category_id')) {
+                        $familyQuery->where('category_id', (int) $request->query('category_id'));
+                    } elseif ($request->filled('category') && $request->category !== 'الكل') {
+                        $categoryName = (string) $request->category;
+                        $familyQuery->where(function ($fq) use ($categoryName) {
+                            $fq->whereHas('category', fn ($cq) => $cq->where('name', $categoryName))
+                                ->orWhereHas('products', fn ($pq) => $pq->where('category', $categoryName));
+                        });
+                    }
+
+                    if ($request->filled('brand_id')) {
+                        $familyQuery->where('brand_id', (int) $request->query('brand_id'));
+                    } elseif ($request->filled('brand') && $request->brand !== 'الكل') {
+                        $brandName = (string) $request->brand;
+                        $familyQuery->where(function ($fq) use ($brandName) {
+                            $fq->whereHas('brand', fn ($bq) => $bq->where('name', $brandName))
+                                ->orWhereHas('products', fn ($pq) => $pq->where('brand', $brandName));
+                        });
+                    }
+
+                    if ($searchTerm !== null && $searchTerm !== '') {
+                        $familyQuery->where(function ($fq) use ($searchTerm) {
+                            $fq->whereRaw('LOWER(COALESCE(name, \'\')) LIKE ?', ["%{$searchTerm}%"])
+                                ->orWhereRaw('LOWER(COALESCE(name_en, \'\')) LIKE ?', ["%{$searchTerm}%"])
+                                ->orWhereHas('products', function ($pq) use ($searchTerm) {
+                                    $pq->whereRaw('LOWER(COALESCE(name, \'\')) LIKE ?', ["%{$searchTerm}%"])
+                                        ->orWhereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$searchTerm}%"])
+                                        ->orWhereRaw('LOWER(COALESCE(sku, \'\')) LIKE ?', ["%{$searchTerm}%"])
+                                        ->orWhereHas('units', function ($uq) use ($searchTerm) {
+                                            $uq->whereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$searchTerm}%"])
+                                                ->orWhereHas('barcodes', function ($bq) use ($searchTerm) {
+                                                    $bq->whereRaw('LOWER(COALESCE(barcode, \'\')) LIKE ?', ["%{$searchTerm}%"]);
+                                                });
+                                        });
+                                });
+                        });
+                    }
+
+                    $familyModels = $familyQuery
+                        ->with(['brand', 'category', 'attributes.values', 'products.images', 'products.units.images'])
+                        ->orderBy('name')
+                        ->get();
+
+                    $payload['families'] = $this->familyService->formatFamiliesCollection($familyModels, true);
+                }
+            } else {
+                $familyIds = $productModels->pluck('product_family_id')->filter()->unique()->values()->all();
+                if ($familyIds === []) {
+                    $payload['families'] = [];
+                } else {
+                    $familyModels = ProductFamily::query()
+                        ->where('tenant_id', $tenantId)
+                        ->whereIn('id', $familyIds)
+                        ->with(['brand', 'category', 'attributes.values', 'products.images', 'products.units.images'])
+                        ->orderBy('name')
+                        ->get();
+                    $payload['families'] = $this->familyService->formatFamiliesCollection($familyModels, $isPosCompact);
+                }
+            }
         }
 
         return response()->json([
