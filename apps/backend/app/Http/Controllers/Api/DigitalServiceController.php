@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CashierShift;
 use App\Models\DigitalService;
 use App\Models\DigitalServiceTransaction;
 use App\Models\DigitalWallet;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class DigitalServiceController extends Controller
@@ -18,7 +20,7 @@ class DigitalServiceController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = DigitalService::with('wallet')
+        $query = DigitalService::with(['wallet.supplier:id,code,name'])
             ->orderBy('is_active', 'desc')
             ->orderBy('category', 'asc')
             ->orderBy('name', 'asc');
@@ -96,7 +98,7 @@ class DigitalServiceController extends Controller
             'instructions' => $validated['instructions'] ?? null,
         ]);
 
-        $service->load('wallet');
+        $service->load('wallet.supplier:id,code,name');
 
         return response()->json([
             'success' => true,
@@ -110,7 +112,7 @@ class DigitalServiceController extends Controller
      */
     public function show($id): JsonResponse
     {
-        $service = DigitalService::with('wallet')->findOrFail($id);
+        $service = DigitalService::with('wallet.supplier:id,code,name')->findOrFail($id);
 
         return response()->json([
             'success' => true,
@@ -143,7 +145,7 @@ class DigitalServiceController extends Controller
         ]);
 
         $service->update($validated);
-        $service->load('wallet');
+        $service->load('wallet.supplier:id,code,name');
 
         return response()->json([
             'success' => true,
@@ -167,7 +169,7 @@ class DigitalServiceController extends Controller
     }
 
     /**
-     * Execute a digital service transaction (Airtime Recharge, Bill Payment, Voucher).
+     * Execute a digital service transaction atomically.
      */
     public function executeTransaction(Request $request): JsonResponse
     {
@@ -180,75 +182,81 @@ class DigitalServiceController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $service = DigitalService::with('wallet')->findOrFail($validated['service_id']);
-        $wallet = $service->wallet;
+        return DB::transaction(function () use ($validated) {
+            $service = DigitalService::findOrFail($validated['service_id']);
+            $wallet = $service->wallet_id
+                ? DigitalWallet::whereKey($service->wallet_id)->lockForUpdate()->first()
+                : null;
 
-        if (!$wallet || !$wallet->is_active) {
+            if (!$wallet || !$wallet->is_active) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'محفظة المشغل المرتبطة بهذه الخدمة غير مفعلة أو غير متوفرة',
+                ], 422);
+            }
+
+            $amount = (float) $validated['amount'];
+
+            if ($amount < (float) $service->min_amount) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "الحد الأدنى للشحن لهذه الخدمة هو {$service->min_amount}",
+                ], 422);
+            }
+
+            if ($amount > (float) $service->max_amount) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "الحد الأقصى للشحن لهذه الخدمة هو {$service->max_amount}",
+                ], 422);
+            }
+
+            if (!$wallet->hasSufficientBalance($amount)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "رصيد المحفظة ({$wallet->name}) غير كافٍ لإتمام المعاملة. الرصيد الحالي: {$wallet->current_balance} {$wallet->currency}",
+                ], 422);
+            }
+
+            $customerFee = (float) $service->customer_fee;
+            $customerCharged = $amount + $customerFee;
+            $commissionEarned = $service->calculateCommission($amount) + $customerFee;
+
+            $wallet->deductBalance($amount);
+
+            $shiftId = $validated['shift_id'] ?? CashierShift::where('status', 'active')
+                ->when(auth()->id(), fn ($q) => $q->where('user_id', auth()->id()))
+                ->latest('id')
+                ->value('id');
+
+            $ref = 'DIG-' . strtoupper(Str::random(10));
+            $externalRef = 'OP-' . rand(10000000, 99999999);
+
+            $transaction = DigitalServiceTransaction::create([
+                'service_id' => $service->id,
+                'wallet_id' => $wallet->id,
+                'shift_id' => $shiftId,
+                'cashier_id' => auth()->id() ?? null,
+                'transaction_ref' => $ref,
+                'customer_identifier' => $validated['customer_identifier'],
+                'customer_name' => $validated['customer_name'] ?? null,
+                'service_amount' => $amount,
+                'customer_charged' => $customerCharged,
+                'commission_earned' => $commissionEarned,
+                'status' => 'completed',
+                'external_ref' => $externalRef,
+                'notes' => $validated['notes'] ?? null,
+            ]);
+
+            $transaction->load(['service', 'wallet', 'salesInvoice:id,invoice_no']);
+
             return response()->json([
-                'success' => false,
-                'message' => 'محفظة المشغل المرتبطة بهذه الخدمة غير مفعلة أو غير متوفرة',
-            ], 422);
-        }
-
-        $amount = (float) $validated['amount'];
-
-        // Validate limits
-        if ($amount < (float) $service->min_amount) {
-            return response()->json([
-                'success' => false,
-                'message' => "الحد الأدنى للشحن لهذه الخدمة هو {$service->min_amount}",
-            ], 422);
-        }
-
-        if ($amount > (float) $service->max_amount) {
-            return response()->json([
-                'success' => false,
-                'message' => "الحد الأقصى للشحن لهذه الخدمة هو {$service->max_amount}",
-            ], 422);
-        }
-
-        // Check wallet balance
-        if (!$wallet->hasSufficientBalance($amount)) {
-            return response()->json([
-                'success' => false,
-                'message' => "رصيد المحفظة ({$wallet->name}) غير كافٍ لإتمام المعاملة. الرصيد الحالي: {$wallet->current_balance} {$wallet->currency}",
-            ], 422);
-        }
-
-        $customerFee = (float) $service->customer_fee;
-        $customerCharged = $amount + $customerFee;
-        $commissionEarned = $service->calculateCommission($amount) + $customerFee;
-
-        // Deduct from wallet balance
-        $wallet->deductBalance($amount);
-
-        $ref = 'DIG-' . strtoupper(Str::random(10));
-        $externalRef = 'OP-' . rand(10000000, 99999999);
-
-        $transaction = DigitalServiceTransaction::create([
-            'service_id' => $service->id,
-            'wallet_id' => $wallet->id,
-            'shift_id' => $validated['shift_id'] ?? null,
-            'cashier_id' => auth()->id() ?? null,
-            'transaction_ref' => $ref,
-            'customer_identifier' => $validated['customer_identifier'],
-            'customer_name' => $validated['customer_name'] ?? null,
-            'service_amount' => $amount,
-            'customer_charged' => $customerCharged,
-            'commission_earned' => $commissionEarned,
-            'status' => 'completed',
-            'external_ref' => $externalRef,
-            'notes' => $validated['notes'] ?? null,
-        ]);
-
-        $transaction->load(['service', 'wallet']);
-
-        return response()->json([
-            'success' => true,
-            'message' => "تم تنفيذ عملية الشحن بنجاح لرقم ({$transaction->customer_identifier})",
-            'data' => $transaction,
-            'wallet_remaining_balance' => (float) $wallet->fresh()->current_balance,
-        ], 201);
+                'success' => true,
+                'message' => "تم تنفيذ عملية الشحن بنجاح لرقم ({$transaction->customer_identifier})",
+                'data' => $transaction,
+                'wallet_remaining_balance' => (float) $wallet->fresh()->current_balance,
+            ], 201);
+        });
     }
 
     /**
@@ -256,7 +264,7 @@ class DigitalServiceController extends Controller
      */
     public function listTransactions(Request $request): JsonResponse
     {
-        $query = DigitalServiceTransaction::with(['service', 'wallet', 'cashier'])
+        $query = DigitalServiceTransaction::with(['service', 'wallet', 'cashier:id,name', 'salesInvoice:id,invoice_no'])
             ->orderBy('created_at', 'desc');
 
         if ($request->filled('status')) {

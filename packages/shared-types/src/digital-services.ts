@@ -1,6 +1,15 @@
+export interface DigitalWalletSupplierSummary {
+  id: number;
+  code?: string | null;
+  name: string;
+  phone?: string | null;
+  current_balance?: number | string;
+}
+
 export interface DigitalWallet {
   id: number;
   tenant_id?: number | null;
+  supplier_id?: number | null;
   name: string;
   provider_code: string;
   current_balance: number | string;
@@ -9,8 +18,36 @@ export interface DigitalWallet {
   alert_threshold: number | string;
   is_active: boolean;
   notes?: string | null;
+  supplier?: DigitalWalletSupplierSummary | null;
   services_count?: number;
   transactions_count?: number;
+  topups_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface DigitalWalletTopup {
+  id: number;
+  tenant_id?: number | null;
+  invoice_number: string;
+  wallet_id: number;
+  supplier_id?: number | null;
+  safe_id?: number | null;
+  invoice_date: string;
+  amount: number | string;
+  commission_discount: number | string;
+  net_cost: number | string;
+  paid_amount: number | string;
+  remaining_amount: number | string;
+  payment_status: 'paid' | 'partial' | 'credit';
+  payment_method: string;
+  reference_number?: string | null;
+  notes?: string | null;
+  created_by?: number | null;
+  wallet?: Pick<DigitalWallet, 'id' | 'name' | 'provider_code' | 'currency'> | null;
+  supplier?: DigitalWalletSupplierSummary | null;
+  safe?: { id: number; name_ar?: string; name?: string; type?: string } | null;
+  creator?: { id: number; name: string } | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -44,6 +81,8 @@ export interface DigitalServiceTransaction {
   wallet_id: number;
   shift_id?: number | null;
   cashier_id?: number | null;
+  sales_invoice_id?: number | null;
+  sales_invoice_item_id?: number | null;
   transaction_ref: string;
   customer_identifier: string;
   customer_name?: string | null;
@@ -56,6 +95,7 @@ export interface DigitalServiceTransaction {
   service?: DigitalService;
   wallet?: DigitalWallet;
   cashier?: { id: number; name: string };
+  sales_invoice?: { id: number; invoice_no: string } | null;
   created_at: string;
   updated_at: string;
 }

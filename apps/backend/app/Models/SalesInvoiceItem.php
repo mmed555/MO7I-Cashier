@@ -21,4 +21,14 @@ class SalesInvoiceItem extends Model
     {
         return $this->belongsTo(Product::class, 'product_id');
     }
+
+    public function digitalService()
+    {
+        return $this->belongsTo(DigitalService::class, 'digital_service_id');
+    }
+
+    public function digitalServiceTransaction()
+    {
+        return $this->belongsTo(DigitalServiceTransaction::class, 'digital_service_transaction_id');
+    }
 }

@@ -47,4 +47,14 @@ class Supplier extends Model
     {
         return $this->hasMany(SupplierPayment::class, 'supplier_id');
     }
+
+    public function digitalWallets(): HasMany
+    {
+        return $this->hasMany(DigitalWallet::class, 'supplier_id');
+    }
+
+    public function digitalWalletTopups(): HasMany
+    {
+        return $this->hasMany(DigitalWalletTopup::class, 'supplier_id');
+    }
 }
