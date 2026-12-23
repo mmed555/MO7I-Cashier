@@ -32,6 +32,8 @@ export interface PosProduct {
   units?: PosProductUnit[];
 }
 
+export const POS_QUICK_PICK_CATEGORY = "بدون باركود";
+
 export interface PosCartItem {
   cart_key: string;
   item_type?: "product" | "digital_service";
@@ -55,6 +57,8 @@ export interface PosCartItem {
   is_scale?: boolean;
   image_url?: string | null;
   available_units?: PosProductUnit[];
+  price_overridden?: boolean;
+  line_price_mode?: PosInvoiceType;
 }
 
 export interface PosCustomer {
@@ -595,6 +599,62 @@ export function lookupBarcodeInIndex(
   return null;
 }
 
+export function productHasRegisteredBarcode(product: PosProduct): boolean {
+  const codes = [
+    product.barcode,
+    ...(product.units ?? []).flatMap((unit) => [
+      unit.barcode,
+      ...(unit.barcodes ?? []).map((entry) => entry.barcode),
+    ]),
+  ];
+  return codes.some((code) => String(code || "").trim() !== "");
+}
+
+export function getUnitAvailableStock(product: PosProduct, unit: PosProductUnit): number {
+  if (unit.available_stock !== undefined && unit.available_stock !== null) {
+    return Number(unit.available_stock);
+  }
+  const baseStock = Number(product.stock ?? product.stock_quantity ?? 0);
+  return Number((baseStock / Math.max(0.0001, unit.factor || 1)).toFixed(3));
+}
+
+export function isPosQuickPickProduct(product: PosProduct): boolean {
+  if (productHasRegisteredBarcode(product)) return false;
+  return Number(product.stock ?? product.stock_quantity ?? 0) > 0;
+}
+
+export function looksLikeBarcodeQuery(query: string): boolean {
+  const trimmed = query.trim();
+  if (trimmed.length < 4 || /\s/.test(trimmed)) return false;
+  if (!/\d/.test(trimmed)) return false;
+  return /^[0-9A-Za-z._-]+$/.test(trimmed);
+}
+
+export function upsertCartItemFront(cart: PosCartItem[], nextItem: PosCartItem): PosCartItem[] {
+  const existingIndex = cart.findIndex((item) => item.cart_key === nextItem.cart_key);
+  if (existingIndex === -1) {
+    return [nextItem, ...cart];
+  }
+  return [nextItem, ...cart.filter((_, index) => index !== existingIndex)];
+}
+
+export function applyCartItemUnitPrice(item: PosCartItem, price: number): PosCartItem {
+  const unitPrice = Math.max(0, Number(Number(price).toFixed(2)));
+  return {
+    ...item,
+    unit_price: unitPrice,
+    price_overridden: true,
+    subtotal: Math.max(0, Number((item.quantity * unitPrice - item.discount_amount).toFixed(2))),
+  };
+}
+
+export function resolveCartLinePriceMode(
+  item: PosCartItem,
+  invoiceType: PosInvoiceType,
+): PosInvoiceType {
+  return item.line_price_mode ?? invoiceType;
+}
+
 export function repriceCartItems(
   cart: PosCartItem[],
   invoiceType: PosInvoiceType,
@@ -604,6 +664,16 @@ export function repriceCartItems(
     if (item.item_type === "digital_service" || item.product_id === null) {
       return item;
     }
+    if (item.price_overridden) {
+      return {
+        ...item,
+        subtotal: Math.max(
+          0,
+          Number((item.quantity * item.unit_price - item.discount_amount).toFixed(2)),
+        ),
+      };
+    }
+    const lineMode = resolveCartLinePriceMode(item, invoiceType);
     const prod = productById.get(item.product_id);
     const units = prod?.units?.length ? prod.units : item.available_units ?? [];
     const matchedUnit =
@@ -617,10 +687,10 @@ export function repriceCartItems(
 
     let nextPrice = item.unit_price;
     if (prod && matchedUnit) {
-      nextPrice = getUnitPrice(prod, matchedUnit, invoiceType);
+      nextPrice = getUnitPrice(prod, matchedUnit, lineMode);
     } else if (matchedUnit) {
       nextPrice =
-        invoiceType === "wholesale" &&
+        lineMode === "wholesale" &&
         matchedUnit.wholesale_price !== null &&
         matchedUnit.wholesale_price !== undefined &&
         matchedUnit.wholesale_price > 0

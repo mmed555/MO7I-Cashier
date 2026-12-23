@@ -16,6 +16,10 @@ _Avoid_: OrgFilter, tenant_filter
 The high-speed cashier checkout terminal running on desktop, mobile, or web to create sales invoices and manage drawer shifts.
 _Avoid_: Cash register, billing counter
 
+**POS Quick Pick**:
+The default POS catalog view of in-stock products that have no registered barcode, shown so the cashier can tap loose items such as gum or eggs without scanning.
+_Avoid_: Favorites, pinned SKUs, hotkeys grid
+
 **Merchant Client Apps**:
 The installable merchant-facing applications (phone and desktop) that expose the same admin/POS/storefront capabilities as the web merchant surface, with platform-appropriate UX. Built as Flutter clients; they are not the SuperAdmin or SaaS marketing site. Shared admin screens live in `packages/muqtaren_admin`.
 _Avoid_: Native apps, companion apps, offline app only

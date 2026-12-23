@@ -55,20 +55,27 @@ import {
   getStoredUser,
 } from "@/lib/api";
 import { warmPosMediaCache } from "@/lib/offline-media-cache";
+import { playPosScanError } from "@/lib/pos-scan-feedback";
 import {
+  applyCartItemUnitPrice,
   buildBarcodeIndex,
   clearPersistedPosState,
   getDefaultUnit,
   getPosCartStorageKey,
+  getUnitAvailableStock,
   getUnitKey,
   getUnitPrice,
+  looksLikeBarcodeQuery,
   lookupBarcodeInIndex,
   mapFamilyMemberToProduct,
   normalizeApiProduct,
   parseSuspendedItems,
+  POS_QUICK_PICK_CATEGORY,
   readPersistedPosState,
   repriceCartItems,
+  resolveCartLinePriceMode,
   resolveUnitImage,
+  upsertCartItemFront,
   writePersistedPosState,
   type PosAppliedCoupon,
   type PosAppliedPromotion,
@@ -129,10 +136,13 @@ function PosPageContent() {
   const [products, setProducts] = useState<PosProduct[]>([]);
   const [families, setFamilies] = useState<PosProductFamily[]>([]);
   const [brands, setBrands] = useState<PosBrand[]>([]);
-  const [activeCategory, setActiveCategory] = useState("الكل");
+  const [activeCategory, setActiveCategory] = useState(POS_QUICK_PICK_CATEGORY);
+  const [quickPickProducts, setQuickPickProducts] = useState<PosProduct[]>([]);
+  const [isLoadingQuickPick, setIsLoadingQuickPick] = useState(true);
   const [selectedBrand, setSelectedBrand] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearch = useDeferredValue(searchQuery);
+  const catalogSearch = looksLikeBarcodeQuery(deferredSearch.trim()) ? "" : deferredSearch;
 
   const [catalogPage, setCatalogPage] = useState(1);
   const [catalogLastPage, setCatalogLastPage] = useState(1);
@@ -291,6 +301,29 @@ function PosPageContent() {
       }
     } catch {
       // fallback handled in brandFilterOptions
+    }
+  }, []);
+
+  const fetchQuickPickProducts = useCallback(async () => {
+    setIsLoadingQuickPick(true);
+    try {
+      const res = await fetch(
+        `${API_BASE}/products?pos_compact=1&pos_quick_pick=1&per_page=200`,
+        { headers: getAuthHeaders() },
+      );
+      const data = await res.json();
+      const rawList = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.data)
+          ? data.data
+          : data?.data?.data ?? [];
+      if (Array.isArray(rawList)) {
+        setQuickPickProducts(rawList.map(normalizeApiProduct));
+      }
+    } catch {
+      setQuickPickProducts([]);
+    } finally {
+      setIsLoadingQuickPick(false);
     }
   }, []);
 
@@ -466,6 +499,7 @@ function PosPageContent() {
   useEffect(() => {
     void Promise.resolve().then(() => {
       void fetchProductsPage(1, false);
+      void fetchQuickPickProducts();
       void fetchBrands();
       void fetchDigitalServices();
       void fetchShift();
@@ -481,6 +515,7 @@ function PosPageContent() {
     return () => window.clearInterval(interval);
   }, [
     fetchProductsPage,
+    fetchQuickPickProducts,
     fetchBrands,
     fetchDigitalServices,
     fetchShift,
@@ -491,7 +526,7 @@ function PosPageContent() {
   ]);
 
   // Combined catalog when server search results are active
-  const hasServerSearch = deferredSearch.trim().length >= 2;
+  const hasServerSearch = catalogSearch.trim().length >= 2;
   const effectiveProducts = useMemo(() => {
     if (!hasServerSearch || serverSearchProducts.length === 0) return products;
     const seen = new Set(products.map((p) => p.id));
@@ -504,10 +539,15 @@ function PosPageContent() {
     return [...families, ...serverSearchFamilies.filter((f) => !seen.has(f.id))];
   }, [hasServerSearch, families, serverSearchFamilies]);
 
+  const catalogProducts = useMemo(() => {
+    const seen = new Set(effectiveProducts.map((product) => product.id));
+    return [...effectiveProducts, ...quickPickProducts.filter((product) => !seen.has(product.id))];
+  }, [effectiveProducts, quickPickProducts]);
+
   // O(1) Barcode Index + Product Lookup Map
   const barcodeIndex = useMemo(
-    () => buildBarcodeIndex(effectiveProducts, effectiveFamilies),
-    [effectiveProducts, effectiveFamilies],
+    () => buildBarcodeIndex(catalogProducts, effectiveFamilies),
+    [catalogProducts, effectiveFamilies],
   );
 
   // Category Pills derived from standalone products, families, plus Digital Services
@@ -521,7 +561,7 @@ function PosPageContent() {
       const cat = f.category?.name;
       if (cat && cat.trim()) set.add(cat.trim());
     }
-    return ["الكل", DIGITAL_SERVICES_CATEGORY, ...Array.from(set)];
+    return [POS_QUICK_PICK_CATEGORY, "الكل", DIGITAL_SERVICES_CATEGORY, ...Array.from(set)];
   }, [effectiveProducts, effectiveFamilies]);
 
   // Memoized Brand Filter Chips
@@ -572,12 +612,18 @@ function PosPageContent() {
 
   // Deferred Filtering & Grid Entries
   const filteredProducts = useMemo(() => {
-    if (activeCategory === DIGITAL_SERVICES_CATEGORY) return [];
-    const rawQ = deferredSearch.trim();
+    const rawQ = catalogSearch.trim();
     const q = rawQ.toLowerCase();
-    return effectiveProducts.filter((p) => {
+    if (activeCategory === DIGITAL_SERVICES_CATEGORY && !q) return [];
+    const source =
+      !q && activeCategory === POS_QUICK_PICK_CATEGORY ? quickPickProducts : catalogProducts;
+    return source.filter((p) => {
       const cat = typeof p.category === "string" ? p.category : p.category?.name || "عام";
-      const matchesCategory = activeCategory === "الكل" || cat === activeCategory;
+      const matchesCategory =
+        Boolean(q) ||
+        activeCategory === "الكل" ||
+        activeCategory === POS_QUICK_PICK_CATEGORY ||
+        cat === activeCategory;
       const matchesBrand = matchesBrandFilter(p.brand_id, p.brand);
       if (!matchesCategory || !matchesBrand) return false;
       if (!q) return true;
@@ -595,10 +641,10 @@ function PosPageContent() {
         )
       );
     });
-  }, [effectiveProducts, activeCategory, matchesBrandFilter, deferredSearch]);
+  }, [catalogProducts, quickPickProducts, activeCategory, matchesBrandFilter, catalogSearch]);
 
   const filteredDigitalServices = useMemo(() => {
-    const rawQ = deferredSearch.trim();
+    const rawQ = catalogSearch.trim();
     const q = rawQ.toLowerCase();
     return digitalServices.filter((srv) => {
       if (!srv.is_active) return false;
@@ -610,14 +656,23 @@ function PosPageContent() {
         Boolean(srv.wallet?.name?.toLowerCase().includes(q))
       );
     });
-  }, [digitalServices, deferredSearch]);
+  }, [digitalServices, catalogSearch]);
 
   const gridEntries = useMemo<PosGridEntry[]>(() => {
-    if (activeCategory === DIGITAL_SERVICES_CATEGORY) {
+    const rawSearch = catalogSearch.trim();
+    if (activeCategory === DIGITAL_SERVICES_CATEGORY && !rawSearch) {
       return filteredDigitalServices.map((srv) => ({
         kind: "digital_service",
         key: `digital-${srv.id}`,
         service: srv,
+      }));
+    }
+
+    if (!rawSearch && activeCategory === POS_QUICK_PICK_CATEGORY) {
+      return filteredProducts.map((product) => ({
+        kind: "product" as const,
+        key: `product-${product.id}`,
+        product,
       }));
     }
 
@@ -643,7 +698,7 @@ function PosPageContent() {
       entries.push({ kind: "product", key: `product-${p.id}`, product: p });
     }
 
-    const rawQ = deferredSearch.trim();
+    const rawQ = catalogSearch.trim();
     const q = rawQ.toLowerCase();
     for (const family of familyById.values()) {
       if (seenFamilyIds.has(family.id)) continue;
@@ -674,7 +729,7 @@ function PosPageContent() {
     }
 
     // Also surface matching digital services when searching in "الكل"
-    if (activeCategory === "الكل" && selectedBrand === "all" && q !== "") {
+    if ((activeCategory === "الكل" || activeCategory === POS_QUICK_PICK_CATEGORY) && selectedBrand === "all" && q !== "") {
       for (const srv of filteredDigitalServices) {
         entries.push({
           kind: "digital_service",
@@ -690,14 +745,14 @@ function PosPageContent() {
     filteredDigitalServices,
     effectiveFamilies,
     activeCategory,
+    catalogSearch,
     selectedBrand,
     matchesBrandFilter,
-    deferredSearch,
   ]);
 
   // Debounced Server Search Fallback (when query >= 2 chars & local results empty or catalog paginated)
   useEffect(() => {
-    const term = deferredSearch.trim();
+    const term = catalogSearch.trim();
     if (term.length < 2 || activeCategory === DIGITAL_SERVICES_CATEGORY) {
       return;
     }
@@ -742,7 +797,7 @@ function PosPageContent() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [deferredSearch, activeCategory, catalogPage, catalogLastPage, gridEntries.length]);
+  }, [catalogSearch, activeCategory, catalogPage, catalogLastPage, gridEntries.length]);
 
   const [prevCustomerId, setPrevCustomerId] = useState(customerId);
   if (prevCustomerId !== customerId) {
@@ -1065,12 +1120,22 @@ function PosPageContent() {
       customQty = 1,
       isScale = false,
       explicitUnit?: PosProductUnit,
-    ) => {
+    ): boolean => {
       const selectedKey = selectedUnitKeyByProduct[product.id];
       const unit =
         explicitUnit ??
         (selectedKey ? product.units?.find((u) => getUnitKey(u) === selectedKey) : undefined) ??
         getDefaultUnit(product);
+      const unitStock = getUnitAvailableStock(product, unit);
+      if (unitStock <= 0) {
+        playPosScanError();
+        pushToast({
+          variant: "error",
+          title: `الصنف (${product.name}) غير متوفر في المخزن`,
+          description: "لا يمكن إضافة صنف نافد إلى الفاتورة.",
+        });
+        return false;
+      }
       const unitKey = getUnitKey(unit);
       const cartKey = `${product.id}::${unitKey}`;
       const price = getUnitPrice(product, unit, invoiceType);
@@ -1082,40 +1147,34 @@ function PosPageContent() {
           const newQty = Number(
             (isScale ? existing.quantity + customQty : existing.quantity + customQty).toFixed(3),
           );
-          return prev.map((item) =>
-            item.cart_key === cartKey
-              ? {
-                  ...item,
-                  quantity: newQty,
-                  subtotal: Math.max(0, Number((newQty * item.unit_price - item.discount_amount).toFixed(2))),
-                }
-              : item,
-          );
+          return upsertCartItemFront(prev, {
+            ...existing,
+            quantity: newQty,
+            subtotal: Math.max(0, Number((newQty * existing.unit_price - existing.discount_amount).toFixed(2))),
+          });
         }
-        return [
-          ...prev,
-          {
-            cart_key: cartKey,
-            item_type: "product",
-            product_id: product.id,
-            product_unit_id: unit.id ?? null,
-            name: product.name,
-            barcode: unit.barcode || product.barcode || "",
-            unit_price: price,
-            original_price: price,
-            quantity: customQty,
-            unit: unit.name || product.unit || "قطعة",
-            conversion_factor: Number(unit.factor || 1),
-            discount_amount: 0,
-            subtotal: Number((customQty * price).toFixed(2)),
-            is_scale: isScale,
-            image_url: unitImage,
-            available_units: product.units && product.units.length > 0 ? product.units : [unit],
-          },
-        ];
+        return upsertCartItemFront(prev, {
+          cart_key: cartKey,
+          item_type: "product",
+          product_id: product.id,
+          product_unit_id: unit.id ?? null,
+          name: product.name,
+          barcode: unit.barcode || product.barcode || "",
+          unit_price: price,
+          original_price: price,
+          quantity: customQty,
+          unit: unit.name || product.unit || "قطعة",
+          conversion_factor: Number(unit.factor || 1),
+          discount_amount: 0,
+          subtotal: Number((customQty * price).toFixed(2)),
+          is_scale: isScale,
+          image_url: unitImage,
+          available_units: product.units && product.units.length > 0 ? product.units : [unit],
+        });
       });
+      return true;
     },
-    [invoiceType, selectedUnitKeyByProduct],
+    [invoiceType, pushToast, selectedUnitKeyByProduct],
   );
 
   const addDigitalServiceToCart = useCallback(
@@ -1124,9 +1183,8 @@ function PosPageContent() {
       const totalLine = Number((serviceAmount + fee).toFixed(2));
       const cartKey = `digital::${service.id}::${customerIdentifier}::${Date.now()}`;
 
-      setCart((prev) => [
-        ...prev,
-        {
+      setCart((prev) =>
+        upsertCartItemFront(prev, {
           cart_key: cartKey,
           item_type: "digital_service",
           product_id: null,
@@ -1148,8 +1206,8 @@ function PosPageContent() {
           subtotal: totalLine,
           image_url: null,
           available_units: [],
-        },
-      ]);
+        }),
+      );
 
       setActiveDigitalService(null);
       pushToast({
@@ -1207,7 +1265,7 @@ function PosPageContent() {
         if (targetKey === cartKey) return prev;
 
         const nextPrice = prod
-          ? getUnitPrice(prod, nextUnit, invoiceType)
+          ? getUnitPrice(prod, nextUnit, resolveCartLinePriceMode(current, invoiceType))
           : Number(nextUnit.selling_price ?? current.unit_price);
         const nextImage = prod
           ? resolveUnitImage(prod, nextUnit)
@@ -1240,6 +1298,7 @@ function PosPageContent() {
                 barcode: nextUnit.barcode || prod?.barcode || i.barcode,
                 unit_price: nextPrice,
                 original_price: nextPrice,
+                price_overridden: false,
                 image_url: nextImage,
                 subtotal: Math.max(0, Number((i.quantity * nextPrice - i.discount_amount).toFixed(2))),
               }
@@ -1284,6 +1343,31 @@ function PosPageContent() {
   const removeFromCart = useCallback((cartKey: string) => {
     setCart((prev) => prev.filter((item) => item.cart_key !== cartKey));
   }, []);
+
+  const changeCartItemPrice = useCallback((cartKey: string, price: number) => {
+    setCart((prev) =>
+      prev.map((item) => (item.cart_key === cartKey ? applyCartItemUnitPrice(item, price) : item)),
+    );
+  }, []);
+
+  const toggleCartItemWholesale = useCallback(
+    (cartKey: string) => {
+      setCart((prev) => {
+        const next = prev.map((item) => {
+          if (item.cart_key !== cartKey) return item;
+          const nextMode: PosInvoiceType =
+            resolveCartLinePriceMode(item, invoiceType) === "wholesale" ? "retail" : "wholesale";
+          return {
+            ...item,
+            line_price_mode: nextMode,
+            price_overridden: false,
+          };
+        });
+        return repriceCartItems(next, invoiceType, barcodeIndex.productById);
+      });
+    },
+    [barcodeIndex.productById, invoiceType],
+  );
 
   // Backend Barcode Fallback Lookup
   const lookupBarcodeFromApi = useCallback(async (rawCode: string) => {
@@ -1353,6 +1437,44 @@ function PosPageContent() {
     }
   }, []);
 
+  const failBarcodeScan = useCallback(
+    (title: string, description: string) => {
+      playPosScanError();
+      pushToast({
+        variant: "error",
+        title,
+        description,
+      });
+      setSearchQuery("");
+      focusBarcodeInput();
+    },
+    [focusBarcodeInput, pushToast],
+  );
+
+  const tryAddScannedProduct = useCallback(
+    (product: PosProduct, qty: number, isScale: boolean, unit: PosProductUnit) => {
+      if (getUnitAvailableStock(product, unit) <= 0) {
+        failBarcodeScan(
+          `الصنف (${product.name}) غير متوفر في المخزن`,
+          "تم تفريغ خانة الباركود لمسح الصنف التالي.",
+        );
+        return false;
+      }
+      const added = addToCart(product, qty, isScale, unit);
+      if (!added) {
+        failBarcodeScan(
+          `الصنف (${product.name}) غير متوفر في المخزن`,
+          "تم تفريغ خانة الباركود لمسح الصنف التالي.",
+        );
+        return false;
+      }
+      setSearchQuery("");
+      focusBarcodeInput();
+      return true;
+    },
+    [addToCart, failBarcodeScan, focusBarcodeInput],
+  );
+
   // Barcode Submit
   const handleBarcodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1371,9 +1493,7 @@ function PosPageContent() {
       allowPartialFallback: false,
     });
     if (exactLocal) {
-      addToCart(exactLocal.product, exactLocal.qty, exactLocal.isScale, exactLocal.unit);
-      setSearchQuery("");
-      focusBarcodeInput();
+      tryAddScannedProduct(exactLocal.product, exactLocal.qty, exactLocal.isScale, exactLocal.unit);
       return;
     }
 
@@ -1381,36 +1501,27 @@ function PosPageContent() {
     try {
       const apiMatch = await lookupBarcodeFromApi(trimmed);
       if (apiMatch) {
-        addToCart(apiMatch.product, apiMatch.qty, apiMatch.isScale, apiMatch.unit);
-        setSearchQuery("");
-        focusBarcodeInput();
+        tryAddScannedProduct(apiMatch.product, apiMatch.qty, apiMatch.isScale, apiMatch.unit);
         return;
       }
     } finally {
       setIsBarcodeLookupLoading(false);
     }
 
-    const partialLocal = lookupBarcodeInIndex(trimmed, barcodeIndex, effectiveProducts, {
-      allowPartialFallback: true,
-    });
-    if (partialLocal) {
-      addToCart(partialLocal.product, partialLocal.qty, partialLocal.isScale, partialLocal.unit);
-      setSearchQuery("");
-      focusBarcodeInput();
-      return;
+    if (!looksLikeBarcodeQuery(trimmed)) {
+      const partialLocal = lookupBarcodeInIndex(trimmed, barcodeIndex, effectiveProducts, {
+        allowPartialFallback: true,
+      });
+      if (partialLocal) {
+        tryAddScannedProduct(partialLocal.product, partialLocal.qty, partialLocal.isScale, partialLocal.unit);
+        return;
+      }
     }
 
-    pushToast(
-      {
-        variant: "warning",
-        title: `لم يتم العثور على الصنف (${trimmed})`,
-        description: "السلة ما زالت محفوظة. يمكنك إضافة الصنف للكتالوج عند الحاجة.",
-        actionLabel: "إضافة صنف جديد",
-        actionHref: "/admin/products/new",
-      },
-      5000,
+    failBarcodeScan(
+      `لم يتم العثور على الصنف (${trimmed})`,
+      "تم تفريغ خانة الباركود لمسح الصنف التالي.",
     );
-    focusBarcodeInput();
   };
 
   // Hold Invoice (F9)
@@ -1757,6 +1868,24 @@ function PosPageContent() {
             };
           }),
         );
+        setQuickPickProducts((prev) =>
+          prev
+            .map((product) => {
+              const soldBaseQty = soldBaseQuantities.get(product.id);
+              if (!soldBaseQty) return product;
+              const nextStock = Math.max(0, Number(((product.stock ?? 0) - soldBaseQty).toFixed(3)));
+              return {
+                ...product,
+                stock: nextStock,
+                stock_quantity: nextStock,
+                units: product.units?.map((u) => ({
+                  ...u,
+                  available_stock: Number((nextStock / Math.max(0.0001, u.factor || 1)).toFixed(2)),
+                })),
+              };
+            })
+            .filter((product) => Number(product.stock ?? 0) > 0),
+        );
         setFamilies((prev) =>
           prev.map((family) => {
             let touched = false;
@@ -2080,7 +2209,6 @@ function PosPageContent() {
         <PosToastBanner toasts={toasts} onDismiss={dismissToast} />
 
         <PosTopBar
-          currentShift={currentShift}
           drawerStatus={drawerStatus}
           currencySymbol={currencySymbol}
           heldInvoicesCount={heldInvoices.length}
@@ -2109,11 +2237,19 @@ function PosPageContent() {
             isSearchingServer={hasServerSearch && isSearchingServer}
             categories={categories}
             activeCategory={activeCategory}
-            onSelectCategory={setActiveCategory}
+            onSelectCategory={(category) => {
+              setActiveCategory(category);
+              setSearchQuery("");
+              focusBarcodeInput();
+            }}
             brandFilterOptions={brandFilterOptions}
             selectedBrand={selectedBrand}
             onSelectBrand={setSelectedBrand}
-            isLoadingProducts={isLoadingProducts}
+            isLoadingProducts={
+              !catalogSearch.trim() && activeCategory === POS_QUICK_PICK_CATEGORY
+                ? isLoadingQuickPick
+                : isLoadingProducts
+            }
             gridEntries={gridEntries}
             selectedUnitKeyByProduct={selectedUnitKeyByProduct}
             reservedWalletAmounts={reservedWalletAmounts}
@@ -2139,11 +2275,14 @@ function PosPageContent() {
             onHoldInvoice={() => void handleHoldInvoice()}
             onRequestClearCart={() => setClearCartConfirmOpen(true)}
             customerId={customerId}
+            customerName={customerName}
             customersList={customersList}
             onSelectCustomer={(id, name) => {
               setCustomerId(id);
               setCustomerName(name);
             }}
+            onChangeItemPrice={changeCartItemPrice}
+            onToggleLineWholesale={toggleCartItemWholesale}
             customerLoyalty={customerLoyalty}
             redeemedPoints={redeemedPoints}
             loyaltyDiscount={loyaltyDiscount}

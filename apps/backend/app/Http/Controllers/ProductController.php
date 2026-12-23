@@ -737,6 +737,7 @@ class ProductController extends Controller
 
         $isPosCompact = $request->boolean('pos_compact');
         $groupByFamily = $request->boolean('group_by_family');
+        $isPosQuickPick = $request->boolean('pos_quick_pick');
 
         $query = Product::query()->with(['images', 'units.images', 'units.barcodes', 'brand']);
 
@@ -774,7 +775,20 @@ class ProductController extends Controller
             });
         }
 
-        $excludeFamilyMembersFromList = $isPosCompact && $groupByFamily && !$request->filled('family_id');
+        if ($isPosQuickPick) {
+            $query->where('stock_quantity', '>', 0)
+                ->where(function ($barcodeQuery) {
+                    $barcodeQuery->whereNull('barcode')->orWhere('barcode', '');
+                })
+                ->whereDoesntHave('units', function ($unitQuery) {
+                    $unitQuery->whereNotNull('barcode')->where('barcode', '!=', '');
+                })
+                ->whereDoesntHave('units.barcodes', function ($registeredQuery) {
+                    $registeredQuery->whereNotNull('barcode')->where('barcode', '!=', '');
+                });
+        }
+
+        $excludeFamilyMembersFromList = $isPosCompact && $groupByFamily && !$request->filled('family_id') && !$isPosQuickPick;
         if ($excludeFamilyMembersFromList) {
             $query->whereNull('product_family_id');
         }
@@ -804,7 +818,7 @@ class ProductController extends Controller
             $payload['per_page'] = $paginator->perPage();
         }
 
-        if ($groupByFamily) {
+        if ($groupByFamily && !$isPosQuickPick) {
             if ($excludeFamilyMembersFromList) {
                 $page = max(1, (int) $request->query('page', 1));
                 if ($page > 1) {

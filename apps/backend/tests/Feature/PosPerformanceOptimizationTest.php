@@ -277,4 +277,54 @@ class PosPerformanceOptimizationTest extends TestCase
         $this->assertEquals(150.0, (float) $shiftRes->json('data.summary.total_sales'));
         $this->assertEquals(50.0, (float) $shiftRes->json('data.summary.total_cash'));
     }
+
+    public function test_pos_quick_pick_returns_in_stock_products_without_barcodes(): void
+    {
+        [$tenant] = $this->createTenantAndUser('pos-quick-pick');
+
+        $gum = Product::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'لبان',
+            'barcode' => null,
+            'price' => 2,
+            'sale_price' => 2,
+            'purchase_price' => 1,
+            'stock_quantity' => 40,
+            'unit' => 'قطعة',
+            'category' => 'حلويات',
+        ]);
+
+        Product::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'بيض نافد',
+            'barcode' => null,
+            'price' => 5,
+            'sale_price' => 5,
+            'purchase_price' => 3,
+            'stock_quantity' => 0,
+            'unit' => 'طبق',
+            'category' => 'ألبان',
+        ]);
+
+        Product::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'حليب',
+            'barcode' => '6221001000011',
+            'price' => 46,
+            'sale_price' => 46,
+            'purchase_price' => 30,
+            'stock_quantity' => 12,
+            'unit' => 'عبوة',
+            'category' => 'ألبان',
+        ]);
+
+        $response = $this->withHeader('X-Tenant-ID', (string) $tenant->id)
+            ->getJson('/api/products?pos_compact=1&pos_quick_pick=1&per_page=50');
+
+        $response->assertOk()->assertJsonPath('status', 'success');
+        $rows = $response->json('data.data');
+        $this->assertCount(1, $rows);
+        $this->assertSame($gum->id, $rows[0]['id']);
+        $this->assertSame('لبان', $rows[0]['name']);
+    }
 }

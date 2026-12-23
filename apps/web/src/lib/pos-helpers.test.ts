@@ -4,13 +4,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  applyCartItemUnitPrice,
   buildBarcodeIndex,
   calculateSplitAmounts,
   clearPersistedPosState,
   getPosCartStorageKey,
+  isPosQuickPickProduct,
+  looksLikeBarcodeQuery,
   lookupBarcodeInIndex,
+  productHasRegisteredBarcode,
   readPersistedPosState,
   repriceCartItems,
+  upsertCartItemFront,
   writePersistedPosState,
   type PosCartItem,
   type PosProduct,
@@ -296,6 +301,114 @@ test("cart persistence scopes keys by tenant/user and expires stale carts", () =
   }
 });
 
+test("quick-pick products are in-stock items with no registered barcode", () => {
+  const gum: PosProduct = {
+    id: 90,
+    name: "لبان",
+    barcode: "",
+    sale_price: 2,
+    stock: 40,
+    units: [{ id: 901, name: "قطعة", factor: 1, barcode: null, selling_price: 2 }],
+  };
+  const eggs: PosProduct = {
+    id: 91,
+    name: "بيض",
+    barcode: "   ",
+    sale_price: 5,
+    stock: 0,
+    units: [],
+  };
+  const milk: PosProduct = {
+    id: 92,
+    name: "حليب",
+    barcode: "6221001000011",
+    sale_price: 46,
+    stock: 10,
+    units: [],
+  };
+
+  assert.equal(productHasRegisteredBarcode(gum), false);
+  assert.equal(isPosQuickPickProduct(gum), true);
+  assert.equal(isPosQuickPickProduct(eggs), false);
+  assert.equal(isPosQuickPickProduct(milk), false);
+});
+
+test("barcode-like scanner queries skip name fallback and newest cart lines stay first", () => {
+  assert.equal(looksLikeBarcodeQuery("0000000000000"), true);
+  assert.equal(looksLikeBarcodeQuery("لبان"), false);
+  assert.equal(looksLikeBarcodeQuery("حليب جهينة"), false);
+
+  const first: PosCartItem = {
+    cart_key: "1::a",
+    product_id: 1,
+    name: "أ",
+    barcode: "",
+    unit_price: 1,
+    original_price: 1,
+    quantity: 1,
+    unit: "قطعة",
+    conversion_factor: 1,
+    discount_amount: 0,
+    subtotal: 1,
+  };
+  const second: PosCartItem = { ...first, cart_key: "2::b", product_id: 2, name: "ب" };
+  const bumped: PosCartItem = { ...first, quantity: 2, subtotal: 2 };
+
+  const afterSecond = upsertCartItemFront([first], second);
+  assert.deepEqual(afterSecond.map((item) => item.cart_key), ["2::b", "1::a"]);
+  const afterBump = upsertCartItemFront(afterSecond, bumped);
+  assert.deepEqual(afterBump.map((item) => item.cart_key), ["1::a", "2::b"]);
+  assert.equal(afterBump[0].quantity, 2);
+});
+
+test("manual price override and per-line wholesale survive invoice-type reprice", () => {
+  const index = buildBarcodeIndex(sampleProducts, sampleFamilies);
+  const cart: PosCartItem[] = [
+    {
+      cart_key: "10::101",
+      product_id: 10,
+      product_unit_id: 101,
+      name: "قهوة عربية مختصة",
+      barcode: "6281000000010",
+      unit_price: 45,
+      original_price: 45,
+      quantity: 1,
+      unit: "كيس",
+      conversion_factor: 1,
+      discount_amount: 0,
+      subtotal: 45,
+    },
+    {
+      cart_key: "10::102",
+      product_id: 10,
+      product_unit_id: 102,
+      name: "قهوة عربية مختصة",
+      barcode: "6281000000102",
+      unit_price: 41,
+      original_price: 45,
+      quantity: 1,
+      unit: "كرتون",
+      conversion_factor: 12,
+      discount_amount: 0,
+      subtotal: 41,
+      price_overridden: true,
+    },
+  ];
+
+  const overridden = applyCartItemUnitPrice(cart[0], 40);
+  assert.equal(overridden.unit_price, 40);
+  assert.equal(overridden.price_overridden, true);
+  assert.equal(overridden.subtotal, 40);
+
+  const wholesaleLine = repriceCartItems(
+    [{ ...cart[0], line_price_mode: "wholesale" }, cart[1]],
+    "retail",
+    index.productById,
+  );
+  assert.equal(wholesaleLine[0].unit_price, 38);
+  assert.equal(wholesaleLine[1].unit_price, 41);
+});
+
 test("POS UI invariants: zero alert/confirm, all data-tour targets preserved, AdminLayout focus mode, 80mm receipt", () => {
   const posFiles = [
     "app/admin/pos/page.tsx",
@@ -310,6 +423,7 @@ test("POS UI invariants: zero alert/confirm, all data-tour targets preserved, Ad
     "components/pos/PosThermalReceipt.tsx",
     "components/pos/PosModals.tsx",
     "components/pos/PosToastBanner.tsx",
+    "components/pos/PosCustomerPicker.tsx",
   ];
 
   const combined = posFiles.map(readWebSrc).join("\n");

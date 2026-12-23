@@ -13,10 +13,10 @@ import {
   Tag,
   Ticket,
   Trash2,
-  User,
   X,
 } from "lucide-react";
 import { PosCartItemRow } from "@/components/pos/PosCartItemRow";
+import { PosCustomerPicker } from "@/components/pos/PosCustomerPicker";
 import type {
   PosAppliedCoupon,
   PosAppliedPromotion,
@@ -39,8 +39,11 @@ interface PosCartPanelProps {
   onHoldInvoice: () => void;
   onRequestClearCart: () => void;
   customerId: number | null;
+  customerName: string;
   customersList: PosCustomer[];
   onSelectCustomer: (customerId: number | null, customerName: string) => void;
+  onChangeItemPrice: (cartKey: string, price: number) => void;
+  onToggleLineWholesale: (cartKey: string) => void;
   customerLoyalty: { points: number; discountValue: number } | null;
   redeemedPoints: number;
   loyaltyDiscount: number;
@@ -89,8 +92,11 @@ export function PosCartPanel({
   onHoldInvoice,
   onRequestClearCart,
   customerId,
+  customerName,
   customersList,
   onSelectCustomer,
+  onChangeItemPrice,
+  onToggleLineWholesale,
   customerLoyalty,
   redeemedPoints,
   loyaltyDiscount,
@@ -125,7 +131,7 @@ export function PosCartPanel({
   return (
     <div
       data-tour="pos-cart-panel"
-      className="lg:col-span-5 flex flex-col min-h-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden"
+      className="lg:col-span-6 flex flex-col min-h-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden"
     >
       {/* Cart Header + Invoice Type Switcher */}
       <div className="p-2.5 sm:p-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 space-y-2">
@@ -200,31 +206,12 @@ export function PosCartPanel({
 
       {/* Customer Selection & Loyalty Points Bar */}
       <div className="p-2.5 bg-slate-50/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800 space-y-2">
-        <div className="flex items-center gap-2">
-          <User className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-          <select
-            aria-label="اختيار العميل"
-            value={customerId || ""}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (!val) {
-                onSelectCustomer(null, "عميل نقدي");
-              } else {
-                const id = Number.parseInt(val, 10);
-                const found = customersList.find((c) => c.id === id);
-                onSelectCustomer(id, found?.name || "عميل مسجل");
-              }
-            }}
-            className="flex-1 min-h-[38px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] text-xs font-bold text-slate-800 dark:text-slate-100 py-1 px-2.5 focus:outline-hidden"
-          >
-            <option value="">عميل نقدي يومي</option>
-            {customersList.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.loyalty_points || 0} نقطة ولاء)
-              </option>
-            ))}
-          </select>
-        </div>
+        <PosCustomerPicker
+          customerId={customerId}
+          customerName={customerName}
+          customersList={customersList}
+          onSelectCustomer={onSelectCustomer}
+        />
 
         {/* Loyalty Points Status & Redeem Button */}
         {customerLoyalty && customerLoyalty.points > 0 && (
@@ -295,10 +282,13 @@ export function PosCartPanel({
               key={item.cart_key}
               item={item}
               liveUnits={item.product_id ? productById.get(item.product_id)?.units : undefined}
+              invoiceType={invoiceType}
               currencySymbol={currencySymbol}
               onUpdateQuantity={onUpdateQuantity}
               onSetQuantity={onSetQuantity}
               onSwitchUnit={onSwitchUnit}
+              onChangePrice={onChangeItemPrice}
+              onToggleWholesale={onToggleLineWholesale}
               onRemove={onRemoveItem}
             />
           ))
@@ -419,11 +409,9 @@ export function PosCartPanel({
               {isRestoringSuspended ? "—" : `${taxAmount.toFixed(2)} ${currencySymbol}`}
             </span>
           </div>
-          <div className="flex justify-between items-center pt-1.5 border-t border-slate-200 dark:border-slate-700">
-            <span className="font-bold text-slate-800 dark:text-slate-100 text-sm">
-              المجموع الكلي:
-            </span>
-            <span className="font-black text-xl text-[#0F4C3A] dark:text-[#4ADE80] font-mono">
+          <div className="flex justify-between items-center mt-1 px-3 py-2.5 rounded-[8px] bg-[#0F4C3A] text-white">
+            <span className="font-bold text-sm">المجموع الكلي</span>
+            <span className="font-black text-2xl font-mono">
               {isRestoringSuspended ? "—" : `${totalAmount.toFixed(2)} ${currencySymbol}`}
             </span>
           </div>
