@@ -65,12 +65,12 @@ export const PosFamilyCard = React.memo(function PosFamilyCard({
   return (
     <button
       type="button"
-      style={{ contentVisibility: "auto", containIntrinsicSize: "215px" }}
+      style={{ contentVisibility: "auto", containIntrinsicSize: "132px" }}
       onClick={() => onSelectFamily(family)}
-      className="p-2.5 bg-[#ECFDF5]/45 dark:bg-[#0F4C3A]/20 hover:bg-[#ECFDF5] dark:hover:bg-[#0F4C3A]/35 border border-[#0F4C3A]/25 dark:border-[#22C55E]/35 hover:border-[#0F4C3A] dark:hover:border-[#22C55E] rounded-[8px] text-start flex flex-col justify-between transition-colors duration-150 motion-reduce:transition-none cursor-pointer group active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-[#22C55E]"
+      className="p-2 bg-[#ECFDF5]/45 dark:bg-[#0F4C3A]/20 hover:bg-[#ECFDF5] dark:hover:bg-[#0F4C3A]/35 border border-[#0F4C3A]/25 dark:border-[#22C55E]/35 hover:border-[#0F4C3A] dark:hover:border-[#22C55E] rounded-[8px] text-start flex flex-col justify-between transition-colors duration-150 motion-reduce:transition-none cursor-pointer group focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-[#22C55E]"
     >
       <div className="w-full">
-        <div className="relative h-20 rounded-[8px] bg-white dark:bg-slate-900 border border-[#0F4C3A]/15 dark:border-slate-700 mb-2 overflow-hidden flex items-center justify-center">
+        <div className="relative h-10 rounded-[8px] bg-white dark:bg-slate-900 border border-[#0F4C3A]/15 dark:border-slate-700 mb-1.5 overflow-hidden flex items-center justify-center">
           {famImage ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img

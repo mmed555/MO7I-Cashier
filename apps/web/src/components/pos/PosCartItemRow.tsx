@@ -3,39 +3,65 @@
 import React, { useEffect, useState } from "react";
 import { Package, X, Zap } from "lucide-react";
 import type { PosProductUnit } from "@/components/pos/FamilyVariantPickerDrawer";
-import { getUnitKey, type PosCartItem } from "@/lib/pos-helpers";
+import { getUnitKey, resolveCartLinePriceMode, type PosCartItem, type PosInvoiceType } from "@/lib/pos-helpers";
 
 interface PosCartItemRowProps {
   item: PosCartItem;
   liveUnits?: PosProductUnit[];
+  invoiceType: PosInvoiceType;
   currencySymbol: string;
   onUpdateQuantity: (cartKey: string, delta: number) => void;
   onSetQuantity: (cartKey: string, nextQty: number) => void;
   onSwitchUnit: (cartKey: string, nextUnitKey: string) => void;
+  onChangePrice: (cartKey: string, price: number) => void;
+  onToggleWholesale: (cartKey: string) => void;
   onRemove: (cartKey: string) => void;
 }
 
 export const PosCartItemRow = React.memo(function PosCartItemRow({
   item,
   liveUnits,
+  invoiceType,
   currencySymbol,
   onUpdateQuantity,
   onSetQuantity,
   onSwitchUnit,
+  onChangePrice,
+  onToggleWholesale,
   onRemove,
 }: PosCartItemRowProps) {
+  const [priceDraft, setPriceDraft] = useState<string>(item.unit_price.toFixed(2));
   const isDigitalService = item.item_type === "digital_service";
   const unitOptions = liveUnits && liveUnits.length > 0 ? liveUnits : item.available_units ?? [];
   const currentUnitKey =
     item.product_unit_id !== undefined && item.product_unit_id !== null
       ? String(item.product_unit_id)
       : item.unit;
+  const isWholesaleLine = resolveCartLinePriceMode(item, invoiceType) === "wholesale";
 
   const [qtyDraft, setQtyDraft] = useState<string>(String(item.quantity));
 
   useEffect(() => {
     setQtyDraft(String(item.quantity));
   }, [item.quantity]);
+
+  useEffect(() => {
+    setPriceDraft(item.unit_price.toFixed(2));
+  }, [item.unit_price]);
+
+  const commitPriceDraft = () => {
+    const parsed = Number.parseFloat(priceDraft);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setPriceDraft(item.unit_price.toFixed(2));
+      return;
+    }
+    const rounded = Number(parsed.toFixed(2));
+    if (rounded !== item.unit_price) {
+      onChangePrice(item.cart_key, rounded);
+    } else {
+      setPriceDraft(rounded.toFixed(2));
+    }
+  };
 
   const commitQtyDraft = () => {
     const parsed = Number.parseFloat(qtyDraft);
@@ -127,9 +153,26 @@ export const PosCartItemRow = React.memo(function PosCartItemRow({
       <div className="flex-1 min-w-0">
         <p className="font-bold text-xs text-[#1F2937] dark:text-slate-100 truncate">{item.name}</p>
         <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
-          <span className="font-mono">
-            {item.unit_price.toFixed(2)} {currencySymbol}
-          </span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="0.01"
+            aria-label={`سعر ${item.name}`}
+            value={priceDraft}
+            onChange={(e) => setPriceDraft(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={commitPriceDraft}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitPriceDraft();
+                e.currentTarget.blur();
+              }
+            }}
+            className="w-16 h-7 text-center font-bold text-[10px] font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[6px] text-slate-800 dark:text-slate-100"
+          />
+          <span>{currencySymbol}</span>
           <span>/</span>
           {unitOptions.length > 1 ? (
             <select
@@ -150,6 +193,17 @@ export const PosCartItemRow = React.memo(function PosCartItemRow({
           {item.is_scale && (
             <span className="text-blue-600 dark:text-blue-400 font-bold">• ميزان</span>
           )}
+          <button
+            type="button"
+            onClick={() => onToggleWholesale(item.cart_key)}
+            className={`px-1.5 py-0.5 rounded-[6px] text-[10px] font-bold border ${
+              isWholesaleLine
+                ? "bg-[#0F4C3A] text-white border-[#0F4C3A]"
+                : "bg-white dark:bg-slate-900 text-[#0F4C3A] dark:text-[#4ADE80] border-slate-200 dark:border-slate-700"
+            }`}
+          >
+            جملة
+          </button>
         </div>
       </div>
 

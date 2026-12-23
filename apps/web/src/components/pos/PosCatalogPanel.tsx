@@ -2,13 +2,18 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Barcode, CreditCard, Gamepad2, Plus, RefreshCw, Smartphone, Tag, Wallet, X, Zap } from "lucide-react";
+import { Barcode, CreditCard, Gamepad2, RefreshCw, Smartphone, Wallet, X, Zap } from "lucide-react";
 import type { DigitalService } from "@mo7i/shared-types";
 import type { PosProductFamily, PosProductUnit } from "@/components/pos/FamilyVariantPickerDrawer";
 import { PosFamilyCard } from "@/components/pos/PosFamilyCard";
 import { PosProductCard } from "@/components/pos/PosProductCard";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { PosInvoiceType, PosProduct } from "@/lib/pos-helpers";
+import {
+  looksLikeBarcodeQuery,
+  POS_QUICK_PICK_CATEGORY,
+  type PosInvoiceType,
+  type PosProduct,
+} from "@/lib/pos-helpers";
 import { formatArNumber } from "@/lib/store-currency";
 
 export const DIGITAL_SERVICES_CATEGORY = "الخدمات الرقمية والشحن";
@@ -55,6 +60,7 @@ interface PosCatalogPanelProps {
 }
 
 const PROGRESSIVE_BATCH = 60;
+const PINNED_CATEGORIES = [POS_QUICK_PICK_CATEGORY, "الكل", DIGITAL_SERVICES_CATEGORY];
 
 export function PosCatalogPanel({
   barcodeInputRef,
@@ -86,6 +92,8 @@ export function PosCatalogPanel({
 }: PosCatalogPanelProps) {
   const [visibleLimit, setVisibleLimit] = useState(PROGRESSIVE_BATCH);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const extraCategories = categories.filter((cat) => !PINNED_CATEGORIES.includes(cat));
+  const nameSearchActive = Boolean(searchQuery.trim()) && !looksLikeBarcodeQuery(searchQuery);
 
   const filterKey = `${activeCategory}::${selectedBrand ?? ""}::${searchQuery}`;
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
@@ -116,20 +124,19 @@ export function PosCatalogPanel({
   const visibleEntries = gridEntries.slice(0, visibleLimit);
 
   return (
-    <div className="lg:col-span-7 flex flex-col min-h-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-      {/* Barcode & Search Input */}
-      <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/80 space-y-2">
-        <form onSubmit={onBarcodeSubmit} className="flex flex-wrap sm:flex-nowrap gap-2">
-          <div className="relative flex-1 min-w-[200px]">
-            <Barcode className="w-5 h-5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+    <div className="lg:col-span-6 flex flex-col min-h-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+      <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/80 space-y-2">
+        <form onSubmit={onBarcodeSubmit} className="flex gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Barcode className="w-5 h-5 text-slate-400 absolute end-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               ref={barcodeInputRef}
               data-tour="pos-search-input"
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="امسح الباركود السريع أو ابحث باسم الصنف (Enter للإضافة)..."
-              className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] pr-10 pl-9 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0F4C3A] dark:focus:border-[#22C55E] focus:ring-2 focus:ring-[#0F4C3A]/15 dark:focus:ring-[#22C55E]/20"
+              placeholder="امسح الباركود أو ابحث ثم Enter..."
+              className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] pe-10 ps-9 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0F4C3A] dark:focus:border-[#22C55E] focus:ring-2 focus:ring-[#0F4C3A]/15 dark:focus:ring-[#22C55E]/20"
             />
             {searchQuery && (
               <button
@@ -139,52 +146,34 @@ export function PosCatalogPanel({
                   onSearchChange("");
                   barcodeInputRef.current?.focus();
                 }}
-                className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-[6px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                className="absolute start-2 top-1/2 -translate-y-1/2 p-1.5 rounded-[6px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
           </div>
-          <button
-            type="submit"
-            disabled={isBarcodeLookupLoading}
-            className="min-h-[44px] bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-70 text-white px-4 py-2 rounded-[8px] text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-            title="إضافة الصنف المطابق إلى السلة"
-          >
-            {isBarcodeLookupLoading ? (
-              <RefreshCw className="w-4 h-4 animate-spin" />
-            ) : (
-              <Plus className="w-4 h-4" />
-            )}
-            <span>إضافة للسلة</span>
+          <button type="submit" className="sr-only" disabled={isBarcodeLookupLoading}>
+            إضافة للسلة
           </button>
-          <Link
-            href="/admin/products/new"
-            className="min-h-[44px] bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[#0F4C3A] dark:text-[#4ADE80] border border-[#0F4C3A]/30 dark:border-[#22C55E]/40 px-3.5 py-2 rounded-[8px] text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-            title="إنشاء صنف جديد في الكتالوج"
-          >
-            صنف جديد
-          </Link>
         </form>
 
-        {/* Category Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-          {categories.map((cat) => {
+        <div className="flex flex-wrap items-center gap-1.5">
+          {PINNED_CATEGORIES.map((cat) => {
             const isDigitalCat = cat === DIGITAL_SERVICES_CATEGORY;
-            const isSelected = activeCategory === cat;
+            const isSelected = activeCategory === cat && !nameSearchActive;
             return (
               <button
                 key={cat}
                 type="button"
                 onClick={() => onSelectCategory(cat)}
-                className={`min-h-[34px] px-3 py-1 rounded-[8px] text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`min-h-[36px] px-2.5 py-1 rounded-[8px] text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer ${
                   isSelected
                     ? isDigitalCat
-                      ? "bg-sky-600 text-white shadow-xs"
-                      : "bg-[#0F4C3A] text-white shadow-xs"
+                      ? "bg-sky-600 text-white"
+                      : "bg-[#0F4C3A] text-white"
                     : isDigitalCat
-                      ? "bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-800"
-                      : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700"
+                      ? "bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-800"
+                      : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
                 }`}
               >
                 {isDigitalCat && <Zap className="w-3.5 h-3.5 shrink-0" />}
@@ -192,94 +181,72 @@ export function PosCatalogPanel({
               </button>
             );
           })}
-        </div>
 
-        {/* Brand Filter Chip Strip */}
-        {brandFilterOptions.length > 0 && activeCategory !== DIGITAL_SERVICES_CATEGORY && (
-          <div
-            data-tour="pos-brand-chips"
-            aria-label="تصفية حسب الشركة أو العلامة التجارية"
-            className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none"
-          >
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0 pe-1">
-              <Tag className="w-3 h-3 text-[#0F4C3A] dark:text-[#22C55E]" />
-              <span>الشركة:</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => onSelectBrand("all")}
-              className={`min-h-[32px] px-3 py-1 rounded-[8px] text-[11px] font-bold whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-[#22C55E] ${
-                selectedBrand === "all"
-                  ? "bg-[#0F4C3A] text-white shadow-xs"
-                  : "bg-white dark:bg-slate-800 text-[#334155] dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-[#0F4C3A]/60"
-              }`}
+          <label className="min-w-[8.5rem] flex-1">
+            <span className="sr-only">التصنيف</span>
+            <select
+              aria-label="تصفية حسب التصنيف"
+              value={PINNED_CATEGORIES.includes(activeCategory) ? "" : activeCategory}
+              onChange={(e) => {
+                if (e.target.value) onSelectCategory(e.target.value);
+              }}
+              className="w-full min-h-[36px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-2 text-[11px] font-bold text-slate-700 dark:text-slate-200"
             >
-              الكل
-            </button>
-            {brandFilterOptions.map((opt) => {
-              const isSelected = selectedBrand === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => onSelectBrand(opt.key)}
-                  className={`min-h-[32px] px-3 py-1 rounded-[8px] text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0F4C3A] dark:focus-visible:ring-[#22C55E] ${
-                    isSelected
-                      ? "bg-[#0F4C3A] text-white shadow-xs"
-                      : "bg-white dark:bg-slate-800 text-[#334155] dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-[#0F4C3A]/60"
-                  }`}
-                >
-                  {opt.logoUrl && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={opt.logoUrl}
-                      alt={opt.label}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-3.5 h-3.5 rounded-sm object-cover shrink-0"
-                    />
-                  )}
-                  <span>{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+              <option value="">باقي التصنيفات</option>
+              {extraCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {brandFilterOptions.length > 0 && activeCategory !== DIGITAL_SERVICES_CATEGORY && (
+            <label data-tour="pos-brand-chips" className="min-w-[8.5rem] flex-1">
+              <span className="sr-only">الشركة</span>
+              <select
+                aria-label="تصفية حسب الشركة أو العلامة التجارية"
+                value={selectedBrand}
+                onChange={(e) => onSelectBrand(e.target.value)}
+                className="w-full min-h-[36px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-2 text-[11px] font-bold text-slate-700 dark:text-slate-200"
+              >
+                <option value="all">كل الشركات</option>
+                {brandFilterOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
       </div>
 
-      {/* Products Grid */}
       <div
         data-tour="pos-products-grid"
-        className="flex-1 p-3 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 content-start"
+        className="flex-1 p-2 overflow-y-auto grid grid-cols-2 lg:grid-cols-3 gap-1.5 content-start"
       >
         {isLoadingProducts ? (
           Array.from({ length: 8 }).map((_, i) => (
             <div
               key={i}
-              className="p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] space-y-3"
+              className="p-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] space-y-2"
             >
-              <Skeleton className="h-20 w-full rounded-[8px]" />
+              <Skeleton className="h-10 w-full rounded-[8px]" />
               <Skeleton className="h-3.5 w-3/4" />
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between">
-                <Skeleton className="h-3 w-10" />
-                <Skeleton className="h-4 w-14" />
-              </div>
             </div>
           ))
         ) : gridEntries.length === 0 ? (
-          <div className="col-span-full py-16 text-center text-slate-400 dark:text-slate-500">
+          <div className="col-span-full py-12 text-center text-slate-400 dark:text-slate-500">
             {activeCategory === DIGITAL_SERVICES_CATEGORY ? (
               <>
                 <Zap className="w-10 h-10 stroke-1 mx-auto mb-2 text-sky-400" />
                 <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
                   لا توجد خدمات رقمية مضافة بعد
                 </p>
-                <p className="text-[11px] text-slate-400 mt-1 mb-3">
-                  أضف المحافظ والخدمات الرقمية لتظهر هنا وتُباع مباشرة في الفاتورة
-                </p>
                 <Link
                   href="/admin/digital-services"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[8px] bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 mt-3 rounded-[8px] bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
                 >
                   <Wallet className="w-3.5 h-3.5" />
                   <span>إدارة المحافظ والخدمات</span>
@@ -289,10 +256,14 @@ export function PosCatalogPanel({
               <>
                 <Barcode className="w-10 h-10 stroke-1 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
                 <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                  {isSearchingServer ? "جاري البحث في الخادم..." : "لا توجد أصناف مطابقة للبحث"}
+                  {isSearchingServer
+                    ? "جاري البحث في الخادم..."
+                    : activeCategory === POS_QUICK_PICK_CATEGORY
+                      ? "لا توجد أصناف بدون باركود متوفرة الآن"
+                      : "لا توجد أصناف مطابقة للبحث"}
                 </p>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  امسح الباركود أو جرّب تغيير التصنيف أو كلمة البحث
+                  امسح الباركود أو اختر تصنيفاً آخر
                 </p>
               </>
             )}
@@ -331,41 +302,28 @@ export function PosCatalogPanel({
                       type="button"
                       onClick={() => onSelectDigitalService(srv)}
                       disabled={!canSell}
-                      className={`text-right p-3 rounded-[10px] border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                      className={`text-right p-2 rounded-[8px] border transition-all flex flex-col justify-between gap-1.5 cursor-pointer ${
                         canSell
-                          ? "bg-gradient-to-b from-sky-50/70 to-white dark:from-sky-950/30 dark:to-slate-800 border-sky-200 dark:border-sky-800/70 hover:border-sky-500 hover:shadow-sm"
+                          ? "bg-sky-50/70 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800/70"
                           : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-60 cursor-not-allowed"
                       }`}
                     >
-                      <div className="space-y-1.5">
-                        <div className="flex items-start justify-between gap-1.5">
-                          <div className="w-8 h-8 rounded-[8px] bg-sky-600/10 dark:bg-sky-500/20 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                            <Icon className="w-4 h-4" />
-                          </div>
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-200 truncate max-w-[90px]">
-                            {srv.provider_name}
-                          </span>
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="w-8 h-8 rounded-[8px] bg-sky-600/10 text-sky-600 flex items-center justify-center shrink-0">
+                          <Icon className="w-4 h-4" />
                         </div>
-                        <p className="text-xs font-extrabold text-slate-900 dark:text-white line-clamp-2 leading-snug">
-                          {srv.name}
-                        </p>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-200 truncate max-w-[90px]">
+                          {srv.provider_name}
+                        </span>
                       </div>
-
-                      <div className="pt-2 border-t border-sky-100 dark:border-slate-700/80 space-y-1 text-[10px]">
-                        <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-                          <span className="truncate">{srv.wallet?.name || "محفظة"}</span>
-                          <span className={`font-mono font-bold ${canSell ? "text-[#0F4C3A] dark:text-[#4ADE80]" : "text-rose-600 dark:text-rose-400"}`}>
-                            {available.toFixed(0)} {currencySymbol}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-400">
-                            {fee > 0 ? `رسوم: +${fee} ${currencySymbol}` : "بدون رسوم إضافية"}
-                          </span>
-                          <span className="font-bold text-sky-600 dark:text-sky-400">
-                            {canSell ? "+ شحن" : "رصيد غير كافٍ"}
-                          </span>
-                        </div>
+                      <p className="text-xs font-extrabold text-slate-900 dark:text-white line-clamp-2 leading-snug">
+                        {srv.name}
+                      </p>
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-slate-400">
+                          {fee > 0 ? `رسوم: +${fee} ${currencySymbol}` : "بدون رسوم"}
+                        </span>
+                        <span className="font-bold text-sky-600">{canSell ? "+ شحن" : "رصيد غير كافٍ"}</span>
                       </div>
                     </button>
                   );
@@ -384,7 +342,6 @@ export function PosCatalogPanel({
               ),
             )}
 
-            {/* Progressive local load sentinel + button */}
             {hasMoreLocal && (
               <div ref={sentinelRef} className="col-span-full flex justify-center py-3">
                 <button
@@ -392,21 +349,20 @@ export function PosCatalogPanel({
                   onClick={() =>
                     setVisibleLimit((prev) => Math.min(gridEntries.length, prev + PROGRESSIVE_BATCH))
                   }
-                  className="min-h-[40px] px-4 py-2 rounded-[8px] bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer transition-colors"
+                  className="min-h-[40px] px-4 py-2 rounded-[8px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
                 >
                   عرض المزيد ({formatArNumber(gridEntries.length - visibleLimit)} صنف متبقي)
                 </button>
               </div>
             )}
 
-            {/* Server pagination load more */}
-            {!hasMoreLocal && hasMoreCatalogPages && !searchQuery.trim() && (
+            {!hasMoreLocal && hasMoreCatalogPages && !nameSearchActive && activeCategory !== POS_QUICK_PICK_CATEGORY && (
               <div className="col-span-full flex justify-center py-3">
                 <button
                   type="button"
                   disabled={isLoadingMoreCatalog}
                   onClick={onLoadMoreCatalog}
-                  className="min-h-[44px] px-5 py-2 rounded-[8px] bg-[#ECFDF5] dark:bg-[#0F4C3A]/30 hover:bg-[#DCFCE7] dark:hover:bg-[#0F4C3A]/50 text-[#0F4C3A] dark:text-[#4ADE80] border border-[#22C55E]/30 text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
+                  className="min-h-[44px] px-5 py-2 rounded-[8px] bg-[#ECFDF5] dark:bg-[#0F4C3A]/30 text-[#0F4C3A] dark:text-[#4ADE80] border border-[#22C55E]/30 text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   {isLoadingMoreCatalog && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
                   <span>تحميل دفعة إضافية من الكتالوج</span>

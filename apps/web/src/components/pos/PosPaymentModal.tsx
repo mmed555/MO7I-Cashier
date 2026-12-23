@@ -17,6 +17,7 @@ import {
   type PosCustomer,
   type PosPaymentMethod,
 } from "@/lib/pos-helpers";
+import { PosCustomerPicker } from "@/components/pos/PosCustomerPicker";
 import type { CurrencyDenomination } from "@/lib/store-currency";
 
 export interface PaymentSubmitPayload {
@@ -165,7 +166,7 @@ export function PosPaymentModal({
       <form
         onSubmit={handleFormSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4"
+        className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 overflow-visible"
       >
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <div className="flex items-center gap-2">
@@ -305,27 +306,13 @@ export function PosPaymentModal({
                   <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                     العميل ({customerName})
                   </label>
-                  <select
-                    value={customerId || ""}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (!val) {
-                        onSelectCustomer(null, "عميل نقدي");
-                      } else {
-                        const id = Number.parseInt(val, 10);
-                        const found = customersList.find((c) => c.id === id);
-                        onSelectCustomer(id, found?.name || "عميل مسجل");
-                      }
-                    }}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-3 text-xs font-bold text-slate-800 dark:text-slate-100"
-                  >
-                    <option value="">— اختر عميلاً مسجلاً —</option>
-                    {customersList.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                  <PosCustomerPicker
+                    customerId={customerId}
+                    customerName={customerName}
+                    customersList={customersList}
+                    onSelectCustomer={onSelectCustomer}
+                    placeholder="ابحث عن عميل البيع الآجل"
+                  />
                 </div>
               </div>
             )}
