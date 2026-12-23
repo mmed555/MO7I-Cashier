@@ -32,6 +32,7 @@ export interface CompletedReceiptSnapshot {
     quantity: number;
     unit_price: number;
     subtotal: number;
+    customer_identifier?: string;
   }>;
 }
 
@@ -109,6 +110,11 @@ export function PosThermalReceipt({
             <tr key={`${item.name}-${idx}`} className="border-b border-dotted border-gray-400">
               <td className="py-1 pe-1">
                 <div className="font-bold">{item.name}</div>
+                {item.customer_identifier && (
+                  <div className="text-[9px] font-mono text-gray-800">
+                    رقم المشترك: {item.customer_identifier}
+                  </div>
+                )}
                 <div className="text-[9px] font-mono text-gray-700">
                   {item.unit} × {item.unit_price.toFixed(2)}
                 </div>

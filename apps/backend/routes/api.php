@@ -510,6 +510,7 @@ Route::prefix('kds')->group(function () {
 Route::prefix('digital-wallets')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\DigitalWalletController::class, 'index']);
     Route::get('/stats', [\App\Http\Controllers\Api\DigitalWalletController::class, 'stats']);
+    Route::get('/topups', [\App\Http\Controllers\Api\DigitalWalletController::class, 'listTopups']);
     Route::post('/', [\App\Http\Controllers\Api\DigitalWalletController::class, 'store']);
     Route::get('/{id}', [\App\Http\Controllers\Api\DigitalWalletController::class, 'show']);
     Route::put('/{id}', [\App\Http\Controllers\Api\DigitalWalletController::class, 'update']);

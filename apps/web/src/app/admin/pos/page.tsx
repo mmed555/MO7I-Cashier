@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import { useSearchParams } from "next/navigation";
+import type { DigitalService } from "@mo7i/shared-types";
 import FamilyVariantPickerDrawer, {
   type PosBrand,
   type PosProductFamily,
@@ -18,10 +19,15 @@ import FamilyVariantPickerDrawer, {
 } from "@/components/pos/FamilyVariantPickerDrawer";
 import { PosCartPanel } from "@/components/pos/PosCartPanel";
 import {
+  DIGITAL_SERVICES_CATEGORY,
   PosCatalogPanel,
   type BrandFilterOption,
   type PosGridEntry,
 } from "@/components/pos/PosCatalogPanel";
+import {
+  PosDigitalServiceModal,
+  type DigitalServiceCartAddition,
+} from "@/components/pos/PosDigitalServiceModal";
 import {
   PosChangeRequestModal,
   PosDrawerOpenModal,
@@ -143,6 +149,8 @@ function PosPageContent() {
   const [previewProduct, setPreviewProduct] = useState<PosProduct | null>(null);
   const [previewUnitKey, setPreviewUnitKey] = useState<string>("all");
   const [activeFamily, setActiveFamily] = useState<PosProductFamily | null>(null);
+  const [digitalServices, setDigitalServices] = useState<DigitalService[]>([]);
+  const [activeDigitalService, setActiveDigitalService] = useState<DigitalService | null>(null);
 
   // Cart & Customer State
   const [cart, setCart] = useState<PosCartItem[]>([]);
@@ -441,10 +449,25 @@ function PosPageContent() {
     }
   }, []);
 
+  const fetchDigitalServices = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/digital-services?active_only=1`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      const list = Array.isArray(json?.data) ? json.data : [];
+      setDigitalServices(list);
+    } catch {
+      // ignore transient digital services load failure
+    }
+  }, []);
+
   useEffect(() => {
     void Promise.resolve().then(() => {
       void fetchProductsPage(1, false);
       void fetchBrands();
+      void fetchDigitalServices();
       void fetchShift();
       void fetchHeldInvoices();
       void fetchDrawerStatus();
@@ -459,6 +482,7 @@ function PosPageContent() {
   }, [
     fetchProductsPage,
     fetchBrands,
+    fetchDigitalServices,
     fetchShift,
     fetchHeldInvoices,
     fetchDrawerStatus,
@@ -486,7 +510,7 @@ function PosPageContent() {
     [effectiveProducts, effectiveFamilies],
   );
 
-  // Category Pills derived from both standalone products and families
+  // Category Pills derived from standalone products, families, plus Digital Services
   const categories = useMemo(() => {
     const set = new Set<string>();
     for (const p of effectiveProducts) {
@@ -497,7 +521,7 @@ function PosPageContent() {
       const cat = f.category?.name;
       if (cat && cat.trim()) set.add(cat.trim());
     }
-    return ["الكل", ...Array.from(set)];
+    return ["الكل", DIGITAL_SERVICES_CATEGORY, ...Array.from(set)];
   }, [effectiveProducts, effectiveFamilies]);
 
   // Memoized Brand Filter Chips
@@ -548,6 +572,7 @@ function PosPageContent() {
 
   // Deferred Filtering & Grid Entries
   const filteredProducts = useMemo(() => {
+    if (activeCategory === DIGITAL_SERVICES_CATEGORY) return [];
     const rawQ = deferredSearch.trim();
     const q = rawQ.toLowerCase();
     return effectiveProducts.filter((p) => {
@@ -572,7 +597,30 @@ function PosPageContent() {
     });
   }, [effectiveProducts, activeCategory, matchesBrandFilter, deferredSearch]);
 
+  const filteredDigitalServices = useMemo(() => {
+    const rawQ = deferredSearch.trim();
+    const q = rawQ.toLowerCase();
+    return digitalServices.filter((srv) => {
+      if (!srv.is_active) return false;
+      if (!q) return true;
+      return (
+        srv.name.toLowerCase().includes(q) ||
+        srv.provider_name.toLowerCase().includes(q) ||
+        Boolean(srv.code?.toLowerCase().includes(q)) ||
+        Boolean(srv.wallet?.name?.toLowerCase().includes(q))
+      );
+    });
+  }, [digitalServices, deferredSearch]);
+
   const gridEntries = useMemo<PosGridEntry[]>(() => {
+    if (activeCategory === DIGITAL_SERVICES_CATEGORY) {
+      return filteredDigitalServices.map((srv) => ({
+        kind: "digital_service",
+        key: `digital-${srv.id}`,
+        service: srv,
+      }));
+    }
+
     const familyById = new Map<number, PosProductFamily>();
     for (const f of effectiveFamilies) {
       if (f && f.id !== undefined && Array.isArray(f.members) && f.members.length > 0) {
@@ -625,13 +673,32 @@ function PosPageContent() {
       }
     }
 
+    // Also surface matching digital services when searching in "الكل"
+    if (activeCategory === "الكل" && selectedBrand === "all" && q !== "") {
+      for (const srv of filteredDigitalServices) {
+        entries.push({
+          kind: "digital_service",
+          key: `digital-${srv.id}`,
+          service: srv,
+        });
+      }
+    }
+
     return entries;
-  }, [filteredProducts, effectiveFamilies, activeCategory, matchesBrandFilter, deferredSearch]);
+  }, [
+    filteredProducts,
+    filteredDigitalServices,
+    effectiveFamilies,
+    activeCategory,
+    selectedBrand,
+    matchesBrandFilter,
+    deferredSearch,
+  ]);
 
   // Debounced Server Search Fallback (when query >= 2 chars & local results empty or catalog paginated)
   useEffect(() => {
     const term = deferredSearch.trim();
-    if (term.length < 2) {
+    if (term.length < 2 || activeCategory === DIGITAL_SERVICES_CATEGORY) {
       return;
     }
 
@@ -675,7 +742,7 @@ function PosPageContent() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [deferredSearch, catalogPage, catalogLastPage, gridEntries.length]);
+  }, [deferredSearch, activeCategory, catalogPage, catalogLastPage, gridEntries.length]);
 
   const [prevCustomerId, setPrevCustomerId] = useState(customerId);
   if (prevCustomerId !== customerId) {
@@ -706,21 +773,27 @@ function PosPageContent() {
     return () => controller.abort();
   }, [customerId]);
 
-  const [prevCartLength, setPrevCartLength] = useState(cart.length);
-  if (prevCartLength !== cart.length) {
-    setPrevCartLength(cart.length);
-    if (cart.length === 0) {
+  const productItemsCount = cart.filter(
+    (i) => i.item_type !== "digital_service" && i.product_id !== null,
+  ).length;
+  const [prevProductItemsCount, setPrevProductItemsCount] = useState(productItemsCount);
+  if (prevProductItemsCount !== productItemsCount) {
+    setPrevProductItemsCount(productItemsCount);
+    if (productItemsCount === 0) {
       setAppliedPromotions([]);
       setPromoDiscount(0);
     }
   }
 
-  // Evaluate Auto Promotions with AbortController
+  // Evaluate Auto Promotions with AbortController (physical product items only)
   useEffect(() => {
-    if (cart.length === 0) return;
+    const productItems = cart.filter((i) => i.item_type !== "digital_service" && i.product_id !== null);
+    if (productItems.length === 0) {
+      return;
+    }
 
     const controller = new AbortController();
-    const currentSubtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+    const currentSubtotal = productItems.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
     const timer = window.setTimeout(async () => {
       try {
         const res = await fetch(`${API_BASE}/promotions/evaluate`, {
@@ -728,7 +801,7 @@ function PosPageContent() {
           headers: getAuthHeaders(),
           signal: controller.signal,
           body: JSON.stringify({
-            items: cart.map((i) => ({
+            items: productItems.map((i) => ({
               product_id: i.product_id,
               quantity: i.quantity,
               unit_price: i.unit_price,
@@ -758,7 +831,39 @@ function PosPageContent() {
       if (!parsed) return false;
       const rawItems = parseSuspendedItems(parsed);
       if (rawItems.length === 0) return false;
-      const items: PosCartItem[] = rawItems.map((i: PosSuspendedLineItem) => {
+      const items: PosCartItem[] = rawItems.map((i: PosSuspendedLineItem, idx: number) => {
+        if (i.item_type === "digital_service" || i.digital_service_id) {
+          const serviceAmount = Number(i.service_amount ?? 0);
+          const serviceFee = Number(i.service_fee ?? 0);
+          const unitPrice = Number(i.price ?? i.unit_price ?? serviceAmount + serviceFee) || 0;
+          const discountAmt = Number(i.discount_amount) || 0;
+          const serviceId = Number(i.digital_service_id || 0);
+          const customerIdStr = String(i.customer_identifier || "");
+          return {
+            cart_key: `digital::${serviceId}::${customerIdStr}::${idx}`,
+            item_type: "digital_service",
+            product_id: null,
+            product_unit_id: null,
+            digital_service_id: serviceId,
+            digital_wallet_id: i.digital_wallet_id ? Number(i.digital_wallet_id) : null,
+            customer_identifier: customerIdStr,
+            customer_name: i.customer_name || "",
+            service_amount: serviceAmount,
+            service_fee: serviceFee,
+            name: i.product_name || i.name || "خدمة رقمية",
+            barcode: i.barcode || "",
+            unit_price: unitPrice,
+            original_price: unitPrice,
+            quantity: 1,
+            unit: "خدمة",
+            conversion_factor: 1,
+            discount_amount: discountAmt,
+            subtotal: Math.max(0, Number((unitPrice - discountAmt).toFixed(2))),
+            image_url: null,
+            available_units: [],
+          };
+        }
+
         const qty = Number(i.quantity ?? i.qty) || 1;
         const unitPrice = Number(i.price ?? i.unit_price) || 0;
         const pid = Number(i.product_id || i.id);
@@ -770,6 +875,7 @@ function PosPageContent() {
         const unitKey = matchedUnit ? getUnitKey(matchedUnit) : String(i.product_unit_id ?? unitName);
         return {
           cart_key: `${pid}::${unitKey}`,
+          item_type: "product",
           product_id: pid,
           product_unit_id: matchedUnit?.id ?? (i.product_unit_id ? Number(i.product_unit_id) : null),
           name: i.product_name || i.name || "صنف",
@@ -899,10 +1005,37 @@ function PosPageContent() {
     });
   }, [cart, customerId, customerName, invoiceType, manualDiscount, cartStorageKey]);
 
-  // Calculations
-  const subtotal = useMemo(
-    () => cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0),
+  // Reserved wallet amounts currently sitting in active cart
+  const reservedWalletAmounts = useMemo(() => {
+    const map: Record<number, number> = {};
+    for (const item of cart) {
+      if (item.item_type === "digital_service" && item.digital_wallet_id) {
+        map[item.digital_wallet_id] = Number(
+          ((map[item.digital_wallet_id] ?? 0) + (item.service_amount ?? 0)).toFixed(2),
+        );
+      }
+    }
+    return map;
+  }, [cart]);
+
+  // Calculations (digital services are pass-through untaxed; product items follow tenant VAT rules)
+  const productSubtotal = useMemo(
+    () =>
+      cart
+        .filter((item) => item.item_type !== "digital_service")
+        .reduce((sum, item) => sum + item.quantity * item.unit_price, 0),
     [cart],
+  );
+  const digitalSubtotal = useMemo(
+    () =>
+      cart
+        .filter((item) => item.item_type === "digital_service")
+        .reduce((sum, item) => sum + item.quantity * item.unit_price, 0),
+    [cart],
+  );
+  const subtotal = useMemo(
+    () => Number((productSubtotal + digitalSubtotal).toFixed(2)),
+    [productSubtotal, digitalSubtotal],
   );
   const totalDiscount = Math.min(
     subtotal,
@@ -911,10 +1044,15 @@ function PosPageContent() {
       (loyaltyDiscount || 0) +
       (promoDiscount || 0),
   );
-  const taxableBase = Math.max(0, subtotal - totalDiscount);
+  const productDiscount = Math.min(productSubtotal, totalDiscount);
+  const remainingDiscount = Math.max(0, totalDiscount - productSubtotal);
+  const taxableBase = Math.max(0, productSubtotal - productDiscount);
   const taxBreakdown = calcTax(taxableBase);
   const taxAmount = taxBreakdown.tax;
-  const totalAmount = vatMode === "exclusive" ? taxBreakdown.gross : taxableBase;
+  const digitalNet = Math.max(0, Number((digitalSubtotal - remainingDiscount).toFixed(2)));
+  const totalAmount = Number(
+    ((vatMode === "exclusive" ? taxBreakdown.gross : taxableBase) + digitalNet).toFixed(2),
+  );
   const totalItemsCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
     [cart],
@@ -958,6 +1096,7 @@ function PosPageContent() {
           ...prev,
           {
             cart_key: cartKey,
+            item_type: "product",
             product_id: product.id,
             product_unit_id: unit.id ?? null,
             name: product.name,
@@ -977,6 +1116,50 @@ function PosPageContent() {
       });
     },
     [invoiceType, selectedUnitKeyByProduct],
+  );
+
+  const addDigitalServiceToCart = useCallback(
+    ({ service, customerIdentifier, customerName: srvCustomerName, serviceAmount }: DigitalServiceCartAddition) => {
+      const fee = Number(service.customer_fee ?? 0);
+      const totalLine = Number((serviceAmount + fee).toFixed(2));
+      const cartKey = `digital::${service.id}::${customerIdentifier}::${Date.now()}`;
+
+      setCart((prev) => [
+        ...prev,
+        {
+          cart_key: cartKey,
+          item_type: "digital_service",
+          product_id: null,
+          product_unit_id: null,
+          digital_service_id: service.id,
+          digital_wallet_id: service.wallet_id,
+          customer_identifier: customerIdentifier,
+          customer_name: srvCustomerName,
+          service_amount: serviceAmount,
+          service_fee: fee,
+          name: service.name,
+          barcode: service.code || "",
+          unit_price: totalLine,
+          original_price: totalLine,
+          quantity: 1,
+          unit: "خدمة",
+          conversion_factor: 1,
+          discount_amount: 0,
+          subtotal: totalLine,
+          image_url: null,
+          available_units: [],
+        },
+      ]);
+
+      setActiveDigitalService(null);
+      pushToast({
+        variant: "success",
+        title: `تمت إضافة (${service.name}) للفاتورة`,
+        description: `رقم المشترك: ${customerIdentifier} • ${totalLine.toFixed(2)} ${currencySymbol}`,
+      });
+      focusBarcodeInput();
+    },
+    [currencySymbol, focusBarcodeInput, pushToast],
   );
 
   const handleCardAdd = useCallback(
@@ -1014,7 +1197,7 @@ function PosPageContent() {
     (cartKey: string, nextUnitKey: string) => {
       setCart((prev) => {
         const current = prev.find((i) => i.cart_key === cartKey);
-        if (!current) return prev;
+        if (!current || current.product_id === null) return prev;
         const prod = barcodeIndex.productById.get(current.product_id);
         const candidates = prod?.units?.length ? prod.units : current.available_units ?? [];
         const nextUnit = candidates.find((u) => getUnitKey(u) === nextUnitKey);
@@ -1243,8 +1426,15 @@ function PosPageContent() {
 
     try {
       const normalizedItems = cart.map((i) => ({
+        item_type: i.item_type ?? "product",
         product_id: i.product_id,
         product_unit_id: i.product_unit_id ?? null,
+        digital_service_id: i.digital_service_id ?? null,
+        digital_wallet_id: i.digital_wallet_id ?? null,
+        customer_identifier: i.customer_identifier ?? null,
+        customer_name: i.customer_name ?? null,
+        service_amount: i.service_amount ?? null,
+        service_fee: i.service_fee ?? null,
         product_name: i.name,
         barcode: i.barcode,
         price: i.unit_price,
@@ -1428,8 +1618,14 @@ function PosPageContent() {
         paid_amount: effectivePaid,
         change_amount: changeAmount,
         items: cart.map((i) => ({
+          item_type: i.item_type ?? "product",
           product_id: i.product_id,
           product_unit_id: i.product_unit_id ?? null,
+          digital_service_id: i.digital_service_id ?? null,
+          customer_identifier: i.customer_identifier ?? null,
+          customer_name: i.customer_name ?? null,
+          service_amount: i.service_amount ?? null,
+          service_fee: i.service_fee ?? null,
           product_name: i.name,
           barcode: i.barcode,
           quantity: i.quantity,
@@ -1496,6 +1692,7 @@ function PosPageContent() {
           quantity: i.quantity,
           unit_price: i.unit_price,
           subtotal: i.subtotal,
+          customer_identifier: i.customer_identifier,
         })),
       };
 
@@ -1594,6 +1791,8 @@ function PosPageContent() {
         );
       }
 
+      const hadDigitalServices = cart.some((item) => item.item_type === "digital_service");
+
       setCompletedReceipt(snapshot);
       setPaymentModalOpen(false);
       setReceiptModalOpen(true);
@@ -1609,6 +1808,9 @@ function PosPageContent() {
       clearPersistedPosState(cartStorageKey);
       void fetchShift();
       void fetchDrawerStatus();
+      if (hadDigitalServices) {
+        void fetchDigitalServices();
+      }
     } catch {
       pushToast({
         variant: "error",
@@ -1829,6 +2031,7 @@ function PosPageContent() {
         setClearCartConfirmOpen(false);
         setPreviewProduct(null);
         setActiveFamily(null);
+        setActiveDigitalService(null);
         focusBarcodeInput();
       },
     };
@@ -1913,12 +2116,14 @@ function PosPageContent() {
             isLoadingProducts={isLoadingProducts}
             gridEntries={gridEntries}
             selectedUnitKeyByProduct={selectedUnitKeyByProduct}
+            reservedWalletAmounts={reservedWalletAmounts}
             invoiceType={invoiceType}
             currencySymbol={currencySymbol}
             onAddToCart={handleCardAdd}
             onSelectUnit={handleSelectUnit}
             onPreviewProduct={handlePreviewProduct}
             onSelectFamily={setActiveFamily}
+            onSelectDigitalService={setActiveDigitalService}
             hasMoreCatalogPages={catalogPage < catalogLastPage}
             isLoadingMoreCatalog={isLoadingMoreCatalog}
             onLoadMoreCatalog={() => void fetchProductsPage(catalogPage + 1, true)}
@@ -1970,7 +2175,7 @@ function PosPageContent() {
             }}
             vatMode={vatMode}
             vatRate={vatRate}
-            taxBreakdownNet={taxBreakdown.net}
+            taxBreakdownNet={Number((taxBreakdown.net + digitalNet).toFixed(2))}
             taxAmount={taxAmount}
             totalDiscount={totalDiscount}
             totalAmount={totalAmount}
@@ -2189,6 +2394,22 @@ function PosPageContent() {
             focusBarcodeInput();
           }}
           onSelect={handleSelectFamilyVariant}
+        />
+
+        <PosDigitalServiceModal
+          open={activeDigitalService !== null}
+          service={activeDigitalService}
+          currencySymbol={currencySymbol}
+          reservedWalletAmount={
+            activeDigitalService?.wallet_id
+              ? (reservedWalletAmounts[activeDigitalService.wallet_id] ?? 0)
+              : 0
+          }
+          onClose={() => {
+            setActiveDigitalService(null);
+            focusBarcodeInput();
+          }}
+          onConfirm={addDigitalServiceToCart}
         />
       </div>
 

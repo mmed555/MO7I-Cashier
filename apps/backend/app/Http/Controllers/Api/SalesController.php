@@ -5,6 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ChartOfAccount;
 use App\Models\Customer;
+use App\Models\DigitalService;
+use App\Models\DigitalServiceTransaction;
+use App\Models\DigitalWallet;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
 use App\Models\CashierShift;
@@ -26,6 +29,7 @@ use App\Support\VatCalculator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class SalesController extends Controller
 {
@@ -191,6 +195,10 @@ class SalesController extends Controller
     {
         $request->validate([
             'items' => 'required|array|min:1',
+            'items.*.item_type' => 'nullable|string|in:product,digital_service',
+            'items.*.digital_service_id' => 'nullable|integer',
+            'items.*.customer_identifier' => 'nullable|string|max:120',
+            'items.*.service_amount' => 'nullable|numeric|min:0',
             'payment_method' => 'required|string',
             'paid_amount' => 'nullable|numeric|min:0',
             'cash_amount' => 'nullable|numeric|min:0',
@@ -206,190 +214,344 @@ class SalesController extends Controller
             : $request->user()?->tenant_id;
         $this->quotaGuard->ensureWithinLimit($tenantId ? (int) $tenantId : null, 'monthly_invoices');
 
-        return DB::transaction(function () use ($request, $tenantId) {
-            EnsureTenantDefaultsService::ensureForCurrentTenant();
+        try {
+            return DB::transaction(function () use ($request, $tenantId) {
+                EnsureTenantDefaultsService::ensureForCurrentTenant();
 
-            $shift = CashierShift::where('status', 'active')->latest()->first();
-            $invoiceNo = 'INV-' . date('Ymd') . '-' . strtoupper(substr(uniqid(), -4));
+                $shift = CashierShift::where('status', 'active')
+                    ->when(auth()->id(), fn ($q) => $q->where('user_id', auth()->id()))
+                    ->latest('id')
+                    ->first()
+                    ?? CashierShift::where('status', 'active')->latest('id')->first();
+                $invoiceNo = 'INV-' . date('Ymd') . '-' . strtoupper(substr(uniqid(), -4));
 
-            $productIds = collect($request->items)
-                ->pluck('product_id')
-                ->filter()
-                ->map(fn ($id) => (int) $id)
-                ->unique()
-                ->values();
-            $productsMap = $productIds->isNotEmpty()
-                ? Product::with('units')->whereIn('id', $productIds)->get()->keyBy('id')
-                : collect();
+                $productIds = collect($request->items)
+                    ->filter(fn ($item) => (($item['item_type'] ?? 'product') !== 'digital_service') && empty($item['digital_service_id']))
+                    ->pluck('product_id')
+                    ->filter()
+                    ->map(fn ($id) => (int) $id)
+                    ->unique()
+                    ->values();
+                $productsMap = $productIds->isNotEmpty()
+                    ? Product::with('units')->whereIn('id', $productIds)->get()->keyBy('id')
+                    : collect();
 
-            $subtotal = 0.0;
-            $totalCost = 0.0;
-            $totalProfit = 0.0;
-            $normalizedItems = [];
+                $subtotal = 0.0;
+                $productSubtotal = 0.0;
+                $digitalServicesSubtotal = 0.0;
+                $digitalWalletOutTotal = 0.0;
+                $totalCost = 0.0;
+                $productCostTotal = 0.0;
+                $totalProfit = 0.0;
+                $normalizedItems = [];
+                $lockedWallets = [];
 
-            foreach ($request->items as $item) {
-                $qty = (float) ($item['quantity'] ?? 1);
-                $price = (float) ($item['unit_price'] ?? 0);
-                $product = isset($item['product_id']) ? $productsMap->get((int) $item['product_id']) : null;
+                foreach ($request->items as $item) {
+                    $isDigitalService = (($item['item_type'] ?? null) === 'digital_service') || !empty($item['digital_service_id']);
 
-                $matchedUnit = null;
-                if ($product) {
-                    if (!empty($item['product_unit_id'])) {
-                        $matchedUnit = $product->units->firstWhere('id', (int) $item['product_unit_id']);
-                    } elseif (!empty($item['unit_name'])) {
-                        $matchedUnit = $product->units->firstWhere('name', (string) $item['unit_name']);
+                    if ($isDigitalService) {
+                        $serviceId = (int) ($item['digital_service_id'] ?? 0);
+                        $customerIdentifier = trim((string) ($item['customer_identifier'] ?? ''));
+
+                        if ($serviceId <= 0 || $customerIdentifier === '') {
+                            throw new \InvalidArgumentException('يرجى تحديد الخدمة الرقمية ورقم المشترك / الهاتف.');
+                        }
+
+                        $service = DigitalService::findOrFail($serviceId);
+                        if (!$service->wallet_id) {
+                            throw new \InvalidArgumentException("الخدمة ({$service->name}) غير مرتبطة بمحفظة صرف.");
+                        }
+
+                        if (!isset($lockedWallets[$service->wallet_id])) {
+                            $lockedWallets[$service->wallet_id] = DigitalWallet::whereKey($service->wallet_id)->lockForUpdate()->first();
+                        }
+                        $wallet = $lockedWallets[$service->wallet_id];
+
+                        if (!$wallet || !$wallet->is_active) {
+                            throw new \InvalidArgumentException('محفظة المشغل المرتبطة بهذه الخدمة غير مفعلة أو غير متوفرة');
+                        }
+
+                        $customerFee = (float) $service->customer_fee;
+                        $serviceAmount = isset($item['service_amount']) && $item['service_amount'] !== null
+                            ? round((float) $item['service_amount'], 2)
+                            : round(max(0.0, (float) ($item['unit_price'] ?? 0) - $customerFee), 2);
+
+                        if ($serviceAmount < (float) $service->min_amount) {
+                            throw new \InvalidArgumentException("الحد الأدنى للشحن لخدمة ({$service->name}) هو {$service->min_amount}");
+                        }
+
+                        if ($serviceAmount > (float) $service->max_amount) {
+                            throw new \InvalidArgumentException("الحد الأقصى للشحن لخدمة ({$service->name}) هو {$service->max_amount}");
+                        }
+
+                        if (!$wallet->hasSufficientBalance($serviceAmount)) {
+                            throw new \InvalidArgumentException("رصيد المحفظة ({$wallet->name}) غير كافٍ لإتمام المعاملة. الرصيد الحالي: {$wallet->current_balance}");
+                        }
+
+                        $wallet->current_balance = round((float) $wallet->current_balance - $serviceAmount, 2);
+                        $wallet->save();
+
+                        $price = round($serviceAmount + $customerFee, 2);
+                        $qty = 1.0;
+                        $lineDiscount = (float) ($item['discount_amount'] ?? 0);
+                        $lineTotal = max(0.0, round($price - $lineDiscount, 2));
+                        $providerCommission = (float) $service->calculateCommission($serviceAmount);
+                        $commissionEarned = round($providerCommission + $customerFee, 2);
+                        $cost = round(max(0.0, $serviceAmount - $providerCommission), 2);
+                        $lineCost = $cost;
+                        $lineProfit = round($lineTotal - $lineCost, 2);
+
+                        $subtotal += $lineTotal;
+                        $digitalServicesSubtotal += $lineTotal;
+                        $digitalWalletOutTotal += $serviceAmount;
+                        $totalCost += $lineCost;
+                        $totalProfit += $lineProfit;
+
+                        $normalizedItems[] = [
+                            'item_type' => 'digital_service',
+                            'raw' => $item,
+                            'product' => null,
+                            'product_unit_id' => null,
+                            'digital_service' => $service,
+                            'digital_wallet' => $wallet,
+                            'customer_identifier' => $customerIdentifier,
+                            'customer_name' => $item['customer_name'] ?? null,
+                            'service_amount' => $serviceAmount,
+                            'service_fee' => $customerFee,
+                            'commission_earned' => $commissionEarned,
+                            'qty' => $qty,
+                            'base_qty' => 1.0,
+                            'conversion_factor' => 1.0,
+                            'price' => $price,
+                            'cost' => $cost,
+                            'discount_amount' => $lineDiscount,
+                            'line_total' => $lineTotal,
+                            'line_profit' => $lineProfit,
+                        ];
+                        continue;
                     }
+
+                    $qty = (float) ($item['quantity'] ?? 1);
+                    $price = (float) ($item['unit_price'] ?? 0);
+                    $product = isset($item['product_id']) ? $productsMap->get((int) $item['product_id']) : null;
+
+                    $matchedUnit = null;
+                    if ($product) {
+                        if (!empty($item['product_unit_id'])) {
+                            $matchedUnit = $product->units->firstWhere('id', (int) $item['product_unit_id']);
+                        } elseif (!empty($item['unit_name'])) {
+                            $matchedUnit = $product->units->firstWhere('name', (string) $item['unit_name']);
+                        }
+                    }
+
+                    $baseUnitModel = $product?->units?->firstWhere('unit_type', 'base') ?? $product?->units?->first();
+                    $defaultBaseCost = $baseUnitModel && (float) $baseUnitModel->purchase_price > 0
+                        ? ((float) $baseUnitModel->purchase_price / max(0.0001, (float) $baseUnitModel->factor))
+                        : (float) ($product?->purchase_price ?? $product?->cost_price ?? 0.0);
+
+                    $cost = array_key_exists('cost_price', $item) && $item['cost_price'] !== null
+                        ? (float) $item['cost_price']
+                        : $defaultBaseCost;
+
+                    $lineDiscount = (float) ($item['discount_amount'] ?? 0);
+                    $lineTotal = max(0.0, ($qty * $price) - $lineDiscount);
+                    $conversionFactor = $this->inventoryLedger->resolveConversionFactor(
+                        $matchedUnit,
+                        $item['conversion_factor'] ?? null
+                    );
+                    $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $conversionFactor);
+                    $lineCost = round($baseQty * $cost, 2);
+                    $lineProfit = round($lineTotal - $lineCost, 2);
+
+                    $subtotal += $lineTotal;
+                    $productSubtotal += $lineTotal;
+                    $totalCost += $lineCost;
+                    $productCostTotal += $lineCost;
+                    $totalProfit += $lineProfit;
+
+                    $normalizedItems[] = [
+                        'item_type' => 'product',
+                        'raw' => array_merge($item, [
+                            'unit_name' => $item['unit_name'] ?? $matchedUnit?->name ?? $product?->unit ?? 'قطعة',
+                        ]),
+                        'product' => $product,
+                        'product_unit_id' => $matchedUnit?->id,
+                        'qty' => $qty,
+                        'base_qty' => $baseQty,
+                        'conversion_factor' => $conversionFactor,
+                        'price' => $price,
+                        'cost' => $cost,
+                        'discount_amount' => $lineDiscount,
+                        'line_total' => $lineTotal,
+                        'line_profit' => $lineProfit,
+                    ];
                 }
 
-                $baseUnitModel = $product?->units?->firstWhere('unit_type', 'base') ?? $product?->units?->first();
-                $defaultBaseCost = $baseUnitModel && (float) $baseUnitModel->purchase_price > 0
-                    ? ((float) $baseUnitModel->purchase_price / max(0.0001, (float) $baseUnitModel->factor))
-                    : (float) ($product?->purchase_price ?? $product?->cost_price ?? 0.0);
+                $discount = (float) ($request->discount_amount ?? 0);
+                $deliveryFee = (float) ($request->delivery_fee ?? 0);
+                $productDiscount = min($productSubtotal, $discount);
+                $remainingDiscount = max(0.0, $discount - $productSubtotal);
+                $taxableBase = max(0.0, (float) $productSubtotal - $productDiscount);
 
-                $cost = array_key_exists('cost_price', $item) && $item['cost_price'] !== null
-                    ? (float) $item['cost_price']
-                    : $defaultBaseCost;
+                $tenant = $tenantId ? Tenant::find($tenantId) : null;
+                $currency = strtoupper((string) ($tenant?->currency ?: 'SAR'));
+                $vatDefaults = VatCalculator::defaultsForCurrency($currency);
+                $vatRate = $tenant?->vat_rate !== null ? (float) $tenant->vat_rate : $vatDefaults['vat_rate'];
+                $vatMode = in_array($tenant?->vat_mode, ['inclusive', 'exclusive'], true)
+                    ? (string) $tenant->vat_mode
+                    : $vatDefaults['vat_mode'];
 
-                $lineDiscount = (float) ($item['discount_amount'] ?? 0);
-                $lineTotal = max(0.0, ($qty * $price) - $lineDiscount);
-                $conversionFactor = $this->inventoryLedger->resolveConversionFactor(
-                    $matchedUnit,
-                    $item['conversion_factor'] ?? null
-                );
-                $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $conversionFactor);
-                $lineCost = round($baseQty * $cost, 2);
-                $lineProfit = round($lineTotal - $lineCost, 2);
+                $breakdown = VatCalculator::breakdown($taxableBase, $vatRate, $vatMode);
+                $tax = $breakdown['tax'];
+                $digitalNet = max(0.0, round($digitalServicesSubtotal - $remainingDiscount, 2));
+                $totalNet = round($breakdown['gross'] + $digitalNet + $deliveryFee, 2);
 
-                $subtotal += $lineTotal;
-                $totalCost += $lineCost;
-                $totalProfit += $lineProfit;
+                $isSplitMethod = in_array($request->payment_method, ['split', 'mixed'], true);
+                $splitCashRequested = $request->filled('cash_amount') ? round((float) $request->cash_amount, 2) : 0.0;
+                $splitCardRequested = $request->filled('card_amount') ? round((float) $request->card_amount, 2) : 0.0;
 
-                $normalizedItems[] = [
-                    'raw' => array_merge($item, [
-                        'unit_name' => $item['unit_name'] ?? $matchedUnit?->name ?? $product?->unit ?? 'قطعة',
-                    ]),
-                    'product' => $product,
-                    'product_unit_id' => $matchedUnit?->id,
-                    'qty' => $qty,
-                    'base_qty' => $baseQty,
-                    'conversion_factor' => $conversionFactor,
-                    'price' => $price,
-                    'cost' => $cost,
-                    'discount_amount' => $lineDiscount,
-                    'line_total' => $lineTotal,
-                    'line_profit' => $lineProfit,
-                ];
-            }
+                if ($request->has('paid_amount') && $request->paid_amount !== null) {
+                    $paid = (float) $request->paid_amount;
+                } elseif ($isSplitMethod && ($request->filled('cash_amount') || $request->filled('card_amount'))) {
+                    $paid = round($splitCashRequested + $splitCardRequested, 2);
+                } else {
+                    $paid = $request->payment_method === 'credit' ? 0.0 : $totalNet;
+                }
+                $remaining = max(0.0, round($totalNet - $paid, 2));
+                $change = max(0.0, round($paid - $totalNet, 2));
 
-            $discount = (float) ($request->discount_amount ?? 0);
-            $deliveryFee = (float) ($request->delivery_fee ?? 0);
-            $taxableBase = max(0.0, (float) $subtotal - $discount);
+                $customer = $request->filled('customer_id')
+                    ? Customer::find((int) $request->customer_id)
+                    : null;
 
-            $tenant = $tenantId ? Tenant::find($tenantId) : null;
-            $currency = strtoupper((string) ($tenant?->currency ?: 'SAR'));
-            $vatDefaults = VatCalculator::defaultsForCurrency($currency);
-            $vatRate = $tenant?->vat_rate !== null ? (float) $tenant->vat_rate : $vatDefaults['vat_rate'];
-            $vatMode = in_array($tenant?->vat_mode, ['inclusive', 'exclusive'], true)
-                ? (string) $tenant->vat_mode
-                : $vatDefaults['vat_mode'];
+                $clientName = $request->customer_name
+                    ?? $request->client_name
+                    ?? $customer?->name
+                    ?? 'عميل نقدي يومي';
+                $clientPhone = $request->client_phone
+                    ?? $request->customer_phone
+                    ?? $customer?->phone_1;
 
-            $breakdown = VatCalculator::breakdown($taxableBase, $vatRate, $vatMode);
-            $tax = $breakdown['tax'];
-            $totalNet = round($breakdown['gross'] + $deliveryFee, 2);
+                // Net profit after invoice-level discount
+                $totalProfit = round(($breakdown['net'] + $digitalNet) - $totalCost, 2);
 
-            $isSplitMethod = in_array($request->payment_method, ['split', 'mixed'], true);
-            $splitCashRequested = $request->filled('cash_amount') ? round((float) $request->cash_amount, 2) : 0.0;
-            $splitCardRequested = $request->filled('card_amount') ? round((float) $request->card_amount, 2) : 0.0;
-
-            if ($request->has('paid_amount') && $request->paid_amount !== null) {
-                $paid = (float) $request->paid_amount;
-            } elseif ($isSplitMethod && ($request->filled('cash_amount') || $request->filled('card_amount'))) {
-                $paid = round($splitCashRequested + $splitCardRequested, 2);
-            } else {
-                $paid = $request->payment_method === 'credit' ? 0.0 : $totalNet;
-            }
-            $remaining = max(0.0, round($totalNet - $paid, 2));
-            $change = max(0.0, round($paid - $totalNet, 2));
-
-            $customer = $request->filled('customer_id')
-                ? Customer::find((int) $request->customer_id)
-                : null;
-
-            $clientName = $request->customer_name
-                ?? $request->client_name
-                ?? $customer?->name
-                ?? 'عميل نقدي يومي';
-            $clientPhone = $request->client_phone
-                ?? $request->customer_phone
-                ?? $customer?->phone_1;
-
-            // Net profit after invoice-level discount
-            $totalProfit = round($breakdown['net'] - $totalCost, 2);
-
-            $invoice = SalesInvoice::create([
-                'tenant_id' => $tenantId,
-                'invoice_no' => $invoiceNo,
-                'invoice_type' => $request->invoice_type ?? 'pos_quick',
-                'status' => 'completed',
-                'source' => $request->source ?? 'POS',
-                'payment_method' => $request->payment_method,
-                'shift_id' => $shift ? $shift->id : null,
-                'cashier_id' => auth()->id(),
-                'customer_id' => $customer?->id,
-                'client_name' => $clientName,
-                'client_phone' => $clientPhone,
-                'branch_name' => $request->branch_name ?? 'الفرع الرئيسي',
-                'warehouse_name' => $request->warehouse_name ?? 'المخزن الرئيسي',
-                'subtotal' => round($subtotal, 2),
-                'discount_amount' => round($discount, 2),
-                'tax_amount' => round($tax, 2),
-                'delivery_fee' => round($deliveryFee, 2),
-                'total_net' => $totalNet,
-                'paid_amount' => round(min($paid, $totalNet), 2),
-                'remaining_amount' => $remaining,
-                'change_amount' => $change,
-                'total_cost' => round($totalCost, 2),
-                'total_profit' => $totalProfit,
-                'notes' => $request->notes,
-            ]);
-
-            if ($customer && $remaining > 0) {
-                $customer->increment('current_balance', $remaining);
-            }
-
-            $warehouse = $this->resolveSaleWarehouse($request);
-
-            foreach ($normalizedItems as $entry) {
-                $item = $entry['raw'];
-                $product = $entry['product'];
-                $productId = $product?->id ?? (isset($item['product_id']) ? (int) $item['product_id'] : null);
-
-                SalesInvoiceItem::create([
+                $invoice = SalesInvoice::create([
                     'tenant_id' => $tenantId,
-                    'invoice_id' => $invoice->id,
-                    'product_id' => $productId,
-                    'product_unit_id' => $entry['product_unit_id'],
-                    'product_name' => $item['product_name'] ?? $product?->name ?? 'منتج عام',
-                    'sku' => $item['sku'] ?? $product?->sku,
-                    'barcode' => $item['barcode'] ?? $product?->barcode,
-                    'unit_name' => $item['unit_name'] ?? $product?->unit ?? 'قطعة',
-                    'conversion_factor' => $entry['conversion_factor'],
-                    'base_quantity' => $entry['base_qty'],
-                    'quantity' => $entry['qty'],
-                    'unit_price' => $entry['price'],
-                    'cost_price' => $entry['cost'],
-                    'discount_amount' => $entry['discount_amount'],
-                    'total_price' => $entry['line_total'],
-                    'profit_amount' => $entry['line_profit'],
+                    'invoice_no' => $invoiceNo,
+                    'invoice_type' => $request->invoice_type ?? 'pos_quick',
+                    'status' => 'completed',
+                    'source' => $request->source ?? 'POS',
+                    'payment_method' => $request->payment_method,
+                    'shift_id' => $shift ? $shift->id : null,
+                    'cashier_id' => auth()->id(),
+                    'customer_id' => $customer?->id,
+                    'client_name' => $clientName,
+                    'client_phone' => $clientPhone,
+                    'branch_name' => $request->branch_name ?? 'الفرع الرئيسي',
+                    'warehouse_name' => $request->warehouse_name ?? 'المخزن الرئيسي',
+                    'subtotal' => round($subtotal, 2),
+                    'discount_amount' => round($discount, 2),
+                    'tax_amount' => round($tax, 2),
+                    'delivery_fee' => round($deliveryFee, 2),
+                    'total_net' => $totalNet,
+                    'paid_amount' => round(min($paid, $totalNet), 2),
+                    'remaining_amount' => $remaining,
+                    'change_amount' => $change,
+                    'total_cost' => round($totalCost, 2),
+                    'total_profit' => $totalProfit,
+                    'notes' => $request->notes,
                 ]);
 
-                $this->decrementStockForSaleItem(
-                    productId: $productId,
-                    quantity: $entry['base_qty'],
-                    warehouse: $warehouse,
-                    invoice: $invoice,
-                );
-            }
+                if ($customer && $remaining > 0) {
+                    $customer->increment('current_balance', $remaining);
+                }
+
+                $warehouse = $this->resolveSaleWarehouse($request);
+
+                foreach ($normalizedItems as $entry) {
+                    if ($entry['item_type'] === 'digital_service') {
+                        $service = $entry['digital_service'];
+                        $wallet = $entry['digital_wallet'];
+
+                        $invoiceItem = SalesInvoiceItem::create([
+                            'tenant_id' => $tenantId,
+                            'invoice_id' => $invoice->id,
+                            'product_id' => null,
+                            'item_type' => 'digital_service',
+                            'digital_service_id' => $service->id,
+                            'product_unit_id' => null,
+                            'product_name' => $service->name,
+                            'sku' => $service->code,
+                            'barcode' => $service->code,
+                            'customer_identifier' => $entry['customer_identifier'],
+                            'service_amount' => $entry['service_amount'],
+                            'service_fee' => $entry['service_fee'],
+                            'unit_name' => 'خدمة',
+                            'conversion_factor' => 1.0,
+                            'base_quantity' => 1.0,
+                            'quantity' => 1.0,
+                            'unit_price' => $entry['price'],
+                            'cost_price' => $entry['cost'],
+                            'discount_amount' => $entry['discount_amount'],
+                            'total_price' => $entry['line_total'],
+                            'profit_amount' => $entry['line_profit'],
+                        ]);
+
+                        $digitalTx = DigitalServiceTransaction::create([
+                            'tenant_id' => $tenantId,
+                            'service_id' => $service->id,
+                            'wallet_id' => $wallet->id,
+                            'shift_id' => $shift?->id,
+                            'cashier_id' => auth()->id(),
+                            'sales_invoice_id' => $invoice->id,
+                            'sales_invoice_item_id' => $invoiceItem->id,
+                            'transaction_ref' => 'DIG-' . strtoupper(Str::random(10)),
+                            'customer_identifier' => $entry['customer_identifier'],
+                            'customer_name' => $entry['customer_name'] ?? $clientName,
+                            'service_amount' => $entry['service_amount'],
+                            'customer_charged' => $entry['line_total'],
+                            'commission_earned' => $entry['commission_earned'],
+                            'status' => 'completed',
+                            'external_ref' => 'OP-' . rand(10000000, 99999999),
+                            'notes' => "فاتورة كاشير [{$invoice->invoice_no}]",
+                        ]);
+
+                        $invoiceItem->digital_service_transaction_id = $digitalTx->id;
+                        $invoiceItem->save();
+                        continue;
+                    }
+
+                    $item = $entry['raw'];
+                    $product = $entry['product'];
+                    $productId = $product?->id ?? (isset($item['product_id']) ? (int) $item['product_id'] : null);
+
+                    SalesInvoiceItem::create([
+                        'tenant_id' => $tenantId,
+                        'invoice_id' => $invoice->id,
+                        'product_id' => $productId,
+                        'item_type' => 'product',
+                        'product_unit_id' => $entry['product_unit_id'],
+                        'product_name' => $item['product_name'] ?? $product?->name ?? 'منتج عام',
+                        'sku' => $item['sku'] ?? $product?->sku,
+                        'barcode' => $item['barcode'] ?? $product?->barcode,
+                        'unit_name' => $item['unit_name'] ?? $product?->unit ?? 'قطعة',
+                        'conversion_factor' => $entry['conversion_factor'],
+                        'base_quantity' => $entry['base_qty'],
+                        'quantity' => $entry['qty'],
+                        'unit_price' => $entry['price'],
+                        'cost_price' => $entry['cost'],
+                        'discount_amount' => $entry['discount_amount'],
+                        'total_price' => $entry['line_total'],
+                        'profit_amount' => $entry['line_profit'],
+                    ]);
+
+                    $this->decrementStockForSaleItem(
+                        productId: $productId,
+                        quantity: $entry['base_qty'],
+                        warehouse: $warehouse,
+                        invoice: $invoice,
+                    );
+                }
 
             // Record in Treasury Safe if paid > 0
             $effectiveCollected = min($paid, $totalNet);
@@ -487,8 +649,11 @@ class SalesController extends Controller
                 (float) $effectiveCollected,
                 (float) $remaining,
                 (float) $tax,
-                (float) $totalCost,
-                $splitBreakdown
+                (float) $productCostTotal,
+                $splitBreakdown,
+                round($breakdown['net'] + $deliveryFee, 2),
+                (float) $digitalNet,
+                (float) $digitalWalletOutTotal
             );
 
             return response()->json([
@@ -496,7 +661,13 @@ class SalesController extends Controller
                 'message' => 'تم حفظ واعتماد الفاتورة بنجاح وتحديث أرصدة الخزينة',
                 'data' => $invoice->load('items')
             ], 201);
-        });
+            });
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 422);
+        }
     }
 
     /**
@@ -534,6 +705,24 @@ class SalesController extends Controller
             $warehouse = $this->resolveSaleWarehouse($request);
 
             foreach ($invoice->items as $item) {
+                if ($item->item_type === 'digital_service' && $item->digital_service_transaction_id) {
+                    $digitalTx = DigitalServiceTransaction::whereKey($item->digital_service_transaction_id)
+                        ->lockForUpdate()
+                        ->first();
+                    if ($digitalTx && $digitalTx->status !== 'refunded') {
+                        $wallet = DigitalWallet::whereKey($digitalTx->wallet_id)->lockForUpdate()->first();
+                        if ($wallet) {
+                            $wallet->current_balance = round((float) $wallet->current_balance + (float) $digitalTx->service_amount, 2);
+                            $wallet->save();
+                        }
+                        $digitalTx->update([
+                            'status' => 'refunded',
+                            'notes' => trim(($digitalTx->notes ? $digitalTx->notes . ' | ' : '') . "استرداد لإلغاء الفاتورة [{$invoice->invoice_no}]"),
+                        ]);
+                    }
+                    continue;
+                }
+
                 if (!$item->product_id) {
                     continue;
                 }
@@ -1059,6 +1248,9 @@ class SalesController extends Controller
         float $tax,
         float $totalCost,
         ?array $splitBreakdown = null,
+        ?float $productNetRevenue = null,
+        float $digitalNet = 0.0,
+        float $digitalWalletOut = 0.0,
     ): void {
         try {
             if (!$tenantId || (float) $invoice->total_net <= 0) {
@@ -1081,7 +1273,12 @@ class SalesController extends Controller
             $collected = round($collected, 2);
             $remaining = round($remaining, 2);
             $tax = round($tax, 2);
-            $netRevenue = round(max(0.0, (float) $invoice->total_net - $tax), 2);
+            $digitalNet = round($digitalNet, 2);
+            $digitalWalletOut = round($digitalWalletOut, 2);
+            $hasDigital = $digitalNet > 0 || $digitalWalletOut > 0;
+            $netRevenue = $hasDigital
+                ? round($productNetRevenue ?? max(0.0, (float) $invoice->total_net - $tax - $digitalNet), 2)
+                : round(max(0.0, (float) $invoice->total_net - $tax), 2);
 
             if ($splitBreakdown !== null && $collected > 0) {
                 $splitCash = round((float) ($splitBreakdown['cash'] ?? 0), 2);
@@ -1160,6 +1357,59 @@ class SalesController extends Controller
                     ];
                 } elseif ($netRevenue > 0) {
                     $lines[array_key_last($lines)]['credit'] = round($netRevenue + $tax, 2);
+                }
+            }
+
+            if ($hasDigital) {
+                if ($digitalWalletOut > 0) {
+                    $walletAssetAccount = ChartOfAccount::firstOrCreate(
+                        ['tenant_id' => $tenantId, 'code' => '1125'],
+                        [
+                            'name_ar' => 'أرصدة محافظ الخدمات الرقمية',
+                            'name_en' => 'Digital Service Wallets',
+                            'type' => 'asset',
+                            'nature' => 'debit',
+                            'parent_id' => ChartOfAccount::where('code', '1000')->value('id'),
+                            'level' => 2,
+                            'is_leaf' => true,
+                            'is_system' => true,
+                            'current_balance' => 0,
+                            'is_active' => true,
+                        ]
+                    );
+
+                    $lines[] = [
+                        'account_id' => $walletAssetAccount->id,
+                        'debit' => 0,
+                        'credit' => $digitalWalletOut,
+                        'description' => "صرف أرصدة محافظ رقمية فاتورة [{$invoice->invoice_no}]",
+                    ];
+                }
+
+                $digitalFeeNet = round($digitalNet - $digitalWalletOut, 2);
+                if (abs($digitalFeeNet) > 0) {
+                    $digitalRevAccount = ChartOfAccount::firstOrCreate(
+                        ['tenant_id' => $tenantId, 'code' => '4105'],
+                        [
+                            'name_ar' => 'إيراد عمولات الخدمات الرقمية',
+                            'name_en' => 'Digital Services Commission Revenue',
+                            'type' => 'revenue',
+                            'nature' => 'credit',
+                            'parent_id' => ChartOfAccount::where('code', '4000')->value('id'),
+                            'level' => 2,
+                            'is_leaf' => true,
+                            'is_system' => true,
+                            'current_balance' => 0,
+                            'is_active' => true,
+                        ]
+                    );
+
+                    $lines[] = [
+                        'account_id' => $digitalRevAccount->id,
+                        'debit' => $digitalFeeNet < 0 ? abs($digitalFeeNet) : 0,
+                        'credit' => $digitalFeeNet > 0 ? $digitalFeeNet : 0,
+                        'description' => "عمولات ورسوم خدمات رقمية فاتورة [{$invoice->invoice_no}]",
+                    ];
                 }
             }
 

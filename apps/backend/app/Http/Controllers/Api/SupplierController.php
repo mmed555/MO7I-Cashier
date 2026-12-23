@@ -15,7 +15,7 @@ class SupplierController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = Supplier::withCount(['purchaseInvoices', 'purchaseReturns', 'payments']);
+        $query = Supplier::withCount(['purchaseInvoices', 'purchaseReturns', 'payments', 'digitalWalletTopups']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);
@@ -119,6 +119,8 @@ class SupplierController extends Controller
             'purchaseInvoices' => fn($q) => $q->latest('id')->limit(10),
             'payments' => fn($q) => $q->with('safe:id,name_ar')->latest('id')->limit(10),
             'purchaseReturns' => fn($q) => $q->latest('id')->limit(10),
+            'digitalWallets',
+            'digitalWalletTopups' => fn($q) => $q->with(['wallet:id,name', 'safe:id,name_ar'])->latest('id')->limit(10),
         ])->findOrFail($id);
 
         return response()->json([

@@ -34,8 +34,15 @@ export interface PosProduct {
 
 export interface PosCartItem {
   cart_key: string;
-  product_id: number;
+  item_type?: "product" | "digital_service";
+  product_id: number | null;
   product_unit_id?: number | null;
+  digital_service_id?: number | null;
+  digital_wallet_id?: number | null;
+  customer_identifier?: string;
+  customer_name?: string;
+  service_amount?: number;
+  service_fee?: number;
   name: string;
   barcode: string;
   unit_price: number;
@@ -123,9 +130,16 @@ export interface PosDrawerSummary {
 }
 
 export interface PosSuspendedLineItem {
-  product_id?: number;
+  item_type?: "product" | "digital_service";
+  product_id?: number | null;
   id?: number;
   product_unit_id?: number | null;
+  digital_service_id?: number | null;
+  digital_wallet_id?: number | null;
+  customer_identifier?: string;
+  customer_name?: string;
+  service_amount?: number;
+  service_fee?: number;
   product_name?: string;
   name?: string;
   barcode?: string;
@@ -587,6 +601,9 @@ export function repriceCartItems(
   productById: Map<number, PosProduct>,
 ): PosCartItem[] {
   return cart.map((item) => {
+    if (item.item_type === "digital_service" || item.product_id === null) {
+      return item;
+    }
     const prod = productById.get(item.product_id);
     const units = prod?.units?.length ? prod.units : item.available_units ?? [];
     const matchedUnit =

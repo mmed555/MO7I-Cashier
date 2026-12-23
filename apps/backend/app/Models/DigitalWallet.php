@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Traits\BelongsToTenant;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class DigitalWallet extends Model
@@ -19,6 +20,11 @@ class DigitalWallet extends Model
         'is_active' => 'boolean',
     ];
 
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class, 'supplier_id');
+    }
+
     public function services(): HasMany
     {
         return $this->hasMany(DigitalService::class, 'wallet_id');
@@ -27,6 +33,11 @@ class DigitalWallet extends Model
     public function transactions(): HasMany
     {
         return $this->hasMany(DigitalServiceTransaction::class, 'wallet_id');
+    }
+
+    public function topups(): HasMany
+    {
+        return $this->hasMany(DigitalWalletTopup::class, 'wallet_id');
     }
 
     public function hasSufficientBalance(float $amount): bool

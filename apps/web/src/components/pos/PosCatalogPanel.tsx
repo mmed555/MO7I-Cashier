@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Barcode, Plus, RefreshCw, Tag, X } from "lucide-react";
+import { Barcode, CreditCard, Gamepad2, Plus, RefreshCw, Smartphone, Tag, Wallet, X, Zap } from "lucide-react";
+import type { DigitalService } from "@mo7i/shared-types";
 import type { PosProductFamily, PosProductUnit } from "@/components/pos/FamilyVariantPickerDrawer";
 import { PosFamilyCard } from "@/components/pos/PosFamilyCard";
 import { PosProductCard } from "@/components/pos/PosProductCard";
@@ -10,9 +11,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { PosInvoiceType, PosProduct } from "@/lib/pos-helpers";
 import { formatArNumber } from "@/lib/store-currency";
 
+export const DIGITAL_SERVICES_CATEGORY = "الخدمات الرقمية والشحن";
+
 export type PosGridEntry =
   | { kind: "family"; key: string; family: PosProductFamily }
-  | { kind: "product"; key: string; product: PosProduct };
+  | { kind: "product"; key: string; product: PosProduct }
+  | { kind: "digital_service"; key: string; service: DigitalService };
 
 export interface BrandFilterOption {
   key: string;
@@ -39,10 +43,12 @@ interface PosCatalogPanelProps {
   selectedUnitKeyByProduct: Record<number, string>;
   invoiceType: PosInvoiceType;
   currencySymbol: string;
+  reservedWalletAmounts?: Record<number, number>;
   onAddToCart: (product: PosProduct, unit: PosProductUnit) => void;
   onSelectUnit: (productId: number, unitKey: string) => void;
   onPreviewProduct: (product: PosProduct, unitKey: string) => void;
   onSelectFamily: (family: PosProductFamily) => void;
+  onSelectDigitalService: (service: DigitalService) => void;
   hasMoreCatalogPages: boolean;
   isLoadingMoreCatalog: boolean;
   onLoadMoreCatalog: () => void;
@@ -68,10 +74,12 @@ export function PosCatalogPanel({
   selectedUnitKeyByProduct,
   invoiceType,
   currencySymbol,
+  reservedWalletAmounts = {},
   onAddToCart,
   onSelectUnit,
   onPreviewProduct,
   onSelectFamily,
+  onSelectDigitalService,
   hasMoreCatalogPages,
   isLoadingMoreCatalog,
   onLoadMoreCatalog,
@@ -161,24 +169,33 @@ export function PosCatalogPanel({
 
         {/* Category Filter Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => onSelectCategory(cat)}
-              className={`min-h-[34px] px-3 py-1 rounded-[8px] text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                activeCategory === cat
-                  ? "bg-[#0F4C3A] text-white shadow-xs"
-                  : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700"
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
+          {categories.map((cat) => {
+            const isDigitalCat = cat === DIGITAL_SERVICES_CATEGORY;
+            const isSelected = activeCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => onSelectCategory(cat)}
+                className={`min-h-[34px] px-3 py-1 rounded-[8px] text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  isSelected
+                    ? isDigitalCat
+                      ? "bg-sky-600 text-white shadow-xs"
+                      : "bg-[#0F4C3A] text-white shadow-xs"
+                    : isDigitalCat
+                      ? "bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-800"
+                      : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700"
+                }`}
+              >
+                {isDigitalCat && <Zap className="w-3.5 h-3.5 shrink-0" />}
+                <span>{cat}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Brand Filter Chip Strip */}
-        {brandFilterOptions.length > 0 && (
+        {brandFilterOptions.length > 0 && activeCategory !== DIGITAL_SERVICES_CATEGORY && (
           <div
             data-tour="pos-brand-chips"
             aria-label="تصفية حسب الشركة أو العلامة التجارية"
@@ -251,13 +268,34 @@ export function PosCatalogPanel({
           ))
         ) : gridEntries.length === 0 ? (
           <div className="col-span-full py-16 text-center text-slate-400 dark:text-slate-500">
-            <Barcode className="w-10 h-10 stroke-1 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
-            <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
-              {isSearchingServer ? "جاري البحث في الخادم..." : "لا توجد أصناف مطابقة للبحث"}
-            </p>
-            <p className="text-[11px] text-slate-400 mt-1">
-              امسح الباركود أو جرّب تغيير التصنيف أو كلمة البحث
-            </p>
+            {activeCategory === DIGITAL_SERVICES_CATEGORY ? (
+              <>
+                <Zap className="w-10 h-10 stroke-1 mx-auto mb-2 text-sky-400" />
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  لا توجد خدمات رقمية مضافة بعد
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1 mb-3">
+                  أضف المحافظ والخدمات الرقمية لتظهر هنا وتُباع مباشرة في الفاتورة
+                </p>
+                <Link
+                  href="/admin/digital-services"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[8px] bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
+                >
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>إدارة المحافظ والخدمات</span>
+                </Link>
+              </>
+            ) : (
+              <>
+                <Barcode className="w-10 h-10 stroke-1 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  {isSearchingServer ? "جاري البحث في الخادم..." : "لا توجد أصناف مطابقة للبحث"}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  امسح الباركود أو جرّب تغيير التصنيف أو كلمة البحث
+                </p>
+              </>
+            )}
           </div>
         ) : (
           <>
@@ -270,6 +308,68 @@ export function PosCatalogPanel({
                   currencySymbol={currencySymbol}
                   onSelectFamily={onSelectFamily}
                 />
+              ) : entry.kind === "digital_service" ? (
+                (() => {
+                  const srv = entry.service;
+                  const walletBal = Number(srv.wallet?.current_balance ?? 0);
+                  const reserved = reservedWalletAmounts[srv.wallet_id] ?? 0;
+                  const available = Math.max(0, Number((walletBal - reserved).toFixed(2)));
+                  const minAmt = Number(srv.min_amount ?? 1);
+                  const fee = Number(srv.customer_fee ?? 0);
+                  const canSell = Boolean(srv.wallet_id && srv.wallet?.is_active !== false && available >= minAmt);
+                  const Icon =
+                    srv.category === "mobile_recharge"
+                      ? Smartphone
+                      : srv.category === "gaming"
+                        ? Gamepad2
+                        : srv.category === "gift_card"
+                          ? CreditCard
+                          : Zap;
+                  return (
+                    <button
+                      key={entry.key}
+                      type="button"
+                      onClick={() => onSelectDigitalService(srv)}
+                      disabled={!canSell}
+                      className={`text-right p-3 rounded-[10px] border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                        canSell
+                          ? "bg-gradient-to-b from-sky-50/70 to-white dark:from-sky-950/30 dark:to-slate-800 border-sky-200 dark:border-sky-800/70 hover:border-sky-500 hover:shadow-sm"
+                          : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-60 cursor-not-allowed"
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div className="w-8 h-8 rounded-[8px] bg-sky-600/10 dark:bg-sky-500/20 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-200 truncate max-w-[90px]">
+                            {srv.provider_name}
+                          </span>
+                        </div>
+                        <p className="text-xs font-extrabold text-slate-900 dark:text-white line-clamp-2 leading-snug">
+                          {srv.name}
+                        </p>
+                      </div>
+
+                      <div className="pt-2 border-t border-sky-100 dark:border-slate-700/80 space-y-1 text-[10px]">
+                        <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                          <span className="truncate">{srv.wallet?.name || "محفظة"}</span>
+                          <span className={`font-mono font-bold ${canSell ? "text-[#0F4C3A] dark:text-[#4ADE80]" : "text-rose-600 dark:text-rose-400"}`}>
+                            {available.toFixed(0)} {currencySymbol}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">
+                            {fee > 0 ? `رسوم: +${fee} ${currencySymbol}` : "بدون رسوم إضافية"}
+                          </span>
+                          <span className="font-bold text-sky-600 dark:text-sky-400">
+                            {canSell ? "+ شحن" : "رصيد غير كافٍ"}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })()
               ) : (
                 <PosProductCard
                   key={entry.key}

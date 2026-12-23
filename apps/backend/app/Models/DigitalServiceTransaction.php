@@ -38,4 +38,14 @@ class DigitalServiceTransaction extends Model
     {
         return $this->belongsTo(User::class, 'cashier_id');
     }
+
+    public function salesInvoice(): BelongsTo
+    {
+        return $this->belongsTo(SalesInvoice::class, 'sales_invoice_id');
+    }
+
+    public function salesInvoiceItem(): BelongsTo
+    {
+        return $this->belongsTo(SalesInvoiceItem::class, 'sales_invoice_item_id');
+    }
 }
