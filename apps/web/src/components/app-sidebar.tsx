@@ -92,6 +92,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { clearAuthSession } from "@/lib/api";
+import { buildStorefrontSubdomainUrl } from "@/lib/round7-helpers";
 
 interface NavSubItem {
   title: string;
@@ -464,10 +466,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem("casher_token");
-    localStorage.removeItem("casher_user");
-    document.cookie = "casher_token=; path=/; max-age=0";
-    document.cookie = "casher_role=; path=/; max-age=0";
+    clearAuthSession();
     window.location.href = "/login";
   };
 
@@ -727,18 +726,30 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           {!isCollapsed && (
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="sm">
-                <Link
-                  href={
-                    storeSlug
-                      ? `/?mode=storefront&tenant=${encodeURIComponent(storeSlug)}`
-                      : "/?mode=storefront"
-                  }
-                  target="_blank"
-                  className="text-slate-600 hover:text-[#0A3A2C] hover:bg-slate-100 font-bold"
-                >
-                  <ExternalLink className="size-3.5" />
-                  <span>معاينة واجهة المتجر (وضع العرض)</span>
-                </Link>
+                {storeSlug && !/^\d+$/.test(storeSlug) ? (
+                  <a
+                    href={`${buildStorefrontSubdomainUrl(storeSlug)}/shop`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-slate-600 hover:text-[#0A3A2C] hover:bg-slate-100 font-bold"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    <span>معاينة واجهة المتجر (وضع العرض)</span>
+                  </a>
+                ) : (
+                  <Link
+                    href={
+                      storeSlug
+                        ? `/?mode=storefront&tenant=${encodeURIComponent(storeSlug)}`
+                        : "/?mode=storefront"
+                    }
+                    target="_blank"
+                    className="text-slate-600 hover:text-[#0A3A2C] hover:bg-slate-100 font-bold"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    <span>معاينة واجهة المتجر (وضع العرض)</span>
+                  </Link>
+                )}
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}
