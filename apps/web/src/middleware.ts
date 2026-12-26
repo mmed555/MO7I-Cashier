@@ -126,8 +126,7 @@ export function middleware(request: NextRequest) {
     hostWithoutPort.startsWith('shop-') ||
     hostWithoutPort.startsWith('demo.') ||
     hostWithoutPort.startsWith('demo-') ||
-    hostWithoutPort.startsWith('market.') ||
-    hostWithoutPort.startsWith('mo7i-market.')
+    hostWithoutPort.startsWith('market.')
   ) {
     subdomain = defaultDemoTenant;
   }
