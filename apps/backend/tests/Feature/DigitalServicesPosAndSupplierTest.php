@@ -500,7 +500,7 @@ class DigitalServicesPosAndSupplierTest extends TestCase
                 'safe_id' => $safe->id,
             ]);
 
-        $res->assertStatus(200)
+        $res->assertStatus(201)
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.direction', 'out');
 
@@ -578,7 +578,7 @@ class DigitalServicesPosAndSupplierTest extends TestCase
                 'safe_id' => $safe->id,
             ]);
 
-        $directRes->assertStatus(200)
+        $directRes->assertStatus(201)
             ->assertJsonPath('success', true);
         $this->assertEquals(12.00, (float) $directRes->json('data.customer_fee'));
         $this->assertEquals(462.00, (float) $directRes->json('data.customer_charged'));
@@ -655,7 +655,7 @@ class DigitalServicesPosAndSupplierTest extends TestCase
                 'safe_id' => $safe->id,
             ]);
 
-        $inRes->assertStatus(200)
+        $inRes->assertStatus(201)
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.direction', 'in')
             ->assertJsonPath('data.service_id', null);
@@ -685,7 +685,7 @@ class DigitalServicesPosAndSupplierTest extends TestCase
                 'safe_id' => $safe->id,
             ]);
 
-        $outRes->assertStatus(200)
+        $outRes->assertStatus(201)
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.direction', 'out');
 
@@ -716,5 +716,321 @@ class DigitalServicesPosAndSupplierTest extends TestCase
             ->assertJsonPath('success', false);
         $this->assertEquals(1500.00, (float) DigitalWallet::find($walletId)->current_balance);
         $this->assertEquals(4520.00, (float) $safe->fresh()->current_balance);
+    }
+
+    public function test_shared_recharge_card_presets_work_across_machines_and_void_restores_wallet_cost(): void
+    {
+        $warehouse = Warehouse::create([
+            'tenant_id' => $this->tenant->id,
+            'code' => 'WH-CARDS-' . $this->tenant->id,
+            'name' => 'مخزن الكروت',
+            'keeper_id' => $this->manager->id,
+            'status' => 'active',
+        ]);
+
+        $safe = Safe::create([
+            'tenant_id' => $this->tenant->id,
+            'name_ar' => 'درج الكروت',
+            'name_en' => 'Cards Drawer',
+            'type' => 'pos_drawer',
+            'current_balance' => 1000.00,
+            'status' => 'active',
+        ]);
+
+        $fawry = DigitalWallet::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'ماكينة فوري',
+            'wallet_type' => 'machine',
+            'provider_code' => 'fawry',
+            'current_balance' => 500.00,
+            'currency' => 'EGP',
+            'is_active' => true,
+        ]);
+
+        $aman = DigitalWallet::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'ماكينة أمان',
+            'wallet_type' => 'machine',
+            'provider_code' => 'aman',
+            'current_balance' => 500.00,
+            'currency' => 'EGP',
+            'is_active' => true,
+        ]);
+
+        $createServiceRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson('/api/digital-services', [
+                'wallet_id' => null,
+                'name' => 'كروت فكة فودافون',
+                'category' => 'mobile_recharge',
+                'service_mode' => 'recharge_card',
+                'fee_mode' => 'inclusive',
+                'provider_name' => 'Vodafone',
+                'commission_type' => 'fixed',
+                'commission_rate' => 0,
+                'customer_fee' => 0,
+                'allow_variable_fee' => false,
+                'min_amount' => 10,
+                'max_amount' => 500,
+                'card_presets' => [
+                    ['label' => 'كرت فكة 35 ج', 'customer_price' => 35, 'wallet_cost' => 30],
+                    ['label' => 'كرت فكة 25 ج', 'customer_price' => 25, 'wallet_cost' => 22.5],
+                    ['label' => 'كرت فكة 20 ج', 'customer_price' => 20, 'wallet_cost' => 19],
+                    ['label' => 'كرت فكة 17 ج', 'customer_price' => 17, 'wallet_cost' => 15],
+                ],
+                'is_active' => true,
+            ]);
+
+        $createServiceRes->assertStatus(201)
+            ->assertJsonPath('data.wallet_id', null)
+            ->assertJsonPath('data.fee_mode', 'inclusive');
+        $serviceId = (int) $createServiceRes->json('data.id');
+        $this->assertCount(4, $createServiceRes->json('data.card_presets'));
+
+        // Direct execution on Fawry for 35/30/5 card
+        $execRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson('/api/digital-services/transactions/execute', [
+                'service_id' => $serviceId,
+                'wallet_id' => $fawry->id,
+                'customer_identifier' => '01000112233',
+                'amount' => 30.00,
+                'customer_paid' => 35.00,
+                'safe_id' => $safe->id,
+            ]);
+
+        $execRes->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.wallet_id', $fawry->id);
+        $this->assertEquals(30.00, (float) $execRes->json('data.service_amount'));
+        $this->assertEquals(35.00, (float) $execRes->json('data.customer_charged'));
+        $this->assertEquals(5.00, (float) $execRes->json('data.customer_fee'));
+        $this->assertEquals(5.00, (float) $execRes->json('data.commission_earned'));
+        $this->assertEquals(470.00, (float) $fawry->fresh()->current_balance);
+        $this->assertEquals(1035.00, (float) $safe->fresh()->current_balance);
+
+        // POS invoice on Aman for 25/22.5/2.5 and 35/30/5 cards
+        $posRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson('/api/sales/invoices', [
+                'warehouse_id' => $warehouse->id,
+                'payment_method' => 'cash',
+                'paid_amount' => 60.00,
+                'items' => [
+                    [
+                        'item_type' => 'digital_service',
+                        'digital_service_id' => $serviceId,
+                        'digital_wallet_id' => $aman->id,
+                        'customer_identifier' => '01044556677',
+                        'service_amount' => 30.00,
+                        'customer_paid' => 35.00,
+                        'service_fee' => 5.00,
+                        'quantity' => 1,
+                        'unit_price' => 35.00,
+                    ],
+                    [
+                        'item_type' => 'digital_service',
+                        'digital_service_id' => $serviceId,
+                        'digital_wallet_id' => $aman->id,
+                        'customer_identifier' => '01044556678',
+                        'service_amount' => 22.50,
+                        'customer_paid' => 25.00,
+                        'service_fee' => 2.50,
+                        'quantity' => 1,
+                        'unit_price' => 25.00,
+                    ],
+                ],
+            ]);
+
+        $posRes->assertCreated();
+        $invoiceId = (int) $posRes->json('data.id');
+        $this->assertEquals(447.50, (float) $aman->fresh()->current_balance);
+
+        // Voiding invoice restores exact deducted wallet costs (30.00 + 22.50 = 52.50)
+        $voidRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson("/api/sales/invoices/{$invoiceId}/void", [
+                'void_reason' => 'إلغاء كروت فكة',
+            ]);
+        $voidRes->assertStatus(200);
+        $this->assertEquals(500.00, (float) $aman->fresh()->current_balance);
+    }
+
+    public function test_inclusive_electricity_card_and_exclusive_internet_bill_spreads(): void
+    {
+        $safe = Safe::create([
+            'tenant_id' => $this->tenant->id,
+            'name_ar' => 'درج الفواتير',
+            'name_en' => 'Bills Drawer',
+            'type' => 'pos_drawer',
+            'current_balance' => 1000.00,
+            'status' => 'active',
+        ]);
+
+        $wallet = DigitalWallet::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'ماكينة فوري مرافق',
+            'wallet_type' => 'machine',
+            'provider_code' => 'fawry',
+            'current_balance' => 2000.00,
+            'currency' => 'EGP',
+            'is_active' => true,
+        ]);
+
+        $elecService = DigitalService::create([
+            'tenant_id' => $this->tenant->id,
+            'wallet_id' => null,
+            'name' => 'شحن كرت كهرباء',
+            'category' => 'utility_bill',
+            'service_mode' => 'bill_payment',
+            'fee_mode' => 'inclusive',
+            'provider_name' => 'Electricity',
+            'commission_type' => 'fixed',
+            'commission_rate' => 0.00,
+            'customer_fee' => 0.00,
+            'allow_variable_fee' => true,
+            'min_amount' => 10.00,
+            'max_amount' => 10000.00,
+            'is_active' => true,
+        ]);
+
+        $netService = DigitalService::create([
+            'tenant_id' => $this->tenant->id,
+            'wallet_id' => null,
+            'name' => 'دفع فاتورة نت',
+            'category' => 'internet',
+            'service_mode' => 'bill_payment',
+            'fee_mode' => 'exclusive',
+            'provider_name' => 'WE',
+            'commission_type' => 'fixed',
+            'commission_rate' => 0.00,
+            'customer_fee' => 0.00,
+            'allow_variable_fee' => true,
+            'min_amount' => 10.00,
+            'max_amount' => 10000.00,
+            'is_active' => true,
+        ]);
+
+        // Inclusive electricity card: customer pays 100, wallet deducts 95.20 -> profit 4.80
+        $elecRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson('/api/digital-services/transactions/execute', [
+                'service_id' => $elecService->id,
+                'wallet_id' => $wallet->id,
+                'customer_identifier' => 'ELEC-CARD-100',
+                'amount' => 95.20,
+                'customer_paid' => 100.00,
+                'safe_id' => $safe->id,
+            ]);
+
+        $elecRes->assertStatus(201)->assertJsonPath('success', true);
+        $elecTxId = (int) $elecRes->json('data.id');
+        $this->assertEquals(95.20, (float) $elecRes->json('data.service_amount'));
+        $this->assertEquals(100.00, (float) $elecRes->json('data.customer_charged'));
+        $this->assertEquals(4.80, (float) $elecRes->json('data.customer_fee'));
+        $this->assertEquals(4.80, (float) $elecRes->json('data.commission_earned'));
+        $this->assertEquals(1904.80, round((float) $wallet->fresh()->current_balance, 2));
+        $this->assertEquals(1100.00, round((float) $safe->fresh()->current_balance, 2));
+
+        $elecJournal = JournalEntry::where('source_document_type', 'DigitalServiceTransaction')
+            ->where('source_document_id', $elecTxId)
+            ->with('lines')
+            ->first();
+        $this->assertNotNull($elecJournal);
+        $this->assertEquals(100.00, round((float) $elecJournal->lines->sum('debit'), 2));
+        $this->assertEquals(100.00, round((float) $elecJournal->lines->sum('credit'), 2));
+
+        // Exclusive internet bill: wallet deducts 437.00, profit 8.00 -> customer pays 445.00
+        $netRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson('/api/digital-services/transactions/execute', [
+                'service_id' => $netService->id,
+                'wallet_id' => $wallet->id,
+                'customer_identifier' => 'NET-0221122',
+                'amount' => 437.00,
+                'customer_paid' => 445.00,
+                'safe_id' => $safe->id,
+            ]);
+
+        $netRes->assertStatus(201)->assertJsonPath('success', true);
+        $netTxId = (int) $netRes->json('data.id');
+        $this->assertEquals(437.00, (float) $netRes->json('data.service_amount'));
+        $this->assertEquals(445.00, (float) $netRes->json('data.customer_charged'));
+        $this->assertEquals(8.00, (float) $netRes->json('data.customer_fee'));
+        $this->assertEquals(8.00, (float) $netRes->json('data.commission_earned'));
+        $this->assertEquals(1467.80, round((float) $wallet->fresh()->current_balance, 2));
+        $this->assertEquals(1545.00, round((float) $safe->fresh()->current_balance, 2));
+
+        $netJournal = JournalEntry::where('source_document_type', 'DigitalServiceTransaction')
+            ->where('source_document_id', $netTxId)
+            ->with('lines')
+            ->first();
+        $this->assertNotNull($netJournal);
+        $this->assertEquals(445.00, round((float) $netJournal->lines->sum('debit'), 2));
+        $this->assertEquals(445.00, round((float) $netJournal->lines->sum('credit'), 2));
+    }
+
+    public function test_ewallet_default_15_and_10_per_1000_rates_and_custom_fee_override(): void
+    {
+        $safe = Safe::create([
+            'tenant_id' => $this->tenant->id,
+            'name_ar' => 'درج المحافظ الإلكتروني',
+            'name_en' => 'EWallet Drawer',
+            'type' => 'pos_drawer',
+            'current_balance' => 5000.00,
+            'status' => 'active',
+        ]);
+
+        $walletRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson('/api/digital-wallets', [
+                'name' => 'إنستاباي وفودافون كاش',
+                'wallet_type' => 'ewallet',
+                'provider_code' => 'vodafone_cash',
+                'current_balance' => 2000.00,
+                'receive_fee_type' => 'percentage',
+                'receive_fee_rate' => 1.50,
+                'send_fee_type' => 'percentage',
+                'send_fee_rate' => 1.00,
+            ]);
+
+        $walletRes->assertStatus(201);
+        $walletId = (int) $walletRes->json('data.id');
+
+        // 1. Receive / withdraw 1000 -> 1.5% = 15 profit, wallet +1000, safe -985
+        $inRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson("/api/digital-wallets/{$walletId}/transfer", [
+                'direction' => 'in',
+                'amount' => 1000.00,
+                'customer_identifier' => '01010001000',
+                'safe_id' => $safe->id,
+            ]);
+        $inRes->assertStatus(201);
+        $this->assertEquals(15.00, (float) $inRes->json('data.customer_fee'));
+        $this->assertEquals(985.00, (float) $inRes->json('data.customer_charged'));
+        $this->assertEquals(3000.00, (float) DigitalWallet::find($walletId)->current_balance);
+        $this->assertEquals(4015.00, (float) $safe->fresh()->current_balance);
+
+        // 2. Deposit / send 1000 -> 1.0% = 10 profit, wallet -1000, safe +1010
+        $outRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson("/api/digital-wallets/{$walletId}/transfer", [
+                'direction' => 'out',
+                'amount' => 1000.00,
+                'customer_identifier' => '01020002000',
+                'safe_id' => $safe->id,
+            ]);
+        $outRes->assertStatus(201);
+        $this->assertEquals(10.00, (float) $outRes->json('data.customer_fee'));
+        $this->assertEquals(1010.00, (float) $outRes->json('data.customer_charged'));
+        $this->assertEquals(2000.00, (float) DigitalWallet::find($walletId)->current_balance);
+        $this->assertEquals(5025.00, (float) $safe->fresh()->current_balance);
+
+        // 3. Custom fee override per transaction (e.g. 20 instead of default 15 on 1000 withdraw)
+        $customRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson("/api/digital-wallets/{$walletId}/transfer", [
+                'direction' => 'in',
+                'amount' => 1000.00,
+                'customer_fee' => 20.00,
+                'customer_identifier' => '01030003000',
+                'safe_id' => $safe->id,
+            ]);
+        $customRes->assertStatus(201);
+        $this->assertEquals(20.00, (float) $customRes->json('data.customer_fee'));
+        $this->assertEquals(980.00, (float) $customRes->json('data.customer_charged'));
+        $this->assertEquals(3000.00, (float) DigitalWallet::find($walletId)->current_balance);
+        $this->assertEquals(4045.00, (float) $safe->fresh()->current_balance);
     }
 }

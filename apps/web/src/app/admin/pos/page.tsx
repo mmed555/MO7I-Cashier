@@ -10,7 +10,7 @@ import React, {
   useState,
 } from "react";
 import { useSearchParams } from "next/navigation";
-import type { DigitalService } from "@mo7i/shared-types";
+import type { DigitalService, DigitalWallet } from "@mo7i/shared-types";
 import FamilyVariantPickerDrawer, {
   type PosBrand,
   type PosProductFamily,
@@ -160,6 +160,7 @@ function PosPageContent() {
   const [previewUnitKey, setPreviewUnitKey] = useState<string>("all");
   const [activeFamily, setActiveFamily] = useState<PosProductFamily | null>(null);
   const [digitalServices, setDigitalServices] = useState<DigitalService[]>([]);
+  const [digitalWallets, setDigitalWallets] = useState<DigitalWallet[]>([]);
   const [activeDigitalService, setActiveDigitalService] = useState<DigitalService | null>(null);
 
   // Cart & Customer State
@@ -484,13 +485,24 @@ function PosPageContent() {
 
   const fetchDigitalServices = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/digital-services?active_only=1`, {
-        headers: getAuthHeaders(),
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      const list = Array.isArray(json?.data) ? json.data : [];
-      setDigitalServices(list);
+      const [srvRes, walRes] = await Promise.all([
+        fetch(`${API_BASE}/digital-services?active_only=1`, {
+          headers: getAuthHeaders(),
+        }),
+        fetch(`${API_BASE}/digital-wallets`, {
+          headers: getAuthHeaders(),
+        }),
+      ]);
+      if (srvRes.ok) {
+        const json = await srvRes.json();
+        const list = Array.isArray(json?.data) ? json.data : [];
+        setDigitalServices(list);
+      }
+      if (walRes.ok) {
+        const walJson = await walRes.json();
+        const walList = Array.isArray(walJson?.data) ? walJson.data : [];
+        setDigitalWallets(walList);
+      }
     } catch {
       // ignore transient digital services load failure
     }
@@ -1178,9 +1190,17 @@ function PosPageContent() {
   );
 
   const addDigitalServiceToCart = useCallback(
-    ({ service, customerIdentifier, customerName: srvCustomerName, serviceAmount, customerFee }: DigitalServiceCartAddition) => {
-      const fee = Number(customerFee ?? service.customer_fee ?? 0);
-      const totalLine = Number((serviceAmount + fee).toFixed(2));
+    ({
+      service,
+      walletId,
+      customerIdentifier,
+      customerName: srvCustomerName,
+      serviceAmount,
+      customerPaid,
+      customerFee,
+    }: DigitalServiceCartAddition) => {
+      const fee = Number(customerFee ?? Math.max(0, customerPaid - serviceAmount));
+      const totalLine = Number((customerPaid ?? serviceAmount + fee).toFixed(2));
       const cartKey = `digital::${service.id}::${customerIdentifier}::${Date.now()}`;
 
       setCart((prev) =>
@@ -1190,7 +1210,7 @@ function PosPageContent() {
           product_id: null,
           product_unit_id: null,
           digital_service_id: service.id,
-          digital_wallet_id: service.wallet_id,
+          digital_wallet_id: walletId ?? service.wallet_id,
           customer_identifier: customerIdentifier,
           customer_name: srvCustomerName,
           service_amount: serviceAmount,
@@ -1733,9 +1753,11 @@ function PosPageContent() {
           product_id: i.product_id,
           product_unit_id: i.product_unit_id ?? null,
           digital_service_id: i.digital_service_id ?? null,
+          digital_wallet_id: i.digital_wallet_id ?? null,
           customer_identifier: i.customer_identifier ?? null,
           customer_name: i.customer_name ?? null,
           service_amount: i.service_amount ?? null,
+          customer_paid: i.item_type === "digital_service" ? i.unit_price : null,
           service_fee: i.service_fee ?? null,
           product_name: i.name,
           barcode: i.barcode,
@@ -2538,12 +2560,9 @@ function PosPageContent() {
         <PosDigitalServiceModal
           open={activeDigitalService !== null}
           service={activeDigitalService}
+          wallets={digitalWallets}
           currencySymbol={currencySymbol}
-          reservedWalletAmount={
-            activeDigitalService?.wallet_id
-              ? (reservedWalletAmounts[activeDigitalService.wallet_id] ?? 0)
-              : 0
-          }
+          reservedWalletAmounts={reservedWalletAmounts}
           onClose={() => {
             setActiveDigitalService(null);
             focusBarcodeInput();

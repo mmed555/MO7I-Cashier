@@ -35,6 +35,8 @@ import type {
   DigitalWalletTopup,
   DigitalService,
   DigitalServiceMode,
+  DigitalFeeMode,
+  DigitalCardPreset,
   DigitalServiceTransaction,
   DigitalWalletStats,
 } from "@mo7i/shared-types";
@@ -141,16 +143,23 @@ const SERVICE_MODE_LABELS: Record<DigitalServiceMode, { label: string; hint: str
     badgeClass: "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300",
   },
   wallet_transfer: {
-    label: "تحويل محفظة",
-    hint: "إرسال من المحفظة للعميل",
+    label: "إيداع / تحويل",
+    hint: "خصم من المحفظة وتحصيل نقدي + ربح",
     badgeClass: "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
   },
   wallet_receive: {
-    label: "استقبال محفظة",
-    hint: "استقبال بالمحفظة وصرف نقدي",
+    label: "سحب / استقبال",
+    hint: "وارد للمحفظة وصرف نقدي للعميل",
     badgeClass: "bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#22C55E]",
   },
 };
+
+const EXAMPLE_RECHARGE_CARD_PRESETS: DigitalCardPreset[] = [
+  { label: "كرت فكة 35 ج", customer_price: 35, wallet_cost: 30, profit: 5 },
+  { label: "كرت فكة 25 ج", customer_price: 25, wallet_cost: 22.5, profit: 2.5 },
+  { label: "كرت فكة 20 ج", customer_price: 20, wallet_cost: 19, profit: 1 },
+  { label: "كرت فكة 17 ج", customer_price: 17, wallet_cost: 15, profit: 2 },
+];
 
 function computeFee(type: "percentage" | "fixed" | undefined, rate: number | string | undefined, amount: number): number {
   const numericRate = Number.parseFloat(String(rate ?? 0)) || 0;
@@ -273,12 +282,14 @@ export default function DigitalServicesPage() {
     code: "",
     category: "utility_bill",
     service_mode: "bill_payment" as DigitalServiceMode,
+    fee_mode: "exclusive" as DigitalFeeMode,
     provider_name: "مزود الخدمة",
     commission_type: "fixed" as "percentage" | "fixed",
     commission_rate: "0",
     customer_fee: "0",
     allow_variable_fee: true,
     fixed_amounts_text: "10, 20, 50, 100, 200",
+    card_presets: [] as DigitalCardPreset[],
     min_amount: "10",
     max_amount: "5000",
     is_active: true,
@@ -292,10 +303,13 @@ export default function DigitalServicesPage() {
   const [selectedServiceForExec, setSelectedServiceForExec] =
     useState<DigitalService | null>(null);
   const [execForm, setExecForm] = useState({
+    wallet_id: "",
     customer_identifier: "",
     customer_name: "",
-    amount: 50,
+    wallet_cost: "50",
+    customer_paid: "50",
     customer_fee: "0",
+    selected_preset_label: null as string | null,
     safe_id: "",
     notes: "",
   });
@@ -749,21 +763,21 @@ export default function DigitalServicesPage() {
 
   // Open Create / Edit Service Modal
   const openCreateServiceModal = () => {
-    const preferredWallet =
-      wallets.find((w) => (w.wallet_type ?? "machine") === "machine") ?? wallets[0];
     setEditingService(null);
     setServiceForm({
-      wallet_id: preferredWallet?.id ? String(preferredWallet.id) : "",
+      wallet_id: "",
       name: "",
       code: "",
       category: "utility_bill",
       service_mode: "bill_payment",
+      fee_mode: "exclusive",
       provider_name: "مزود الخدمة",
       commission_type: "fixed",
       commission_rate: "0",
       customer_fee: "0",
       allow_variable_fee: true,
       fixed_amounts_text: "10, 20, 50, 100, 200",
+      card_presets: [],
       min_amount: "10",
       max_amount: "5000",
       is_active: true,
@@ -779,11 +793,12 @@ export default function DigitalServicesPage() {
       service.service_mode ||
       (service.category === "utility_bill" ? "bill_payment" : "airtime");
     setServiceForm({
-      wallet_id: String(service.wallet_id),
+      wallet_id: service.wallet_id ? String(service.wallet_id) : "",
       name: service.name,
       code: service.code || "",
       category: service.category || "utility_bill",
       service_mode: mode,
+      fee_mode: (service.fee_mode as DigitalFeeMode) || "exclusive",
       provider_name: service.provider_name || "",
       commission_type: service.commission_type || "percentage",
       commission_rate: String(service.commission_rate ?? 0),
@@ -794,6 +809,14 @@ export default function DigitalServicesPage() {
       fixed_amounts_text: Array.isArray(service.fixed_amounts)
         ? service.fixed_amounts.join(", ")
         : "",
+      card_presets: Array.isArray(service.card_presets)
+        ? service.card_presets.map((p) => ({
+            label: p.label,
+            customer_price: Number(p.customer_price),
+            wallet_cost: Number(p.wallet_cost),
+            profit: Number((Number(p.customer_price) - Number(p.wallet_cost)).toFixed(2)),
+          }))
+        : [],
       min_amount: String(service.min_amount ?? 5),
       max_amount: String(service.max_amount ?? 5000),
       is_active: Boolean(service.is_active),
@@ -805,8 +828,24 @@ export default function DigitalServicesPage() {
 
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!serviceForm.wallet_id) {
-      setServiceError("يرجى إنشاء واختيار ماكينة / محفظة صرف أولاً.");
+
+    const cleanedPresets =
+      serviceForm.service_mode === "recharge_card"
+        ? serviceForm.card_presets
+            .map((p) => ({
+              label: (p.label || "").trim(),
+              customer_price: Number(p.customer_price) || 0,
+              wallet_cost: Number(p.wallet_cost) || 0,
+            }))
+            .filter((p) => p.customer_price > 0 && p.wallet_cost > 0)
+        : [];
+
+    if (
+      cleanedPresets.some((p) => p.customer_price < p.wallet_cost)
+    ) {
+      setServiceError(
+        "في فئات الكروت، يجب أن يكون سعر البيع للعميل أكبر من أو يساوي المبلغ المخصوم من الماكينة.",
+      );
       return;
     }
 
@@ -815,27 +854,31 @@ export default function DigitalServicesPage() {
 
     try {
       const fixedAmounts =
-        serviceForm.service_mode === "recharge_card" ||
-        serviceForm.fixed_amounts_text.trim().length > 0
-          ? parseFixedAmountsInput(serviceForm.fixed_amounts_text)
-          : null;
+        cleanedPresets.length > 0
+          ? Array.from(new Set(cleanedPresets.map((p) => p.customer_price)))
+          : serviceForm.service_mode === "recharge_card" ||
+              serviceForm.fixed_amounts_text.trim().length > 0
+            ? parseFixedAmountsInput(serviceForm.fixed_amounts_text)
+            : null;
       const minVal = Number.parseFloat(serviceForm.min_amount) || 1;
       const maxVal = Math.max(
         minVal,
         Number.parseFloat(serviceForm.max_amount) || minVal,
       );
       const payload = {
-        wallet_id: Number(serviceForm.wallet_id),
+        wallet_id: serviceForm.wallet_id ? Number(serviceForm.wallet_id) : null,
         name: serviceForm.name.trim(),
         code: serviceForm.code.trim() || null,
         category: serviceForm.category,
         service_mode: serviceForm.service_mode,
+        fee_mode: serviceForm.fee_mode,
         provider_name: serviceForm.provider_name.trim() || "مزود الخدمة",
         commission_type: serviceForm.commission_type,
         commission_rate: Number.parseFloat(serviceForm.commission_rate) || 0,
         customer_fee: Number.parseFloat(serviceForm.customer_fee) || 0,
         allow_variable_fee: serviceForm.allow_variable_fee,
         fixed_amounts: fixedAmounts,
+        card_presets: cleanedPresets.length > 0 ? cleanedPresets : null,
         min_amount: minVal,
         max_amount: maxVal,
         is_active: serviceForm.is_active,
@@ -883,18 +926,61 @@ export default function DigitalServicesPage() {
       safes.find((s) => s.type === "main_safe") ??
       safes[0] ??
       null;
+    const activeMachines = wallets.filter(
+      (w) => w.is_active && (w.wallet_type ?? "machine") === "machine",
+    );
+    const preferredWallet =
+      (service.wallet_id
+        ? wallets.find((w) => w.id === service.wallet_id && w.is_active)
+        : null) ??
+      activeMachines[0] ??
+      wallets.find((w) => w.is_active) ??
+      null;
+    const firstPreset =
+      Array.isArray(service.card_presets) && service.card_presets.length > 0
+        ? service.card_presets[0]
+        : null;
+
     setSelectedServiceForExec(service);
-    setExecForm({
-      customer_identifier: "",
-      customer_name: "",
-      amount:
+    if (firstPreset) {
+      const wCost = Number(firstPreset.wallet_cost);
+      const cPaid = Number(firstPreset.customer_price);
+      setExecForm({
+        wallet_id: preferredWallet ? String(preferredWallet.id) : "",
+        customer_identifier: "",
+        customer_name: "",
+        wallet_cost: String(wCost),
+        customer_paid: String(cPaid),
+        customer_fee: String(Number((cPaid - wCost).toFixed(2))),
+        selected_preset_label: firstPreset.label,
+        safe_id: defaultSafe ? String(defaultSafe.id) : "",
+        notes: "",
+      });
+    } else {
+      const baseAmt =
         service.fixed_amounts && service.fixed_amounts.length > 0
-          ? service.fixed_amounts[0]
-          : Math.max(Number(service.min_amount ?? 1), 50),
-      customer_fee: String(Number(service.customer_fee ?? 0)),
-      safe_id: defaultSafe ? String(defaultSafe.id) : "",
-      notes: "",
-    });
+          ? Number(service.fixed_amounts[0])
+          : Math.max(Number(service.min_amount ?? 1), 50);
+      const defaultFee = Number(service.customer_fee ?? 0);
+      const isInclusive = service.fee_mode === "inclusive";
+      const initCost = isInclusive
+        ? Number(Math.max(0, baseAmt - defaultFee).toFixed(2))
+        : baseAmt;
+      const initPaid = isInclusive
+        ? baseAmt
+        : Number((baseAmt + defaultFee).toFixed(2));
+      setExecForm({
+        wallet_id: preferredWallet ? String(preferredWallet.id) : "",
+        customer_identifier: "",
+        customer_name: "",
+        wallet_cost: String(initCost),
+        customer_paid: String(initPaid),
+        customer_fee: String(Number((initPaid - initCost).toFixed(2))),
+        selected_preset_label: null,
+        safe_id: defaultSafe ? String(defaultSafe.id) : "",
+        notes: "",
+      });
+    }
     setExecSuccessData(null);
     setExecError(null);
     setIsExecuteModalOpen(true);
@@ -903,14 +989,30 @@ export default function DigitalServicesPage() {
   const handleExecuteTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedServiceForExec) return;
+
+    const walletCost = Number.parseFloat(execForm.wallet_cost) || 0;
+    const customerPaid = Number.parseFloat(execForm.customer_paid) || 0;
+    const targetWalletId = execForm.wallet_id
+      ? Number(execForm.wallet_id)
+      : selectedServiceForExec.wallet_id ?? null;
+
+    if (!targetWalletId) {
+      setExecError("يرجى اختيار ماكينة دفع / محفظة مفعلة لتنفيذ العملية.");
+      return;
+    }
+    if (walletCost <= 0 || customerPaid <= 0) {
+      setExecError("يرجى إدخال قيم صحيحة للمبلغ المخصوم والمبلغ المدفوع.");
+      return;
+    }
+    if (customerPaid < walletCost) {
+      setExecError("المبلغ المدفوع من العميل لا يمكن أن يكون أقل من المخصوم من الماكينة.");
+      return;
+    }
+
     setIsExecuting(true);
     setExecError(null);
 
     try {
-      const allowsVariableFee = Boolean(
-        selectedServiceForExec.allow_variable_fee ||
-          selectedServiceForExec.service_mode === "bill_payment",
-      );
       const res = await fetch(
         `${API_BASE}/digital-services/transactions/execute`,
         {
@@ -921,12 +1023,12 @@ export default function DigitalServicesPage() {
           },
           body: JSON.stringify({
             service_id: selectedServiceForExec.id,
+            wallet_id: targetWalletId,
             customer_identifier: execForm.customer_identifier,
             customer_name: execForm.customer_name,
-            amount: Number.parseFloat(String(execForm.amount)) || 0,
-            customer_fee: allowsVariableFee
-              ? Math.max(0, Number.parseFloat(execForm.customer_fee) || 0)
-              : undefined,
+            amount: walletCost,
+            customer_paid: customerPaid,
+            customer_fee: Number((customerPaid - walletCost).toFixed(2)),
             safe_id: execForm.safe_id ? Number(execForm.safe_id) : null,
             notes: execForm.notes,
           }),
@@ -1243,12 +1345,28 @@ export default function DigitalServicesPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {filteredServices.map((service) => {
                 const wallet = service.wallet;
+                const isShared = !service.wallet_id;
+                const activeMachines = wallets.filter(
+                  (w) => w.is_active && (w.wallet_type ?? "machine") === "machine",
+                );
+                const poolWallets = activeMachines.length > 0 ? activeMachines : wallets.filter((w) => w.is_active);
+                const maxPoolBalance = poolWallets.reduce(
+                  (max, w) => Math.max(max, Number.parseFloat(String(w.current_balance)) || 0),
+                  0,
+                );
                 const walletBalance = wallet
                   ? Number.parseFloat(String(wallet.current_balance))
-                  : 0;
+                  : maxPoolBalance;
                 const minAmt = Number.parseFloat(String(service.min_amount));
-                const hasBalance =
-                  Boolean(wallet?.is_active) && walletBalance >= minAmt;
+                const presets = Array.isArray(service.card_presets) ? service.card_presets : [];
+                const minRequired =
+                  presets.length > 0
+                    ? Math.min(...presets.map((p) => Number(p.wallet_cost) || minAmt))
+                    : minAmt;
+                const hasBalance = isShared
+                  ? poolWallets.length > 0 && maxPoolBalance >= minRequired
+                  : Boolean(wallet?.is_active) && walletBalance >= minRequired;
+                const isInclusive = service.fee_mode === "inclusive";
 
                 return (
                   <div
@@ -1314,16 +1432,25 @@ export default function DigitalServicesPage() {
                             </span>
                           );
                         })()}
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            isInclusive
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+                          }`}
+                        >
+                          {isInclusive ? "الربح داخل المبلغ" : "الربح فوق المبلغ"}
+                        </span>
                       </div>
 
                       <div className="mt-3 space-y-1.5 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800/80 pt-3">
                         <div className="flex items-center justify-between">
-                          <span>الماكينة / المحفظة:</span>
+                          <span>الماكينة المنفّذة:</span>
                           <span className="font-bold text-slate-800 dark:text-slate-200">
-                            {wallet?.name ?? "غير محددة"}
+                            {isShared ? "كل الماكينات" : wallet?.name ?? "غير محددة"}
                           </span>
                         </div>
-                        {wallet?.supplier && (
+                        {!isShared && wallet?.supplier && (
                           <div className="flex items-center justify-between">
                             <span>المورد:</span>
                             <span className="font-bold text-slate-700 dark:text-slate-300">
@@ -1332,7 +1459,7 @@ export default function DigitalServicesPage() {
                           </div>
                         )}
                         <div className="flex items-center justify-between">
-                          <span>رصيد المحفظة المتاح:</span>
+                          <span>{isShared ? "أعلى رصيد ماكينة:" : "رصيد المحفظة المتاح:"}</span>
                           <span
                             className={`font-mono font-bold ${
                               hasBalance
@@ -1346,30 +1473,49 @@ export default function DigitalServicesPage() {
                         <div className="flex items-center justify-between">
                           <span>الربح / الرسوم:</span>
                           <span className="font-bold text-indigo-600 dark:text-indigo-400">
-                            {service.allow_variable_fee || service.service_mode === "bill_payment"
-                              ? "متغير (يُكتب لكل فاتورة)"
-                              : `${
-                                  service.commission_type === "percentage"
-                                    ? `${service.commission_rate}%`
-                                    : `${service.commission_rate} ${currencySymbol}`
-                                }${
-                                  Number.parseFloat(String(service.customer_fee)) > 0
-                                    ? ` (+${service.customer_fee} ${currencySymbol} رسوم)`
-                                    : ""
-                                }`}
+                            {presets.length > 0
+                              ? `${presets.length} فئات كروت مخصصة`
+                              : service.allow_variable_fee || service.service_mode === "bill_payment"
+                                ? "متغير (يُحسب لكل عملية)"
+                                : `${
+                                    service.commission_type === "percentage"
+                                      ? `${service.commission_rate}%`
+                                      : `${service.commission_rate} ${currencySymbol}`
+                                  }${
+                                    Number.parseFloat(String(service.customer_fee)) > 0
+                                      ? ` (+${service.customer_fee} ${currencySymbol} رسوم)`
+                                      : ""
+                                  }`}
                           </span>
                         </div>
-                        {Array.isArray(service.fixed_amounts) && service.fixed_amounts.length > 0 && (
+                        {presets.length > 0 ? (
                           <div className="flex items-center flex-wrap gap-1 pt-0.5">
-                            {service.fixed_amounts.slice(0, 6).map((amt) => (
-                              <span
-                                key={amt}
-                                className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300"
-                              >
-                                {amt}
-                              </span>
-                            ))}
+                            {presets.slice(0, 4).map((p) => {
+                              const pProfit = Number((Number(p.customer_price) - Number(p.wallet_cost)).toFixed(2));
+                              return (
+                                <span
+                                  key={p.label}
+                                  className="px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-900/60 text-[10px] font-mono font-bold text-violet-700 dark:text-violet-300"
+                                >
+                                  {p.label} (م:{formatArNumber(p.wallet_cost)} | ر:+{formatArNumber(pProfit)})
+                                </span>
+                              );
+                            })}
                           </div>
+                        ) : (
+                          Array.isArray(service.fixed_amounts) &&
+                          service.fixed_amounts.length > 0 && (
+                            <div className="flex items-center flex-wrap gap-1 pt-0.5">
+                              {service.fixed_amounts.slice(0, 6).map((amt) => (
+                                <span
+                                  key={amt}
+                                  className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300"
+                                >
+                                  {amt}
+                                </span>
+                              ))}
+                            </div>
+                          )
                         )}
                         <div className="flex items-center justify-between text-[11px]">
                           <span>الحدود:</span>
@@ -1396,7 +1542,9 @@ export default function DigitalServicesPage() {
                         ? "الخدمة موقفة"
                         : hasBalance
                           ? "تنفيذ شحن / دفع فوري"
-                          : "رصيد المحفظة غير كافٍ"}
+                          : isShared
+                            ? "لا توجد ماكينة برصيد كافٍ"
+                            : "رصيد المحفظة غير كافٍ"}
                     </button>
                   </div>
                 );
@@ -1492,20 +1640,20 @@ export default function DigitalServicesPage() {
                       {isEWallet && (
                         <>
                           <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400">
-                            <span>رسوم الاستقبال / السحب:</span>
+                            <span>ربح السحب / الاستقبال:</span>
                             <span className="font-mono font-bold">
                               {wallet.receive_fee_rate ?? 0}
                               {(wallet.receive_fee_type ?? "percentage") === "percentage"
-                                ? "%"
+                                ? `% (${formatArNumber(computeFee(wallet.receive_fee_type, wallet.receive_fee_rate, 1000))}/1000)`
                                 : ` ${currencySymbol}`}
                             </span>
                           </div>
                           <div className="flex items-center justify-between text-rose-700 dark:text-rose-400">
-                            <span>رسوم التحويل / الإرسال:</span>
+                            <span>ربح الإيداع / التحويل:</span>
                             <span className="font-mono font-bold">
                               {wallet.send_fee_rate ?? 0}
                               {(wallet.send_fee_type ?? "percentage") === "percentage"
-                                ? "%"
+                                ? `% (${formatArNumber(computeFee(wallet.send_fee_type, wallet.send_fee_rate, 1000))}/1000)`
                                 : ` ${currencySymbol}`}
                             </span>
                           </div>
@@ -1546,7 +1694,7 @@ export default function DigitalServicesPage() {
                         className="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1 transition-all cursor-pointer"
                       >
                         <ArrowDownLeft className="w-3.5 h-3.5" />
-                        استقبال / سحب
+                        سحب / استقبال
                       </button>
                       <button
                         type="button"
@@ -1554,7 +1702,7 @@ export default function DigitalServicesPage() {
                         className="py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1 transition-all cursor-pointer"
                       >
                         <ArrowUpRight className="w-3.5 h-3.5" />
-                        تحويل / إرسال
+                        إيداع / تحويل
                       </button>
                     </div>
                   )}
@@ -2076,71 +2224,227 @@ export default function DigitalServicesPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    {selectedServiceForExec.service_mode === "recharge_card"
-                      ? `فئة الكارت / القيمة (${currencySymbol})`
-                      : selectedServiceForExec.service_mode === "bill_payment"
-                        ? `قيمة الفاتورة (${currencySymbol})`
-                        : `قيمة الشحن المطلوبة (${currencySymbol})`}
+                    ماكينة الدفع / المحفظة المنفّذة *
                   </label>
-                  {Array.isArray(selectedServiceForExec.fixed_amounts) &&
-                    selectedServiceForExec.fixed_amounts.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mb-2">
-                        {selectedServiceForExec.fixed_amounts.map((den) => (
-                          <button
-                            key={den}
-                            type="button"
-                            onClick={() =>
-                              setExecForm({ ...execForm, amount: Number(den) })
-                            }
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition cursor-pointer ${
-                              Number(execForm.amount) === Number(den)
-                                ? "bg-violet-600 text-white border-violet-600"
-                                : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-violet-400"
-                            }`}
-                          >
-                            {formatArNumber(den)}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  <input
-                    type="number"
+                  <select
                     required
-                    min={Number.parseFloat(String(selectedServiceForExec.min_amount))}
-                    max={Number.parseFloat(String(selectedServiceForExec.max_amount))}
-                    step="0.01"
-                    value={execForm.amount}
+                    value={execForm.wallet_id}
                     onChange={(e) =>
-                      setExecForm({
-                        ...execForm,
-                        amount: Number.parseFloat(e.target.value) || 0,
-                      })
+                      setExecForm({ ...execForm, wallet_id: e.target.value })
                     }
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
-                  />
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  >
+                    <option value="">اختر ماكينة دفع...</option>
+                    {(() => {
+                      const machines = wallets.filter(
+                        (w) => w.is_active && (w.wallet_type ?? "machine") === "machine",
+                      );
+                      const list = machines.length > 0 ? machines : wallets.filter((w) => w.is_active);
+                      return list.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} ({formatArNumber(w.current_balance)} {currencySymbol})
+                        </option>
+                      ));
+                    })()}
+                  </select>
                 </div>
 
-                {(selectedServiceForExec.allow_variable_fee ||
-                  selectedServiceForExec.service_mode === "bill_payment") && (
+                {Array.isArray(selectedServiceForExec.card_presets) &&
+                  selectedServiceForExec.card_presets.length > 0 && (
+                    <div>
+                      <label className="block text-xs font-bold text-violet-700 dark:text-violet-300 mb-1.5">
+                        اختر فئة الكارت (تعبئة تلقائية للسعر والخصم والربح)
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {selectedServiceForExec.card_presets.map((preset) => {
+                          const pPrice = Number(preset.customer_price);
+                          const pCost = Number(preset.wallet_cost);
+                          const pProfit = Number((pPrice - pCost).toFixed(2));
+                          const isSelected = execForm.selected_preset_label === preset.label;
+                          return (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() =>
+                                setExecForm({
+                                  ...execForm,
+                                  wallet_cost: String(pCost),
+                                  customer_paid: String(pPrice),
+                                  customer_fee: String(pProfit),
+                                  selected_preset_label: preset.label,
+                                })
+                              }
+                              className={`p-2 rounded-xl border text-right transition cursor-pointer ${
+                                isSelected
+                                  ? "bg-violet-600 text-white border-violet-600 shadow-sm"
+                                  : "bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:border-violet-400"
+                              }`}
+                            >
+                              <div className="text-[11px] font-bold">{preset.label}</div>
+                              <div
+                                className={`text-[10px] font-mono mt-0.5 ${
+                                  isSelected ? "text-violet-100" : "text-slate-500"
+                                }`}
+                              >
+                                يدفع {formatArNumber(pPrice)} • ماكينة {formatArNumber(pCost)} • ربح +{formatArNumber(pProfit)}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                {!(
+                  Array.isArray(selectedServiceForExec.card_presets) &&
+                  selectedServiceForExec.card_presets.length > 0
+                ) &&
+                  Array.isArray(selectedServiceForExec.fixed_amounts) &&
+                  selectedServiceForExec.fixed_amounts.length > 0 && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                        مبالغ سريعة ({currencySymbol})
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedServiceForExec.fixed_amounts.map((den) => {
+                          const amt = Number(den);
+                          const isInclusive = selectedServiceForExec.fee_mode === "inclusive";
+                          const currentProfit = Math.max(0, Number.parseFloat(execForm.customer_fee) || 0);
+                          return (
+                            <button
+                              key={den}
+                              type="button"
+                              onClick={() => {
+                                if (isInclusive) {
+                                  const nextCost = Math.max(0, Number((amt - currentProfit).toFixed(2)));
+                                  setExecForm({
+                                    ...execForm,
+                                    customer_paid: String(amt),
+                                    wallet_cost: String(nextCost),
+                                    selected_preset_label: null,
+                                  });
+                                } else {
+                                  const nextPaid = Number((amt + currentProfit).toFixed(2));
+                                  setExecForm({
+                                    ...execForm,
+                                    wallet_cost: String(amt),
+                                    customer_paid: String(nextPaid),
+                                    selected_preset_label: null,
+                                  });
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-sky-400 cursor-pointer"
+                            >
+                              {formatArNumber(den)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      ربح / رسوم الخدمة لهذه العملية ({currencySymbol})
+                    <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      المخصوم من الماكينة
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="0.01"
+                      step="0.01"
+                      value={execForm.wallet_cost}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const wCost = Number.parseFloat(raw) || 0;
+                        const isInclusive = selectedServiceForExec.fee_mode === "inclusive";
+                        if (isInclusive) {
+                          const cPaid = Number.parseFloat(execForm.customer_paid) || 0;
+                          const nextProfit = Number((cPaid - wCost).toFixed(2));
+                          setExecForm({
+                            ...execForm,
+                            wallet_cost: raw,
+                            customer_fee: String(Math.max(0, nextProfit)),
+                            selected_preset_label: null,
+                          });
+                        } else {
+                          const profit = Math.max(0, Number.parseFloat(execForm.customer_fee) || 0);
+                          setExecForm({
+                            ...execForm,
+                            wallet_cost: raw,
+                            customer_paid: String(Number((wCost + profit).toFixed(2))),
+                            selected_preset_label: null,
+                          });
+                        }
+                      }}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono font-bold text-rose-700 dark:text-rose-300 focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      المدفوع من العميل
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="0.01"
+                      step="0.01"
+                      value={execForm.customer_paid}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const cPaid = Number.parseFloat(raw) || 0;
+                        const wCost = Number.parseFloat(execForm.wallet_cost) || 0;
+                        const nextProfit = Number((cPaid - wCost).toFixed(2));
+                        setExecForm({
+                          ...execForm,
+                          customer_paid: raw,
+                          customer_fee: String(Math.max(0, nextProfit)),
+                          selected_preset_label: null,
+                        });
+                      }}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      ربح المحل
                     </label>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       value={execForm.customer_fee}
-                      onChange={(e) =>
-                        setExecForm({
-                          ...execForm,
-                          customer_fee: e.target.value,
-                        })
-                      }
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-indigo-700 dark:text-indigo-300 focus:outline-none focus:border-indigo-500"
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const profit = Math.max(0, Number.parseFloat(raw) || 0);
+                        const isInclusive = selectedServiceForExec.fee_mode === "inclusive";
+                        if (isInclusive) {
+                          const cPaid = Number.parseFloat(execForm.customer_paid) || 0;
+                          setExecForm({
+                            ...execForm,
+                            customer_fee: raw,
+                            wallet_cost: String(Math.max(0, Number((cPaid - profit).toFixed(2)))),
+                            selected_preset_label: null,
+                          });
+                        } else {
+                          const wCost = Number.parseFloat(execForm.wallet_cost) || 0;
+                          setExecForm({
+                            ...execForm,
+                            customer_fee: raw,
+                            customer_paid: String(Number((wCost + profit).toFixed(2))),
+                            selected_preset_label: null,
+                          });
+                        }
+                      }}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono font-bold text-indigo-700 dark:text-indigo-300 focus:outline-none focus:border-indigo-500"
                     />
                   </div>
-                )}
+                </div>
+                <p className="text-[10px] text-slate-400 -mt-2">
+                  {selectedServiceForExec.fee_mode === "inclusive"
+                    ? "وضع «الربح داخل المبلغ»: أدخل ما دفعه العميل وما خصمته الماكينة وسيُحسب الربح تلقائياً."
+                    : "وضع «الربح فوق المبلغ»: أدخل المخصوم من الماكينة والربح وسيُحسب الإجمالي على العميل."}
+                </p>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -2168,38 +2472,39 @@ export default function DigitalServicesPage() {
                 </div>
 
                 {(() => {
-                  const allowsVar = Boolean(
-                    selectedServiceForExec.allow_variable_fee ||
-                      selectedServiceForExec.service_mode === "bill_payment",
+                  const wCost = Number.parseFloat(execForm.wallet_cost) || 0;
+                  const cPaid = Number.parseFloat(execForm.customer_paid) || 0;
+                  const spreadProfit = Number((cPaid - wCost).toFixed(2));
+                  const extraCommission = computeFee(
+                    selectedServiceForExec.commission_type,
+                    selectedServiceForExec.commission_rate,
+                    wCost,
                   );
-                  const activeFee = allowsVar
-                    ? Math.max(0, Number.parseFloat(execForm.customer_fee) || 0)
-                    : Number.parseFloat(String(selectedServiceForExec.customer_fee ?? 0)) || 0;
-                  const amt = Number(execForm.amount) || 0;
-                  const commission =
-                    computeFee(
-                      selectedServiceForExec.commission_type,
-                      selectedServiceForExec.commission_rate,
-                      amt,
-                    ) + activeFee;
                   return (
                     <div className="bg-slate-50 dark:bg-slate-950/60 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
                       <div className="flex justify-between">
-                        <span className="text-slate-500">رسوم الخدمة:</span>
-                        <span className="font-mono text-slate-700 dark:text-slate-300">
-                          {formatArNumber(activeFee)} {currencySymbol}
+                        <span className="text-slate-500">يُخصم من الماكينة:</span>
+                        <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                          -{formatArNumber(wCost)} {currencySymbol}
                         </span>
                       </div>
                       <div className="flex justify-between font-bold text-slate-900 dark:text-white">
-                        <span>المبلغ المطلوب تحصيله:</span>
+                        <span>يُحصّل نقداً من العميل:</span>
                         <span className="font-mono text-primary dark:text-[#22C55E]">
-                          {formatArNumber(amt + activeFee)} {currencySymbol}
+                          +{formatArNumber(cPaid)} {currencySymbol}
                         </span>
                       </div>
                       <div className="flex justify-between text-[11px] pt-1 border-t border-slate-200 dark:border-slate-800">
-                        <span className="text-slate-500">إجمالي ربح المحل المتوقع:</span>
-                        <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                          +{formatArNumber(commission)} {currencySymbol}
+                        <span className="text-slate-500">صافي ربح المحل:</span>
+                        <span
+                          className={`font-mono font-bold ${
+                            spreadProfit >= 0
+                              ? "text-indigo-600 dark:text-indigo-400"
+                              : "text-rose-600 dark:text-rose-400"
+                          }`}
+                        >
+                          {spreadProfit >= 0 ? "+" : ""}
+                          {formatArNumber(spreadProfit + extraCommission)} {currencySymbol}
                         </span>
                       </div>
                     </div>
@@ -2582,8 +2887,28 @@ export default function DigitalServicesPage() {
                           walletForm.provider_code === "fawry" ||
                           walletForm.provider_code === "aman" ||
                           walletForm.provider_code === "opay"
-                            ? "wallet"
+                            ? "vodafone_cash"
                             : walletForm.provider_code,
+                        receive_fee_type:
+                          !editingWallet &&
+                          (walletForm.receive_fee_rate === "0" || !walletForm.receive_fee_rate)
+                            ? "percentage"
+                            : walletForm.receive_fee_type,
+                        receive_fee_rate:
+                          !editingWallet &&
+                          (walletForm.receive_fee_rate === "0" || !walletForm.receive_fee_rate)
+                            ? "1.5"
+                            : walletForm.receive_fee_rate,
+                        send_fee_type:
+                          !editingWallet &&
+                          (walletForm.send_fee_rate === "0" || !walletForm.send_fee_rate)
+                            ? "percentage"
+                            : walletForm.send_fee_type,
+                        send_fee_rate:
+                          !editingWallet &&
+                          (walletForm.send_fee_rate === "0" || !walletForm.send_fee_rate)
+                            ? "1"
+                            : walletForm.send_fee_rate,
                       })
                     }
                     className={`py-2 px-3 rounded-xl border text-xs font-bold transition cursor-pointer ${
@@ -2592,13 +2917,13 @@ export default function DigitalServicesPage() {
                         : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700"
                     }`}
                   >
-                    محفظة إلكترونية (استقبال / تحويل)
+                    محفظة إلكترونية (سحب / إيداع)
                   </button>
                 </div>
                 <p className="text-[10px] text-slate-400 mt-1">
                   {walletForm.wallet_type === "ewallet"
-                    ? "تعمل كخزنة ثنائية الاتجاه: استقبال/سحب (يزيد المحفظة ويُصرف نقداً) وتحويل/إرسال (يُخصم من المحفظة ويُحصّل نقداً)."
-                    : "تُربط بخدمات الكتالوج مثل دفع الفواتير (ربح متغير)، كروت الشحن الثابتة، والشحن على الهواء."}
+                    ? "تعمل كخزنة ثنائية الاتجاه: سحب/استقبال (يزيد المحفظة ويُصرف نقداً) وإيداع/تحويل (يُخصم من المحفظة ويُحصّل نقداً)."
+                    : "تُستخدم لتنفيذ خدمات الكتالوج المشتركة مثل كروت الشحن ودفع الفواتير."}
                 </p>
               </div>
 
@@ -2659,12 +2984,12 @@ export default function DigitalServicesPage() {
               {walletForm.wallet_type === "ewallet" && (
                 <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 space-y-2.5">
                   <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-                    إعدادات رسوم المحفظة الافتراضية (قابلة للتعديل في كل حركة)
+                    إعدادات ربح المحفظة الافتراضي (قابلة للتعديل في كل عملية)
                   </p>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        نوع رسوم الاستقبال / السحب
+                        نوع ربح السحب / الاستقبال
                       </label>
                       <select
                         value={walletForm.receive_fee_type}
@@ -2682,7 +3007,7 @@ export default function DigitalServicesPage() {
                     </div>
                     <div>
                       <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        قيمة رسوم الاستقبال
+                        ربح السحب (مثال: 1.5% = 15/1000)
                       </label>
                       <input
                         type="number"
@@ -2700,7 +3025,7 @@ export default function DigitalServicesPage() {
                     </div>
                     <div>
                       <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        نوع رسوم التحويل / الإرسال
+                        نوع ربح الإيداع / التحويل
                       </label>
                       <select
                         value={walletForm.send_fee_type}
@@ -2718,7 +3043,7 @@ export default function DigitalServicesPage() {
                     </div>
                     <div>
                       <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        قيمة رسوم التحويل
+                        ربح الإيداع (مثال: 1% = 10/1000)
                       </label>
                       <input
                         type="number"
@@ -2735,6 +3060,17 @@ export default function DigitalServicesPage() {
                       />
                     </div>
                   </div>
+                  <p className="text-[10px] text-emerald-700 dark:text-emerald-300">
+                    سحب 1,000 {currencySymbol} ={" "}
+                    {formatArNumber(
+                      computeFee(walletForm.receive_fee_type, walletForm.receive_fee_rate, 1000),
+                    )}{" "}
+                    {currencySymbol} ربح • إيداع 1,000 {currencySymbol} ={" "}
+                    {formatArNumber(
+                      computeFee(walletForm.send_fee_type, walletForm.send_fee_rate, 1000),
+                    )}{" "}
+                    {currencySymbol} ربح
+                  </p>
                 </div>
               )}
 
@@ -2900,10 +3236,9 @@ export default function DigitalServicesPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    المحفظة / الماكينة المرتبطة *
+                    الماكينة الافتراضية (اختياري)
                   </label>
                   <select
-                    required
                     value={serviceForm.wallet_id}
                     onChange={(e) =>
                       setServiceForm({
@@ -2913,7 +3248,7 @@ export default function DigitalServicesPage() {
                     }
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                   >
-                    <option value="">اختر ماكينة / محفظة...</option>
+                    <option value="">متاح على كل ماكينات الدفع (تُختار وقت التنفيذ)</option>
                     {wallets.map((w) => (
                       <option key={w.id} value={w.id}>
                         {w.name} ({(w.wallet_type ?? "machine") === "ewallet" ? "محفظة إلكترونية" : "ماكينة دفع"})
@@ -2932,6 +3267,10 @@ export default function DigitalServicesPage() {
                       setServiceForm({
                         ...serviceForm,
                         service_mode: nextMode,
+                        fee_mode:
+                          nextMode === "recharge_card"
+                            ? "inclusive"
+                            : serviceForm.fee_mode,
                         allow_variable_fee:
                           nextMode === "bill_payment"
                             ? true
@@ -2944,26 +3283,86 @@ export default function DigitalServicesPage() {
                             : nextMode === "recharge_card" || nextMode === "airtime"
                               ? "mobile_recharge"
                               : serviceForm.category,
+                        commission_type:
+                          nextMode === "recharge_card"
+                            ? "fixed"
+                            : serviceForm.commission_type,
+                        commission_rate:
+                          nextMode === "recharge_card"
+                            ? "0"
+                            : serviceForm.commission_rate,
                       });
                     }}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                   >
-                    <option value="bill_payment">دفع فواتير (مبلغ متغير + ربح لكل فاتورة)</option>
-                    <option value="recharge_card">طباعة كروت شحن (فئات ثابتة + ربح ثابت)</option>
+                    <option value="bill_payment">دفع فواتير / شحن كروت مرافق (ربح متغير)</option>
+                    <option value="recharge_card">كروت شحن (فئات محددة بسعر بيع وتكلفة ماكينة)</option>
                     <option value="airtime">شحن على الهواء (مبلغ مرن + عمولة)</option>
                   </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  طريقة احتساب الربح
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setServiceForm({ ...serviceForm, fee_mode: "exclusive" })
+                    }
+                    className={`py-2 px-3 rounded-xl border text-[11px] font-bold text-right transition cursor-pointer ${
+                      serviceForm.fee_mode === "exclusive"
+                        ? "bg-sky-600 text-white border-sky-600"
+                        : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700"
+                    }`}
+                  >
+                    <div>الربح فوق المبلغ</div>
+                    <div
+                      className={`text-[10px] font-normal mt-0.5 ${
+                        serviceForm.fee_mode === "exclusive"
+                          ? "text-sky-100"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      مثال نت: ماكينة 437 + ربح 8 = 445
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setServiceForm({ ...serviceForm, fee_mode: "inclusive" })
+                    }
+                    className={`py-2 px-3 rounded-xl border text-[11px] font-bold text-right transition cursor-pointer ${
+                      serviceForm.fee_mode === "inclusive"
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700"
+                    }`}
+                  >
+                    <div>الربح داخل المبلغ</div>
+                    <div
+                      className={`text-[10px] font-normal mt-0.5 ${
+                        serviceForm.fee_mode === "inclusive"
+                          ? "text-emerald-100"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      مثال كهرباء: العميل 100، ماكينة 95.2، ربح 4.8
+                    </div>
+                  </button>
                 </div>
               </div>
 
               <div className="p-2.5 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/70 dark:border-sky-900/60 text-[11px] text-sky-900 dark:text-sky-200">
                 {serviceForm.service_mode === "bill_payment" && (
                   <span>
-                    مناسبة لفواتير الكهرباء والمياه والغاز والإنترنت: الكاشير يكتب قيمة الفاتورة والربح/الرسوم يدوياً في كل عملية.
+                    مناسبة لفواتير الكهرباء والمياه والغاز والإنترنت: عند اختيار «الربح داخل المبلغ» تدخل المبلغ الذي دفعه العميل وما خصمته الماكينة ويُحسب الربح تلقائياً، وعند «فوق المبلغ» تدخل المخصوم + الربح ويُحسب الإجمالي.
                   </span>
                 )}
                 {serviceForm.service_mode === "recharge_card" && (
                   <span>
-                    مناسبة لطباعة كروت الشحن بفئات ثابتة (مثل 10، 20، 50، 100): حدد الفئات الثابتة والربح الثابت على الكارت.
+                    مشتركة على كل ماكينات الدفع: أضف كل كارت باسمه وسعر البيع للعميل والمبلغ المخصوم من الماكينة، وسيحسب النظام الربح الصافي تلقائياً لكل كارت.
                   </span>
                 )}
                 {serviceForm.service_mode === "airtime" && (
@@ -3004,7 +3403,7 @@ export default function DigitalServicesPage() {
                   <input
                     type="text"
                     required
-                    placeholder="مثال: فوري / فودافون / كهرباء"
+                    placeholder="مثال: فودافون / WE / أورنج / كهرباء"
                     value={serviceForm.provider_name}
                     onChange={(e) =>
                       setServiceForm({
@@ -3017,10 +3416,152 @@ export default function DigitalServicesPage() {
                 </div>
               </div>
 
+              {serviceForm.service_mode === "recharge_card" && (
+                <div className="p-3 rounded-xl bg-violet-50/70 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-900/60 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-violet-900 dark:text-violet-200">
+                      فئات الكروت (سعر العميل مقابل المخصوم من الماكينة)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setServiceForm({
+                            ...serviceForm,
+                            card_presets: EXAMPLE_RECHARGE_CARD_PRESETS.map((p) => ({ ...p })),
+                            min_amount: "10",
+                            max_amount: "500",
+                            commission_type: "fixed",
+                            commission_rate: "0",
+                          })
+                        }
+                        className="px-2 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-bold cursor-pointer"
+                      >
+                        تعبئة أمثلة كروت فكة (35 / 25 / 20 / 17)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setServiceForm({
+                            ...serviceForm,
+                            card_presets: [
+                              ...serviceForm.card_presets,
+                              { label: "", customer_price: 0, wallet_cost: 0, profit: 0 },
+                            ],
+                          })
+                        }
+                        className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-violet-300 dark:border-violet-700 text-violet-700 dark:text-violet-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        إضافة كارت
+                      </button>
+                    </div>
+                  </div>
+
+                  {serviceForm.card_presets.length === 0 ? (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      لم تُضف كروت بعد. اضغط «تعبئة أمثلة كروت فكة» أو «إضافة كارت» لتحديد سعر البيع للعميل والمخصوم من الماكينة لكل فئة.
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                      <div className="grid grid-cols-12 gap-1.5 text-[10px] font-bold text-slate-500 px-1">
+                        <span className="col-span-4">اسم الكارت</span>
+                        <span className="col-span-3">يدفع العميل</span>
+                        <span className="col-span-3">يُخصم ماكينة</span>
+                        <span className="col-span-2 text-center">الربح</span>
+                      </div>
+                      {serviceForm.card_presets.map((preset, idx) => {
+                        const profit = Number(
+                          ((Number(preset.customer_price) || 0) - (Number(preset.wallet_cost) || 0)).toFixed(2),
+                        );
+                        return (
+                          <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                            <input
+                              type="text"
+                              placeholder="كرت فكة 35 ج"
+                              value={preset.label}
+                              onChange={(e) => {
+                                const next = [...serviceForm.card_presets];
+                                next[idx] = { ...next[idx], label: e.target.value };
+                                setServiceForm({ ...serviceForm, card_presets: next });
+                              }}
+                              className="col-span-4 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-900 dark:text-white"
+                            />
+                            <input
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              placeholder="35"
+                              value={preset.customer_price || ""}
+                              onChange={(e) => {
+                                const cPrice = Number.parseFloat(e.target.value) || 0;
+                                const next = [...serviceForm.card_presets];
+                                next[idx] = {
+                                  ...next[idx],
+                                  customer_price: cPrice,
+                                  profit: Number((cPrice - (Number(next[idx].wallet_cost) || 0)).toFixed(2)),
+                                };
+                                setServiceForm({ ...serviceForm, card_presets: next });
+                              }}
+                              className="col-span-3 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-[11px] font-mono text-slate-900 dark:text-white"
+                            />
+                            <input
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              placeholder="30"
+                              value={preset.wallet_cost || ""}
+                              onChange={(e) => {
+                                const wCost = Number.parseFloat(e.target.value) || 0;
+                                const next = [...serviceForm.card_presets];
+                                next[idx] = {
+                                  ...next[idx],
+                                  wallet_cost: wCost,
+                                  profit: Number(((Number(next[idx].customer_price) || 0) - wCost).toFixed(2)),
+                                };
+                                setServiceForm({ ...serviceForm, card_presets: next });
+                              }}
+                              className="col-span-3 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-[11px] font-mono text-slate-900 dark:text-white"
+                            />
+                            <div className="col-span-2 flex items-center justify-between gap-1">
+                              <span
+                                className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                  profit >= 0
+                                    ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                    : "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                }`}
+                              >
+                                {profit >= 0 ? `+${profit}` : profit}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setServiceForm({
+                                    ...serviceForm,
+                                    card_presets: serviceForm.card_presets.filter((_, i) => i !== idx),
+                                  })
+                                }
+                                title="حذف الكارت"
+                                className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <p className="text-[10px] text-violet-700 dark:text-violet-300">
+                    ملاحظة: عند استخدام الكروت المحددة يُحسب الربح تلقائياً من الفرق (يدفع العميل − يخصم من الماكينة)، لذا اترك عمولة المحل الإضافية صفراً لتجنب التكرار.
+                  </p>
+                </div>
+              )}
+
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    نوع عمولة المحل
+                    نوع عمولة إضافية
                   </label>
                   <select
                     value={serviceForm.commission_type}
@@ -3042,7 +3583,7 @@ export default function DigitalServicesPage() {
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                     {serviceForm.commission_type === "percentage"
                       ? "نسبة العمولة (%)"
-                      : `ربح ثابت (${currencySymbol})`}
+                      : `عمولة ثابتة (${currencySymbol})`}
                   </label>
                   <input
                     type="number"
@@ -3092,20 +3633,19 @@ export default function DigitalServicesPage() {
                   }
                 />
                 <span>
-                  السماح للكاشير بإدخال/تعديل الربح والرسوم يدوياً في كل عملية (مهم لدفع الفواتير)
+                  السماح للكاشير بإدخال/تعديل المبلغ المخصوم والربح يدوياً في كل عملية
                 </span>
               </label>
 
-              {(serviceForm.service_mode === "recharge_card" ||
-                serviceForm.fixed_amounts_text.trim().length > 0) && (
+              {serviceForm.service_mode !== "recharge_card" &&
+                serviceForm.fixed_amounts_text.trim().length > 0 && (
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    فئات الكروت / المبالغ الثابتة ({currencySymbol})
-                    {serviceForm.service_mode === "recharge_card" ? " *" : " (اختياري)"}
+                    مبالغ سريعة مقترحة ({currencySymbol}) (اختياري)
                   </label>
                   <input
                     type="text"
-                    placeholder="مثال: 10, 20, 50, 100, 200"
+                    placeholder="مثال: 50, 100, 200, 500"
                     value={serviceForm.fixed_amounts_text}
                     onChange={(e) =>
                       setServiceForm({
@@ -3116,7 +3656,7 @@ export default function DigitalServicesPage() {
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
                   />
                   <p className="text-[10px] text-slate-400 mt-1">
-                    افصل بين الفئات بفاصلة. تظهر كأزرار اختيار سريعة للكاشير عند التنفيذ.
+                    افصل بين المبالغ بفاصلة. تظهر كأزرار اختيار سريعة للكاشير عند التنفيذ.
                   </p>
                 </div>
               )}
@@ -3128,7 +3668,7 @@ export default function DigitalServicesPage() {
                   </label>
                   <input
                     type="number"
-                    min="1"
+                    min="0.01"
                     step="0.01"
                     value={serviceForm.min_amount}
                     onChange={(e) =>
@@ -3146,7 +3686,7 @@ export default function DigitalServicesPage() {
                   </label>
                   <input
                     type="number"
-                    min="1"
+                    min="0.01"
                     step="0.01"
                     value={serviceForm.max_amount}
                     onChange={(e) =>
@@ -3214,8 +3754,8 @@ export default function DigitalServicesPage() {
                     <ArrowUpRight className="w-5 h-5 text-rose-500" />
                   )}
                   {transferForm.direction === "in"
-                    ? `استقبال / سحب على: ${selectedWalletForTransfer.name}`
-                    : `تحويل / إرسال من: ${selectedWalletForTransfer.name}`}
+                    ? `سحب / استقبال على: ${selectedWalletForTransfer.name}`
+                    : `إيداع / تحويل من: ${selectedWalletForTransfer.name}`}
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   رصيد المحفظة الحالي:{" "}
@@ -3253,8 +3793,8 @@ export default function DigitalServicesPage() {
                     <span className="text-slate-500">نوع الحركة:</span>
                     <span className="font-bold text-slate-800 dark:text-slate-200">
                       {transferSuccessData.direction === "in"
-                        ? "استقبال (وارد محفظة / صرف نقدي)"
-                        : "تحويل (صادر محفظة / تحصيل نقدي)"}
+                        ? "سحب / استقبال (وارد محفظة / صرف نقدي)"
+                        : "إيداع / تحويل (صادر محفظة / تحصيل نقدي)"}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -3264,7 +3804,7 @@ export default function DigitalServicesPage() {
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">قيمة التحويل:</span>
+                    <span className="text-slate-500">قيمة العملية:</span>
                     <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
                       {formatArNumber(transferSuccessData.service_amount)}{" "}
                       {currencySymbol}
@@ -3324,7 +3864,7 @@ export default function DigitalServicesPage() {
                     }`}
                   >
                     <ArrowDownLeft className="w-3.5 h-3.5" />
-                    استقبال / سحب
+                    سحب / استقبال
                   </button>
                   <button
                     type="button"
@@ -3342,8 +3882,30 @@ export default function DigitalServicesPage() {
                     }`}
                   >
                     <ArrowUpRight className="w-3.5 h-3.5" />
-                    تحويل / إرسال
+                    إيداع / تحويل
                   </button>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 flex items-center justify-between gap-2">
+                  <span>
+                    {transferForm.direction === "in"
+                      ? "ربح السحب / الاستقبال الافتراضي:"
+                      : "ربح الإيداع / التحويل الافتراضي:"}
+                  </span>
+                  <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                    {(() => {
+                      const feeType =
+                        transferForm.direction === "in"
+                          ? selectedWalletForTransfer.receive_fee_type
+                          : selectedWalletForTransfer.send_fee_type;
+                      const feeRate =
+                        transferForm.direction === "in"
+                          ? selectedWalletForTransfer.receive_fee_rate
+                          : selectedWalletForTransfer.send_fee_rate;
+                      const per1000 = computeFee(feeType, feeRate, 1000);
+                      return `${formatArNumber(per1000)} ${currencySymbol} لكل 1,000 ${currencySymbol}`;
+                    })()}
+                  </span>
                 </div>
 
                 <div>
@@ -3393,7 +3955,7 @@ export default function DigitalServicesPage() {
                       required
                       min="1"
                       step="0.01"
-                      placeholder="مثال: 500"
+                      placeholder="مثال: 1000"
                       value={transferForm.amount}
                       onChange={(e) =>
                         setTransferForm({
@@ -3426,6 +3988,9 @@ export default function DigitalServicesPage() {
                       }
                       className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-indigo-700 dark:text-indigo-300"
                     />
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      يمكن تعديل الربح لهذه العملية يدوياً
+                    </p>
                   </div>
                 </div>
 
@@ -3538,8 +4103,8 @@ export default function DigitalServicesPage() {
                       <ArrowUpRight className="w-4 h-4" />
                     )}
                     {transferForm.direction === "in"
-                      ? "تأكيد الاستقبال والصرف النقدي"
-                      : "تأكيد التحويل والتحصيل النقدي"}
+                      ? "تأكيد السحب والصرف النقدي"
+                      : "تأكيد الإيداع والتحصيل النقدي"}
                   </button>
                 </div>
               </form>

@@ -197,8 +197,10 @@ class SalesController extends Controller
             'items' => 'required|array|min:1',
             'items.*.item_type' => 'nullable|string|in:product,digital_service',
             'items.*.digital_service_id' => 'nullable|integer',
+            'items.*.digital_wallet_id' => 'nullable|integer|exists:digital_wallets,id',
             'items.*.customer_identifier' => 'nullable|string|max:120',
             'items.*.service_amount' => 'nullable|numeric|min:0',
+            'items.*.customer_paid' => 'nullable|numeric|min:0',
             'items.*.service_fee' => 'nullable|numeric|min:0',
             'payment_method' => 'required|string',
             'paid_amount' => 'nullable|numeric|min:0',
@@ -262,33 +264,67 @@ class SalesController extends Controller
                         if (!$service->is_active) {
                             throw new \InvalidArgumentException("الخدمة ({$service->name}) موقفة حالياً ولا يمكن بيعها.");
                         }
-                        if (!$service->wallet_id) {
-                            throw new \InvalidArgumentException("الخدمة ({$service->name}) غير مرتبطة بمحفظة صرف.");
+                        $targetWalletId = !empty($item['digital_wallet_id'])
+                            ? (int) $item['digital_wallet_id']
+                            : ($service->wallet_id ? (int) $service->wallet_id : 0);
+                        if ($targetWalletId <= 0) {
+                            throw new \InvalidArgumentException("يرجى اختيار ماكينة الدفع / المحفظة لتنفيذ خدمة ({$service->name}).");
                         }
 
-                        if (!isset($lockedWallets[$service->wallet_id])) {
-                            $lockedWallets[$service->wallet_id] = DigitalWallet::whereKey($service->wallet_id)->lockForUpdate()->first();
+                        if (!isset($lockedWallets[$targetWalletId])) {
+                            $lockedWallets[$targetWalletId] = DigitalWallet::whereKey($targetWalletId)->lockForUpdate()->first();
                         }
-                        $wallet = $lockedWallets[$service->wallet_id];
+                        $wallet = $lockedWallets[$targetWalletId];
 
                         if (!$wallet || !$wallet->is_active) {
                             throw new \InvalidArgumentException('محفظة المشغل المرتبطة بهذه الخدمة غير مفعلة أو غير متوفرة');
                         }
 
-                        $allowsVariableFee = (bool) $service->allow_variable_fee || $service->service_mode === 'bill_payment';
-                        $customerFee = ($allowsVariableFee && isset($item['service_fee']) && $item['service_fee'] !== null)
-                            ? round(max(0.0, (float) $item['service_fee']), 2)
-                            : round((float) $service->customer_fee, 2);
                         $serviceAmount = isset($item['service_amount']) && $item['service_amount'] !== null
                             ? round((float) $item['service_amount'], 2)
-                            : round(max(0.0, (float) ($item['unit_price'] ?? 0) - $customerFee), 2);
+                            : 0.0;
 
-                        if ($serviceAmount < (float) $service->min_amount) {
-                            throw new \InvalidArgumentException("الحد الأدنى للشحن لخدمة ({$service->name}) هو {$service->min_amount}");
+                        if (isset($item['customer_paid']) && $item['customer_paid'] !== null) {
+                            $price = round((float) $item['customer_paid'], 2);
+                            if ($serviceAmount <= 0) {
+                                $serviceAmount = $price;
+                            }
+                            if ($price < $serviceAmount) {
+                                throw new \InvalidArgumentException('المبلغ المدفوع من العميل لا يمكن أن يكون أقل من المخصوم من الماكينة.');
+                            }
+                            $customerFee = round($price - $serviceAmount, 2);
+                        } else {
+                            $allowsVariableFee = (bool) $service->allow_variable_fee || $service->service_mode === 'bill_payment';
+                            $customerFee = ($allowsVariableFee && isset($item['service_fee']) && $item['service_fee'] !== null)
+                                ? round(max(0.0, (float) $item['service_fee']), 2)
+                                : round((float) $service->customer_fee, 2);
+                            if ($serviceAmount <= 0) {
+                                $serviceAmount = round(max(0.0, (float) ($item['unit_price'] ?? 0) - $customerFee), 2);
+                            }
+                            $price = round($serviceAmount + $customerFee, 2);
                         }
 
-                        if ($serviceAmount > (float) $service->max_amount) {
-                            throw new \InvalidArgumentException("الحد الأقصى للشحن لخدمة ({$service->name}) هو {$service->max_amount}");
+                        $matchesPreset = false;
+                        if (is_array($service->card_presets) && !empty($service->card_presets)) {
+                            foreach ($service->card_presets as $preset) {
+                                if (
+                                    abs((float) ($preset['wallet_cost'] ?? 0) - $serviceAmount) < 0.01 &&
+                                    abs((float) ($preset['customer_price'] ?? 0) - $price) < 0.01
+                                ) {
+                                    $matchesPreset = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (!$matchesPreset) {
+                            if ($serviceAmount < (float) $service->min_amount) {
+                                throw new \InvalidArgumentException("الحد الأدنى للمخصوم من الماكينة لخدمة ({$service->name}) هو {$service->min_amount}");
+                            }
+
+                            if ($serviceAmount > (float) $service->max_amount) {
+                                throw new \InvalidArgumentException("الحد الأقصى للمخصوم من الماكينة لخدمة ({$service->name}) هو {$service->max_amount}");
+                            }
                         }
 
                         if (!$wallet->hasSufficientBalance($serviceAmount)) {
@@ -298,7 +334,6 @@ class SalesController extends Controller
                         $wallet->current_balance = round((float) $wallet->current_balance - $serviceAmount, 2);
                         $wallet->save();
 
-                        $price = round($serviceAmount + $customerFee, 2);
                         $qty = 1.0;
                         $lineDiscount = (float) ($item['discount_amount'] ?? 0);
                         $lineTotal = max(0.0, round($price - $lineDiscount, 2));
