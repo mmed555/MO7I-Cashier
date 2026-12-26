@@ -1,0 +1,180 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ChartOfAccount;
+use App\Models\DigitalServiceTransaction;
+use App\Models\DigitalWallet;
+use App\Models\Safe;
+use Illuminate\Support\Facades\Log;
+
+class DigitalServiceAccountingService
+{
+    public function __construct(
+        protected AccountingService $accountingService,
+    ) {
+    }
+
+    /**
+     * Post a balanced double-entry journal entry for a direct digital service execution
+     * or an e-wallet receive/send transfer.
+     *
+     * Direction 'out' (bill payment, recharge card, e-wallet transfer out):
+     *   Dr Safe (amount + fee) / Cr 1125 Digital Wallets (amount) / Cr 4105 Commission Revenue (fee)
+     *
+     * Direction 'in' (e-wallet receive / cash-out for customer):
+     *   Dr 1125 Digital Wallets (amount) / Cr Safe (amount - fee) / Cr 4105 Commission Revenue (fee)
+     */
+    public function postTransactionEntry(
+        DigitalServiceTransaction $transaction,
+        DigitalWallet $wallet,
+        ?Safe $safe,
+        ?int $tenantId,
+        string $direction,
+        float $serviceAmount,
+        float $customerFee,
+        float $cashAmount,
+        ?int $userId = null,
+    ): void {
+        try {
+            if (!$tenantId || !$safe || $serviceAmount <= 0) {
+                return;
+            }
+
+            $walletAccount = $this->resolveWalletAssetAccount($tenantId);
+            $safeAccount = $this->resolveSafeAccount($safe);
+            if (!$safeAccount) {
+                return;
+            }
+
+            $serviceAmount = round($serviceAmount, 2);
+            $customerFee = round(max(0.0, $customerFee), 2);
+            $cashAmount = round(max(0.0, $cashAmount), 2);
+
+            $lines = [];
+
+            if ($direction === 'in') {
+                // Customer sent money into wallet; shop hands out cash (amount - fee)
+                $lines[] = [
+                    'account_id' => $walletAccount->id,
+                    'debit' => $serviceAmount,
+                    'credit' => 0,
+                    'description' => "استقبال رصيد داخل محفظة [{$wallet->name}] مرجع [{$transaction->transaction_ref}]",
+                ];
+
+                if ($cashAmount > 0) {
+                    $lines[] = [
+                        'account_id' => $safeAccount->id,
+                        'debit' => 0,
+                        'credit' => $cashAmount,
+                        'description' => "صرف نقدي لعميل مقابل استقبال محفظة [{$wallet->name}] من {$safe->name_ar}",
+                    ];
+                }
+            } else {
+                // Shop sent/paid from wallet; customer pays cash (amount + fee)
+                if ($cashAmount > 0) {
+                    $lines[] = [
+                        'account_id' => $safeAccount->id,
+                        'debit' => $cashAmount,
+                        'credit' => 0,
+                        'description' => "تحصيل نقدي لعملية رقمية [{$wallet->name}] إلى {$safe->name_ar}",
+                    ];
+                }
+
+                $lines[] = [
+                    'account_id' => $walletAccount->id,
+                    'debit' => 0,
+                    'credit' => $serviceAmount,
+                    'description' => "صرف رصيد من محفظة [{$wallet->name}] مرجع [{$transaction->transaction_ref}]",
+                ];
+            }
+
+            if ($customerFee > 0) {
+                $revAccount = $this->resolveCommissionRevenueAccount($tenantId);
+                $lines[] = [
+                    'account_id' => $revAccount->id,
+                    'debit' => 0,
+                    'credit' => $customerFee,
+                    'description' => "رسوم / عمولة عملية رقمية مرجع [{$transaction->transaction_ref}]",
+                ];
+            }
+
+            if (count($lines) >= 2) {
+                $this->accountingService->postEntry([
+                    'entry_date' => date('Y-m-d'),
+                    'type' => 'automated',
+                    'source_document_type' => 'DigitalServiceTransaction',
+                    'source_document_id' => $transaction->id,
+                    'source_document_number' => $transaction->transaction_ref,
+                    'notes' => $direction === 'in'
+                        ? "قيد استقبال محفظة [{$transaction->transaction_ref}]"
+                        : "قيد عملية خدمات رقمية [{$transaction->transaction_ref}]",
+                    'lines' => $lines,
+                ], $userId);
+            }
+        } catch (\Throwable $e) {
+            Log::warning("Digital transaction accounting skipped for {$transaction->transaction_ref}: " . $e->getMessage());
+        }
+    }
+
+    public function resolveDefaultSafe(?int $safeId = null): ?Safe
+    {
+        if ($safeId) {
+            return Safe::whereKey($safeId)->lockForUpdate()->first();
+        }
+
+        return Safe::where('type', 'pos_drawer')->where('status', 'active')->lockForUpdate()->first()
+            ?? Safe::where('type', 'main_safe')->where('status', 'active')->lockForUpdate()->first()
+            ?? Safe::where('status', 'active')->lockForUpdate()->first();
+    }
+
+    protected function resolveWalletAssetAccount(int $tenantId): ChartOfAccount
+    {
+        return ChartOfAccount::firstOrCreate(
+            ['tenant_id' => $tenantId, 'code' => '1125'],
+            [
+                'name_ar' => 'أرصدة محافظ الخدمات الرقمية',
+                'name_en' => 'Digital Service Wallets',
+                'type' => 'asset',
+                'nature' => 'debit',
+                'parent_id' => ChartOfAccount::where('code', '1000')->value('id'),
+                'level' => 2,
+                'is_leaf' => true,
+                'is_system' => true,
+                'current_balance' => 0,
+                'is_active' => true,
+            ]
+        );
+    }
+
+    protected function resolveCommissionRevenueAccount(int $tenantId): ChartOfAccount
+    {
+        return ChartOfAccount::firstOrCreate(
+            ['tenant_id' => $tenantId, 'code' => '4105'],
+            [
+                'name_ar' => 'إيراد عمولات الخدمات الرقمية',
+                'name_en' => 'Digital Services Commission Revenue',
+                'type' => 'revenue',
+                'nature' => 'credit',
+                'parent_id' => ChartOfAccount::where('code', '4000')->value('id'),
+                'level' => 2,
+                'is_leaf' => true,
+                'is_system' => true,
+                'current_balance' => 0,
+                'is_active' => true,
+            ]
+        );
+    }
+
+    protected function resolveSafeAccount(Safe $safe): ?ChartOfAccount
+    {
+        $safeCode = match ($safe->type) {
+            'pos_drawer' => '1112',
+            'bank_account', 'digital_wallet' => '1120',
+            default => '1111',
+        };
+
+        return ChartOfAccount::where('code', $safeCode)->first()
+            ?? ChartOfAccount::where('code', '1111')->first();
+    }
+}

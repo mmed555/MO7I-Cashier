@@ -9,6 +9,7 @@ export interface DigitalServiceCartAddition {
   customerIdentifier: string;
   customerName: string;
   serviceAmount: number;
+  customerFee: number;
 }
 
 interface PosDigitalServiceModalProps {
@@ -32,6 +33,7 @@ export function PosDigitalServiceModal({
   const [customerIdentifier, setCustomerIdentifier] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [amountInput, setAmountInput] = useState("");
+  const [feeInput, setFeeInput] = useState("0");
   const [error, setError] = useState<string | null>(null);
 
   const sessionKey = open && service ? `${service.id}` : "closed";
@@ -48,6 +50,7 @@ export function PosDigitalServiceModal({
       setCustomerIdentifier("");
       setCustomerName("");
       setAmountInput(String(initialAmount));
+      setFeeInput(String(Number(service.customer_fee ?? 0)));
       setError(null);
     }
   }
@@ -65,7 +68,7 @@ export function PosDigitalServiceModal({
     const minVal = Number(service.min_amount ?? 1);
     const maxVal = Number(service.max_amount ?? 10000);
     if (Array.isArray(service.fixed_amounts) && service.fixed_amounts.length > 0) {
-      return service.fixed_amounts.filter((v) => v >= minVal && v <= maxVal).slice(0, 6);
+      return service.fixed_amounts.filter((v) => v >= minVal && v <= maxVal).slice(0, 8);
     }
     const candidates = [10, 20, 50, 100, 200, 500];
     return candidates.filter((v) => v >= minVal && v <= maxVal).slice(0, 5);
@@ -73,9 +76,16 @@ export function PosDigitalServiceModal({
 
   if (!open || !service) return null;
 
+  const isVariableFee = Boolean(
+    service.allow_variable_fee || service.service_mode === "bill_payment",
+  );
+  const isRechargeCard = service.service_mode === "recharge_card";
   const minAmount = Number(service.min_amount ?? 1);
   const maxAmount = Number(service.max_amount ?? 10000);
-  const customerFee = Number(service.customer_fee ?? 0);
+  const parsedFee = isVariableFee
+    ? Math.max(0, Number.parseFloat(feeInput) || 0)
+    : Number(service.customer_fee ?? 0);
+  const customerFee = Number(parsedFee.toFixed(2));
   const parsedAmount = Math.max(0, Number.parseFloat(amountInput) || 0);
   const lineTotal = Number((parsedAmount + customerFee).toFixed(2));
 
@@ -110,6 +120,7 @@ export function PosDigitalServiceModal({
       customerIdentifier: trimmedId,
       customerName: customerName.trim(),
       serviceAmount: Number(parsedAmount.toFixed(2)),
+      customerFee,
     });
   };
 
@@ -232,9 +243,35 @@ export function PosDigitalServiceModal({
               </div>
             )}
             <p className="text-[10px] text-slate-400 mt-1">
-              الحد المسموح: {minAmount} - {maxAmount} {currencySymbol}
+              {isRechargeCard
+                ? "اختر فئة الكارت الثابتة أو أدخل قيمة ضمن الحد المسموح"
+                : `الحد المسموح: ${minAmount} - ${maxAmount} ${currencySymbol}`}
             </p>
           </div>
+
+          {isVariableFee && (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                ربح / رسوم هذه الفاتورة ({currencySymbol}) *
+              </label>
+              <input
+                type="number"
+                required
+                min="0"
+                step="0.01"
+                value={feeInput}
+                onChange={(e) => {
+                  setFeeInput(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="مثال: 5"
+                className="w-full min-h-[40px] bg-amber-50/60 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700 rounded-[8px] px-3 py-1.5 text-sm font-mono font-black text-slate-900 dark:text-white focus:outline-hidden focus:border-amber-500"
+              />
+              <p className="text-[10px] text-amber-700 dark:text-amber-300 mt-1">
+                الربح متغير حسب كل فاتورة ويُضاف على إجمالي العميل.
+              </p>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">

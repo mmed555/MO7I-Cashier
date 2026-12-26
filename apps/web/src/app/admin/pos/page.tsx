@@ -1178,8 +1178,8 @@ function PosPageContent() {
   );
 
   const addDigitalServiceToCart = useCallback(
-    ({ service, customerIdentifier, customerName: srvCustomerName, serviceAmount }: DigitalServiceCartAddition) => {
-      const fee = Number(service.customer_fee ?? 0);
+    ({ service, customerIdentifier, customerName: srvCustomerName, serviceAmount, customerFee }: DigitalServiceCartAddition) => {
+      const fee = Number(customerFee ?? service.customer_fee ?? 0);
       const totalLine = Number((serviceAmount + fee).toFixed(2));
       const cartKey = `digital::${service.id}::${customerIdentifier}::${Date.now()}`;
 
