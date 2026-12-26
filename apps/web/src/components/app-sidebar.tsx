@@ -92,6 +92,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { clearAuthSession } from "@/lib/api";
 
 interface NavSubItem {
   title: string;
@@ -464,10 +465,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem("casher_token");
-    localStorage.removeItem("casher_user");
-    document.cookie = "casher_token=; path=/; max-age=0";
-    document.cookie = "casher_role=; path=/; max-age=0";
+    clearAuthSession();
     window.location.href = "/login";
   };
 

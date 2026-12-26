@@ -205,8 +205,15 @@ export function OnboardingWizard() {
           router.replace("/login");
           return;
         }
-        const data = (await res.json()) as OnboardingStatusResponse;
+        const data = (await res.json().catch(() => null)) as
+          | (OnboardingStatusResponse & { message?: string })
+          | null;
         if (!active) return;
+        if (!res.ok || !data) {
+          setOwnerName(user?.name || "");
+          setError(data?.message || "تعذر تحميل حالة الإعداد. يرجى المحاولة مرة أخرى.");
+          return;
+        }
         if (data.completed) {
           router.replace("/admin");
           return;

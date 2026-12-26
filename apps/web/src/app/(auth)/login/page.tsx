@@ -4,6 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import PageGuard from "@/components/PageGuard";
+import { clearAuthSession, setAuthSession } from "@/lib/api";
 import {
   AlertCircle,
   ArrowLeft,
@@ -60,10 +61,12 @@ export default function MerchantLoginPage() {
       }
 
       if (typeof window !== "undefined") {
-        localStorage.setItem("casher_token", data.token);
-        localStorage.setItem("casher_user", JSON.stringify(data.user));
-        document.cookie = `casher_token=${data.token}; path=/; max-age=86400; SameSite=Lax`;
-        document.cookie = `casher_role=${data.user.user_type}; path=/; max-age=86400; SameSite=Lax`;
+        clearAuthSession();
+        const resolvedTenantId =
+          data.user.user_type === "super_admin"
+            ? null
+            : (data.tenant?.id ?? data.user.tenant_id ?? null);
+        setAuthSession(data.token, data.user, resolvedTenantId);
       }
 
       const needsOnboarding =
