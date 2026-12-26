@@ -485,7 +485,7 @@ class DigitalWalletController extends Controller
             ], 422);
         }
 
-        $directionLabel = $validated['direction'] === 'in' ? 'استقبال / سحب' : 'تحويل / إرسال';
+        $directionLabel = $validated['direction'] === 'in' ? 'سحب / استقبال' : 'إيداع / تحويل';
 
         return response()->json([
             'success' => true,

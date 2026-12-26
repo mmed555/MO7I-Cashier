@@ -66,14 +66,24 @@ export interface DigitalWalletTopup {
   updated_at?: string;
 }
 
+export type DigitalFeeMode = 'exclusive' | 'inclusive';
+
+export interface DigitalCardPreset {
+  label: string;
+  customer_price: number;
+  wallet_cost: number;
+  profit?: number;
+}
+
 export interface DigitalService {
   id: number;
   tenant_id?: number | null;
-  wallet_id: number;
+  wallet_id: number | null;
   name: string;
   code?: string | null;
   category: string;
   service_mode?: DigitalServiceMode;
+  fee_mode?: DigitalFeeMode;
   provider_name: string;
   commission_type: 'percentage' | 'fixed';
   commission_rate: number | string;
@@ -82,10 +92,11 @@ export interface DigitalService {
   min_amount: number | string;
   max_amount: number | string;
   fixed_amounts?: number[] | null;
+  card_presets?: DigitalCardPreset[] | null;
   requires_inquiry: boolean;
   is_active: boolean;
   instructions?: string | null;
-  wallet?: DigitalWallet;
+  wallet?: DigitalWallet | null;
   created_at?: string;
   updated_at?: string;
 }

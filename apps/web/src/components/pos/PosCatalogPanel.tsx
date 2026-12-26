@@ -282,12 +282,16 @@ export function PosCatalogPanel({
               ) : entry.kind === "digital_service" ? (
                 (() => {
                   const srv = entry.service;
+                  const isShared = !srv.wallet_id;
                   const walletBal = Number(srv.wallet?.current_balance ?? 0);
-                  const reserved = reservedWalletAmounts[srv.wallet_id] ?? 0;
+                  const reserved = srv.wallet_id ? (reservedWalletAmounts[srv.wallet_id] ?? 0) : 0;
                   const available = Math.max(0, Number((walletBal - reserved).toFixed(2)));
                   const minAmt = Number(srv.min_amount ?? 1);
                   const fee = Number(srv.customer_fee ?? 0);
-                  const canSell = Boolean(srv.wallet_id && srv.wallet?.is_active !== false && available >= minAmt);
+                  const presetCount = Array.isArray(srv.card_presets) ? srv.card_presets.length : 0;
+                  const canSell = isShared
+                    ? true
+                    : Boolean(srv.wallet?.is_active !== false && (presetCount > 0 || available >= minAmt));
                   const Icon =
                     srv.category === "mobile_recharge"
                       ? Smartphone
@@ -321,15 +325,17 @@ export function PosCatalogPanel({
                       </p>
                       <div className="flex items-center justify-between text-[10px]">
                         <span className="text-slate-400">
-                          {srv.allow_variable_fee || srv.service_mode === "bill_payment"
-                            ? "ربح متغير للفاتورة"
-                            : srv.service_mode === "recharge_card"
-                              ? fee > 0
-                                ? `كارت (+${fee} ${currencySymbol})`
-                                : "كارت شحن ثابت"
-                              : fee > 0
-                                ? `رسوم: +${fee} ${currencySymbol}`
-                                : "بدون رسوم"}
+                          {presetCount > 0
+                            ? `${presetCount} كروت ثابتة`
+                            : srv.fee_mode === "inclusive"
+                              ? "الربح داخل المبلغ"
+                              : srv.allow_variable_fee || srv.service_mode === "bill_payment"
+                                ? "ربح متغير للفاتورة"
+                                : fee > 0
+                                  ? `رسوم: +${fee} ${currencySymbol}`
+                                  : isShared
+                                    ? "كل الماكينات"
+                                    : "بدون رسوم"}
                         </span>
                         <span className="font-bold text-sky-600">{canSell ? "+ شحن" : "رصيد غير كافٍ"}</span>
                       </div>

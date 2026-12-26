@@ -76,17 +76,49 @@ class DigitalServiceController extends Controller
         ]);
     }
 
+    protected function normalizeCardPresets(?array $raw): ?array
+    {
+        if (empty($raw)) {
+            return null;
+        }
+
+        $normalized = [];
+        foreach ($raw as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $customerPrice = round((float) ($entry['customer_price'] ?? 0), 2);
+            $walletCost = round((float) ($entry['wallet_cost'] ?? 0), 2);
+            if ($customerPrice <= 0 || $walletCost <= 0 || $customerPrice < $walletCost) {
+                continue;
+            }
+            $label = trim((string) ($entry['label'] ?? ''));
+            if ($label === '') {
+                $label = 'كرت ' . rtrim(rtrim(number_format($customerPrice, 2, '.', ''), '0'), '.');
+            }
+            $normalized[] = [
+                'label' => $label,
+                'customer_price' => $customerPrice,
+                'wallet_cost' => $walletCost,
+                'profit' => round($customerPrice - $walletCost, 2),
+            ];
+        }
+
+        return empty($normalized) ? null : $normalized;
+    }
+
     /**
      * Create a new digital service.
      */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'wallet_id' => 'required|exists:digital_wallets,id',
+            'wallet_id' => 'nullable|exists:digital_wallets,id',
             'name' => 'required|string|max:255',
             'code' => 'nullable|string|max:50',
             'category' => 'required|string|max:50',
             'service_mode' => 'nullable|in:bill_payment,recharge_card,airtime,wallet_transfer,wallet_receive',
+            'fee_mode' => 'nullable|in:exclusive,inclusive',
             'provider_name' => 'required|string|max:100',
             'commission_type' => 'nullable|in:percentage,fixed',
             'commission_rate' => 'nullable|numeric|min:0',
@@ -95,22 +127,33 @@ class DigitalServiceController extends Controller
             'min_amount' => 'nullable|numeric|min:0',
             'max_amount' => 'nullable|numeric|min:0',
             'fixed_amounts' => 'nullable|array',
+            'card_presets' => 'nullable|array',
+            'card_presets.*.label' => 'nullable|string|max:120',
+            'card_presets.*.customer_price' => 'required_with:card_presets|numeric|min:0.01',
+            'card_presets.*.wallet_cost' => 'required_with:card_presets|numeric|min:0.01',
             'requires_inquiry' => 'nullable|boolean',
             'is_active' => 'nullable|boolean',
             'instructions' => 'nullable|string',
         ]);
 
         $serviceMode = $validated['service_mode'] ?? ($validated['category'] === 'utility_bill' ? 'bill_payment' : 'airtime');
+        $feeMode = $validated['fee_mode'] ?? 'exclusive';
         $allowVariableFee = array_key_exists('allow_variable_fee', $validated) && $validated['allow_variable_fee'] !== null
             ? (bool) $validated['allow_variable_fee']
             : ($serviceMode === 'bill_payment');
+        $cardPresets = $this->normalizeCardPresets($validated['card_presets'] ?? null);
+        $fixedAmounts = $validated['fixed_amounts'] ?? null;
+        if ($cardPresets && empty($fixedAmounts)) {
+            $fixedAmounts = array_values(array_unique(array_map(fn ($p) => $p['customer_price'], $cardPresets)));
+        }
 
         $service = DigitalService::create([
-            'wallet_id' => $validated['wallet_id'],
+            'wallet_id' => $validated['wallet_id'] ?? null,
             'name' => $validated['name'],
             'code' => $validated['code'] ?? null,
             'category' => $validated['category'],
             'service_mode' => $serviceMode,
+            'fee_mode' => $feeMode,
             'provider_name' => $validated['provider_name'],
             'commission_type' => $validated['commission_type'] ?? 'percentage',
             'commission_rate' => $validated['commission_rate'] ?? 2.00,
@@ -118,7 +161,8 @@ class DigitalServiceController extends Controller
             'allow_variable_fee' => $allowVariableFee,
             'min_amount' => $validated['min_amount'] ?? 5.00,
             'max_amount' => $validated['max_amount'] ?? 10000.00,
-            'fixed_amounts' => $validated['fixed_amounts'] ?? null,
+            'fixed_amounts' => $fixedAmounts,
+            'card_presets' => $cardPresets,
             'requires_inquiry' => $validated['requires_inquiry'] ?? false,
             'is_active' => $validated['is_active'] ?? true,
             'instructions' => $validated['instructions'] ?? null,
@@ -154,11 +198,12 @@ class DigitalServiceController extends Controller
         $service = DigitalService::findOrFail($id);
 
         $validated = $request->validate([
-            'wallet_id' => 'sometimes|required|exists:digital_wallets,id',
+            'wallet_id' => 'nullable|exists:digital_wallets,id',
             'name' => 'sometimes|required|string|max:255',
             'code' => 'nullable|string|max:50',
             'category' => 'sometimes|required|string|max:50',
             'service_mode' => 'nullable|in:bill_payment,recharge_card,airtime,wallet_transfer,wallet_receive',
+            'fee_mode' => 'nullable|in:exclusive,inclusive',
             'provider_name' => 'sometimes|required|string|max:100',
             'commission_type' => 'nullable|in:percentage,fixed',
             'commission_rate' => 'nullable|numeric|min:0',
@@ -167,10 +212,22 @@ class DigitalServiceController extends Controller
             'min_amount' => 'nullable|numeric|min:0',
             'max_amount' => 'nullable|numeric|min:0',
             'fixed_amounts' => 'nullable|array',
+            'card_presets' => 'nullable|array',
+            'card_presets.*.label' => 'nullable|string|max:120',
+            'card_presets.*.customer_price' => 'required_with:card_presets|numeric|min:0.01',
+            'card_presets.*.wallet_cost' => 'required_with:card_presets|numeric|min:0.01',
             'requires_inquiry' => 'nullable|boolean',
             'is_active' => 'nullable|boolean',
             'instructions' => 'nullable|string',
         ]);
+
+        if (array_key_exists('card_presets', $validated)) {
+            $cardPresets = $this->normalizeCardPresets($validated['card_presets']);
+            $validated['card_presets'] = $cardPresets;
+            if ($cardPresets && empty($validated['fixed_amounts'])) {
+                $validated['fixed_amounts'] = array_values(array_unique(array_map(fn ($p) => $p['customer_price'], $cardPresets)));
+            }
+        }
 
         $service->update($validated);
         $service->load('wallet.supplier:id,code,name');
@@ -203,8 +260,10 @@ class DigitalServiceController extends Controller
     {
         $validated = $request->validate([
             'service_id' => 'required|exists:digital_services,id',
+            'wallet_id' => 'nullable|integer|exists:digital_wallets,id',
             'customer_identifier' => 'required|string|max:100',
-            'amount' => 'required|numeric|min:1',
+            'amount' => 'required|numeric|min:0.01',
+            'customer_paid' => 'nullable|numeric|min:0.01',
             'customer_fee' => 'nullable|numeric|min:0',
             'safe_id' => 'nullable|integer|exists:safes,id',
             'customer_name' => 'nullable|string|max:255',
@@ -221,42 +280,69 @@ class DigitalServiceController extends Controller
                     throw new \InvalidArgumentException("الخدمة ({$service->name}) موقفة حالياً ولا يمكن تنفيذها.");
                 }
 
-                $wallet = $service->wallet_id
-                    ? DigitalWallet::whereKey($service->wallet_id)->lockForUpdate()->first()
+                $targetWalletId = !empty($validated['wallet_id'])
+                    ? (int) $validated['wallet_id']
+                    : ($service->wallet_id ? (int) $service->wallet_id : null);
+
+                $wallet = $targetWalletId
+                    ? DigitalWallet::whereKey($targetWalletId)->lockForUpdate()->first()
                     : null;
 
                 if (!$wallet || !$wallet->is_active) {
-                    throw new \InvalidArgumentException('محفظة المشغل المرتبطة بهذه الخدمة غير مفعلة أو غير متوفرة');
+                    throw new \InvalidArgumentException('يرجى اختيار ماكينة دفع / محفظة مفعلة لتنفيذ هذه الخدمة.');
                 }
 
                 $amount = round((float) $validated['amount'], 2);
-
-                if ($amount < (float) $service->min_amount) {
-                    throw new \InvalidArgumentException("الحد الأدنى للشحن لهذه الخدمة هو {$service->min_amount}");
-                }
-
-                if ($amount > (float) $service->max_amount) {
-                    throw new \InvalidArgumentException("الحد الأقصى للشحن لهذه الخدمة هو {$service->max_amount}");
-                }
-
                 $direction = ($service->service_mode === 'wallet_receive') ? 'in' : 'out';
+
+                if (array_key_exists('customer_paid', $validated) && $validated['customer_paid'] !== null && $direction === 'out') {
+                    $cashAmount = round((float) $validated['customer_paid'], 2);
+                    if ($cashAmount < $amount) {
+                        throw new \InvalidArgumentException('المبلغ المدفوع من العميل لا يمكن أن يكون أقل من المبلغ المخصوم من الماكينة.');
+                    }
+                    $customerFee = round($cashAmount - $amount, 2);
+                } else {
+                    $allowsVariableFee = (bool) $service->allow_variable_fee || $service->service_mode === 'bill_payment';
+                    $customerFee = ($allowsVariableFee && array_key_exists('customer_fee', $validated) && $validated['customer_fee'] !== null)
+                        ? round((float) $validated['customer_fee'], 2)
+                        : round((float) $service->customer_fee, 2);
+
+                    if ($direction === 'in' && $customerFee > $amount) {
+                        throw new \InvalidArgumentException('رسوم الخدمة لا يمكن أن تتجاوز مبلغ العملية.');
+                    }
+
+                    $cashAmount = $direction === 'in'
+                        ? round(max(0.0, $amount - $customerFee), 2)
+                        : round($amount + $customerFee, 2);
+                }
+
+                $matchesPreset = false;
+                if (is_array($service->card_presets) && !empty($service->card_presets)) {
+                    foreach ($service->card_presets as $preset) {
+                        if (
+                            abs((float) ($preset['wallet_cost'] ?? 0) - $amount) < 0.01 &&
+                            abs((float) ($preset['customer_price'] ?? 0) - $cashAmount) < 0.01
+                        ) {
+                            $matchesPreset = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!$matchesPreset) {
+                    if ($amount < (float) $service->min_amount) {
+                        throw new \InvalidArgumentException("الحد الأدنى للمخصوم من الماكينة لهذه الخدمة هو {$service->min_amount}");
+                    }
+
+                    if ($amount > (float) $service->max_amount) {
+                        throw new \InvalidArgumentException("الحد الأقصى للمخصوم من الماكينة لهذه الخدمة هو {$service->max_amount}");
+                    }
+                }
 
                 if ($direction === 'out' && !$wallet->hasSufficientBalance($amount)) {
                     throw new \InvalidArgumentException("رصيد المحفظة ({$wallet->name}) غير كافٍ لإتمام المعاملة. الرصيد الحالي: {$wallet->current_balance} {$wallet->currency}");
                 }
 
-                $allowsVariableFee = (bool) $service->allow_variable_fee || $service->service_mode === 'bill_payment';
-                $customerFee = ($allowsVariableFee && array_key_exists('customer_fee', $validated) && $validated['customer_fee'] !== null)
-                    ? round((float) $validated['customer_fee'], 2)
-                    : round((float) $service->customer_fee, 2);
-
-                if ($direction === 'in' && $customerFee > $amount) {
-                    throw new \InvalidArgumentException('رسوم الخدمة لا يمكن أن تتجاوز مبلغ العملية.');
-                }
-
-                $cashAmount = $direction === 'in'
-                    ? round(max(0.0, $amount - $customerFee), 2)
-                    : round($amount + $customerFee, 2);
                 $commissionEarned = round($service->calculateCommission($amount) + $customerFee, 2);
 
                 $explicitSafeId = !empty($validated['safe_id']) ? (int) $validated['safe_id'] : null;
