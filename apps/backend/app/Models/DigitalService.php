@@ -20,6 +20,7 @@ class DigitalService extends Model
         'min_amount' => 'decimal:2',
         'max_amount' => 'decimal:2',
         'fixed_amounts' => 'array',
+        'allow_variable_fee' => 'boolean',
         'requires_inquiry' => 'boolean',
         'is_active' => 'boolean',
     ];

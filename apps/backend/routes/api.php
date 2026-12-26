@@ -516,6 +516,7 @@ Route::prefix('digital-wallets')->group(function () {
     Route::put('/{id}', [\App\Http\Controllers\Api\DigitalWalletController::class, 'update']);
     Route::delete('/{id}', [\App\Http\Controllers\Api\DigitalWalletController::class, 'destroy']);
     Route::post('/{id}/topup', [\App\Http\Controllers\Api\DigitalWalletController::class, 'topUp']);
+    Route::post('/{id}/transfer', [\App\Http\Controllers\Api\DigitalWalletController::class, 'transfer']);
 });
 
 Route::prefix('digital-services')->group(function () {

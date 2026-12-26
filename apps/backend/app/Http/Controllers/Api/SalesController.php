@@ -199,6 +199,7 @@ class SalesController extends Controller
             'items.*.digital_service_id' => 'nullable|integer',
             'items.*.customer_identifier' => 'nullable|string|max:120',
             'items.*.service_amount' => 'nullable|numeric|min:0',
+            'items.*.service_fee' => 'nullable|numeric|min:0',
             'payment_method' => 'required|string',
             'paid_amount' => 'nullable|numeric|min:0',
             'cash_amount' => 'nullable|numeric|min:0',
@@ -258,6 +259,9 @@ class SalesController extends Controller
                         }
 
                         $service = DigitalService::findOrFail($serviceId);
+                        if (!$service->is_active) {
+                            throw new \InvalidArgumentException("الخدمة ({$service->name}) موقفة حالياً ولا يمكن بيعها.");
+                        }
                         if (!$service->wallet_id) {
                             throw new \InvalidArgumentException("الخدمة ({$service->name}) غير مرتبطة بمحفظة صرف.");
                         }
@@ -271,7 +275,10 @@ class SalesController extends Controller
                             throw new \InvalidArgumentException('محفظة المشغل المرتبطة بهذه الخدمة غير مفعلة أو غير متوفرة');
                         }
 
-                        $customerFee = (float) $service->customer_fee;
+                        $allowsVariableFee = (bool) $service->allow_variable_fee || $service->service_mode === 'bill_payment';
+                        $customerFee = ($allowsVariableFee && isset($item['service_fee']) && $item['service_fee'] !== null)
+                            ? round(max(0.0, (float) $item['service_fee']), 2)
+                            : round((float) $service->customer_fee, 2);
                         $serviceAmount = isset($item['service_amount']) && $item['service_amount'] !== null
                             ? round((float) $item['service_amount'], 2)
                             : round(max(0.0, (float) ($item['unit_price'] ?? 0) - $customerFee), 2);
@@ -501,6 +508,7 @@ class SalesController extends Controller
                             'tenant_id' => $tenantId,
                             'service_id' => $service->id,
                             'wallet_id' => $wallet->id,
+                            'direction' => 'out',
                             'shift_id' => $shift?->id,
                             'cashier_id' => auth()->id(),
                             'sales_invoice_id' => $invoice->id,
@@ -509,6 +517,7 @@ class SalesController extends Controller
                             'customer_identifier' => $entry['customer_identifier'],
                             'customer_name' => $entry['customer_name'] ?? $clientName,
                             'service_amount' => $entry['service_amount'],
+                            'customer_fee' => $entry['service_fee'],
                             'customer_charged' => $entry['line_total'],
                             'commission_earned' => $entry['commission_earned'],
                             'status' => 'completed',

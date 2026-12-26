@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CashierShift;
 use App\Models\ChartOfAccount;
 use App\Models\DigitalServiceTransaction;
 use App\Models\DigitalWallet;
@@ -11,6 +12,7 @@ use App\Models\Safe;
 use App\Models\Supplier;
 use App\Models\Tenant;
 use App\Services\AccountingService;
+use App\Services\DigitalServiceAccountingService;
 use App\Services\EnsureTenantDefaultsService;
 use App\Services\TreasuryService;
 use Carbon\Carbon;
@@ -18,12 +20,14 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class DigitalWalletController extends Controller
 {
     public function __construct(
         protected TreasuryService $treasuryService,
         protected AccountingService $accountingService,
+        protected DigitalServiceAccountingService $digitalAccountingService,
     ) {
     }
 
@@ -74,11 +78,16 @@ class DigitalWalletController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'provider_code' => 'required|string|max:50',
+            'wallet_type' => 'nullable|in:machine,ewallet',
             'supplier_id' => 'nullable|integer|exists:suppliers,id',
             'current_balance' => 'nullable|numeric|min:0',
             'currency' => 'nullable|string|max:10',
             'account_number' => 'nullable|string|max:100',
             'alert_threshold' => 'nullable|numeric|min:0',
+            'receive_fee_type' => 'nullable|in:percentage,fixed',
+            'receive_fee_rate' => 'nullable|numeric|min:0',
+            'send_fee_type' => 'nullable|in:percentage,fixed',
+            'send_fee_rate' => 'nullable|numeric|min:0',
             'is_active' => 'nullable|boolean',
             'notes' => 'nullable|string',
         ]);
@@ -91,10 +100,15 @@ class DigitalWalletController extends Controller
             'supplier_id' => $validated['supplier_id'] ?? null,
             'name' => $validated['name'],
             'provider_code' => $validated['provider_code'],
+            'wallet_type' => $validated['wallet_type'] ?? 'machine',
             'current_balance' => $validated['current_balance'] ?? 0.00,
             'currency' => $currency,
             'account_number' => $validated['account_number'] ?? null,
             'alert_threshold' => $validated['alert_threshold'] ?? 500.00,
+            'receive_fee_type' => $validated['receive_fee_type'] ?? 'percentage',
+            'receive_fee_rate' => $validated['receive_fee_rate'] ?? 0.00,
+            'send_fee_type' => $validated['send_fee_type'] ?? 'percentage',
+            'send_fee_rate' => $validated['send_fee_rate'] ?? 0.00,
             'is_active' => $validated['is_active'] ?? true,
             'notes' => $validated['notes'] ?? null,
         ]);
@@ -140,10 +154,15 @@ class DigitalWalletController extends Controller
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:255',
             'provider_code' => 'sometimes|required|string|max:50',
+            'wallet_type' => 'nullable|in:machine,ewallet',
             'supplier_id' => 'nullable|integer|exists:suppliers,id',
             'currency' => 'nullable|string|max:10',
             'account_number' => 'nullable|string|max:100',
             'alert_threshold' => 'nullable|numeric|min:0',
+            'receive_fee_type' => 'nullable|in:percentage,fixed',
+            'receive_fee_rate' => 'nullable|numeric|min:0',
+            'send_fee_type' => 'nullable|in:percentage,fixed',
+            'send_fee_rate' => 'nullable|numeric|min:0',
             'is_active' => 'nullable|boolean',
             'notes' => 'nullable|string',
         ]);
@@ -332,6 +351,152 @@ class DigitalWalletController extends Controller
     }
 
     /**
+     * Direct e-wallet transfer / receive operation treating the wallet as a two-way safe.
+     * direction = 'in'  -> receive into wallet (wallet +amount, safe -(amount - fee), profit +fee)
+     * direction = 'out' -> send from wallet (wallet -amount, safe +(amount + fee), profit +fee)
+     */
+    public function transfer(Request $request, $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'direction' => 'required|in:in,out',
+            'amount' => 'required|numeric|min:1',
+            'customer_fee' => 'nullable|numeric|min:0',
+            'customer_identifier' => 'required|string|max:100',
+            'customer_name' => 'nullable|string|max:255',
+            'safe_id' => 'nullable|integer|exists:safes,id',
+            'shift_id' => 'nullable|exists:cashier_shifts,id',
+            'notes' => 'nullable|string',
+        ]);
+
+        try {
+            $result = DB::transaction(function () use ($request, $validated, $id) {
+                EnsureTenantDefaultsService::ensureForCurrentTenant();
+
+                $wallet = DigitalWallet::whereKey($id)->lockForUpdate()->firstOrFail();
+                if (!$wallet->is_active) {
+                    throw new \InvalidArgumentException("المحفظة ({$wallet->name}) غير مفعلة حالياً.");
+                }
+
+                $direction = (string) $validated['direction'];
+                $amount = round((float) $validated['amount'], 2);
+
+                $customerFee = array_key_exists('customer_fee', $validated) && $validated['customer_fee'] !== null
+                    ? round((float) $validated['customer_fee'], 2)
+                    : $wallet->calculateDirectionFee($direction, $amount);
+
+                if ($direction === 'in' && $customerFee > $amount) {
+                    throw new \InvalidArgumentException('رسوم الاستقبال لا يمكن أن تتجاوز قيمة المبلغ المستلم.');
+                }
+
+                if ($direction === 'out' && !$wallet->hasSufficientBalance($amount)) {
+                    throw new \InvalidArgumentException("رصيد المحفظة ({$wallet->name}) غير كافٍ لإتمام التحويل. الرصيد الحالي: {$wallet->current_balance} {$wallet->currency}");
+                }
+
+                $explicitSafeId = !empty($validated['safe_id']) ? (int) $validated['safe_id'] : null;
+                $safe = $this->digitalAccountingService->resolveDefaultSafe($explicitSafeId);
+                if ($explicitSafeId && !$safe) {
+                    throw new \InvalidArgumentException('الخزينة المحددة غير متاحة.');
+                }
+
+                $cashAmount = $direction === 'in'
+                    ? round(max(0.0, $amount - $customerFee), 2)
+                    : round($amount + $customerFee, 2);
+
+                $shiftId = $validated['shift_id'] ?? CashierShift::where('status', 'active')
+                    ->when(auth()->id(), fn ($q) => $q->where('user_id', auth()->id()))
+                    ->latest('id')
+                    ->value('id');
+
+                $ref = 'WAL-' . strtoupper(Str::random(10));
+                $externalRef = 'OP-' . rand(10000000, 99999999);
+                $tenantId = $this->resolveTenantId() ?? ($wallet->tenant_id ? (int) $wallet->tenant_id : null);
+
+                if ($direction === 'in') {
+                    $wallet->topUpBalance($amount);
+                } else {
+                    $wallet->deductBalance($amount);
+                }
+
+                $transaction = DigitalServiceTransaction::create([
+                    'tenant_id' => $tenantId,
+                    'service_id' => null,
+                    'wallet_id' => $wallet->id,
+                    'direction' => $direction,
+                    'safe_id' => $safe?->id,
+                    'shift_id' => $shiftId,
+                    'cashier_id' => auth()->id() ?? null,
+                    'transaction_ref' => $ref,
+                    'customer_identifier' => $validated['customer_identifier'],
+                    'customer_name' => $validated['customer_name'] ?? null,
+                    'service_amount' => $amount,
+                    'customer_fee' => $customerFee,
+                    'customer_charged' => $cashAmount,
+                    'commission_earned' => $customerFee,
+                    'status' => 'completed',
+                    'external_ref' => $externalRef,
+                    'notes' => $validated['notes'] ?? null,
+                ]);
+
+                if ($safe && $cashAmount > 0) {
+                    $this->treasuryService->recordTransaction(
+                        $safe->id,
+                        $direction === 'in' ? 'credit' : 'debit',
+                        $direction === 'in' ? 'digital_wallet_receive' : 'digital_wallet_send',
+                        $cashAmount,
+                        $direction === 'in'
+                            ? "صرف نقدي لاستقبال محفظة [{$wallet->name}] من {$validated['customer_identifier']} مرجع [{$ref}]"
+                            : "تحصيل نقدي لتحويل محفظة [{$wallet->name}] إلى {$validated['customer_identifier']} مرجع [{$ref}]",
+                        [
+                            'source_document_type' => 'DigitalServiceTransaction',
+                            'source_document_id' => $transaction->id,
+                            'source_document_number' => $ref,
+                            'shift_id' => $shiftId,
+                            'created_by' => auth()->id(),
+                        ]
+                    );
+                }
+
+                $this->digitalAccountingService->postTransactionEntry(
+                    $transaction,
+                    $wallet,
+                    $safe,
+                    $tenantId,
+                    $direction,
+                    $amount,
+                    $customerFee,
+                    $cashAmount,
+                    auth()->id(),
+                );
+
+                return [
+                    'wallet' => $wallet->fresh('supplier:id,code,name,phone,current_balance'),
+                    'transaction' => $transaction->fresh(['wallet', 'safe:id,name_ar,type', 'cashier:id,name']),
+                ];
+            });
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        $directionLabel = $validated['direction'] === 'in' ? 'استقبال / سحب' : 'تحويل / إرسال';
+
+        return response()->json([
+            'success' => true,
+            'message' => "تم تسجيل عملية {$directionLabel} بنجاح عبر محفظة ({$result['wallet']->name})",
+            'data' => $result['transaction'],
+            'wallet' => $result['wallet'],
+            'wallet_remaining_balance' => (float) $result['wallet']->current_balance,
+        ], 201);
+    }
+
+    /**
      * List wallet top-up invoices.
      */
     public function listTopups(Request $request): JsonResponse
@@ -414,7 +579,15 @@ class DigitalWalletController extends Controller
             ->where('status', 'completed')
             ->get();
 
-        $todayCollected = $todayTransactions->sum('customer_charged');
+        $todayCollected = $todayTransactions
+            ->filter(fn ($tx) => ($tx->direction ?? 'out') !== 'in')
+            ->sum('customer_charged');
+        $todayInTotal = $todayTransactions
+            ->filter(fn ($tx) => ($tx->direction ?? 'out') === 'in')
+            ->sum('service_amount');
+        $todayOutTotal = $todayTransactions
+            ->filter(fn ($tx) => ($tx->direction ?? 'out') !== 'in')
+            ->sum('service_amount');
         $todayCommission = $todayTransactions->sum('commission_earned');
         $todayCount = $todayTransactions->count();
 
@@ -426,6 +599,8 @@ class DigitalWalletController extends Controller
                 'low_balance_wallets_count' => $lowBalanceCount,
                 'today_transactions_count' => $todayCount,
                 'today_total_collected' => round($todayCollected, 2),
+                'today_in_total' => round($todayInTotal, 2),
+                'today_out_total' => round($todayOutTotal, 2),
                 'today_commission_earned' => round($todayCommission, 2),
             ],
         ]);

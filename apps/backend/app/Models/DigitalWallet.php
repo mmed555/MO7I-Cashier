@@ -17,6 +17,8 @@ class DigitalWallet extends Model
     protected $casts = [
         'current_balance' => 'decimal:2',
         'alert_threshold' => 'decimal:2',
+        'receive_fee_rate' => 'decimal:2',
+        'send_fee_rate' => 'decimal:2',
         'is_active' => 'boolean',
     ];
 
@@ -53,5 +55,30 @@ class DigitalWallet extends Model
     public function topUpBalance(float $amount): void
     {
         $this->increment('current_balance', $amount);
+    }
+
+    public function isEWallet(): bool
+    {
+        return ($this->wallet_type ?? 'machine') === 'ewallet';
+    }
+
+    /**
+     * Compute default fee for a given wallet transfer direction ('in' = receive, 'out' = send).
+     */
+    public function calculateDirectionFee(string $direction, float $amount): float
+    {
+        if ($direction === 'in') {
+            $type = $this->receive_fee_type ?? 'percentage';
+            $rate = (float) ($this->receive_fee_rate ?? 0);
+        } else {
+            $type = $this->send_fee_type ?? 'percentage';
+            $rate = (float) ($this->send_fee_rate ?? 0);
+        }
+
+        if ($type === 'percentage') {
+            return round(($amount * $rate) / 100, 2);
+        }
+
+        return round($rate, 2);
     }
 }

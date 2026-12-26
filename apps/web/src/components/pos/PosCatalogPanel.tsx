@@ -321,7 +321,15 @@ export function PosCatalogPanel({
                       </p>
                       <div className="flex items-center justify-between text-[10px]">
                         <span className="text-slate-400">
-                          {fee > 0 ? `رسوم: +${fee} ${currencySymbol}` : "بدون رسوم"}
+                          {srv.allow_variable_fee || srv.service_mode === "bill_payment"
+                            ? "ربح متغير للفاتورة"
+                            : srv.service_mode === "recharge_card"
+                              ? fee > 0
+                                ? `كارت (+${fee} ${currencySymbol})`
+                                : "كارت شحن ثابت"
+                              : fee > 0
+                                ? `رسوم: +${fee} ${currencySymbol}`
+                                : "بدون رسوم"}
                         </span>
                         <span className="font-bold text-sky-600">{canSell ? "+ شحن" : "رصيد غير كافٍ"}</span>
                       </div>

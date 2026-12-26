@@ -6,16 +6,30 @@ export interface DigitalWalletSupplierSummary {
   current_balance?: number | string;
 }
 
+export type DigitalWalletType = 'machine' | 'ewallet';
+export type DigitalServiceMode =
+  | 'bill_payment'
+  | 'recharge_card'
+  | 'airtime'
+  | 'wallet_transfer'
+  | 'wallet_receive';
+export type DigitalTransactionDirection = 'in' | 'out';
+
 export interface DigitalWallet {
   id: number;
   tenant_id?: number | null;
   supplier_id?: number | null;
   name: string;
   provider_code: string;
+  wallet_type?: DigitalWalletType;
   current_balance: number | string;
   currency: string;
   account_number?: string | null;
   alert_threshold: number | string;
+  receive_fee_type?: 'percentage' | 'fixed';
+  receive_fee_rate?: number | string;
+  send_fee_type?: 'percentage' | 'fixed';
+  send_fee_rate?: number | string;
   is_active: boolean;
   notes?: string | null;
   supplier?: DigitalWalletSupplierSummary | null;
@@ -59,10 +73,12 @@ export interface DigitalService {
   name: string;
   code?: string | null;
   category: string;
+  service_mode?: DigitalServiceMode;
   provider_name: string;
   commission_type: 'percentage' | 'fixed';
   commission_rate: number | string;
   customer_fee: number | string;
+  allow_variable_fee?: boolean;
   min_amount: number | string;
   max_amount: number | string;
   fixed_amounts?: number[] | null;
@@ -77,8 +93,10 @@ export interface DigitalService {
 export interface DigitalServiceTransaction {
   id: number;
   tenant_id?: number | null;
-  service_id: number;
+  service_id: number | null;
   wallet_id: number;
+  direction?: DigitalTransactionDirection;
+  safe_id?: number | null;
   shift_id?: number | null;
   cashier_id?: number | null;
   sales_invoice_id?: number | null;
@@ -87,13 +105,15 @@ export interface DigitalServiceTransaction {
   customer_identifier: string;
   customer_name?: string | null;
   service_amount: number | string;
+  customer_fee?: number | string;
   customer_charged: number | string;
   commission_earned: number | string;
   status: 'completed' | 'pending' | 'failed' | 'refunded';
   external_ref?: string | null;
   notes?: string | null;
-  service?: DigitalService;
+  service?: DigitalService | null;
   wallet?: DigitalWallet;
+  safe?: { id: number; name_ar?: string; name?: string; type?: string } | null;
   cashier?: { id: number; name: string };
   sales_invoice?: { id: number; invoice_no: string } | null;
   created_at: string;
@@ -106,5 +126,7 @@ export interface DigitalWalletStats {
   low_balance_wallets_count: number;
   today_transactions_count: number;
   today_total_collected: number;
+  today_in_total?: number;
+  today_out_total?: number;
   today_commission_earned: number;
 }
