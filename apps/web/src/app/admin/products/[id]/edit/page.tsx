@@ -8,6 +8,8 @@ import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import ProductImageGalleryUploader from "@/components/ProductImageGalleryUploader";
 import BrandCombobox from "@/components/products/BrandCombobox";
 import UnitBarcodesControl, { type UnitBarcodeItem } from "@/components/products/UnitBarcodesControl";
+import DecimalInput from "@/components/products/DecimalInput";
+import UnitPricingMatrix, { roundMoney } from "@/components/products/UnitPricingMatrix";
 import type { UploadedGalleryImage } from "@/lib/image-compression";
 import { nominateProductForCatalog } from "@/lib/global-catalog-api";
 import {
@@ -58,7 +60,7 @@ export default function EditProductPage() {
   const params = useParams();
   const router = useRouter();
   const productId = String(params.id ?? "");
-  const { symbol } = useStoreCurrency();
+  const { symbol, vatRate, vatMode } = useStoreCurrency();
 
   const [activeTab, setActiveTab] = useState<"basic" | "units" | "pricing" | "suppliers" | "store">("basic");
   const [loading, setLoading] = useState(true);
@@ -97,6 +99,8 @@ export default function EditProductPage() {
   const [minStockLimit, setMinStockLimit] = useState(0);
   const [expiryDate, setExpiryDate] = useState("");
   const [isScaleItem, setIsScaleItem] = useState(false);
+  const [isTaxable, setIsTaxable] = useState(true);
+  const [autoCalcPrices, setAutoCalcPrices] = useState(false);
   const [productImages, setProductImages] = useState<UploadedGalleryImage[]>([]);
 
   const [units, setUnits] = useState<ProductUnit[]>([
@@ -180,6 +184,7 @@ export default function EditProductPage() {
       setMinStockLimit(Number(p.min_stock_level ?? 0));
       setExpiryDate(p.expiry_date ? String(p.expiry_date).slice(0, 10) : "");
       setIsScaleItem(Boolean(p.is_scale_item));
+      setIsTaxable(p.is_taxable !== false);
       setShowInStore(p.show_in_store !== false);
       setShortDesc(String(p.description ?? ""));
 
@@ -332,7 +337,8 @@ export default function EditProductPage() {
   }, [productId]);
 
   useEffect(() => {
-    if (productId) loadData();
+    if (!productId) return;
+    void Promise.resolve().then(() => loadData());
   }, [productId, loadData]);
 
   const rootCategories = categories.filter((c) => !c.parent_id);
@@ -342,8 +348,12 @@ export default function EditProductPage() {
 
   const handleAddUnit = (presetName = "كرتونة", presetFactor = 12) => {
     const newId = `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const baseUnit = units[0];
+    const baseUnit = units.find((u) => u.type === "base") ?? units[0];
     const baseUnitName = baseUnit?.name || "قطعة";
+    const deriveOptional = (raw?: string) => {
+      const n = Number(raw);
+      return raw && Number.isFinite(n) && n > 0 ? String(roundMoney(n * presetFactor)) : "";
+    };
     setUnits([
       ...units,
       {
@@ -357,11 +367,11 @@ export default function EditProductPage() {
         isDefaultSale: false,
         isDefaultPurchase: false,
         showInStore: true,
-        costPrice: Number(((baseUnit?.costPrice || 0) * presetFactor).toFixed(2)),
-        salePriceRetail: Number(((baseUnit?.salePriceRetail || 0) * presetFactor).toFixed(2)),
-        salePriceSemiWholesale: "",
-        salePriceWholesale: "",
-        minSalePrice: "",
+        costPrice: roundMoney((baseUnit?.costPrice || 0) * presetFactor),
+        salePriceRetail: roundMoney((baseUnit?.salePriceRetail || 0) * presetFactor),
+        salePriceSemiWholesale: deriveOptional(baseUnit?.salePriceSemiWholesale),
+        salePriceWholesale: deriveOptional(baseUnit?.salePriceWholesale),
+        minSalePrice: deriveOptional(baseUnit?.minSalePrice),
         images: [],
       },
     ]);
@@ -381,6 +391,16 @@ export default function EditProductPage() {
       setErrorMsg("اسم الصنف مطلوب.");
       setActiveTab("basic");
       return;
+    }
+
+    for (const u of units) {
+      const minNum = u.minSalePrice !== "" ? Number(u.minSalePrice) : 0;
+      const retailNum = Number(u.salePriceRetail) || 0;
+      if (minNum > 0 && retailNum > 0 && minNum > retailNum) {
+        setErrorMsg(`أقل سعر مسموح للوحدة "${u.name || "وحدة"}" لا يمكن أن يكون أكبر من سعر البيع القطاعي.`);
+        setActiveTab("pricing");
+        return;
+      }
     }
 
     const baseUnit =
@@ -420,6 +440,7 @@ export default function EditProductPage() {
         unit: baseUnit?.name?.trim() || "قطعة",
         expiry_date: expiryDate || null,
         is_scale_item: productType === "weighted" || productType === "weighted_expiry" || isScaleItem,
+        is_taxable: isTaxable,
         show_in_store: showInStore,
         image: fallbackImgUrl,
         image_url: fallbackImgUrl,
@@ -590,13 +611,17 @@ export default function EditProductPage() {
         </div>
       )}
 
-      <div className="flex items-center gap-2 border-b border-border bg-white p-2 rounded-2xl shadow-sm overflow-x-auto">
+      <div
+        role="tablist"
+        aria-label="أقسام بيانات الصنف"
+        className="flex flex-wrap items-center gap-1.5 bg-white dark:bg-[#0e261d] p-1.5 rounded-2xl border border-border dark:border-emerald-900/40 shadow-sm"
+      >
         {[
-          { id: "basic", name: "1. البيانات الأساسية والصور", icon: Package },
-          { id: "units", name: "2. الوحدات والباركود والصور", icon: Layers, badge: `${units.length}` },
-          { id: "pricing", name: "3. هيكل الأسعار", icon: Coins },
-          { id: "suppliers", name: "4. الرصيد وحدود المخزون", icon: Truck },
-          { id: "store", name: "5. العرض بالمتجر الإلكتروني", icon: Globe },
+          { id: "basic", name: "1. البيانات الأساسية", icon: Package },
+          { id: "units", name: "2. الوحدات والباركود", icon: Layers, badge: formatArNumber(units.length) },
+          { id: "pricing", name: "3. الأسعار والضرائب", icon: Coins },
+          { id: "suppliers", name: "4. الرصيد والمخزون", icon: Truck },
+          { id: "store", name: "5. المتجر الإلكتروني", icon: Globe },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -604,17 +629,21 @@ export default function EditProductPage() {
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-                isActive ? "bg-primary text-white shadow-sm" : "text-text-muted hover:bg-gray-100 hover:text-foreground"
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                isActive
+                  ? "bg-[#0F4C3A] text-white shadow-sm"
+                  : "text-text-muted hover:bg-gray-100 hover:text-foreground dark:text-slate-300 dark:hover:bg-[#133327] dark:hover:text-white"
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{tab.name}</span>
               {tab.badge && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                    isActive ? "bg-white/20 text-white" : "bg-gray-200 text-text-muted"
+                  className={`text-[10px] min-w-[18px] px-1.5 py-0.5 rounded-full font-bold tabular-nums text-center ${
+                    isActive ? "bg-white/20 text-white" : "bg-gray-200 text-text-muted dark:bg-[#081b14] dark:text-slate-300"
                   }`}
                 >
                   {tab.badge}
@@ -836,11 +865,12 @@ export default function EditProductPage() {
                           type="text"
                           value={unit.name}
                           onChange={(e) => {
-                            const updated = [...units];
-                            updated[idx].name = e.target.value;
-                            setUnits(updated);
+                            const val = e.target.value;
+                            setUnits((prev) =>
+                              prev.map((u) => (u.id === unit.id ? { ...u, name: val } : u))
+                            );
                           }}
-                          className="w-full bg-white border border-border rounded-lg p-2 text-xs font-bold"
+                          className="w-full bg-white border border-border rounded-lg p-2 text-xs font-bold dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-white"
                         />
                       </td>
                       <td className="py-3 px-3 text-text-muted">
@@ -856,21 +886,41 @@ export default function EditProductPage() {
                         {unit.type === "base" ? (
                           <span className="font-bold text-text-muted">1 (المرجع)</span>
                         ) : (
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 whitespace-nowrap">
                             <span>1 {unit.name} =</span>
-                            <input
-                              type="number"
-                              min="0.001"
-                              step="any"
+                            <DecimalInput
                               value={unit.factor}
-                              onChange={(e) => {
-                                const updated = [...units];
-                                updated[idx].factor = parseFloat(e.target.value) || 1;
-                                setUnits(updated);
+                              min={0.0001}
+                              placeholder="1"
+                              aria-label={`معامل تحويل ${unit.name}`}
+                              onChange={(nextFactor) => {
+                                const val = nextFactor > 0 ? nextFactor : 1;
+                                setUnits((prev) => {
+                                  const base = prev.find((u) => u.type === "base") ?? prev[0];
+                                  return prev.map((u) => {
+                                    if (u.id !== unit.id) return u;
+                                    if (!autoCalcPrices || !base) return { ...u, factor: val };
+                                    const opt = (raw: string) => {
+                                      const n = Number(raw);
+                                      return raw !== "" && Number.isFinite(n) && n > 0
+                                        ? String(roundMoney(n * val))
+                                        : raw;
+                                    };
+                                    return {
+                                      ...u,
+                                      factor: val,
+                                      costPrice: base.costPrice > 0 ? roundMoney(base.costPrice * val) : u.costPrice,
+                                      salePriceRetail: base.salePriceRetail > 0 ? roundMoney(base.salePriceRetail * val) : u.salePriceRetail,
+                                      salePriceSemiWholesale: opt(base.salePriceSemiWholesale),
+                                      salePriceWholesale: opt(base.salePriceWholesale),
+                                      minSalePrice: opt(base.minSalePrice),
+                                    };
+                                  });
+                                });
                               }}
-                              className="w-20 bg-white border border-border rounded-lg p-2 text-xs font-mono font-bold text-center"
+                              className="w-20 bg-white border border-border rounded-lg p-2 text-xs font-mono font-bold text-center tabular-nums outline-none focus:border-primary dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-white"
                             />
-                            <span>{units[0]?.name || "قطعة"}</span>
+                            <span>{units.find((u) => u.type === "base")?.name || "قطعة"}</span>
                           </div>
                         )}
                       </td>
@@ -925,9 +975,10 @@ export default function EditProductPage() {
                           type="checkbox"
                           checked={unit.showInStore}
                           onChange={(e) => {
-                            const updated = [...units];
-                            updated[idx].showInStore = e.target.checked;
-                            setUnits(updated);
+                            const checked = e.target.checked;
+                            setUnits((prev) =>
+                              prev.map((u) => (u.id === unit.id ? { ...u, showInStore: checked } : u))
+                            );
                           }}
                           className="w-4 h-4 rounded text-primary"
                         />
@@ -988,135 +1039,86 @@ export default function EditProductPage() {
       )}
 
       {activeTab === "pricing" && (
-        <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-5">
-          <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-            <Coins className="w-4 h-4 text-primary" /> هيكل الأسعار ({symbol})
-          </h3>
-
-          <div className="overflow-x-auto border border-border rounded-2xl">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-gray-50 text-text-muted font-bold">
-                <tr>
-                  <th className="py-3 px-3">الوحدة</th>
-                  <th className="py-3 px-3">سعر الشراء (التكلفة)</th>
-                  <th className="py-3 px-3">سعر البيع قطاعي</th>
-                  <th className="py-3 px-3">نصف جملة (اختياري)</th>
-                  <th className="py-3 px-3">جملة (اختياري)</th>
-                  <th className="py-3 px-3">أقل سعر مسموح (اختياري)</th>
-                  <th className="py-3 px-3">هامش الربح</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {units.map((unit, idx) => {
-                  const profit = unit.salePriceRetail - unit.costPrice;
-                  const profitPercent = unit.costPrice > 0 ? formatArNumber((profit / unit.costPrice) * 100, { maximumFractionDigits: 0 }) : formatArNumber(0);
-                  return (
-                    <tr key={unit.id} className="hover:bg-gray-50">
-                      <td className="py-3 px-3 font-bold text-foreground">{unit.name}</td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={unit.costPrice}
-                          onChange={(e) => {
-                            const updated = [...units];
-                            updated[idx].costPrice = parseFloat(e.target.value) || 0;
-                            setUnits(updated);
-                          }}
-                          className="w-24 bg-white border border-border rounded-lg p-2 text-xs font-mono font-bold"
-                        />
-                      </td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={unit.salePriceRetail}
-                          onChange={(e) => {
-                            const updated = [...units];
-                            updated[idx].salePriceRetail = parseFloat(e.target.value) || 0;
-                            setUnits(updated);
-                          }}
-                          className="w-24 bg-white border border-border rounded-lg p-2 text-xs font-mono font-black text-primary"
-                        />
-                      </td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          step="0.01"
-                          placeholder="—"
-                          value={unit.salePriceSemiWholesale}
-                          onChange={(e) => {
-                            const updated = [...units];
-                            updated[idx].salePriceSemiWholesale = e.target.value;
-                            setUnits(updated);
-                          }}
-                          className="w-24 bg-white border border-border rounded-lg p-2 text-xs font-mono"
-                        />
-                      </td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          step="0.01"
-                          placeholder="—"
-                          value={unit.salePriceWholesale}
-                          onChange={(e) => {
-                            const updated = [...units];
-                            updated[idx].salePriceWholesale = e.target.value;
-                            setUnits(updated);
-                          }}
-                          className="w-24 bg-white border border-border rounded-lg p-2 text-xs font-mono"
-                        />
-                      </td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          step="0.01"
-                          placeholder="—"
-                          value={unit.minSalePrice}
-                          onChange={(e) => {
-                            const updated = [...units];
-                            updated[idx].minSalePrice = e.target.value;
-                            setUnits(updated);
-                          }}
-                          className="w-24 bg-white border border-border rounded-lg p-2 text-xs font-mono text-red-600 font-bold"
-                        />
-                      </td>
-                      <td className="py-3 px-3 font-bold text-primary">
-                        +{formatArNumber(profit, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol} ({profitPercent}%)
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <UnitPricingMatrix
+          units={units.map((u) => ({
+            id: u.id,
+            name: u.name,
+            type: u.type,
+            factor: u.factor,
+            isDefaultSale: u.isDefaultSale,
+            costPrice: Number(u.costPrice) || 0,
+            salePriceRetail: Number(u.salePriceRetail) || 0,
+            salePriceSemiWholesale: u.salePriceSemiWholesale !== "" ? Number(u.salePriceSemiWholesale) || 0 : 0,
+            salePriceWholesale: u.salePriceWholesale !== "" ? Number(u.salePriceWholesale) || 0 : 0,
+            minSalePrice: u.minSalePrice !== "" ? Number(u.minSalePrice) || 0 : 0,
+          }))}
+          symbol={symbol}
+          vatRate={vatRate}
+          vatMode={vatMode}
+          isTaxable={isTaxable}
+          onIsTaxableChange={setIsTaxable}
+          autoCalc={autoCalcPrices}
+          onAutoCalcChange={setAutoCalcPrices}
+          onChangeUnitPrices={(updater) => {
+            setUnits((prev) => {
+              const numericPrev = prev.map((u) => ({
+                id: u.id,
+                name: u.name,
+                type: u.type,
+                factor: u.factor,
+                isDefaultSale: u.isDefaultSale,
+                costPrice: Number(u.costPrice) || 0,
+                salePriceRetail: Number(u.salePriceRetail) || 0,
+                salePriceSemiWholesale: u.salePriceSemiWholesale !== "" ? Number(u.salePriceSemiWholesale) || 0 : 0,
+                salePriceWholesale: u.salePriceWholesale !== "" ? Number(u.salePriceWholesale) || 0 : 0,
+                minSalePrice: u.minSalePrice !== "" ? Number(u.minSalePrice) || 0 : 0,
+              }));
+              const updated = updater(numericPrev);
+              return prev.map((u, idx) => ({
+                ...u,
+                costPrice: updated[idx].costPrice,
+                salePriceRetail: updated[idx].salePriceRetail,
+                salePriceSemiWholesale:
+                  updated[idx].salePriceSemiWholesale > 0 ? String(updated[idx].salePriceSemiWholesale) : "",
+                salePriceWholesale:
+                  updated[idx].salePriceWholesale > 0 ? String(updated[idx].salePriceWholesale) : "",
+                minSalePrice: updated[idx].minSalePrice > 0 ? String(updated[idx].minSalePrice) : "",
+              }));
+            });
+          }}
+        />
       )}
 
       {activeTab === "suppliers" && (
-        <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
-          <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-            <Boxes className="w-4 h-4 text-primary" /> الرصيد الحالي وحدود التنبيه
+        <div className="bg-white dark:bg-[#0e261d] rounded-2xl border border-border dark:border-emerald-900/40 shadow-sm p-6 space-y-4">
+          <h3 className="text-sm font-bold text-foreground dark:text-white flex items-center gap-2 pb-2 border-b border-border dark:border-emerald-900/40">
+            <Boxes className="w-4 h-4 text-[#0F4C3A] dark:text-[#22C55E]" /> الرصيد الحالي وحدود التنبيه
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-foreground mb-1">الرصيد الحالي في المخزن</label>
-              <input
-                type="number"
-                step="0.01"
+              <label className="block text-xs font-bold text-foreground dark:text-slate-200 mb-1">
+                الرصيد الحالي في المخزن ({units.find((u) => u.type === "base")?.name || "قطعة"})
+              </label>
+              <DecimalInput
                 value={stockQuantity}
-                onChange={(e) => setStockQuantity(parseFloat(e.target.value) || 0)}
-                className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-bold"
+                min={0}
+                placeholder="0"
+                onChange={(val) => setStockQuantity(val)}
+                aria-label="الرصيد الحالي في المخزن"
+                className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-bold tabular-nums text-foreground outline-none focus:border-primary dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-foreground mb-1">الحد الأدنى للتنبيه بالنواقص</label>
-              <input
-                type="number"
-                step="0.01"
+              <label className="block text-xs font-bold text-foreground dark:text-slate-200 mb-1">
+                الحد الأدنى للتنبيه بالنواقص
+              </label>
+              <DecimalInput
                 value={minStockLimit}
-                onChange={(e) => setMinStockLimit(parseFloat(e.target.value) || 0)}
-                className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-bold"
+                min={0}
+                placeholder="0"
+                onChange={(val) => setMinStockLimit(val)}
+                aria-label="الحد الأدنى للتنبيه بالنواقص"
+                className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-bold tabular-nums text-foreground outline-none focus:border-primary dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-white"
               />
             </div>
           </div>
