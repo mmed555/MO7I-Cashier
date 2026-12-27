@@ -7,12 +7,14 @@ use App\Models\CashierShift;
 use App\Models\ChartOfAccount;
 use App\Models\DigitalServiceTransaction;
 use App\Models\DigitalWallet;
+use App\Models\DigitalWalletDeduction;
 use App\Models\DigitalWalletTopup;
 use App\Models\Safe;
 use App\Models\Supplier;
 use App\Models\Tenant;
 use App\Services\AccountingService;
 use App\Services\DigitalServiceAccountingService;
+use App\Services\DigitalWalletPlanService;
 use App\Services\EnsureTenantDefaultsService;
 use App\Services\TreasuryService;
 use Carbon\Carbon;
@@ -28,6 +30,7 @@ class DigitalWalletController extends Controller
         protected TreasuryService $treasuryService,
         protected AccountingService $accountingService,
         protected DigitalServiceAccountingService $digitalAccountingService,
+        protected DigitalWalletPlanService $planService,
     ) {
     }
 
@@ -62,7 +65,7 @@ class DigitalWalletController extends Controller
             $query->where('is_active', true);
         }
 
-        $wallets = $query->get();
+        $wallets = $this->planService->enrichWallets($query->get());
 
         return response()->json([
             'success' => true,
@@ -79,8 +82,16 @@ class DigitalWalletController extends Controller
             'name' => 'required|string|max:255',
             'provider_code' => 'required|string|max:50',
             'wallet_type' => 'nullable|in:machine,ewallet',
+            'plan_type' => 'nullable|in:owned,installment,target',
+            'installment_mode' => 'nullable|in:rent,ownership',
+            'installment_frequency' => 'nullable|in:daily,monthly',
+            'installment_amount' => 'nullable|numeric|min:0',
+            'installment_start_date' => 'nullable|date',
+            'installment_total_count' => 'nullable|integer|min:1',
+            'installments_paid_count' => 'nullable|integer|min:0',
+            'monthly_target_amount' => 'nullable|numeric|min:0',
             'supplier_id' => 'nullable|integer|exists:suppliers,id',
-            'current_balance' => 'nullable|numeric|min:0',
+            'current_balance' => 'nullable|numeric',
             'currency' => 'nullable|string|max:10',
             'account_number' => 'nullable|string|max:100',
             'alert_threshold' => 'nullable|numeric|min:0',
@@ -95,12 +106,14 @@ class DigitalWalletController extends Controller
         $tenantId = $this->resolveTenantId();
         $tenantCurrency = $tenantId ? Tenant::whereKey($tenantId)->value('currency') : null;
         $currency = strtoupper((string) ($validated['currency'] ?? $tenantCurrency ?? 'SAR'));
+        $walletType = $validated['wallet_type'] ?? 'machine';
+        $planFields = $this->normalizePlanFields($walletType, $validated);
 
-        $wallet = DigitalWallet::create([
+        $wallet = DigitalWallet::create(array_merge([
             'supplier_id' => $validated['supplier_id'] ?? null,
             'name' => $validated['name'],
             'provider_code' => $validated['provider_code'],
-            'wallet_type' => $validated['wallet_type'] ?? 'machine',
+            'wallet_type' => $walletType,
             'current_balance' => $validated['current_balance'] ?? 0.00,
             'currency' => $currency,
             'account_number' => $validated['account_number'] ?? null,
@@ -111,9 +124,10 @@ class DigitalWalletController extends Controller
             'send_fee_rate' => $validated['send_fee_rate'] ?? 0.00,
             'is_active' => $validated['is_active'] ?? true,
             'notes' => $validated['notes'] ?? null,
-        ]);
+        ], $planFields));
 
         $wallet->load('supplier:id,code,name,phone,current_balance');
+        $this->planService->enrichWallets(collect([$wallet]));
 
         return response()->json([
             'success' => true,
@@ -123,7 +137,7 @@ class DigitalWalletController extends Controller
     }
 
     /**
-     * Show wallet details, recent transactions and top-up invoices.
+     * Show wallet details, recent transactions, top-up invoices, and deductions.
      */
     public function show($id): JsonResponse
     {
@@ -136,7 +150,12 @@ class DigitalWalletController extends Controller
             'topups' => function ($q) {
                 $q->with(['supplier:id,code,name', 'safe:id,name_ar'])->latest('id')->limit(20);
             },
+            'deductions' => function ($q) {
+                $q->with('creator:id,name')->latest('deducted_at')->latest('id')->limit(30);
+            },
         ])->findOrFail($id);
+
+        $this->planService->enrichWallets(collect([$wallet]));
 
         return response()->json([
             'success' => true,
@@ -155,6 +174,14 @@ class DigitalWalletController extends Controller
             'name' => 'sometimes|required|string|max:255',
             'provider_code' => 'sometimes|required|string|max:50',
             'wallet_type' => 'nullable|in:machine,ewallet',
+            'plan_type' => 'nullable|in:owned,installment,target',
+            'installment_mode' => 'nullable|in:rent,ownership',
+            'installment_frequency' => 'nullable|in:daily,monthly',
+            'installment_amount' => 'nullable|numeric|min:0',
+            'installment_start_date' => 'nullable|date',
+            'installment_total_count' => 'nullable|integer|min:1',
+            'installments_paid_count' => 'nullable|integer|min:0',
+            'monthly_target_amount' => 'nullable|numeric|min:0',
             'supplier_id' => 'nullable|integer|exists:suppliers,id',
             'currency' => 'nullable|string|max:10',
             'account_number' => 'nullable|string|max:100',
@@ -167,8 +194,37 @@ class DigitalWalletController extends Controller
             'notes' => 'nullable|string',
         ]);
 
+        $effectiveWalletType = $validated['wallet_type'] ?? ($wallet->wallet_type ?? 'machine');
+        $planInput = array_merge([
+            'plan_type' => $wallet->plan_type ?? 'owned',
+            'installment_mode' => $wallet->installment_mode,
+            'installment_frequency' => $wallet->installment_frequency,
+            'installment_amount' => $wallet->installment_amount,
+            'installment_start_date' => $wallet->installment_start_date?->format('Y-m-d'),
+            'installment_total_count' => $wallet->installment_total_count,
+            'installments_paid_count' => $wallet->installments_paid_count,
+            'monthly_target_amount' => $wallet->monthly_target_amount,
+        ], $validated);
+
+        $shouldNormalizePlan = $request->hasAny([
+            'wallet_type',
+            'plan_type',
+            'installment_mode',
+            'installment_frequency',
+            'installment_amount',
+            'installment_start_date',
+            'installment_total_count',
+            'installments_paid_count',
+            'monthly_target_amount',
+        ]);
+
+        if ($shouldNormalizePlan) {
+            $validated = array_merge($validated, $this->normalizePlanFields($effectiveWalletType, $planInput));
+        }
+
         $wallet->update($validated);
         $wallet->load('supplier:id,code,name,phone,current_balance');
+        $this->planService->enrichWallets(collect([$wallet]));
 
         return response()->json([
             'success' => true,
@@ -641,6 +697,174 @@ class DigitalWalletController extends Controller
                 'today_commission_earned' => round($todayCommission, 2),
             ],
         ]);
+    }
+
+    /**
+     * List deduction history (installments and monthly target penalties) for a machine wallet.
+     */
+    public function listDeductions($id): JsonResponse
+    {
+        $wallet = DigitalWallet::findOrFail($id);
+        $deductions = DigitalWalletDeduction::where('wallet_id', $wallet->id)
+            ->with('creator:id,name')
+            ->latest('deducted_at')
+            ->latest('id')
+            ->limit(100)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $deductions,
+        ]);
+    }
+
+    /**
+     * Manually record a machine installment deduction or monthly target shortfall penalty.
+     * Amount = 0 is allowed for target_penalty to waive/close a pending monthly review.
+     * Negative wallet balance is intentionally permitted.
+     */
+    public function recordDeduction(Request $request, $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'deduction_type' => 'required|in:installment,target_penalty',
+            'period_key' => 'nullable|string|max:20',
+            'amount' => 'required|numeric|min:0',
+            'deducted_at' => 'nullable|date',
+            'notes' => 'nullable|string',
+        ]);
+
+        $deductionType = (string) $validated['deduction_type'];
+        $amount = round((float) $validated['amount'], 2);
+
+        if ($deductionType === 'installment' && $amount <= 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'قيمة القسط يجب أن تكون أكبر من صفر.',
+            ], 422);
+        }
+
+        $periodKey = trim((string) ($validated['period_key'] ?? ''));
+        if ($periodKey === '') {
+            if ($deductionType === 'target_penalty') {
+                $periodKey = Carbon::now()->subMonthNoOverflow()->format('Y-m');
+            } else {
+                $wallet = DigitalWallet::findOrFail($id);
+                $periodKey = ($wallet->installment_frequency ?? 'monthly') === 'daily'
+                    ? Carbon::today()->format('Y-m-d')
+                    : Carbon::today()->format('Y-m');
+            }
+        }
+
+        $deductedAt = !empty($validated['deducted_at'])
+            ? Carbon::parse($validated['deducted_at'])
+            : Carbon::today();
+
+        try {
+            $result = $this->planService->applyDeduction(
+                walletId: (int) $id,
+                deductionType: $deductionType,
+                periodKey: $periodKey,
+                amount: $amount,
+                source: 'manual',
+                notes: $validated['notes'] ?? null,
+                userId: auth()->id(),
+                deductedAt: $deductedAt,
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        $wallet = $result['wallet'];
+        $wallet->load('supplier:id,code,name,phone,current_balance');
+        $this->planService->enrichWallets(collect([$wallet]));
+
+        $message = $deductionType === 'target_penalty'
+            ? ($amount > 0
+                ? "تم خصم غرامة التارجت ({$amount}) لفترة {$periodKey} بنجاح."
+                : "تم إغلاق مراجعة التارجت لفترة {$periodKey} بدون غرامة.")
+            : ($result['converted_to_owned']
+                ? 'تم خصم القسط الأخير وتحويل الماكينة تلقائياً إلى ملكي!'
+                : "تم خصم القسط ({$amount}) لفترة {$periodKey} بنجاح.");
+
+        return response()->json([
+            'success' => true,
+            'message' => $message,
+            'data' => $result['deduction'],
+            'wallet' => $wallet,
+            'converted_to_owned' => $result['converted_to_owned'],
+        ], 201);
+    }
+
+    /**
+     * Normalize mutually exclusive machine plan fields.
+     * E-wallets are always forced to 'owned' (no installments or targets).
+     */
+    protected function normalizePlanFields(string $walletType, array $input): array
+    {
+        if ($walletType !== 'machine') {
+            return [
+                'plan_type' => 'owned',
+                'installment_mode' => null,
+                'installment_frequency' => null,
+                'installment_amount' => null,
+                'installment_start_date' => null,
+                'installment_total_count' => null,
+                'installments_paid_count' => 0,
+                'monthly_target_amount' => null,
+            ];
+        }
+
+        $planType = (string) ($input['plan_type'] ?? 'owned');
+        if ($planType === 'installment') {
+            $mode = (string) ($input['installment_mode'] ?? 'rent');
+            return [
+                'plan_type' => 'installment',
+                'installment_mode' => in_array($mode, ['rent', 'ownership'], true) ? $mode : 'rent',
+                'installment_frequency' => ($input['installment_frequency'] ?? 'monthly') === 'daily' ? 'daily' : 'monthly',
+                'installment_amount' => isset($input['installment_amount']) && $input['installment_amount'] !== ''
+                    ? round((float) $input['installment_amount'], 2)
+                    : 0.00,
+                'installment_start_date' => !empty($input['installment_start_date'])
+                    ? Carbon::parse($input['installment_start_date'])->format('Y-m-d')
+                    : Carbon::today()->format('Y-m-d'),
+                'installment_total_count' => $mode === 'ownership' && !empty($input['installment_total_count'])
+                    ? (int) $input['installment_total_count']
+                    : null,
+                'installments_paid_count' => isset($input['installments_paid_count'])
+                    ? max(0, (int) $input['installments_paid_count'])
+                    : 0,
+                'monthly_target_amount' => null,
+            ];
+        }
+
+        if ($planType === 'target') {
+            return [
+                'plan_type' => 'target',
+                'installment_mode' => null,
+                'installment_frequency' => null,
+                'installment_amount' => null,
+                'installment_start_date' => null,
+                'installment_total_count' => null,
+                'installments_paid_count' => 0,
+                'monthly_target_amount' => isset($input['monthly_target_amount']) && $input['monthly_target_amount'] !== ''
+                    ? round((float) $input['monthly_target_amount'], 2)
+                    : 0.00,
+            ];
+        }
+
+        return [
+            'plan_type' => 'owned',
+            'installment_mode' => null,
+            'installment_frequency' => null,
+            'installment_amount' => null,
+            'installment_start_date' => null,
+            'installment_total_count' => null,
+            'installments_paid_count' => 0,
+            'monthly_target_amount' => null,
+        ];
     }
 
     protected function postTopupJournalEntry(

@@ -451,6 +451,29 @@ export function PosDigitalServiceModal({
                           {avail.toFixed(2)} {currencySymbol}
                         </span>
                       </div>
+                      {w.plan_type === "target" && Number(w.monthly_target_amount ?? 0) > 0 && (
+                        <div className="mt-1.5 space-y-1">
+                          {w.current_month_target_met ? (
+                            <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300">
+                              ✓ تم التارجت
+                            </span>
+                          ) : (
+                            <>
+                              <div className="h-1 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-amber-500 transition-all"
+                                  style={{
+                                    width: `${Math.min(100, Math.max(4, Number(w.current_month_progress_pct ?? 0)))}%`,
+                                  }}
+                                />
+                              </div>
+                              <p className="text-[9.5px] font-bold text-amber-700 dark:text-amber-300 tabular-nums leading-tight">
+                                باقي {Number(w.current_month_remaining ?? 0).toLocaleString("en-US")} للتارجت
+                              </p>
+                            </>
+                          )}
+                        </div>
+                      )}
                     </button>
                   );
                 })}

@@ -17,3 +17,4 @@ Schedule::call(function (): void {
 
 Schedule::command('tenants:check-subscriptions')->hourly();
 Schedule::command('platform:backup')->daily();
+Schedule::command('digital-wallets:process-installments')->daily();

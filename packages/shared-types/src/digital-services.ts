@@ -7,6 +7,9 @@ export interface DigitalWalletSupplierSummary {
 }
 
 export type DigitalWalletType = 'machine' | 'ewallet';
+export type DigitalWalletPlanType = 'owned' | 'installment' | 'target';
+export type DigitalInstallmentMode = 'rent' | 'ownership';
+export type DigitalInstallmentFrequency = 'daily' | 'monthly';
 export type DigitalServiceMode =
   | 'bill_payment'
   | 'recharge_card'
@@ -15,6 +18,30 @@ export type DigitalServiceMode =
   | 'wallet_receive';
 export type DigitalTransactionDirection = 'in' | 'out';
 
+export interface DigitalWalletPendingTargetReview {
+  period_key: string;
+  target_amount: number;
+  achieved_amount: number;
+  shortfall_amount: number;
+}
+
+export interface DigitalWalletDeduction {
+  id: number;
+  tenant_id?: number | null;
+  wallet_id: number;
+  deduction_type: 'installment' | 'target_penalty';
+  period_key: string;
+  amount: number | string;
+  target_amount?: number | string | null;
+  achieved_amount?: number | string | null;
+  source: 'auto' | 'manual';
+  deducted_at: string;
+  notes?: string | null;
+  created_by?: number | null;
+  creator?: { id: number; name: string } | null;
+  created_at?: string;
+}
+
 export interface DigitalWallet {
   id: number;
   tenant_id?: number | null;
@@ -22,6 +49,22 @@ export interface DigitalWallet {
   name: string;
   provider_code: string;
   wallet_type?: DigitalWalletType;
+  plan_type?: DigitalWalletPlanType;
+  installment_mode?: DigitalInstallmentMode | null;
+  installment_frequency?: DigitalInstallmentFrequency | null;
+  installment_amount?: number | string | null;
+  installment_start_date?: string | null;
+  installment_total_count?: number | null;
+  installments_paid_count?: number | null;
+  installments_remaining_count?: number | null;
+  installment_last_deducted_at?: string | null;
+  next_installment_date?: string | null;
+  monthly_target_amount?: number | string | null;
+  current_month_achieved?: number;
+  current_month_remaining?: number;
+  current_month_progress_pct?: number;
+  current_month_target_met?: boolean;
+  pending_target_review?: DigitalWalletPendingTargetReview | null;
   current_balance: number | string;
   currency: string;
   account_number?: string | null;
@@ -36,6 +79,7 @@ export interface DigitalWallet {
   services_count?: number;
   transactions_count?: number;
   topups_count?: number;
+  deductions?: DigitalWalletDeduction[];
   created_at?: string;
   updated_at?: string;
 }

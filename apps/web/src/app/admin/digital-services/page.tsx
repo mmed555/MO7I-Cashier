@@ -27,12 +27,19 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Trash2,
+  Target,
+  CalendarClock,
+  MinusCircle,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { useStoreCurrency, formatArNumber, formatArDate } from "@/lib/store-currency";
 import type {
   DigitalWallet,
   DigitalWalletType,
+  DigitalWalletPlanType,
+  DigitalInstallmentMode,
+  DigitalInstallmentFrequency,
+  DigitalWalletDeduction,
   DigitalWalletTopup,
   DigitalService,
   DigitalServiceMode,
@@ -241,6 +248,14 @@ export default function DigitalServicesPage() {
   const [walletForm, setWalletForm] = useState({
     name: "",
     wallet_type: "machine" as DigitalWalletType,
+    plan_type: "owned" as DigitalWalletPlanType,
+    installment_mode: "rent" as DigitalInstallmentMode,
+    installment_frequency: "monthly" as DigitalInstallmentFrequency,
+    installment_amount: "",
+    installment_start_date: new Date().toISOString().slice(0, 10),
+    installment_total_count: "",
+    installments_paid_count: "0",
+    monthly_target_amount: "",
     provider_code: "fawry",
     supplier_id: "",
     current_balance: "0",
@@ -255,6 +270,21 @@ export default function DigitalServicesPage() {
   });
   const [walletSubmitting, setWalletSubmitting] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
+
+  // Machine Installment / Target Penalty Deduction modal state
+  const [isDeductionModalOpen, setIsDeductionModalOpen] = useState(false);
+  const [deductionWallet, setDeductionWallet] = useState<DigitalWallet | null>(null);
+  const [deductionHistory, setDeductionHistory] = useState<DigitalWalletDeduction[]>([]);
+  const [deductionHistoryLoading, setDeductionHistoryLoading] = useState(false);
+  const [deductionForm, setDeductionForm] = useState({
+    deduction_type: "target_penalty" as "installment" | "target_penalty",
+    period_key: "",
+    amount: "",
+    deducted_at: new Date().toISOString().slice(0, 10),
+    notes: "",
+  });
+  const [deductionSubmitting, setDeductionSubmitting] = useState(false);
+  const [deductionError, setDeductionError] = useState<string | null>(null);
 
   // E-Wallet Receive / Send modal state
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
@@ -582,6 +612,14 @@ export default function DigitalServicesPage() {
     setWalletForm({
       name: "",
       wallet_type: "machine",
+      plan_type: "owned",
+      installment_mode: "rent",
+      installment_frequency: "monthly",
+      installment_amount: "",
+      installment_start_date: new Date().toISOString().slice(0, 10),
+      installment_total_count: "",
+      installments_paid_count: "0",
+      monthly_target_amount: "",
       provider_code: "fawry",
       supplier_id: "",
       current_balance: "0",
@@ -603,6 +641,29 @@ export default function DigitalServicesPage() {
     setWalletForm({
       name: wallet.name,
       wallet_type: (wallet.wallet_type as DigitalWalletType) || "machine",
+      plan_type: (wallet.plan_type as DigitalWalletPlanType) || "owned",
+      installment_mode:
+        (wallet.installment_mode as DigitalInstallmentMode) || "rent",
+      installment_frequency:
+        (wallet.installment_frequency as DigitalInstallmentFrequency) || "monthly",
+      installment_amount:
+        wallet.installment_amount !== null && wallet.installment_amount !== undefined
+          ? String(wallet.installment_amount)
+          : "",
+      installment_start_date:
+        wallet.installment_start_date?.slice(0, 10) ||
+        new Date().toISOString().slice(0, 10),
+      installment_total_count:
+        wallet.installment_total_count !== null &&
+        wallet.installment_total_count !== undefined
+          ? String(wallet.installment_total_count)
+          : "",
+      installments_paid_count: String(wallet.installments_paid_count ?? 0),
+      monthly_target_amount:
+        wallet.monthly_target_amount !== null &&
+        wallet.monthly_target_amount !== undefined
+          ? String(wallet.monthly_target_amount)
+          : "",
       provider_code: wallet.provider_code || "general",
       supplier_id: wallet.supplier_id ? String(wallet.supplier_id) : "",
       current_balance: String(wallet.current_balance ?? 0),
@@ -625,9 +686,15 @@ export default function DigitalServicesPage() {
     setWalletError(null);
 
     try {
+      const isEWallet = walletForm.wallet_type === "ewallet";
+      const planType: DigitalWalletPlanType = isEWallet
+        ? "owned"
+        : walletForm.plan_type;
+
       const payload: Record<string, unknown> = {
         name: walletForm.name.trim(),
         wallet_type: walletForm.wallet_type,
+        plan_type: planType,
         provider_code: walletForm.provider_code,
         supplier_id: walletForm.supplier_id
           ? Number(walletForm.supplier_id)
@@ -641,6 +708,43 @@ export default function DigitalServicesPage() {
         is_active: walletForm.is_active,
         notes: walletForm.notes.trim() || null,
       };
+
+      if (planType === "installment") {
+        payload.installment_mode = walletForm.installment_mode;
+        payload.installment_frequency = walletForm.installment_frequency;
+        payload.installment_amount =
+          Number.parseFloat(walletForm.installment_amount) || 0;
+        payload.installment_start_date =
+          walletForm.installment_start_date || new Date().toISOString().slice(0, 10);
+        payload.installment_total_count =
+          walletForm.installment_mode === "ownership" &&
+          walletForm.installment_total_count.trim() !== ""
+            ? Math.max(1, Number.parseInt(walletForm.installment_total_count, 10) || 1)
+            : null;
+        payload.installments_paid_count = Math.max(
+          0,
+          Number.parseInt(walletForm.installments_paid_count, 10) || 0,
+        );
+        payload.monthly_target_amount = null;
+      } else if (planType === "target") {
+        payload.monthly_target_amount =
+          Number.parseFloat(walletForm.monthly_target_amount) || 0;
+        payload.installment_mode = null;
+        payload.installment_frequency = null;
+        payload.installment_amount = null;
+        payload.installment_start_date = null;
+        payload.installment_total_count = null;
+        payload.installments_paid_count = 0;
+      } else {
+        payload.installment_mode = null;
+        payload.installment_frequency = null;
+        payload.installment_amount = null;
+        payload.installment_start_date = null;
+        payload.installment_total_count = null;
+        payload.installments_paid_count = 0;
+        payload.monthly_target_amount = null;
+      }
+
       if (!editingWallet) {
         payload.current_balance =
           Number.parseFloat(walletForm.current_balance) || 0;
@@ -677,6 +781,113 @@ export default function DigitalServicesPage() {
       setWalletError("حدث خطأ في الاتصال بالخادم.");
     } finally {
       setWalletSubmitting(false);
+    }
+  };
+
+  // Open Installment / Target Penalty Deduction Modal
+  const openDeductionModal = async (
+    wallet: DigitalWallet,
+    deductionType: "installment" | "target_penalty",
+  ) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const defaultPeriod =
+      deductionType === "target_penalty"
+        ? wallet.pending_target_review?.period_key ||
+          (() => {
+            const d = new Date();
+            d.setDate(1);
+            d.setMonth(d.getMonth() - 1);
+            return d.toISOString().slice(0, 7);
+          })()
+        : (wallet.installment_frequency ?? "monthly") === "daily"
+          ? wallet.next_installment_date || today
+          : (wallet.next_installment_date || today).slice(0, 7);
+
+    const defaultAmount =
+      deductionType === "installment" && wallet.installment_amount
+        ? String(wallet.installment_amount)
+        : "";
+
+    setDeductionWallet(wallet);
+    setDeductionForm({
+      deduction_type: deductionType,
+      period_key: defaultPeriod,
+      amount: defaultAmount,
+      deducted_at: today,
+      notes: "",
+    });
+    setDeductionError(null);
+    setDeductionHistory([]);
+    setIsDeductionModalOpen(true);
+    setDeductionHistoryLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/digital-wallets/${wallet.id}/deductions`, {
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && Array.isArray(json.data)) {
+        setDeductionHistory(json.data);
+      }
+    } catch {
+      // Keep modal usable even if history fetch fails
+    } finally {
+      setDeductionHistoryLoading(false);
+    }
+  };
+
+  const handleDeductionSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deductionWallet) return;
+
+    const parsedAmount = Number.parseFloat(deductionForm.amount);
+    if (Number.isNaN(parsedAmount) || parsedAmount < 0) {
+      setDeductionError("يرجى إدخال مبلغ صحيح (0 أو أكثر).");
+      return;
+    }
+    if (deductionForm.deduction_type === "installment" && parsedAmount <= 0) {
+      setDeductionError("قيمة القسط يجب أن تكون أكبر من صفر.");
+      return;
+    }
+
+    setDeductionSubmitting(true);
+    setDeductionError(null);
+    try {
+      const res = await fetch(
+        `${API_BASE}/digital-wallets/${deductionWallet.id}/deductions`,
+        {
+          method: "POST",
+          headers: {
+            ...getAuthHeaders(),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            deduction_type: deductionForm.deduction_type,
+            period_key: deductionForm.period_key.trim() || null,
+            amount: parsedAmount,
+            deducted_at: deductionForm.deducted_at || undefined,
+            notes: deductionForm.notes.trim() || null,
+          }),
+        },
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setDeductionError(json?.message || "تعذر تسجيل الخصم.");
+        return;
+      }
+
+      setIsDeductionModalOpen(false);
+      showBanner(
+        "success",
+        json.message ||
+          (deductionForm.deduction_type === "target_penalty" && parsedAmount === 0
+            ? "تم إعفاء الماكينة وإغلاق مراجعة التارجت."
+            : "تم تسجيل الخصم وتحديث رصيد الماكينة بنجاح."),
+      );
+      await fetchData();
+    } catch {
+      setDeductionError("حدث خطأ في الاتصال بالخادم.");
+    } finally {
+      setDeductionSubmitting(false);
     }
   };
 
@@ -1715,6 +1926,71 @@ export default function DigitalServicesPage() {
             </button>
           </div>
 
+          {/* Pending Monthly Target Shortfall Review Alert */}
+          {(() => {
+            const pendingReviews = wallets.filter(
+              (w) =>
+                (w.wallet_type ?? "machine") === "machine" &&
+                w.plan_type === "target" &&
+                w.pending_target_review,
+            );
+            if (pendingReviews.length === 0) return null;
+            return (
+              <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/80 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
+                  <Target className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <h4 className="text-xs font-black">
+                    مراجعة تارجت شهري معلّقة ({pendingReviews.length} ماكينة)
+                  </h4>
+                </div>
+                <div className="space-y-2">
+                  {pendingReviews.map((wallet) => {
+                    const review = wallet.pending_target_review!;
+                    return (
+                      <div
+                        key={wallet.id}
+                        className="flex flex-wrap items-center justify-between gap-2 bg-white/80 dark:bg-slate-900/70 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3 py-2"
+                      >
+                        <div className="text-[11px] text-slate-700 dark:text-slate-200">
+                          <span className="font-black text-slate-900 dark:text-white">
+                            {wallet.name}
+                          </span>{" "}
+                          • شهر{" "}
+                          <span className="font-mono font-bold">
+                            {review.period_key}
+                          </span>
+                          : تم تنفيذ{" "}
+                          <span className="font-mono font-bold">
+                            {formatArNumber(review.achieved_amount)}
+                          </span>{" "}
+                          من{" "}
+                          <span className="font-mono font-bold">
+                            {formatArNumber(review.target_amount)}
+                          </span>{" "}
+                          {currencySymbol} (عجز{" "}
+                          <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                            {formatArNumber(review.shortfall_amount)}
+                          </span>{" "}
+                          {currencySymbol})
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void openDeductionModal(wallet, "target_penalty")
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <MinusCircle className="w-3.5 h-3.5" />
+                          تسجيل غرامة التارجت
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
           {filteredWallets.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center">
               <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
@@ -1724,18 +2000,54 @@ export default function DigitalServicesPage() {
           ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredWallets.map((wallet) => {
+            const balanceNum = Number.parseFloat(String(wallet.current_balance)) || 0;
+            const isNegative = balanceNum < 0;
             const isLow =
-              Number.parseFloat(String(wallet.current_balance)) <=
-              Number.parseFloat(String(wallet.alert_threshold));
+              balanceNum <= Number.parseFloat(String(wallet.alert_threshold));
             const isEWallet = (wallet.wallet_type ?? "machine") === "ewallet";
+            const planType: DigitalWalletPlanType = isEWallet
+              ? "owned"
+              : (wallet.plan_type ?? "owned");
+            const isInstallment = !isEWallet && planType === "installment";
+            const isTarget = !isEWallet && planType === "target";
+            const targetAmount =
+              Number.parseFloat(String(wallet.monthly_target_amount ?? 0)) || 0;
+            const targetAchieved = Number(wallet.current_month_achieved ?? 0);
+            const targetRemaining = Number(
+              wallet.current_month_remaining ??
+                Math.max(0, targetAmount - targetAchieved),
+            );
+            const targetPct = Math.min(
+              100,
+              Math.max(0, Number(wallet.current_month_progress_pct ?? 0)),
+            );
+            const targetMet =
+              Boolean(wallet.current_month_target_met) ||
+              (targetAmount > 0 && targetAchieved >= targetAmount);
+
+            const planBadgeLabel = isInstallment
+              ? wallet.installment_mode === "ownership"
+                ? `تمليك ${wallet.installments_paid_count ?? 0}${
+                    wallet.installment_total_count
+                      ? `/${wallet.installment_total_count}`
+                      : ""
+                  }`
+                : wallet.installment_frequency === "daily"
+                  ? "قسط يومي"
+                  : "قسط شهري"
+              : isTarget
+                ? "تارجت شهري"
+                : "ملكي";
 
             return (
               <div
                 key={wallet.id}
                 className={`bg-white dark:bg-slate-900 rounded-2xl border p-5 shadow-sm transition-all flex flex-col justify-between ${
-                  isLow
-                    ? "border-rose-400 dark:border-rose-800 ring-2 ring-rose-500/10"
-                    : "border-slate-200 dark:border-slate-800"
+                  isNegative
+                    ? "border-rose-500 dark:border-rose-700 ring-2 ring-rose-500/20"
+                    : isLow
+                      ? "border-rose-400 dark:border-rose-800 ring-2 ring-rose-500/10"
+                      : "border-slate-200 dark:border-slate-800"
                 }`}
               >
                 <div>
@@ -1754,7 +2066,7 @@ export default function DigitalServicesPage() {
                         <h4 className="text-sm font-black text-slate-900 dark:text-white">
                           {wallet.name}
                         </h4>
-                        <div className="flex items-center gap-1.5 mt-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                           <span
                             className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
                               isEWallet
@@ -1764,6 +2076,23 @@ export default function DigitalServicesPage() {
                           >
                             {isEWallet ? "محفظة إلكترونية (خزنة)" : "ماكينة دفع"}
                           </span>
+                          {!isEWallet && (
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 ${
+                                isInstallment
+                                  ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                                  : isTarget
+                                    ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                              }`}
+                            >
+                              {isInstallment && (
+                                <CalendarClock className="w-2.5 h-2.5" />
+                              )}
+                              {isTarget && <Target className="w-2.5 h-2.5" />}
+                              {planBadgeLabel}
+                            </span>
+                          )}
                           <span className="text-[11px] font-mono text-slate-400 uppercase">
                             {wallet.provider_code}
                           </span>
@@ -1772,12 +2101,17 @@ export default function DigitalServicesPage() {
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      {isLow && (
+                      {isNegative ? (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white border border-rose-700 flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3" />
+                          رصيد سالب
+                        </span>
+                      ) : isLow ? (
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-400 border border-rose-300 dark:border-rose-800 flex items-center gap-1 animate-pulse">
                           <AlertTriangle className="w-3 h-3" />
                           رصيد منخفض
                         </span>
-                      )}
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => openEditWalletModal(wallet)}
@@ -1797,18 +2131,119 @@ export default function DigitalServicesPage() {
                     </div>
                   </div>
 
-                  <div className="my-4 bg-slate-50 dark:bg-slate-950/60 rounded-xl p-3 border border-slate-100 dark:border-slate-800/80">
+                  <div
+                    className={`my-4 rounded-xl p-3 border ${
+                      isNegative
+                        ? "bg-rose-50/70 dark:bg-rose-950/25 border-rose-200 dark:border-rose-900/60"
+                        : "bg-slate-50 dark:bg-slate-950/60 border-slate-100 dark:border-slate-800/80"
+                    }`}
+                  >
                     <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">
                       الرصيد الفعلي الحالي:
                     </span>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-2xl font-mono font-black text-slate-900 dark:text-white">
+                      <span
+                        className={`text-2xl font-mono font-black ${
+                          isNegative
+                            ? "text-rose-600 dark:text-rose-400"
+                            : "text-slate-900 dark:text-white"
+                        }`}
+                        dir="ltr"
+                      >
                         {formatArNumber(wallet.current_balance)}
                       </span>
-                      <span className="text-xs font-bold text-slate-500">
+                      <span
+                        className={`text-xs font-bold ${
+                          isNegative
+                            ? "text-rose-500 dark:text-rose-400"
+                            : "text-slate-500"
+                        }`}
+                      >
                         {currencySymbol}
                       </span>
                     </div>
+
+                    {/* Machine Plan Progress / Installment Details */}
+                    {isInstallment && (
+                      <div className="mt-2.5 pt-2.5 border-t border-indigo-200/60 dark:border-indigo-900/50 space-y-1 text-[11px]">
+                        <div className="flex items-center justify-between text-indigo-700 dark:text-indigo-300">
+                          <span className="flex items-center gap-1 font-bold">
+                            <CalendarClock className="w-3 h-3" />
+                            قيمة القسط (
+                            {wallet.installment_frequency === "daily"
+                              ? "يومي"
+                              : "شهري"}
+                            ):
+                          </span>
+                          <span className="font-mono font-black">
+                            {formatArNumber(wallet.installment_amount ?? 0)}{" "}
+                            {currencySymbol}
+                          </span>
+                        </div>
+                        {wallet.installment_mode === "ownership" &&
+                          wallet.installment_total_count && (
+                            <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
+                              <span>التقدم نحو التمليك:</span>
+                              <span className="font-mono font-bold">
+                                {wallet.installments_paid_count ?? 0} /{" "}
+                                {wallet.installment_total_count} (متبقي{" "}
+                                {wallet.installments_remaining_count ??
+                                  Math.max(
+                                    0,
+                                    wallet.installment_total_count -
+                                      (wallet.installments_paid_count ?? 0),
+                                  )}
+                                )
+                              </span>
+                            </div>
+                          )}
+                        {wallet.next_installment_date && (
+                          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                            <span>الاستحقاق القادم:</span>
+                            <span className="font-mono">
+                              {wallet.next_installment_date}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {isTarget && targetAmount > 0 && (
+                      <div className="mt-2.5 pt-2.5 border-t border-amber-200/60 dark:border-amber-900/50 space-y-1.5 text-[11px]">
+                        <div className="flex items-center justify-between">
+                          <span className="flex items-center gap-1 font-bold text-amber-800 dark:text-amber-300">
+                            <Target className="w-3 h-3" />
+                            تارجت الشهر الحالي:
+                          </span>
+                          <span
+                            className={`font-bold ${
+                              targetMet
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-amber-700 dark:text-amber-300"
+                            }`}
+                          >
+                            {targetMet
+                              ? "✓ تم التارجت"
+                              : `باقي ${formatArNumber(targetRemaining)} ${currencySymbol}`}
+                          </span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              targetMet ? "bg-emerald-500" : "bg-amber-500"
+                            }`}
+                            style={{ width: `${targetPct}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                          <span>
+                            {formatArNumber(targetAchieved)} /{" "}
+                            {formatArNumber(targetAmount)} {currencySymbol}
+                          </span>
+                          <span>{Math.round(targetPct)}%</span>
+                        </div>
+                      </div>
+                    )}
 
                     <div className="mt-2.5 pt-2.5 border-t border-slate-200/70 dark:border-slate-800 space-y-1 text-[11px]">
                       {isEWallet && (
@@ -1888,6 +2323,32 @@ export default function DigitalServicesPage() {
                         إيداع / تحويل
                       </button>
                     </div>
+                  )}
+                  {isInstallment && (
+                    <button
+                      type="button"
+                      onClick={() => void openDeductionModal(wallet, "installment")}
+                      className="w-full py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    >
+                      <MinusCircle className="w-3.5 h-3.5" />
+                      خصم قسط
+                    </button>
+                  )}
+                  {isTarget && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void openDeductionModal(wallet, "target_penalty")
+                      }
+                      className={`w-full py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
+                        wallet.pending_target_review
+                          ? "bg-amber-600 hover:bg-amber-500 text-white border-amber-700 shadow-sm"
+                          : "bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-950/80 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800"
+                      }`}
+                    >
+                      <MinusCircle className="w-3.5 h-3.5" />
+                      تسجيل غرامة التارجت
+                    </button>
                   )}
                   <button
                     type="button"
@@ -3321,6 +3782,235 @@ export default function DigitalServicesPage() {
                 </div>
               </div>
 
+              {walletForm.wallet_type === "machine" && (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-black text-slate-800 dark:text-slate-100">
+                      نظام الماكينة / التعاقد
+                    </p>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      نظام واحد لكل ماكينة
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        {
+                          id: "owned",
+                          label: "ملكي",
+                          desc: "بدون قسط أو تارجت",
+                        },
+                        {
+                          id: "installment",
+                          label: "بقسط",
+                          desc: "يومي أو شهري",
+                        },
+                        {
+                          id: "target",
+                          label: "تارجت شهري",
+                          desc: "مراجعة عند العجز",
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = walletForm.plan_type === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setWalletForm({
+                              ...walletForm,
+                              plan_type: opt.id,
+                            })
+                          }
+                          className={`p-2 rounded-xl border text-right transition-all cursor-pointer ${
+                            active
+                              ? opt.id === "installment"
+                                ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                                : opt.id === "target"
+                                  ? "bg-amber-600 text-white border-amber-600 shadow-sm"
+                                  : "bg-sky-600 text-white border-sky-600 shadow-sm"
+                              : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          }`}
+                        >
+                          <div className="text-xs font-black">{opt.label}</div>
+                          <div
+                            className={`text-[9px] mt-0.5 ${
+                              active
+                                ? "text-white/85"
+                                : "text-slate-400 dark:text-slate-500"
+                            }`}
+                          >
+                            {opt.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {walletForm.plan_type === "installment" && (
+                    <div className="space-y-2.5 pt-1 border-t border-slate-200 dark:border-slate-800">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            نوع القسط
+                          </label>
+                          <select
+                            value={walletForm.installment_mode}
+                            onChange={(e) =>
+                              setWalletForm({
+                                ...walletForm,
+                                installment_mode: e.target.value as DigitalInstallmentMode,
+                              })
+                            }
+                            className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-900 dark:text-white"
+                          >
+                            <option value="rent">إيجار مستمر</option>
+                            <option value="ownership">تمليك بعد عدد أقساط</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            دورية الخصم
+                          </label>
+                          <select
+                            value={walletForm.installment_frequency}
+                            onChange={(e) =>
+                              setWalletForm({
+                                ...walletForm,
+                                installment_frequency: e.target.value as DigitalInstallmentFrequency,
+                              })
+                            }
+                            className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-900 dark:text-white"
+                          >
+                            <option value="daily">يومي</option>
+                            <option value="monthly">شهري</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            قيمة القسط ({currencySymbol}) *
+                          </label>
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            required={walletForm.plan_type === "installment"}
+                            value={walletForm.installment_amount}
+                            onChange={(e) =>
+                              setWalletForm({
+                                ...walletForm,
+                                installment_amount: e.target.value,
+                              })
+                            }
+                            placeholder="مثال: 150"
+                            className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            تاريخ البداية
+                          </label>
+                          <input
+                            type="date"
+                            value={walletForm.installment_start_date}
+                            onChange={(e) =>
+                              setWalletForm({
+                                ...walletForm,
+                                installment_start_date: e.target.value,
+                              })
+                            }
+                            className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-slate-900 dark:text-white"
+                          />
+                        </div>
+                      </div>
+
+                      {walletForm.installment_mode === "ownership" && (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                              إجمالي عدد الأقساط للتمليك *
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              required={
+                                walletForm.plan_type === "installment" &&
+                                walletForm.installment_mode === "ownership"
+                              }
+                              value={walletForm.installment_total_count}
+                              onChange={(e) =>
+                                setWalletForm({
+                                  ...walletForm,
+                                  installment_total_count: e.target.value,
+                                })
+                              }
+                              placeholder="مثال: 12"
+                              className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                              الأقساط المدفوعة مسبقاً
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={walletForm.installments_paid_count}
+                              onChange={(e) =>
+                                setWalletForm({
+                                  ...walletForm,
+                                  installments_paid_count: e.target.value,
+                                })
+                              }
+                              className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-slate-900 dark:text-white"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <p className="text-[10px] text-indigo-700 dark:text-indigo-300 leading-relaxed">
+                        يُخصم القسط تلقائياً في موعده من رصيد الماكينة (يُسمح بالرصيد السالب)، ويمكنك أيضاً تسجيله يدوياً. عند اكتمال أقساط التمليك تتحول الماكينة تلقائياً إلى «ملكي».
+                      </p>
+                    </div>
+                  )}
+
+                  {walletForm.plan_type === "target" && (
+                    <div className="space-y-2 pt-1 border-t border-slate-200 dark:border-slate-800">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                          التارجت الشهري المطلوب ({currencySymbol}) *
+                        </label>
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          required={walletForm.plan_type === "target"}
+                          value={walletForm.monthly_target_amount}
+                          onChange={(e) =>
+                            setWalletForm({
+                              ...walletForm,
+                              monthly_target_amount: e.target.value,
+                            })
+                          }
+                          placeholder="مثال: 50000"
+                          className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <p className="text-[10px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                        يُحسب التارجت عن الشهر الميلادي (1 إلى نهاية الشهر) من إجمالي العمليات المنفذة. إذا لم يتحقق التارجت سيظهر تنبيه لتحديد مبلغ الغرامة المتغير يدوياً (أو 0 للإعفاء).
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {walletForm.wallet_type === "ewallet" && (
                 <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 space-y-2.5">
                   <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
@@ -4520,6 +5210,309 @@ export default function DigitalServicesPage() {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Manual Machine Installment / Target Penalty Deduction */}
+      {isDeductionModalOpen && deductionWallet && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          dir="rtl"
+        >
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <MinusCircle
+                    className={`w-5 h-5 ${
+                      deductionForm.deduction_type === "target_penalty"
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-indigo-600 dark:text-indigo-400"
+                    }`}
+                  />
+                  {deductionForm.deduction_type === "target_penalty"
+                    ? "تسجيل غرامة التارجت الشهري"
+                    : "خصم قسط ماكينة"}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {deductionWallet.name} • الرصيد الحالي:{" "}
+                  <span
+                    className={`font-mono font-bold ${
+                      Number.parseFloat(String(deductionWallet.current_balance)) < 0
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-slate-800 dark:text-slate-200"
+                    }`}
+                    dir="ltr"
+                  >
+                    {formatArNumber(deductionWallet.current_balance)}
+                  </span>{" "}
+                  {currencySymbol}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDeductionModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {deductionForm.deduction_type === "target_penalty" &&
+              deductionWallet.pending_target_review && (
+                <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 p-3 text-xs space-y-1">
+                  <div className="font-bold text-amber-900 dark:text-amber-200">
+                    ملخص التارجت لشهر{" "}
+                    <span className="font-mono">
+                      {deductionWallet.pending_target_review.period_key}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-amber-800 dark:text-amber-300">
+                    <span>
+                      المطلوب:{" "}
+                      <strong className="font-mono">
+                        {formatArNumber(
+                          deductionWallet.pending_target_review.target_amount,
+                        )}{" "}
+                        {currencySymbol}
+                      </strong>
+                    </span>
+                    <span>
+                      المنفذ:{" "}
+                      <strong className="font-mono">
+                        {formatArNumber(
+                          deductionWallet.pending_target_review.achieved_amount,
+                        )}{" "}
+                        {currencySymbol}
+                      </strong>
+                    </span>
+                    <span>
+                      العجز:{" "}
+                      <strong className="font-mono text-rose-600 dark:text-rose-400">
+                        {formatArNumber(
+                          deductionWallet.pending_target_review.shortfall_amount,
+                        )}{" "}
+                        {currencySymbol}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+            {deductionError && (
+              <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+                {deductionError}
+              </div>
+            )}
+
+            <form onSubmit={handleDeductionSubmit} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    {deductionForm.deduction_type === "target_penalty"
+                      ? "شهر التارجت (YYYY-MM)"
+                      : "الفترة (YYYY-MM أو YYYY-MM-DD)"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={deductionForm.period_key}
+                    onChange={(e) =>
+                      setDeductionForm({
+                        ...deductionForm,
+                        period_key: e.target.value,
+                      })
+                    }
+                    placeholder={
+                      deductionForm.deduction_type === "target_penalty"
+                        ? "2026-11"
+                        : "2026-12"
+                    }
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    تاريخ الخصم
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={deductionForm.deducted_at}
+                    onChange={(e) =>
+                      setDeductionForm({
+                        ...deductionForm,
+                        deducted_at: e.target.value,
+                      })
+                    }
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  {deductionForm.deduction_type === "target_penalty"
+                    ? `مبلغ الغرامة المخصوم (${currencySymbol}) — أدخل 0 للإعفاء`
+                    : `قيمة القسط المخصوم (${currencySymbol}) *`}
+                </label>
+                <input
+                  type="number"
+                  min={deductionForm.deduction_type === "target_penalty" ? "0" : "0.01"}
+                  step="0.01"
+                  required
+                  value={deductionForm.amount}
+                  onChange={(e) =>
+                    setDeductionForm({
+                      ...deductionForm,
+                      amount: e.target.value,
+                    })
+                  }
+                  placeholder={
+                    deductionForm.deduction_type === "target_penalty"
+                      ? "مثال: 150 أو 0 للإعفاء"
+                      : "مثال: 200"
+                  }
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-mono font-bold text-slate-900 dark:text-white"
+                />
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                  يُخصم المبلغ مباشرة من رصيد الماكينة (يُسمح بتحويل الرصيد إلى سالب) ويُسجَّل قيد مصروف أقساط/رسوم ماكينات الدفع (5199) مقابل رصيد المحافظ (1125) عند كون المبلغ أكبر من صفر.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  ملاحظات (اختياري)
+                </label>
+                <input
+                  type="text"
+                  value={deductionForm.notes}
+                  onChange={(e) =>
+                    setDeductionForm({
+                      ...deductionForm,
+                      notes: e.target.value,
+                    })
+                  }
+                  placeholder="مثال: خصم من كشف حساب الشركة"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                {deductionForm.deduction_type === "target_penalty" ? (
+                  <button
+                    type="button"
+                    disabled={deductionSubmitting}
+                    onClick={() =>
+                      setDeductionForm({
+                        ...deductionForm,
+                        amount: "0",
+                        notes: deductionForm.notes || "إعفاء من غرامة التارجت",
+                      })
+                    }
+                    className="px-3 py-2 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    تعيين 0 (إعفاء وإغلاق المراجعة)
+                  </button>
+                ) : (
+                  <span />
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsDeductionModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={deductionSubmitting}
+                    className={`px-5 py-2.5 rounded-xl text-white font-bold text-xs flex items-center gap-1.5 shadow-md disabled:opacity-50 cursor-pointer ${
+                      deductionForm.deduction_type === "target_penalty"
+                        ? "bg-amber-600 hover:bg-amber-500 shadow-amber-600/20"
+                        : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
+                    }`}
+                  >
+                    {deductionSubmitting ? (
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <MinusCircle className="w-4 h-4" />
+                    )}
+                    {deductionForm.deduction_type === "target_penalty" &&
+                    Number.parseFloat(deductionForm.amount || "") === 0
+                      ? "تأكيد الإعفاء والإغلاق"
+                      : "تأكيد الخصم"}
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            {/* Recent Deduction History */}
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-black text-slate-700 dark:text-slate-200">
+                <History className="w-3.5 h-3.5 text-slate-400" />
+                سجل الخصومات الأخيرة
+              </div>
+              {deductionHistoryLoading ? (
+                <p className="text-[11px] text-slate-400 py-2">
+                  جاري تحميل السجل...
+                </p>
+              ) : deductionHistory.length === 0 ? (
+                <p className="text-[11px] text-slate-400 py-2">
+                  لا توجد خصومات مسجلة لهذه الماكينة بعد.
+                </p>
+              ) : (
+                <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
+                  {deductionHistory.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-[11px] bg-slate-50/50 dark:bg-slate-950/40"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
+                          <span>
+                            {item.deduction_type === "target_penalty"
+                              ? "غرامة تارجت"
+                              : "قسط ماكينة"}
+                          </span>
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {item.period_key}
+                          </span>
+                          <span
+                            className={`text-[9px] px-1.5 py-0.5 rounded ${
+                              item.source === "auto"
+                                ? "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"
+                                : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                            }`}
+                          >
+                            {item.source === "auto" ? "تلقائي" : "يدوي"}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                          {formatArDate(item.deducted_at)}
+                          {item.notes ? ` • ${item.notes}` : ""}
+                        </div>
+                      </div>
+                      <span
+                        className={`font-mono font-black shrink-0 ${
+                          Number.parseFloat(String(item.amount)) === 0
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-rose-600 dark:text-rose-400"
+                        }`}
+                        dir="ltr"
+                      >
+                        {Number.parseFloat(String(item.amount)) === 0
+                          ? "إعفاء (0)"
+                          : `-${formatArNumber(item.amount)} ${currencySymbol}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
