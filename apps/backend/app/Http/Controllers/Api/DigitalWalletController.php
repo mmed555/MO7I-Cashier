@@ -208,7 +208,14 @@ class DigitalWalletController extends Controller
         $paymentMethod = (string) ($validated['payment_method'] ?? 'cash');
 
         if ($request->has('paid_amount') && $validated['paid_amount'] !== null) {
-            $paidAmount = round(min($netCost, (float) $validated['paid_amount']), 2);
+            $requestedPaid = round((float) $validated['paid_amount'], 2);
+            if ($requestedPaid > $netCost + 0.001) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'المبلغ المدفوع لا يمكن أن يتجاوز صافي تكلفة الفاتورة.',
+                ], 422);
+            }
+            $paidAmount = round(min($netCost, max(0.0, $requestedPaid)), 2);
         } elseif ($paymentMethod === 'credit') {
             $paidAmount = 0.00;
         } else {
@@ -216,7 +223,7 @@ class DigitalWalletController extends Controller
         }
 
         $remainingAmount = round(max(0.0, $netCost - $paidAmount), 2);
-        if ($paidAmount >= $netCost && $netCost > 0) {
+        if ($netCost <= 0 || $paidAmount >= $netCost) {
             $paymentStatus = 'paid';
         } elseif ($paidAmount > 0) {
             $paymentStatus = 'partial';
@@ -266,8 +273,21 @@ class DigitalWalletController extends Controller
                 $invoiceNumber = $validated['invoice_number'] ?? null;
                 if (empty($invoiceNumber)) {
                     $todayPrefix = 'WTU-' . date('Ymd');
-                    $countToday = DigitalWalletTopup::where('invoice_number', 'like', "{$todayPrefix}%")->count() + 1;
-                    $invoiceNumber = $todayPrefix . '-' . str_pad((string) $countToday, 4, '0', STR_PAD_LEFT);
+                    $latestNumber = DigitalWalletTopup::withoutGlobalScopes()
+                        ->where('invoice_number', 'like', "{$todayPrefix}-%")
+                        ->lockForUpdate()
+                        ->orderByDesc('invoice_number')
+                        ->value('invoice_number');
+                    $nextSeq = 1;
+                    if ($latestNumber && preg_match('/-(\d+)$/', (string) $latestNumber, $m)) {
+                        $nextSeq = ((int) $m[1]) + 1;
+                    }
+                    do {
+                        $candidate = $todayPrefix . '-' . str_pad((string) $nextSeq, 4, '0', STR_PAD_LEFT);
+                        $exists = DigitalWalletTopup::withoutGlobalScopes()->where('invoice_number', $candidate)->exists();
+                        $nextSeq++;
+                    } while ($exists);
+                    $invoiceNumber = $candidate;
                 }
 
                 $topup = DigitalWalletTopup::create([
@@ -558,6 +578,19 @@ class DigitalWalletController extends Controller
     public function destroy($id): JsonResponse
     {
         $wallet = DigitalWallet::findOrFail($id);
+        if (abs((float) $wallet->current_balance) > 0.001) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن حذف محفظة / ماكينة تحتوي على رصيد حالي. يمكنك إيقاف تفعيلها بدلاً من الحذف.',
+            ], 422);
+        }
+        if ($wallet->transactions()->exists() || $wallet->topups()->exists() || $wallet->services()->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن حذف محفظة / ماكينة مرتبطة بخدمات أو فواتير شحن أو معاملات سابقة. يمكنك إيقاف تفعيلها بدلاً من الحذف.',
+            ], 422);
+        }
+
         $wallet->delete();
 
         return response()->json([

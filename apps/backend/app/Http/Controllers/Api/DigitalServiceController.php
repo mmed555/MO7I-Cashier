@@ -83,14 +83,17 @@ class DigitalServiceController extends Controller
         }
 
         $normalized = [];
-        foreach ($raw as $entry) {
+        foreach ($raw as $index => $entry) {
             if (!is_array($entry)) {
                 continue;
             }
             $customerPrice = round((float) ($entry['customer_price'] ?? 0), 2);
             $walletCost = round((float) ($entry['wallet_cost'] ?? 0), 2);
-            if ($customerPrice <= 0 || $walletCost <= 0 || $customerPrice < $walletCost) {
-                continue;
+            if ($customerPrice <= 0 || $walletCost <= 0) {
+                throw new \InvalidArgumentException('في فئات الكروت (صف ' . ($index + 1) . ')، يجب إدخال سعر بيع وتكلفة ماكينة أكبر من صفر.');
+            }
+            if ($customerPrice < $walletCost) {
+                throw new \InvalidArgumentException('في فئات الكروت (صف ' . ($index + 1) . ')، سعر البيع للعميل لا يمكن أن يكون أقل من المخصوم من الماكينة.');
             }
             $label = trim((string) ($entry['label'] ?? ''));
             if ($label === '') {
@@ -136,12 +139,20 @@ class DigitalServiceController extends Controller
             'instructions' => 'nullable|string',
         ]);
 
+        try {
+            $cardPresets = $this->normalizeCardPresets($validated['card_presets'] ?? null);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
         $serviceMode = $validated['service_mode'] ?? ($validated['category'] === 'utility_bill' ? 'bill_payment' : 'airtime');
-        $feeMode = $validated['fee_mode'] ?? 'exclusive';
+        $feeMode = $validated['fee_mode'] ?? ($serviceMode === 'recharge_card' ? 'inclusive' : 'exclusive');
         $allowVariableFee = array_key_exists('allow_variable_fee', $validated) && $validated['allow_variable_fee'] !== null
             ? (bool) $validated['allow_variable_fee']
             : ($serviceMode === 'bill_payment');
-        $cardPresets = $this->normalizeCardPresets($validated['card_presets'] ?? null);
         $fixedAmounts = $validated['fixed_amounts'] ?? null;
         if ($cardPresets && empty($fixedAmounts)) {
             $fixedAmounts = array_values(array_unique(array_map(fn ($p) => $p['customer_price'], $cardPresets)));
@@ -155,8 +166,8 @@ class DigitalServiceController extends Controller
             'service_mode' => $serviceMode,
             'fee_mode' => $feeMode,
             'provider_name' => $validated['provider_name'],
-            'commission_type' => $validated['commission_type'] ?? 'percentage',
-            'commission_rate' => $validated['commission_rate'] ?? 2.00,
+            'commission_type' => $validated['commission_type'] ?? 'fixed',
+            'commission_rate' => $validated['commission_rate'] ?? 0.00,
             'customer_fee' => $validated['customer_fee'] ?? 0.00,
             'allow_variable_fee' => $allowVariableFee,
             'min_amount' => $validated['min_amount'] ?? 5.00,
@@ -222,10 +233,19 @@ class DigitalServiceController extends Controller
         ]);
 
         if (array_key_exists('card_presets', $validated)) {
-            $cardPresets = $this->normalizeCardPresets($validated['card_presets']);
+            try {
+                $cardPresets = $this->normalizeCardPresets($validated['card_presets']);
+            } catch (\InvalidArgumentException $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
             $validated['card_presets'] = $cardPresets;
             if ($cardPresets && empty($validated['fixed_amounts'])) {
                 $validated['fixed_amounts'] = array_values(array_unique(array_map(fn ($p) => $p['customer_price'], $cardPresets)));
+            } elseif (!$cardPresets && !array_key_exists('fixed_amounts', $validated)) {
+                $validated['fixed_amounts'] = null;
             }
         }
 
@@ -245,6 +265,13 @@ class DigitalServiceController extends Controller
     public function destroy($id): JsonResponse
     {
         $service = DigitalService::findOrFail($id);
+        if (DigitalServiceTransaction::where('service_id', $service->id)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن حذف خدمة لها معاملات سابقة. يمكنك إيقاف تفعيلها بدلاً من الحذف للحفاظ على السجلات.',
+            ], 422);
+        }
+
         $service->delete();
 
         return response()->json([

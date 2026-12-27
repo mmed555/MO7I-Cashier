@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Barcode, CreditCard, Gamepad2, RefreshCw, Smartphone, Wallet, X, Zap } from "lucide-react";
-import type { DigitalService } from "@mo7i/shared-types";
+import type { DigitalService, DigitalWallet } from "@mo7i/shared-types";
 import type { PosProductFamily, PosProductUnit } from "@/components/pos/FamilyVariantPickerDrawer";
 import { PosFamilyCard } from "@/components/pos/PosFamilyCard";
 import { PosProductCard } from "@/components/pos/PosProductCard";
@@ -48,6 +48,7 @@ interface PosCatalogPanelProps {
   selectedUnitKeyByProduct: Record<number, string>;
   invoiceType: PosInvoiceType;
   currencySymbol: string;
+  digitalWallets?: DigitalWallet[];
   reservedWalletAmounts?: Record<number, number>;
   onAddToCart: (product: PosProduct, unit: PosProductUnit) => void;
   onSelectUnit: (productId: number, unitKey: string) => void;
@@ -80,6 +81,7 @@ export function PosCatalogPanel({
   selectedUnitKeyByProduct,
   invoiceType,
   currencySymbol,
+  digitalWallets = [],
   reservedWalletAmounts = {},
   onAddToCart,
   onSelectUnit,
@@ -283,15 +285,44 @@ export function PosCatalogPanel({
                 (() => {
                   const srv = entry.service;
                   const isShared = !srv.wallet_id;
-                  const walletBal = Number(srv.wallet?.current_balance ?? 0);
-                  const reserved = srv.wallet_id ? (reservedWalletAmounts[srv.wallet_id] ?? 0) : 0;
-                  const available = Math.max(0, Number((walletBal - reserved).toFixed(2)));
                   const minAmt = Number(srv.min_amount ?? 1);
+                  const presets = Array.isArray(srv.card_presets) ? srv.card_presets : [];
+                  const presetCount = presets.length;
+                  const minRequired =
+                    presetCount > 0
+                      ? Math.min(...presets.map((p) => Number(p.wallet_cost) || minAmt))
+                      : minAmt;
+
+                  const activeMachines = digitalWallets.filter(
+                    (w) => w.is_active && (w.wallet_type ?? "machine") === "machine",
+                  );
+                  const poolWallets =
+                    activeMachines.length > 0
+                      ? activeMachines
+                      : digitalWallets.filter((w) => w.is_active);
+                  const maxPoolAvailable = poolWallets.reduce((max, w) => {
+                    const avail = Math.max(
+                      0,
+                      Number(w.current_balance ?? 0) - (reservedWalletAmounts[w.id] ?? 0),
+                    );
+                    return Math.max(max, avail);
+                  }, 0);
+
+                  const liveWallet = srv.wallet_id
+                    ? digitalWallets.find((w) => w.id === srv.wallet_id) ?? srv.wallet
+                    : srv.wallet;
+                  const walletBal = Number(liveWallet?.current_balance ?? 0);
+                  const reserved = srv.wallet_id ? (reservedWalletAmounts[srv.wallet_id] ?? 0) : 0;
+                  const available = isShared
+                    ? maxPoolAvailable
+                    : Math.max(0, Number((walletBal - reserved).toFixed(2)));
+
                   const fee = Number(srv.customer_fee ?? 0);
-                  const presetCount = Array.isArray(srv.card_presets) ? srv.card_presets.length : 0;
                   const canSell = isShared
-                    ? true
-                    : Boolean(srv.wallet?.is_active !== false && (presetCount > 0 || available >= minAmt));
+                    ? poolWallets.length > 0
+                      ? maxPoolAvailable >= minRequired
+                      : digitalWallets.length === 0
+                    : Boolean(liveWallet?.is_active !== false && available >= minRequired);
                   const Icon =
                     srv.category === "mobile_recharge"
                       ? Smartphone
@@ -306,9 +337,9 @@ export function PosCatalogPanel({
                       type="button"
                       onClick={() => onSelectDigitalService(srv)}
                       disabled={!canSell}
-                      className={`text-right p-2 rounded-[8px] border transition-all flex flex-col justify-between gap-1.5 cursor-pointer ${
+                      className={`text-right p-2 rounded-[8px] border transition-all flex flex-col justify-between gap-1.5 ${
                         canSell
-                          ? "bg-sky-50/70 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800/70"
+                          ? "bg-sky-50/70 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800/70 hover:border-sky-400 cursor-pointer"
                           : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-60 cursor-not-allowed"
                       }`}
                     >
@@ -323,8 +354,8 @@ export function PosCatalogPanel({
                       <p className="text-xs font-extrabold text-slate-900 dark:text-white line-clamp-2 leading-snug">
                         {srv.name}
                       </p>
-                      <div className="flex items-center justify-between text-[10px]">
-                        <span className="text-slate-400">
+                      <div className="flex items-center justify-between text-[10px] gap-1">
+                        <span className="text-slate-400 truncate">
                           {presetCount > 0
                             ? `${presetCount} كروت ثابتة`
                             : srv.fee_mode === "inclusive"
@@ -334,10 +365,12 @@ export function PosCatalogPanel({
                                 : fee > 0
                                   ? `رسوم: +${fee} ${currencySymbol}`
                                   : isShared
-                                    ? "كل الماكينات"
+                                    ? `${poolWallets.length} ماكينات`
                                     : "بدون رسوم"}
                         </span>
-                        <span className="font-bold text-sky-600">{canSell ? "+ شحن" : "رصيد غير كافٍ"}</span>
+                        <span className={`font-bold shrink-0 ${canSell ? "text-sky-600" : "text-rose-500"}`}>
+                          {canSell ? "+ شحن" : isShared && poolWallets.length === 0 ? "لا توجد ماكينة" : "رصيد غير كافٍ"}
+                        </span>
                       </div>
                     </button>
                   );

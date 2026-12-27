@@ -1033,4 +1033,193 @@ class DigitalServicesPosAndSupplierTest extends TestCase
         $this->assertEquals(3000.00, (float) DigitalWallet::find($walletId)->current_balance);
         $this->assertEquals(4045.00, (float) $safe->fresh()->current_balance);
     }
+
+    public function test_supplier_statement_includes_digital_wallet_topups_and_matches_current_balance(): void
+    {
+        $supplier = Supplier::create([
+            'tenant_id' => $this->tenant->id,
+            'code' => 'SUP-STMT-01',
+            'name' => 'وكيل شحن اختباري',
+            'current_balance' => 0,
+            'status' => 'active',
+        ]);
+
+        $safe = Safe::create([
+            'tenant_id' => $this->tenant->id,
+            'name_ar' => 'خزينة رئيسية',
+            'name_en' => 'Main Safe',
+            'type' => 'main_safe',
+            'current_balance' => 5000.00,
+            'status' => 'active',
+        ]);
+
+        $wallet = DigitalWallet::create([
+            'tenant_id' => $this->tenant->id,
+            'supplier_id' => $supplier->id,
+            'name' => 'ماكينة فوري كشف حساب',
+            'wallet_type' => 'machine',
+            'provider_code' => 'fawry',
+            'current_balance' => 0,
+            'currency' => 'EGP',
+            'is_active' => true,
+        ]);
+
+        // Credit/partial top-up: 1000 - 20 = 980 net_cost, 300 paid -> 680 remaining on supplier
+        $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson("/api/digital-wallets/{$wallet->id}/topup", [
+                'amount' => 1000,
+                'commission_discount' => 20,
+                'payment_method' => 'cash',
+                'safe_id' => $safe->id,
+                'paid_amount' => 300,
+                'invoice_date' => '2026-03-01',
+            ])
+            ->assertStatus(200);
+
+        $statementRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->getJson("/api/suppliers/{$supplier->id}/statement");
+
+        $statementRes->assertStatus(200)
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.closing_balance', 680);
+
+        $entries = collect($statementRes->json('data.entries'));
+        $this->assertTrue($entries->contains('type', 'digital_wallet_topup'));
+        $this->assertTrue($entries->contains('type', 'wallet_topup_payment'));
+        $this->assertEquals(
+            round((float) $supplier->fresh()->current_balance, 2),
+            round((float) $statementRes->json('data.closing_balance'), 2),
+        );
+    }
+
+    public function test_topup_rejects_overpayment_and_marks_zero_net_cost_as_paid(): void
+    {
+        $wallet = DigitalWallet::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'ماكينة أمان فحص',
+            'wallet_type' => 'machine',
+            'provider_code' => 'aman',
+            'current_balance' => 0,
+            'currency' => 'EGP',
+            'is_active' => true,
+        ]);
+
+        // Paid amount > net_cost -> 422
+        $overpayRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson("/api/digital-wallets/{$wallet->id}/topup", [
+                'amount' => 500,
+                'commission_discount' => 50,
+                'paid_amount' => 460,
+                'payment_method' => 'cash',
+            ]);
+        $overpayRes->assertStatus(422)->assertJsonPath('success', false);
+
+        // Full discount (net_cost = 0) -> payment_status = 'paid'
+        $zeroCostRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson("/api/digital-wallets/{$wallet->id}/topup", [
+                'amount' => 100,
+                'commission_discount' => 100,
+                'payment_method' => 'credit',
+            ]);
+        $zeroCostRes->assertStatus(200)
+            ->assertJsonPath('topup.net_cost', '0.00')
+            ->assertJsonPath('topup.payment_status', 'paid');
+    }
+
+    public function test_service_store_defaults_zero_commission_and_rejects_invalid_card_presets(): void
+    {
+        // Default commission_rate should be 0.00 (fixed) to avoid silent double-counting
+        $createRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson('/api/digital-services', [
+                'name' => 'كروت فودافون افتراضية',
+                'category' => 'mobile_recharge',
+                'service_mode' => 'recharge_card',
+                'provider_name' => 'Vodafone',
+                'min_amount' => 10,
+                'max_amount' => 500,
+            ]);
+
+        $createRes->assertStatus(201)
+            ->assertJsonPath('data.fee_mode', 'inclusive')
+            ->assertJsonPath('data.commission_type', 'fixed')
+            ->assertJsonPath('data.commission_rate', '0.00');
+
+        // Preset with customer_price < wallet_cost -> 422
+        $badPresetRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson('/api/digital-services', [
+                'name' => 'كروت خاطئة',
+                'category' => 'mobile_recharge',
+                'service_mode' => 'recharge_card',
+                'provider_name' => 'Vodafone',
+                'min_amount' => 10,
+                'max_amount' => 500,
+                'card_presets' => [
+                    ['label' => 'كرت خاسر', 'customer_price' => 20, 'wallet_cost' => 25],
+                ],
+            ]);
+        $badPresetRes->assertStatus(422)->assertJsonPath('success', false);
+    }
+
+    public function test_cannot_delete_wallet_or_service_with_balance_or_history(): void
+    {
+        $walletWithBalance = DigitalWallet::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'محفظة برصيد',
+            'wallet_type' => 'machine',
+            'provider_code' => 'fawry',
+            'current_balance' => 250.00,
+            'currency' => 'EGP',
+            'is_active' => true,
+        ]);
+
+        $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->deleteJson("/api/digital-wallets/{$walletWithBalance->id}")
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
+
+        $walletEmpty = DigitalWallet::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'محفظة مربوطة بخدمة',
+            'wallet_type' => 'machine',
+            'provider_code' => 'aman',
+            'current_balance' => 0.00,
+            'currency' => 'EGP',
+            'is_active' => true,
+        ]);
+
+        $service = DigitalService::create([
+            'tenant_id' => $this->tenant->id,
+            'wallet_id' => $walletEmpty->id,
+            'name' => 'خدمة لها معاملات',
+            'category' => 'mobile_recharge',
+            'provider_name' => 'Aman',
+            'min_amount' => 10,
+            'max_amount' => 500,
+            'is_active' => true,
+        ]);
+
+        $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->deleteJson("/api/digital-wallets/{$walletEmpty->id}")
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
+
+        DigitalServiceTransaction::create([
+            'tenant_id' => $this->tenant->id,
+            'reference_number' => 'TX-LOCK-1',
+            'service_id' => $service->id,
+            'wallet_id' => $walletEmpty->id,
+            'direction' => 'out',
+            'customer_identifier' => '01012345678',
+            'service_amount' => 50,
+            'customer_fee' => 2,
+            'customer_charged' => 52,
+            'commission_earned' => 2,
+            'status' => 'completed',
+        ]);
+
+        $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->deleteJson("/api/digital-services/{$service->id}")
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
+    }
 }

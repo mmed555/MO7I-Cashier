@@ -113,11 +113,29 @@ export function PosDigitalServiceModal({
 
   useEffect(() => {
     if (!open || !service) return;
+    if (!selectedWalletId && activeMachineWallets.length > 0) {
+      const preferred =
+        service.wallet_id && activeMachineWallets.some((w) => w.id === service.wallet_id)
+          ? service.wallet_id
+          : activeMachineWallets[0].id;
+      setSelectedWalletId(String(preferred));
+    }
+  }, [open, service, selectedWalletId, activeMachineWallets]);
+
+  useEffect(() => {
+    if (!open || !service) return;
     const timer = window.setTimeout(() => {
       identifierInputRef.current?.focus();
     }, 30);
-    return () => window.clearTimeout(timer);
-  }, [open, service]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, service, onClose]);
 
   const quickAmounts = useMemo(() => {
     if (!service || cardPresets.length > 0) return [];
@@ -134,7 +152,8 @@ export function PosDigitalServiceModal({
 
   const isInclusiveMode = service.fee_mode === "inclusive";
   const isRechargeCard = service.service_mode === "recharge_card" || cardPresets.length > 0;
-  const isVariableFee = Boolean(
+  const isLockedPreset = isRechargeCard && cardPresets.length > 0 && !service.allow_variable_fee;
+  const isVariableFee = !isLockedPreset && Boolean(
     service.allow_variable_fee || service.service_mode === "bill_payment" || isInclusiveMode,
   );
   const minAmount = Number(service.min_amount ?? 1);
@@ -143,6 +162,7 @@ export function PosDigitalServiceModal({
   const parsedWalletCost = Math.max(0, Number.parseFloat(walletCostInput) || 0);
   const parsedCustomerPaid = Math.max(0, Number.parseFloat(customerPaidInput) || 0);
   const parsedProfit = Number((parsedCustomerPaid - parsedWalletCost).toFixed(2));
+  const hasNegativeProfit = parsedCustomerPaid > 0 && parsedWalletCost > 0 && parsedProfit < 0;
 
   const targetWallet =
     activeMachineWallets.find((w) => String(w.id) === selectedWalletId) ??
@@ -318,17 +338,15 @@ export function PosDigitalServiceModal({
                 );
               })}
             </select>
-            {targetWallet && (
-              <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
-                <span className="flex items-center gap-1">
-                  <Wallet className="w-3.5 h-3.5 text-sky-600" />
-                  <span>{targetWallet.name}</span>
-                </span>
-                <span className={`font-mono font-bold ${hasSufficientWallet ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600"}`}>
-                  متاح: {availableWalletBalance.toFixed(2)} {currencySymbol}
-                </span>
-              </div>
-            )}
+            {activeMachineWallets.length === 0 ? (
+              <p className="mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                لا توجد ماكينة دفع أو محفظة مفعّلة حالياً.
+              </p>
+            ) : targetWallet && !hasSufficientWallet ? (
+              <p className="mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                الرصيد المتاح ({availableWalletBalance.toFixed(2)} {currencySymbol}) لا يكفي للمبلغ المطلوب.
+              </p>
+            ) : null}
           </div>
 
           {error && (
@@ -347,6 +365,8 @@ export function PosDigitalServiceModal({
               <input
                 ref={identifierInputRef}
                 type="text"
+                dir="ltr"
+                autoComplete="off"
                 required
                 placeholder={DEFAULT_EXAMPLE_HINT}
                 value={customerIdentifier}
@@ -354,7 +374,7 @@ export function PosDigitalServiceModal({
                   setCustomerIdentifier(e.target.value);
                   if (error) setError(null);
                 }}
-                className="w-full min-h-[40px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-[8px] pr-9 pl-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500"
+                className="w-full min-h-[40px] text-right bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-[8px] pr-9 pl-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500"
               />
             </div>
           </div>
@@ -411,10 +431,12 @@ export function PosDigitalServiceModal({
                 required
                 min="0.01"
                 step="0.01"
-                readOnly={isRechargeCard && cardPresets.length > 0 && !isVariableFee}
+                readOnly={isLockedPreset}
                 value={walletCostInput}
                 onChange={(e) => handleWalletCostChange(e.target.value)}
-                className="w-full min-h-[38px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-[8px] px-2 py-1.5 text-xs font-mono font-black text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500"
+                className={`w-full min-h-[38px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-[8px] px-2 py-1.5 text-xs font-mono font-black text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500 ${
+                  isLockedPreset ? "opacity-80 cursor-not-allowed" : ""
+                }`}
               />
             </div>
             <div>
@@ -426,10 +448,12 @@ export function PosDigitalServiceModal({
                 required
                 min="0.01"
                 step="0.01"
-                readOnly={isRechargeCard && cardPresets.length > 0 && !isVariableFee}
+                readOnly={isLockedPreset}
                 value={customerPaidInput}
                 onChange={(e) => handleCustomerPaidChange(e.target.value)}
-                className="w-full min-h-[38px] bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700 rounded-[8px] px-2 py-1.5 text-xs font-mono font-black text-emerald-800 dark:text-emerald-200 focus:outline-hidden focus:border-emerald-500"
+                className={`w-full min-h-[38px] bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700 rounded-[8px] px-2 py-1.5 text-xs font-mono font-black text-emerald-800 dark:text-emerald-200 focus:outline-hidden focus:border-emerald-500 ${
+                  isLockedPreset ? "opacity-80 cursor-not-allowed" : ""
+                }`}
               />
             </div>
             <div>
@@ -443,10 +467,20 @@ export function PosDigitalServiceModal({
                 readOnly={!isVariableFee}
                 value={profitInput}
                 onChange={(e) => handleProfitChange(e.target.value)}
-                className="w-full min-h-[38px] bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-300 dark:border-indigo-700 rounded-[8px] px-2 py-1.5 text-xs font-mono font-black text-indigo-800 dark:text-indigo-200 focus:outline-hidden focus:border-indigo-500"
+                className={`w-full min-h-[38px] border rounded-[8px] px-2 py-1.5 text-xs font-mono font-black focus:outline-hidden ${
+                  hasNegativeProfit
+                    ? "bg-rose-50 dark:bg-rose-950/40 border-rose-400 text-rose-700 dark:text-rose-300"
+                    : "bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 focus:border-indigo-500"
+                } ${!isVariableFee ? "opacity-80 cursor-not-allowed" : ""}`}
               />
             </div>
           </div>
+
+          {hasNegativeProfit && (
+            <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 -mt-1.5">
+              المبلغ المدفوع من العميل أقل من المخصوم من الماكينة ({parsedProfit.toFixed(2)} {currencySymbol}).
+            </p>
+          )}
 
           {quickAmounts.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -456,7 +490,17 @@ export function PosDigitalServiceModal({
                   type="button"
                   onClick={() => {
                     if (isInclusiveMode) {
-                      handleCustomerPaidChange(String(val));
+                      const rawProfit = Number.parseFloat(profitInput);
+                      const keepProfit =
+                        Number.isFinite(rawProfit) && rawProfit >= 0
+                          ? rawProfit
+                          : Number(service.customer_fee ?? 0);
+                      const safeProfit = keepProfit <= val ? keepProfit : 0;
+                      setCustomerPaidInput(String(val));
+                      setProfitInput(String(Number(safeProfit.toFixed(2))));
+                      setWalletCostInput(String(Number(Math.max(0, val - safeProfit).toFixed(2))));
+                      setSelectedPresetLabel(null);
+                      if (error) setError(null);
                     } else {
                       handleWalletCostChange(String(val));
                     }
@@ -475,7 +519,9 @@ export function PosDigitalServiceModal({
 
           <p className="text-[10px] text-slate-400">
             {cardPresets.length > 0
-              ? "السعر والمخصوم من الماكينة والربح محسوبون تلقائياً لكل كارت."
+              ? isLockedPreset
+                ? "أسعار وتكلفة الكروت محددة مسبقاً ومقفلة لمنع الأخطاء."
+                : "السعر والمخصوم من الماكينة والربح محسوبون تلقائياً لكل كارت مع إمكانية التعديل."
               : isInclusiveMode
                 ? "الربح داخل المبلغ: مثال كرت كهرباء — العميل دفع 100 والماكينة 95.2 ← الربح 4.8."
                 : "الربح فوق المبلغ: مثال فاتورة نت — الماكينة 437 + الربح 8 = العميل يدفع 445."}
@@ -504,8 +550,15 @@ export function PosDigitalServiceModal({
             </div>
             <div className="flex justify-between text-slate-500 dark:text-slate-400">
               <span>ربح المحل:</span>
-              <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                +{Math.max(0, parsedProfit).toFixed(2)} {currencySymbol}
+              <span
+                className={`font-mono font-bold ${
+                  parsedProfit >= 0
+                    ? "text-indigo-600 dark:text-indigo-400"
+                    : "text-rose-600 dark:text-rose-400"
+                }`}
+              >
+                {parsedProfit >= 0 ? "+" : ""}
+                {parsedProfit.toFixed(2)} {currencySymbol}
               </span>
             </div>
             <div className="flex justify-between font-black text-sm pt-1.5 border-t border-slate-200 dark:border-slate-700 text-[#0F4C3A] dark:text-[#4ADE80]">
@@ -526,7 +579,7 @@ export function PosDigitalServiceModal({
             </button>
             <button
               type="submit"
-              disabled={!hasSufficientWallet}
+              disabled={!hasSufficientWallet || hasNegativeProfit}
               className="flex-1 min-h-[42px] bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-50 text-white px-4 py-2 rounded-[8px] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <Zap className="w-4 h-4" />
