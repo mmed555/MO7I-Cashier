@@ -26,6 +26,8 @@ import GlobalCatalogImportModal from "@/components/GlobalCatalogImportModal";
 import BrandCombobox, { type BrandOption } from "@/components/products/BrandCombobox";
 import UnitBarcodesControl, { type UnitBarcodeItem } from "@/components/products/UnitBarcodesControl";
 import ProductFamilyWizard from "@/components/products/ProductFamilyWizard";
+import DecimalInput from "@/components/products/DecimalInput";
+import UnitPricingMatrix, { roundMoney } from "@/components/products/UnitPricingMatrix";
 import type { GlobalCatalogProduct } from "@/lib/global-catalog-api";
 import type { UploadedGalleryImage } from "@/lib/image-compression";
 
@@ -77,7 +79,7 @@ function emptyBaseUnit(): ProductUnit {
 
 export default function NewProductPage() {
   const router = useRouter();
-  const { symbol } = useStoreCurrency();
+  const { symbol, vatRate, vatMode } = useStoreCurrency();
   const [creationMode, setCreationMode] = useState<"standard" | "family">("standard");
   const [activeTab, setActiveTab] = useState<"basic" | "units" | "pricing" | "suppliers" | "store">("basic");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -104,6 +106,8 @@ export default function NewProductPage() {
   const [reorderQuantity, setReorderQuantity] = useState(0);
   const [status, setStatus] = useState<"active" | "inactive" | "archived">("active");
   const [productImages, setProductImages] = useState<UploadedGalleryImage[]>([]);
+  const [isTaxable, setIsTaxable] = useState(true);
+  const [autoCalcPrices, setAutoCalcPrices] = useState(true);
 
   // Expiry / Batch
   const [batchNumber, setBatchNumber] = useState("");
@@ -148,7 +152,7 @@ export default function NewProductPage() {
 
   const handleAddUnit = (presetName = "كرتونة", presetFactor = 12) => {
     const newId = `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const baseUnit = units[0];
+    const baseUnit = units.find((u) => u.type === "base") ?? units[0];
     const baseUnitName = baseUnit?.name || "قطعة";
     setUnits([
       ...units,
@@ -163,11 +167,11 @@ export default function NewProductPage() {
         isDefaultSale: false,
         isDefaultPurchase: false,
         showInStore: true,
-        costPrice: Number(((baseUnit?.costPrice || 0) * presetFactor).toFixed(2)),
-        salePriceRetail: Number(((baseUnit?.salePriceRetail || 0) * presetFactor).toFixed(2)),
-        salePriceSemiWholesale: 0,
-        salePriceWholesale: 0,
-        minSalePrice: 0,
+        costPrice: roundMoney((baseUnit?.costPrice || 0) * presetFactor),
+        salePriceRetail: roundMoney((baseUnit?.salePriceRetail || 0) * presetFactor),
+        salePriceSemiWholesale: roundMoney((baseUnit?.salePriceSemiWholesale || 0) * presetFactor),
+        salePriceWholesale: roundMoney((baseUnit?.salePriceWholesale || 0) * presetFactor),
+        minSalePrice: roundMoney((baseUnit?.minSalePrice || 0) * presetFactor),
         images: [],
       },
     ]);
@@ -296,10 +300,28 @@ export default function NewProductPage() {
     const salePrice = Number(saleUnit?.salePriceRetail) || 0;
     const costPrice = Number(saleUnit?.costPrice) || 0;
 
-    if (salePrice < 0 || costPrice < 0) {
-      setErrorMsg("أسعار البيع والتكلفة يجب أن تكون أرقامًا موجبة.");
-      setActiveTab("pricing");
-      return;
+    for (const u of units) {
+      const prices = [
+        Number(u.costPrice) || 0,
+        Number(u.salePriceRetail) || 0,
+        Number(u.salePriceSemiWholesale) || 0,
+        Number(u.salePriceWholesale) || 0,
+        Number(u.minSalePrice) || 0,
+      ];
+      if (prices.some((p) => p < 0)) {
+        setErrorMsg(`أسعار الوحدة "${u.name || "وحدة"}" يجب أن تكون أرقامًا موجبة.`);
+        setActiveTab("pricing");
+        return;
+      }
+      if (
+        Number(u.minSalePrice) > 0 &&
+        Number(u.salePriceRetail) > 0 &&
+        Number(u.minSalePrice) > Number(u.salePriceRetail)
+      ) {
+        setErrorMsg(`أقل سعر مسموح للوحدة "${u.name || "وحدة"}" لا يمكن أن يكون أكبر من سعر البيع القطاعي.`);
+        setActiveTab("pricing");
+        return;
+      }
     }
 
     const primaryProductImg = productImages.find((img) => img.is_primary) ?? productImages[0];
@@ -337,8 +359,9 @@ export default function NewProductPage() {
         expiry_date: expiryDate || undefined,
         is_scale_item: productType === "weighted" || productType === "weighted_expiry",
         show_in_store: showInStore,
+        allow_online_order: allowOnlineOrder,
         is_active: status === "active",
-        is_taxable: true,
+        is_taxable: isTaxable,
         image: fallbackImgUrl,
         image_url: fallbackImgUrl,
         images: productImages.map((img, idx) => ({
@@ -413,57 +436,41 @@ export default function NewProductPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-24">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-[#0e261d] p-5 rounded-2xl border border-border dark:border-emerald-900/40 shadow-sm">
         <div className="flex items-center gap-3">
           <Link
             href="/admin/products"
-            className="p-2 bg-gray-100 hover:bg-gray-200 text-text-muted hover:text-foreground rounded-xl transition-colors"
+            aria-label="العودة إلى قائمة الأصناف"
+            className="p-2 bg-gray-100 hover:bg-gray-200 text-text-muted hover:text-foreground rounded-xl transition-colors dark:bg-[#133327] dark:text-slate-200 dark:hover:bg-[#164233]"
           >
             <ArrowRight className="w-4 h-4" />
           </Link>
           <div>
-            <h2 className="text-xl font-black text-foreground flex items-center gap-2">
+            <h2 className="text-xl font-black text-foreground dark:text-white flex items-center gap-2">
               {creationMode === "family"
                 ? "إضافة عائلة منتجات بخيارات متعددة"
                 : "إضافة صنف جديد إلى النظام"}
             </h2>
-            <p className="text-xs text-text-muted mt-0.5">
+            <p className="text-xs text-text-muted dark:text-slate-300 mt-0.5">
               {creationMode === "family"
                 ? "أنشئ عائلة (أطعم × أحجام) بأسعار ووحدات وباركود لكل صنف دفعة واحدة"
-                : "تعريف الصنف، الوحدات والباركود، مصفوفة الأسعار، وحدود المخزون"}
+                : "تعريف الصنف، الوحدات والباركود، مصفوفة الأسعار والضرائب، وحدود المخزون"}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {creationMode === "standard" && (
-            <>
-              <button
-                type="button"
-                onClick={() => setCatalogModalOpen(true)}
-                className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-[#0F4C3A] px-4 py-2.5 rounded-lg text-xs font-black hover:bg-emerald-100 transition-colors dark:bg-[#133327] dark:border-emerald-800 dark:text-[#22C55E]"
-              >
-                <BookCheck className="w-4 h-4" />
-                <span>استيراد من الكتالوج المعتمد</span>
-              </button>
-              <Link
-                href="/admin/products"
-                className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-text-muted font-bold rounded-lg text-xs transition-colors dark:bg-[#133327] dark:text-slate-200 dark:hover:bg-[#164233]"
-              >
-                إلغاء
-              </Link>
-              <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={isSubmitting}
-                className="flex items-center gap-2 bg-[#0F4C3A] text-white px-5 h-11 rounded-lg text-xs font-black shadow-sm hover:bg-[#0c3f30] transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E]"
-              >
-                {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                <span>{isSubmitting ? "جاري الحفظ..." : "حفظ واعتماد الصنف"}</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setCatalogModalOpen(true)}
+              className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-[#0F4C3A] px-4 py-2.5 rounded-xl text-xs font-black hover:bg-emerald-100 transition-colors dark:bg-[#133327] dark:border-emerald-800 dark:text-[#22C55E]"
+            >
+              <BookCheck className="w-4 h-4" />
+              <span>استيراد من الكتالوج المعتمد</span>
+            </button>
           )}
         </div>
       </div>
@@ -473,14 +480,14 @@ export default function NewProductPage() {
         role="tablist"
         data-tour="products-new-mode-switcher"
         aria-label="نوع إضافة المنتج"
-        className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white dark:bg-[#0e261d] p-2 rounded-xl border border-border dark:border-emerald-900/40 shadow-sm"
+        className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-white dark:bg-[#0e261d] p-1.5 rounded-xl border border-border dark:border-emerald-900/40 shadow-sm"
       >
         <button
           type="button"
           role="tab"
           aria-selected={creationMode === "standard"}
           onClick={() => setCreationMode("standard")}
-          className={`min-h-[48px] px-4 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
+          className={`min-h-[42px] px-4 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
             creationMode === "standard"
               ? "bg-[#0F4C3A] text-white shadow-sm"
               : "bg-slate-50 text-slate-700 hover:bg-slate-100 dark:bg-[#081b14]/60 dark:text-slate-200 dark:hover:bg-[#133327]"
@@ -495,7 +502,7 @@ export default function NewProductPage() {
           role="tab"
           aria-selected={creationMode === "family"}
           onClick={() => setCreationMode("family")}
-          className={`min-h-[48px] px-4 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
+          className={`min-h-[42px] px-4 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
             creationMode === "family"
               ? "bg-[#0F4C3A] text-white shadow-sm"
               : "bg-slate-50 text-slate-700 hover:bg-slate-100 dark:bg-[#081b14]/60 dark:text-slate-200 dark:hover:bg-[#133327]"
@@ -516,9 +523,9 @@ export default function NewProductPage() {
         <>
 
       {globalCatalogProductId && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-bold text-[#0F4C3A] flex items-center justify-between gap-2">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-bold text-[#0F4C3A] flex items-center justify-between gap-2 dark:border-emerald-800 dark:bg-[#133327] dark:text-emerald-200">
           <div className="flex items-center gap-2">
-            <BookCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+            <BookCheck className="w-4 h-4 text-emerald-700 dark:text-[#22C55E] shrink-0" />
             <span>
               مرتبط بصنف معتمد من الكتالوج العام: <strong>{importedCatalogTitle}</strong>
             </span>
@@ -526,7 +533,7 @@ export default function NewProductPage() {
           <button
             type="button"
             onClick={() => setCatalogModalOpen(true)}
-            className="underline text-[11px] font-black hover:text-emerald-900"
+            className="underline text-[11px] font-black hover:text-emerald-900 dark:hover:text-white"
           >
             اختيار صنف آخر
           </button>
@@ -534,23 +541,27 @@ export default function NewProductPage() {
       )}
 
       {errorMsg && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200">
           {errorMsg}
         </div>
       )}
       {successMsg && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
           {successMsg}
         </div>
       )}
 
       {/* Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-border bg-white p-2 rounded-2xl shadow-sm overflow-x-auto">
+      <div
+        role="tablist"
+        aria-label="أقسام بيانات الصنف"
+        className="flex flex-wrap items-center gap-1.5 bg-white dark:bg-[#0e261d] p-1.5 rounded-2xl border border-border dark:border-emerald-900/40 shadow-sm"
+      >
         {[
-          { id: "basic", name: "1. البيانات الأساسية والصور", icon: Package },
-          { id: "units", name: "2. الوحدات والباركود والصور", icon: Layers, badge: `${formatArNumber(units.length)} وحدات` },
-          { id: "pricing", name: "3. هيكل الأسعار والضرائب", icon: Coins },
-          { id: "suppliers", name: "4. الموردون والمخزون", icon: Truck },
+          { id: "basic", name: "1. البيانات الأساسية", icon: Package },
+          { id: "units", name: "2. الوحدات والباركود", icon: Layers, badge: formatArNumber(units.length) },
+          { id: "pricing", name: "3. الأسعار والضرائب", icon: Coins },
+          { id: "suppliers", name: "4. المخزون والموردون", icon: Truck },
           { id: "store", name: "5. المتجر الإلكتروني", icon: Globe },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -558,19 +569,22 @@ export default function NewProductPage() {
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                 isActive
-                  ? "bg-primary text-white shadow-sm"
-                  : "text-text-muted hover:bg-gray-100 hover:text-foreground"
+                  ? "bg-[#0F4C3A] text-white shadow-sm"
+                  : "text-text-muted hover:bg-gray-100 hover:text-foreground dark:text-slate-300 dark:hover:bg-[#133327] dark:hover:text-white"
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{tab.name}</span>
               {tab.badge && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                    isActive ? "bg-white/20 text-white" : "bg-gray-200 text-text-muted"
+                  className={`text-[10px] min-w-[18px] px-1.5 py-0.5 rounded-full font-bold tabular-nums text-center ${
+                    isActive ? "bg-white/20 text-white" : "bg-gray-200 text-text-muted dark:bg-[#081b14] dark:text-slate-300"
                   }`}
                 >
                   {tab.badge}
@@ -694,7 +708,7 @@ export default function NewProductPage() {
                 <label className="block text-xs font-bold text-foreground mb-1">حالة الصنف</label>
                 <select
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as any)}
+                  onChange={(e) => setStatus(e.target.value as typeof status)}
                   className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-semibold outline-none focus:border-primary text-foreground"
                 >
                   <option value="active">نشط ومتاح للبيع والشراء</option>
@@ -733,7 +747,7 @@ export default function NewProductPage() {
               ].map((t) => (
                 <div
                   key={t.id}
-                  onClick={() => setProductType(t.id as any)}
+                  onClick={() => setProductType(t.id as typeof productType)}
                   className={`p-3 rounded-xl border cursor-pointer transition-all ${
                     productType === t.id
                       ? "bg-primary/10 border-primary shadow-xs"
@@ -747,7 +761,7 @@ export default function NewProductPage() {
                     <input
                       type="radio"
                       checked={productType === t.id}
-                      onChange={() => setProductType(t.id as any)}
+                      onChange={() => setProductType(t.id as typeof productType)}
                       className="w-4 h-4 text-primary"
                     />
                   </div>
@@ -880,22 +894,37 @@ export default function NewProductPage() {
                       </td>
                       <td className="py-3 px-3">
                         {unit.type === "base" ? (
-                          <span className="font-bold text-text-muted">1 (المرجع)</span>
+                          <span className="font-bold text-text-muted dark:text-slate-400">1 (المرجع)</span>
                         ) : (
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 whitespace-nowrap">
                             <span>1 {unit.name} =</span>
-                            <input
-                              type="number"
-                              min="0.001"
-                              step="any"
+                            <DecimalInput
                               value={unit.factor}
-                              onChange={(e) => {
-                                const val = parseFloat(e.target.value) || 1;
-                                setUnits(units.map((u) => (u.id === unit.id ? { ...u, factor: val } : u)));
+                              min={0.0001}
+                              placeholder="1"
+                              aria-label={`معامل تحويل ${unit.name}`}
+                              onChange={(nextFactor) => {
+                                const val = nextFactor > 0 ? nextFactor : 1;
+                                setUnits((prev) => {
+                                  const base = prev.find((u) => u.type === "base") ?? prev[0];
+                                  return prev.map((u) => {
+                                    if (u.id !== unit.id) return u;
+                                    if (!autoCalcPrices || !base) return { ...u, factor: val };
+                                    return {
+                                      ...u,
+                                      factor: val,
+                                      costPrice: base.costPrice > 0 ? roundMoney(base.costPrice * val) : u.costPrice,
+                                      salePriceRetail: base.salePriceRetail > 0 ? roundMoney(base.salePriceRetail * val) : u.salePriceRetail,
+                                      salePriceSemiWholesale: base.salePriceSemiWholesale > 0 ? roundMoney(base.salePriceSemiWholesale * val) : u.salePriceSemiWholesale,
+                                      salePriceWholesale: base.salePriceWholesale > 0 ? roundMoney(base.salePriceWholesale * val) : u.salePriceWholesale,
+                                      minSalePrice: base.minSalePrice > 0 ? roundMoney(base.minSalePrice * val) : u.minSalePrice,
+                                    };
+                                  });
+                                });
                               }}
-                              className="bg-gray-50 border border-border rounded-lg p-1 text-xs font-bold w-16 text-center text-foreground"
+                              className="bg-gray-50 border border-border rounded-lg px-2 py-1 text-xs font-bold w-20 text-center tabular-nums text-foreground outline-none focus:border-primary dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-white"
                             />
-                            <span>{units[0]?.name || "قطعة"}</span>
+                            <span>{units.find((u) => u.type === "base")?.name || "قطعة"}</span>
                           </div>
                         )}
                       </td>
@@ -1020,145 +1049,82 @@ export default function NewProductPage() {
         </div>
       )}
 
-      {/* TAB 3: PRICING MATRIX */}
+      {/* TAB 3: PRICING MATRIX & TAXES */}
       {activeTab === "pricing" && (
-        <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-5">
-          <div className="pb-3 border-b border-border">
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <Coins className="w-4 h-4 text-primary" /> مصفوفة التسعير وهوامش الربح لكل وحدة
-            </h3>
-            <p className="text-xs text-text-muted">حدد سعر التكلفة والقطاعي ونصف الجملة وأقل سعر بيع لكل وحدة على حدة</p>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-gray-50 text-text-muted font-bold border-y border-border">
-                <tr>
-                  <th className="py-3 px-3">الوحدة</th>
-                  <th className="py-3 px-3">سعر الشراء / التكلفة</th>
-                  <th className="py-3 px-3">سعر البيع قطاعي</th>
-                  <th className="py-3 px-3">سعر نصف جملة</th>
-                  <th className="py-3 px-3">سعر بيع جملة</th>
-                  <th className="py-3 px-3">أقل سعر مسموح للبيع</th>
-                  <th className="py-3 px-3">هامش الربح (قطاعي)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border font-medium">
-                {units.map((unit) => {
-                  const margin = unit.salePriceRetail - unit.costPrice;
-                  const marginPercent = unit.costPrice > 0 ? formatArNumber((margin / unit.costPrice) * 100, { maximumFractionDigits: 1 }) : formatArNumber(0);
-                  return (
-                    <tr key={unit.id} className="hover:bg-gray-50/80">
-                      <td className="py-3 px-3 font-bold text-foreground">{unit.name}</td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={unit.costPrice}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            setUnits(units.map((u) => (u.id === unit.id ? { ...u, costPrice: val } : u)));
-                          }}
-                          className="bg-gray-50 border border-border rounded-lg p-1.5 text-xs font-bold w-24 text-foreground"
-                        />
-                      </td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={unit.salePriceRetail}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            setUnits(units.map((u) => (u.id === unit.id ? { ...u, salePriceRetail: val } : u)));
-                          }}
-                          className="bg-gray-50 border border-border rounded-lg p-1.5 text-xs font-bold w-24 text-foreground"
-                        />
-                      </td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={unit.salePriceSemiWholesale}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            setUnits(units.map((u) => (u.id === unit.id ? { ...u, salePriceSemiWholesale: val } : u)));
-                          }}
-                          className="bg-gray-50 border border-border rounded-lg p-1.5 text-xs font-bold w-24 text-foreground"
-                        />
-                      </td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={unit.salePriceWholesale}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            setUnits(units.map((u) => (u.id === unit.id ? { ...u, salePriceWholesale: val } : u)));
-                          }}
-                          className="bg-gray-50 border border-border rounded-lg p-1.5 text-xs font-bold w-24 text-foreground"
-                        />
-                      </td>
-                      <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={unit.minSalePrice}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            setUnits(units.map((u) => (u.id === unit.id ? { ...u, minSalePrice: val } : u)));
-                          }}
-                          className="bg-gray-50 border border-border rounded-lg p-1.5 text-xs font-bold w-24 text-foreground text-danger"
-                        />
-                      </td>
-                      <td className="py-3 px-3 text-primary font-bold">
-                        +{formatArNumber(margin, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({marginPercent}%)
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <UnitPricingMatrix
+          units={units}
+          symbol={symbol}
+          vatRate={vatRate}
+          vatMode={vatMode}
+          isTaxable={isTaxable}
+          onIsTaxableChange={setIsTaxable}
+          autoCalc={autoCalcPrices}
+          onAutoCalcChange={setAutoCalcPrices}
+          onChangeUnitPrices={(updater) => {
+            setUnits((prev) => {
+              const updated = updater(prev);
+              return prev.map((u, idx) => ({
+                ...u,
+                costPrice: updated[idx].costPrice,
+                salePriceRetail: updated[idx].salePriceRetail,
+                salePriceSemiWholesale: updated[idx].salePriceSemiWholesale,
+                salePriceWholesale: updated[idx].salePriceWholesale,
+                minSalePrice: updated[idx].minSalePrice,
+              }));
+            });
+          }}
+        />
       )}
 
       {/* TAB 4: SUPPLIERS & STOCK LIMITS */}
       {activeTab === "suppliers" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Stock Limits Card */}
-          <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-2 pb-2 border-b border-border">
-              <Boxes className="w-4 h-4 text-primary" /> حدود المخزون والتنبيهات
+          <div className="bg-white dark:bg-[#0e261d] rounded-2xl border border-border dark:border-emerald-900/40 shadow-sm p-6 space-y-4">
+            <h3 className="text-sm font-bold text-foreground dark:text-white flex items-center gap-2 pb-2 border-b border-border dark:border-emerald-900/40">
+              <Boxes className="w-4 h-4 text-[#0F4C3A] dark:text-[#22C55E]" /> حدود المخزون والتنبيهات
             </h3>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-bold mb-1">الرصيد الافتتاحي ({units[0].name})</label>
-                <input
-                  type="number"
+                <label className="block text-xs font-bold mb-1 text-foreground dark:text-slate-200">
+                  الرصيد الافتتاحي ({units[0]?.name || "قطعة"})
+                </label>
+                <DecimalInput
                   value={initialStock}
-                  onChange={(e) => setInitialStock(parseInt(e.target.value) || 0)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-bold"
+                  min={0}
+                  placeholder="0"
+                  onChange={(val) => setInitialStock(val)}
+                  aria-label="الرصيد الافتتاحي"
+                  className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-bold tabular-nums text-foreground outline-none focus:border-primary dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-white"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold mb-1">الحد الأدنى للتنبيه</label>
-                <input
-                  type="number"
+                <label className="block text-xs font-bold mb-1 text-foreground dark:text-slate-200">
+                  الحد الأدنى للتنبيه
+                </label>
+                <DecimalInput
                   value={minStockLimit}
-                  onChange={(e) => setMinStockLimit(parseInt(e.target.value) || 0)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-bold text-amber-700"
+                  min={0}
+                  placeholder="0"
+                  onChange={(val) => setMinStockLimit(val)}
+                  aria-label="الحد الأدنى للتنبيه"
+                  className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-bold tabular-nums text-amber-700 outline-none focus:border-amber-500 dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-amber-300"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold mb-1">كمية إعادة الطلب</label>
-                <input
-                  type="number"
+                <label className="block text-xs font-bold mb-1 text-foreground dark:text-slate-200">
+                  كمية إعادة الطلب
+                </label>
+                <DecimalInput
                   value={reorderQuantity}
-                  onChange={(e) => setReorderQuantity(parseInt(e.target.value) || 0)}
-                  className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-bold text-primary"
+                  min={0}
+                  placeholder="0"
+                  onChange={(val) => setReorderQuantity(val)}
+                  aria-label="كمية إعادة الطلب"
+                  className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-bold tabular-nums text-[#0F4C3A] outline-none focus:border-primary dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-[#22C55E]"
                 />
               </div>
             </div>
@@ -1267,23 +1233,56 @@ export default function NewProductPage() {
         </div>
       )}
 
-      {/* Action Footer */}
-      <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
-        <Link
-          href="/admin/products"
-          className="px-6 py-3 bg-gray-100 hover:bg-gray-200 text-text-muted font-bold rounded-xl text-xs transition-colors"
-        >
-          إلغاء والعودة
-        </Link>
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={isSubmitting}
-          className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-white px-8 py-3 rounded-xl text-xs font-black shadow-lg shadow-primary/25 transition-all hover:scale-105 disabled:opacity-60 disabled:hover:scale-100"
-        >
-          {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-          <span>{isSubmitting ? "جاري الحفظ..." : "حفظ واعتماد الصنف الجديد"}</span>
-        </button>
+      {/* Sticky Action Footer */}
+      <div className="sticky bottom-3 z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-border bg-white/95 backdrop-blur-md px-5 py-3.5 shadow-lg dark:border-emerald-900/50 dark:bg-[#0e261d]/95">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <span className="font-bold text-text-muted dark:text-slate-300">
+            الوحدات:{" "}
+            <strong className="text-foreground dark:text-white tabular-nums">
+              {formatArNumber(units.length)}
+            </strong>
+          </span>
+          <span className="text-border dark:text-emerald-900">|</span>
+          {(() => {
+            const saleU =
+              units.find((u) => u.isDefaultSale) ??
+              units.find((u) => u.type === "base") ??
+              units[0];
+            return (
+              <span className="font-bold text-text-muted dark:text-slate-300">
+                سعر البيع ({saleU?.name || "قطعة"}):{" "}
+                <strong
+                  dir="ltr"
+                  className="inline-block text-[#0F4C3A] dark:text-[#22C55E] tabular-nums"
+                >
+                  {formatArNumber(Number(saleU?.salePriceRetail) || 0, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{" "}
+                  {symbol}
+                </strong>
+              </span>
+            );
+          })()}
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5">
+          <Link
+            href="/admin/products"
+            className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-text-muted hover:text-foreground font-bold rounded-xl text-xs transition-colors dark:bg-[#133327] dark:text-slate-200 dark:hover:bg-[#164233]"
+          >
+            إلغاء والعودة
+          </Link>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={isSubmitting}
+            className="flex items-center gap-2 bg-[#0F4C3A] hover:bg-[#0c3f30] text-white px-6 py-2.5 rounded-xl text-xs font-black shadow-md shadow-[#0F4C3A]/20 transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E]"
+          >
+            {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+            <span>{isSubmitting ? "جاري الحفظ..." : "حفظ واعتماد الصنف"}</span>
+          </button>
+        </div>
       </div>
         </>
       )}
