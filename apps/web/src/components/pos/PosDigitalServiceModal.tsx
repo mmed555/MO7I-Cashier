@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Check,
   ChevronDown,
   ChevronUp,
   Smartphone,
@@ -77,10 +78,12 @@ export function PosDigitalServiceModal({
   if (prevSessionKey !== sessionKey) {
     setPrevSessionKey(sessionKey);
     if (open && service) {
-      const preferredWalletId =
-        service.wallet_id && activeMachineWallets.some((w) => w.id === service.wallet_id)
-          ? service.wallet_id
-          : (service.wallet_id ?? activeMachineWallets[0]?.id ?? null);
+      const initialWalletId =
+        activeMachineWallets.length === 1
+          ? activeMachineWallets[0].id
+          : activeMachineWallets.length === 0
+            ? (service.wallet_id ?? null)
+            : null;
       const firstPreset =
         Array.isArray(service.card_presets) && service.card_presets.length > 0
           ? service.card_presets[0]
@@ -88,7 +91,7 @@ export function PosDigitalServiceModal({
 
       setCustomerIdentifier("");
       setCustomerName("");
-      setSelectedWalletId(preferredWalletId ? String(preferredWalletId) : "");
+      setSelectedWalletId(initialWalletId ? String(initialWalletId) : "");
       setShowOptionalDetails(false);
       setError(null);
 
@@ -122,12 +125,8 @@ export function PosDigitalServiceModal({
 
   useEffect(() => {
     if (!open || !service) return;
-    if (!selectedWalletId && activeMachineWallets.length > 0) {
-      const preferred =
-        service.wallet_id && activeMachineWallets.some((w) => w.id === service.wallet_id)
-          ? service.wallet_id
-          : activeMachineWallets[0].id;
-      setSelectedWalletId(String(preferred));
+    if (!selectedWalletId && activeMachineWallets.length === 1) {
+      setSelectedWalletId(String(activeMachineWallets[0].id));
     }
   }, [open, service, selectedWalletId, activeMachineWallets]);
 
@@ -193,6 +192,13 @@ export function PosDigitalServiceModal({
   const hasWallet = Boolean(targetWallet && targetWallet.is_active !== false);
   const hasSufficientWallet = hasWallet && parsedWalletCost <= availableWalletBalance;
   const isSingleWallet = activeMachineWallets.length === 1;
+  const maxAvailableAcrossWallets = activeMachineWallets.reduce((max, w) => {
+    const avail = Math.max(
+      0,
+      Number(w.current_balance) - (reservedWalletAmounts[w.id] ?? 0),
+    );
+    return Math.max(max, avail);
+  }, 0);
 
   const matchesPreset = cardPresets.some(
     (p) =>
@@ -215,7 +221,7 @@ export function PosDigitalServiceModal({
     }
 
     if (!hasWallet || !targetWallet) {
-      setError("يرجى اختيار ماكينة دفع مفعّلة.");
+      setError("يرجى اختيار ماكينة الدفع أولاً.");
       return;
     }
     if (wCost > availableWalletBalance) {
@@ -276,7 +282,7 @@ export function PosDigitalServiceModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!hasWallet || !targetWallet) {
-      setError("يرجى اختيار ماكينة دفع / محفظة مفعلة.");
+      setError("يرجى اختيار ماكينة الدفع أولاً.");
       return;
     }
     if (parsedWalletCost <= 0 || parsedCustomerPaid <= 0) {
@@ -375,31 +381,80 @@ export function PosDigitalServiceModal({
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-              <select
-                required
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200">
+                  <Wallet className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>اختر ماكينة الدفع</span>
+                  <span className="text-rose-500">*</span>
+                </span>
+                {!hasWallet && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                    مطلوب
+                  </span>
+                )}
+              </div>
+              <div
+                role="radiogroup"
                 aria-label="ماكينة الدفع المنفذة"
-                value={selectedWalletId}
-                onChange={(e) => {
-                  setSelectedWalletId(e.target.value);
-                  if (error) setError(null);
-                }}
-                className="flex-1 min-h-[38px] bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-sky-500"
+                className="grid grid-cols-2 gap-2"
               >
-                <option value="">اختر ماكينة...</option>
                 {activeMachineWallets.map((w) => {
                   const avail = Math.max(
                     0,
                     Number(w.current_balance) - (reservedWalletAmounts[w.id] ?? 0),
                   );
+                  const isSelected = String(w.id) === selectedWalletId;
+                  const isInsufficient =
+                    avail <= 0 || (!isLockedPreset && parsedWalletCost > 0 && avail < parsedWalletCost);
                   return (
-                    <option key={w.id} value={w.id}>
-                      {w.name} — {avail.toFixed(2)} {currencySymbol}
-                    </option>
+                    <button
+                      key={w.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={() => {
+                        setSelectedWalletId(String(w.id));
+                        if (error) setError(null);
+                      }}
+                      className={`p-2.5 rounded-xl border text-right transition-all cursor-pointer active:scale-[0.98] ${
+                        isSelected
+                          ? "bg-emerald-50/90 dark:bg-emerald-950/40 border-[#0F4C3A] dark:border-[#22C55E] ring-2 ring-[#0F4C3A]/15 dark:ring-[#22C55E]/20"
+                          : !hasWallet
+                            ? "bg-white dark:bg-slate-800/70 border-amber-300/80 dark:border-amber-700/70 hover:border-[#0F4C3A] hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20"
+                            : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500"
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                            isSelected
+                              ? "bg-[#0F4C3A] dark:bg-[#22C55E] border-[#0F4C3A] dark:border-[#22C55E] text-white dark:text-slate-950"
+                              : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
+                          }`}
+                        >
+                          {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                        </span>
+                        <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                          {w.name}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 text-right">
+                        <span
+                          dir="ltr"
+                          className={`inline-block text-[11px] font-mono font-black tabular-nums ${
+                            isInsufficient
+                              ? "text-rose-600 dark:text-rose-400"
+                              : "text-emerald-700 dark:text-emerald-400"
+                          }`}
+                        >
+                          {avail.toFixed(2)} {currencySymbol}
+                        </span>
+                      </div>
+                    </button>
                   );
                 })}
-              </select>
+              </div>
             </div>
           )}
 
@@ -419,7 +474,7 @@ export function PosDigitalServiceModal({
                 </span>
                 {isLockedPreset && (
                   <span className="text-emerald-700 dark:text-emerald-400 font-bold">
-                    ضغطة واحدة
+                    {hasWallet ? "ضغطة واحدة" : "اختر الماكينة أولاً"}
                   </span>
                 )}
               </div>
@@ -428,7 +483,9 @@ export function PosDigitalServiceModal({
                   const wCost = Number(preset.wallet_cost);
                   const cPaid = Number(preset.customer_price);
                   const pProfit = Number((cPaid - wCost).toFixed(2));
-                  const canAfford = hasWallet && wCost <= availableWalletBalance;
+                  const canAfford = hasWallet
+                    ? wCost <= availableWalletBalance
+                    : wCost <= maxAvailableAcrossWallets;
                   const isSelected =
                     !isLockedPreset &&
                     Math.abs(wCost - parsedWalletCost) < 0.01 &&
@@ -694,12 +751,14 @@ export function PosDigitalServiceModal({
               </button>
               <button
                 type="submit"
-                disabled={!hasSufficientWallet || hasNegativeProfit}
+                disabled={!hasWallet || !hasSufficientWallet || hasNegativeProfit}
                 className="flex-1 min-h-[44px] bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-colors tabular-nums"
               >
                 <Zap className="w-4 h-4 shrink-0" />
                 <span>
-                  إضافة للفاتورة • {parsedCustomerPaid.toFixed(2)} {currencySymbol}
+                  {!hasWallet && activeMachineWallets.length > 1
+                    ? "اختر ماكينة الدفع أولاً"
+                    : `إضافة للفاتورة • ${parsedCustomerPaid.toFixed(2)} ${currencySymbol}`}
                 </span>
               </button>
             </div>
