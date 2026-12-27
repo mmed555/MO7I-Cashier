@@ -97,14 +97,16 @@ export const PosCartItemRow = React.memo(function PosCartItemRow({
           </div>
           <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
             {item.customer_identifier && (
-              <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
-                رقم: {item.customer_identifier}
-              </span>
+              <>
+                <span dir="ltr" className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                  {item.customer_identifier}
+                </span>
+                <span>•</span>
+              </>
             )}
-            <span>•</span>
             <span className="font-mono">
-              شحن {(item.service_amount ?? item.unit_price).toFixed(2)}
-              {(item.service_fee ?? 0) > 0 ? ` + رسوم ${(item.service_fee ?? 0).toFixed(2)}` : ""}{" "}
+              تكلفة {(item.service_amount ?? item.unit_price).toFixed(2)}
+              {(item.service_fee ?? 0) > 0 ? ` • ربح +${(item.service_fee ?? 0).toFixed(2)}` : ""}{" "}
               {currencySymbol}
             </span>
           </div>

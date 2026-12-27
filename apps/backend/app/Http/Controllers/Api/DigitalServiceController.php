@@ -288,7 +288,7 @@ class DigitalServiceController extends Controller
         $validated = $request->validate([
             'service_id' => 'required|exists:digital_services,id',
             'wallet_id' => 'nullable|integer|exists:digital_wallets,id',
-            'customer_identifier' => 'required|string|max:100',
+            'customer_identifier' => 'nullable|string|max:100',
             'amount' => 'required|numeric|min:0.01',
             'customer_paid' => 'nullable|numeric|min:0.01',
             'customer_fee' => 'nullable|numeric|min:0',
@@ -392,6 +392,7 @@ class DigitalServiceController extends Controller
                 $ref = 'DIG-' . strtoupper(Str::random(10));
                 $externalRef = 'OP-' . rand(10000000, 99999999);
                 $tenantId = $this->resolveTenantId() ?? ($wallet->tenant_id ? (int) $wallet->tenant_id : null);
+                $customerIdentifier = trim((string) ($validated['customer_identifier'] ?? ''));
 
                 $transaction = DigitalServiceTransaction::create([
                     'tenant_id' => $tenantId,
@@ -402,7 +403,7 @@ class DigitalServiceController extends Controller
                     'shift_id' => $shiftId,
                     'cashier_id' => auth()->id() ?? null,
                     'transaction_ref' => $ref,
-                    'customer_identifier' => $validated['customer_identifier'],
+                    'customer_identifier' => $customerIdentifier,
                     'customer_name' => $validated['customer_name'] ?? null,
                     'service_amount' => $amount,
                     'customer_fee' => $customerFee,
@@ -414,14 +415,15 @@ class DigitalServiceController extends Controller
                 ]);
 
                 if ($safe && $cashAmount > 0) {
+                    $idPart = $customerIdentifier !== '' ? " رقم [{$customerIdentifier}]" : '';
                     $this->treasuryService->recordTransaction(
                         $safe->id,
                         $direction === 'in' ? 'credit' : 'debit',
                         $direction === 'in' ? 'digital_wallet_receive' : 'digital_service_sale',
                         $cashAmount,
                         $direction === 'in'
-                            ? "صرف نقدي مقابل [{$service->name}] رقم [{$validated['customer_identifier']}] مرجع [{$ref}]"
-                            : "تحصيل نقدي لخدمة [{$service->name}] رقم [{$validated['customer_identifier']}] مرجع [{$ref}]",
+                            ? "صرف نقدي مقابل [{$service->name}]{$idPart} مرجع [{$ref}]"
+                            : "تحصيل نقدي لخدمة [{$service->name}]{$idPart} مرجع [{$ref}]",
                         [
                             'source_document_type' => 'DigitalServiceTransaction',
                             'source_document_id' => $transaction->id,
@@ -463,9 +465,12 @@ class DigitalServiceController extends Controller
             ], 422);
         }
 
+        $msgId = trim((string) ($result['transaction']->customer_identifier ?? ''));
         return response()->json([
             'success' => true,
-            'message' => "تم تنفيذ عملية الشحن بنجاح لرقم ({$result['transaction']->customer_identifier})",
+            'message' => $msgId !== ''
+                ? "تم تنفيذ عملية الشحن بنجاح لرقم ({$msgId})"
+                : 'تم تنفيذ العملية بنجاح',
             'data' => $result['transaction'],
             'wallet_remaining_balance' => $result['wallet_remaining_balance'],
         ], 201);

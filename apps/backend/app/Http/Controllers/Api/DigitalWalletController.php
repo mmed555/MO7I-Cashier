@@ -381,7 +381,7 @@ class DigitalWalletController extends Controller
             'direction' => 'required|in:in,out',
             'amount' => 'required|numeric|min:1',
             'customer_fee' => 'nullable|numeric|min:0',
-            'customer_identifier' => 'required|string|max:100',
+            'customer_identifier' => 'nullable|string|max:100',
             'customer_name' => 'nullable|string|max:255',
             'safe_id' => 'nullable|integer|exists:safes,id',
             'shift_id' => 'nullable|exists:cashier_shifts,id',
@@ -430,6 +430,7 @@ class DigitalWalletController extends Controller
                 $ref = 'WAL-' . strtoupper(Str::random(10));
                 $externalRef = 'OP-' . rand(10000000, 99999999);
                 $tenantId = $this->resolveTenantId() ?? ($wallet->tenant_id ? (int) $wallet->tenant_id : null);
+                $customerIdentifier = trim((string) ($validated['customer_identifier'] ?? ''));
 
                 if ($direction === 'in') {
                     $wallet->topUpBalance($amount);
@@ -446,7 +447,7 @@ class DigitalWalletController extends Controller
                     'shift_id' => $shiftId,
                     'cashier_id' => auth()->id() ?? null,
                     'transaction_ref' => $ref,
-                    'customer_identifier' => $validated['customer_identifier'],
+                    'customer_identifier' => $customerIdentifier,
                     'customer_name' => $validated['customer_name'] ?? null,
                     'service_amount' => $amount,
                     'customer_fee' => $customerFee,
@@ -458,14 +459,17 @@ class DigitalWalletController extends Controller
                 ]);
 
                 if ($safe && $cashAmount > 0) {
+                    $partyPart = $customerIdentifier !== ''
+                        ? ($direction === 'in' ? " من {$customerIdentifier}" : " إلى {$customerIdentifier}")
+                        : '';
                     $this->treasuryService->recordTransaction(
                         $safe->id,
                         $direction === 'in' ? 'credit' : 'debit',
                         $direction === 'in' ? 'digital_wallet_receive' : 'digital_wallet_send',
                         $cashAmount,
                         $direction === 'in'
-                            ? "صرف نقدي لاستقبال محفظة [{$wallet->name}] من {$validated['customer_identifier']} مرجع [{$ref}]"
-                            : "تحصيل نقدي لتحويل محفظة [{$wallet->name}] إلى {$validated['customer_identifier']} مرجع [{$ref}]",
+                            ? "صرف نقدي لاستقبال محفظة [{$wallet->name}]{$partyPart} مرجع [{$ref}]"
+                            : "تحصيل نقدي لتحويل محفظة [{$wallet->name}]{$partyPart} مرجع [{$ref}]",
                         [
                             'source_document_type' => 'DigitalServiceTransaction',
                             'source_document_id' => $transaction->id,
