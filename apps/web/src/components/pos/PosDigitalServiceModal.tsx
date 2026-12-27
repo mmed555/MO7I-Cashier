@@ -1,7 +1,15 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Smartphone, Wallet, X, Zap } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Smartphone,
+  Wallet,
+  X,
+  Zap,
+} from "lucide-react";
 import type {
   DigitalCardPreset,
   DigitalService,
@@ -28,8 +36,6 @@ interface PosDigitalServiceModalProps {
   onConfirm: (payload: DigitalServiceCartAddition) => void;
 }
 
-const DEFAULT_EXAMPLE_HINT = "مثال: 010XXXXXXXX أو رقم الاشتراك";
-
 export function PosDigitalServiceModal({
   open,
   service,
@@ -39,6 +45,7 @@ export function PosDigitalServiceModal({
   onClose,
   onConfirm,
 }: PosDigitalServiceModalProps) {
+  const primaryAmountRef = useRef<HTMLInputElement | null>(null);
   const identifierInputRef = useRef<HTMLInputElement | null>(null);
   const [customerIdentifier, setCustomerIdentifier] = useState("");
   const [customerName, setCustomerName] = useState("");
@@ -47,6 +54,7 @@ export function PosDigitalServiceModal({
   const [customerPaidInput, setCustomerPaidInput] = useState("");
   const [profitInput, setProfitInput] = useState("0");
   const [selectedPresetLabel, setSelectedPresetLabel] = useState<string | null>(null);
+  const [showOptionalDetails, setShowOptionalDetails] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const activeMachineWallets = useMemo(() => {
@@ -81,6 +89,7 @@ export function PosDigitalServiceModal({
       setCustomerIdentifier("");
       setCustomerName("");
       setSelectedWalletId(preferredWalletId ? String(preferredWalletId) : "");
+      setShowOptionalDetails(false);
       setError(null);
 
       if (firstPreset) {
@@ -122,10 +131,19 @@ export function PosDigitalServiceModal({
     }
   }, [open, service, selectedWalletId, activeMachineWallets]);
 
+  const isInclusiveMode = service?.fee_mode === "inclusive";
+  const isRechargeCard =
+    Boolean(service) && (service!.service_mode === "recharge_card" || cardPresets.length > 0);
+  const isLockedPreset =
+    Boolean(service) && isRechargeCard && cardPresets.length > 0 && !service!.allow_variable_fee;
+
   useEffect(() => {
     if (!open || !service) return;
     const timer = window.setTimeout(() => {
-      identifierInputRef.current?.focus();
+      if (!isLockedPreset && primaryAmountRef.current) {
+        primaryAmountRef.current.focus();
+        primaryAmountRef.current.select();
+      }
     }, 30);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -135,7 +153,7 @@ export function PosDigitalServiceModal({
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, service, onClose]);
+  }, [open, service, isLockedPreset, onClose]);
 
   const quickAmounts = useMemo(() => {
     if (!service || cardPresets.length > 0) return [];
@@ -150,12 +168,9 @@ export function PosDigitalServiceModal({
 
   if (!open || !service) return null;
 
-  const isInclusiveMode = service.fee_mode === "inclusive";
-  const isRechargeCard = service.service_mode === "recharge_card" || cardPresets.length > 0;
-  const isLockedPreset = isRechargeCard && cardPresets.length > 0 && !service.allow_variable_fee;
-  const isVariableFee = !isLockedPreset && Boolean(
-    service.allow_variable_fee || service.service_mode === "bill_payment" || isInclusiveMode,
-  );
+  const isVariableFee =
+    !isLockedPreset &&
+    Boolean(service.allow_variable_fee || service.service_mode === "bill_payment" || isInclusiveMode);
   const minAmount = Number(service.min_amount ?? 1);
   const maxAmount = Number(service.max_amount ?? 10000);
 
@@ -177,6 +192,7 @@ export function PosDigitalServiceModal({
   );
   const hasWallet = Boolean(targetWallet && targetWallet.is_active !== false);
   const hasSufficientWallet = hasWallet && parsedWalletCost <= availableWalletBalance;
+  const isSingleWallet = activeMachineWallets.length === 1;
 
   const matchesPreset = cardPresets.some(
     (p) =>
@@ -184,14 +200,40 @@ export function PosDigitalServiceModal({
       Math.abs(Number(p.customer_price) - parsedCustomerPaid) < 0.01,
   );
 
-  const applyCardPreset = (preset: DigitalCardPreset) => {
+  const handleInstantPresetSelect = (preset: DigitalCardPreset) => {
     const wCost = Number(preset.wallet_cost);
     const cPaid = Number(preset.customer_price);
+
     setWalletCostInput(String(wCost));
     setCustomerPaidInput(String(cPaid));
     setProfitInput(String(Number((cPaid - wCost).toFixed(2))));
     setSelectedPresetLabel(preset.label);
     if (error) setError(null);
+
+    if (!isLockedPreset) {
+      return;
+    }
+
+    if (!hasWallet || !targetWallet) {
+      setError("يرجى اختيار ماكينة دفع مفعّلة.");
+      return;
+    }
+    if (wCost > availableWalletBalance) {
+      setError(
+        `رصيد (${targetWallet.name}) المتاح ${availableWalletBalance.toFixed(2)} ${currencySymbol} لا يكفي هذا الكارت (${wCost.toFixed(2)}).`,
+      );
+      return;
+    }
+
+    onConfirm({
+      service,
+      walletId: targetWallet.id,
+      customerIdentifier: customerIdentifier.trim(),
+      customerName: customerName.trim() || preset.label,
+      serviceAmount: Number(wCost.toFixed(2)),
+      customerPaid: Number(cPaid.toFixed(2)),
+      customerFee: Number((cPaid - wCost).toFixed(2)),
+    });
   };
 
   const handleWalletCostChange = (raw: string) => {
@@ -233,12 +275,6 @@ export function PosDigitalServiceModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmedId = customerIdentifier.trim();
-    if (!trimmedId) {
-      setError("يرجى إدخال رقم الهاتف أو كود المشترك.");
-      identifierInputRef.current?.focus();
-      return;
-    }
     if (!hasWallet || !targetWallet) {
       setError("يرجى اختيار ماكينة دفع / محفظة مفعلة.");
       return;
@@ -252,18 +288,18 @@ export function PosDigitalServiceModal({
       return;
     }
     if (!matchesPreset && (parsedWalletCost < minAmount || parsedWalletCost > maxAmount)) {
-      setError(`المبلغ المخصوم من الماكينة يجب أن يكون بين ${minAmount} و ${maxAmount} ${currencySymbol}.`);
+      setError(`المخصوم من الماكينة يجب أن يكون بين ${minAmount} و ${maxAmount} ${currencySymbol}.`);
       return;
     }
     if (!hasSufficientWallet) {
-      setError(`رصيد الماكينة المتاح (${availableWalletBalance.toFixed(2)} ${currencySymbol}) لا يكفي لهذه العملية.`);
+      setError(`الرصيد المتاح (${availableWalletBalance.toFixed(2)} ${currencySymbol}) لا يكفي لهذه العملية.`);
       return;
     }
 
     onConfirm({
       service,
       walletId: targetWallet.id,
-      customerIdentifier: trimmedId,
+      customerIdentifier: customerIdentifier.trim(),
       customerName: customerName.trim() || selectedPresetLabel || "",
       serviceAmount: Number(parsedWalletCost.toFixed(2)),
       customerPaid: Number(parsedCustomerPaid.toFixed(2)),
@@ -271,147 +307,164 @@ export function PosDigitalServiceModal({
     });
   };
 
+  const notePlaceholder = isRechargeCard
+    ? "اسم العميل أو ملاحظة (اختياري)"
+    : "اسم العميل أو وصف العملية (اختياري)";
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-auto"
       >
-        <div className="px-5 py-4 bg-sky-50/80 dark:bg-sky-950/40 border-b border-sky-100 dark:border-sky-900/60 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
+        {/* Compact Header — wraps title cleanly instead of truncating awkwardly */}
+        <div className="px-4 py-3.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700/80 flex items-start justify-between gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#0F4C3A] text-white flex items-center justify-center shrink-0 mt-0.5">
               <Zap className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-black text-sm text-slate-900 dark:text-white truncate">
+              <h3 className="font-black text-sm text-slate-900 dark:text-white leading-snug line-clamp-2">
                 {service.name}
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {service.provider_name}
-                {service.code ? ` • ${service.code}` : ""}
-                {!service.wallet_id ? " • كل الماكينات" : ""}
-              </p>
+              <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>{service.provider_name}</span>
+                {!isLockedPreset && (
+                  <span className="px-1.5 py-0.2 rounded bg-sky-100/80 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 text-[10px] font-bold">
+                    {isInclusiveMode ? "الربح داخل المبلغ" : "الربح فوق المبلغ"}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/80 dark:hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-3.5">
-          {/* Machine Selector */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              ماكينة الدفع المنفذة *
-            </label>
-            <select
-              required
-              value={selectedWalletId}
-              onChange={(e) => {
-                setSelectedWalletId(e.target.value);
-                if (error) setError(null);
-              }}
-              className={`w-full min-h-[40px] border rounded-[8px] px-3 py-1.5 text-xs font-bold ${
-                hasSufficientWallet
-                  ? "bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100"
-                  : "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300"
-              }`}
-            >
-              <option value="">اختر ماكينة...</option>
-              {activeMachineWallets.map((w) => {
-                const avail = Math.max(
-                  0,
-                  Number(w.current_balance) - (reservedWalletAmounts[w.id] ?? 0),
-                );
-                return (
-                  <option key={w.id} value={w.id}>
-                    {w.name} — متاح: {avail.toFixed(2)} {currencySymbol}
-                  </option>
-                );
-              })}
-            </select>
-            {activeMachineWallets.length === 0 ? (
-              <p className="mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
-                لا توجد ماكينة دفع أو محفظة مفعّلة حالياً.
-              </p>
-            ) : targetWallet && !hasSufficientWallet ? (
-              <p className="mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
-                الرصيد المتاح ({availableWalletBalance.toFixed(2)} {currencySymbol}) لا يكفي للمبلغ المطلوب.
-              </p>
-            ) : null}
-          </div>
+        <form onSubmit={handleSubmit} className="p-4 space-y-3">
+          {/* Compact Machine Bar: single pill if 1 wallet, dropdown only if 2+ */}
+          {activeMachineWallets.length === 0 ? (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>لا توجد ماكينة دفع أو محفظة مفعّلة حالياً.</span>
+            </div>
+          ) : isSingleWallet && targetWallet ? (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 text-xs">
+              <span className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200 truncate">
+                <Wallet className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                {targetWallet.name}
+              </span>
+              <span
+                dir="ltr"
+                className={`font-mono font-black tabular-nums shrink-0 ${
+                  availableWalletBalance > 0
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
+                }`}
+              >
+                {availableWalletBalance.toFixed(2)} {currencySymbol}
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+              <select
+                required
+                aria-label="ماكينة الدفع المنفذة"
+                value={selectedWalletId}
+                onChange={(e) => {
+                  setSelectedWalletId(e.target.value);
+                  if (error) setError(null);
+                }}
+                className="flex-1 min-h-[38px] bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-sky-500"
+              >
+                <option value="">اختر ماكينة...</option>
+                {activeMachineWallets.map((w) => {
+                  const avail = Math.max(
+                    0,
+                    Number(w.current_balance) - (reservedWalletAmounts[w.id] ?? 0),
+                  );
+                  return (
+                    <option key={w.id} value={w.id}>
+                      {w.name} — {avail.toFixed(2)} {currencySymbol}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-2">
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              رقم الهاتف / كود المشترك / رقم الفاتورة *
-            </label>
-            <div className="relative">
-              <Smartphone className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={identifierInputRef}
-                type="text"
-                dir="ltr"
-                autoComplete="off"
-                required
-                placeholder={DEFAULT_EXAMPLE_HINT}
-                value={customerIdentifier}
-                onChange={(e) => {
-                  setCustomerIdentifier(e.target.value);
-                  if (error) setError(null);
-                }}
-                className="w-full min-h-[40px] text-right bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-[8px] pr-9 pl-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500"
-              />
-            </div>
-          </div>
-
-          {/* 1-Click Structured Card Presets */}
+          {/* MODE A: 1-Click Locked Recharge Cards */}
           {cardPresets.length > 0 && (
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                اختر الكارت (ضغطة واحدة)
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  {isLockedPreset ? "اضغط على الكارت للإضافة الفورية:" : "اختر فئة الكارت:"}
+                </span>
+                {isLockedPreset && (
+                  <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                    ضغطة واحدة
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
                 {cardPresets.map((preset, idx) => {
+                  const wCost = Number(preset.wallet_cost);
+                  const cPaid = Number(preset.customer_price);
+                  const pProfit = Number((cPaid - wCost).toFixed(2));
+                  const canAfford = hasWallet && wCost <= availableWalletBalance;
                   const isSelected =
-                    Math.abs(Number(preset.wallet_cost) - parsedWalletCost) < 0.01 &&
-                    Math.abs(Number(preset.customer_price) - parsedCustomerPaid) < 0.01;
-                  const pProfit = Number(
-                    (Number(preset.customer_price) - Number(preset.wallet_cost)).toFixed(2),
-                  );
+                    !isLockedPreset &&
+                    Math.abs(wCost - parsedWalletCost) < 0.01 &&
+                    Math.abs(cPaid - parsedCustomerPaid) < 0.01;
                   return (
                     <button
                       key={`${preset.label}-${idx}`}
                       type="button"
-                      onClick={() => applyCardPreset(preset)}
-                      className={`p-2 rounded-xl border text-right transition cursor-pointer ${
+                      disabled={!canAfford}
+                      onClick={() => handleInstantPresetSelect(preset)}
+                      className={`p-3 rounded-xl border text-right transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                         isSelected
-                          ? "bg-violet-600 text-white border-violet-600 shadow-sm"
-                          : "bg-violet-50/60 dark:bg-violet-950/25 text-slate-800 dark:text-slate-100 border-violet-200 dark:border-violet-800/70 hover:border-violet-400"
+                          ? "bg-[#0F4C3A] text-white border-[#0F4C3A] shadow-sm"
+                          : "bg-slate-50/80 dark:bg-slate-800/60 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700 hover:border-[#0F4C3A] hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30 active:scale-[0.98]"
                       }`}
                     >
-                      <div className="text-xs font-black truncate">{preset.label}</div>
+                      <div className="flex items-baseline justify-between gap-1.5">
+                        <span className="text-xs font-black truncate">{preset.label}</span>
+                        <span
+                          dir="ltr"
+                          className={`text-sm font-mono font-black tabular-nums shrink-0 ${
+                            isSelected ? "text-emerald-200" : "text-[#0F4C3A] dark:text-[#4ADE80]"
+                          }`}
+                        >
+                          {cPaid}
+                        </span>
+                      </div>
                       <div
-                        className={`flex items-center justify-between text-[10px] font-mono mt-0.5 ${
-                          isSelected ? "text-violet-100" : "text-slate-500 dark:text-slate-400"
+                        className={`flex items-center justify-between gap-1 text-[10px] mt-1 tabular-nums ${
+                          isSelected ? "text-emerald-100/90" : "text-slate-500 dark:text-slate-400"
                         }`}
                       >
-                        <span>م: {preset.wallet_cost}</span>
-                        <span>ر: +{pProfit}</span>
+                        <span>{canAfford ? `تكلفة ${wCost}` : "رصيد غير كافٍ"}</span>
+                        <span className={`font-bold ${isSelected ? "text-white" : "text-indigo-600 dark:text-indigo-400"}`}>
+                          ربح +{pProfit}
+                        </span>
                       </div>
                     </button>
                   );
@@ -420,172 +473,237 @@ export function PosDigitalServiceModal({
             </div>
           )}
 
-          {/* 3-Way Calculator: Machine Cost / Customer Paid / Profit */}
-          <div className="grid grid-cols-3 gap-2">
-            <div>
-              <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                المخصوم من الماكينة *
-              </label>
-              <input
-                type="number"
-                required
-                min="0.01"
-                step="0.01"
-                readOnly={isLockedPreset}
-                value={walletCostInput}
-                onChange={(e) => handleWalletCostChange(e.target.value)}
-                className={`w-full min-h-[38px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-[8px] px-2 py-1.5 text-xs font-mono font-black text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500 ${
-                  isLockedPreset ? "opacity-80 cursor-not-allowed" : ""
-                }`}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                المدفوع من العميل *
-              </label>
-              <input
-                type="number"
-                required
-                min="0.01"
-                step="0.01"
-                readOnly={isLockedPreset}
-                value={customerPaidInput}
-                onChange={(e) => handleCustomerPaidChange(e.target.value)}
-                className={`w-full min-h-[38px] bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700 rounded-[8px] px-2 py-1.5 text-xs font-mono font-black text-emerald-800 dark:text-emerald-200 focus:outline-hidden focus:border-emerald-500 ${
-                  isLockedPreset ? "opacity-80 cursor-not-allowed" : ""
-                }`}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                ربح المحل
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                readOnly={!isVariableFee}
-                value={profitInput}
-                onChange={(e) => handleProfitChange(e.target.value)}
-                className={`w-full min-h-[38px] border rounded-[8px] px-2 py-1.5 text-xs font-mono font-black focus:outline-hidden ${
-                  hasNegativeProfit
-                    ? "bg-rose-50 dark:bg-rose-950/40 border-rose-400 text-rose-700 dark:text-rose-300"
-                    : "bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 focus:border-indigo-500"
-                } ${!isVariableFee ? "opacity-80 cursor-not-allowed" : ""}`}
-              />
-            </div>
-          </div>
+          {/* MODE B: Fast Amount Entry (Hidden for locked 1-click recharge cards!) */}
+          {!isLockedPreset && (
+            <>
+              {quickAmounts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {quickAmounts.map((val) => {
+                    const isActiveChip =
+                      Number(isInclusiveMode ? customerPaidInput : walletCostInput) === val;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => {
+                          if (isInclusiveMode) {
+                            const rawProfit = Number.parseFloat(profitInput);
+                            const keepProfit =
+                              Number.isFinite(rawProfit) && rawProfit >= 0
+                                ? rawProfit
+                                : Number(service.customer_fee ?? 0);
+                            const safeProfit = keepProfit <= val ? keepProfit : 0;
+                            setCustomerPaidInput(String(val));
+                            setProfitInput(String(Number(safeProfit.toFixed(2))));
+                            setWalletCostInput(String(Number(Math.max(0, val - safeProfit).toFixed(2))));
+                            setSelectedPresetLabel(null);
+                            if (error) setError(null);
+                          } else {
+                            handleWalletCostChange(String(val));
+                          }
+                        }}
+                        className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-mono font-bold tabular-nums border transition-colors cursor-pointer ${
+                          isActiveChip
+                            ? "bg-[#0F4C3A] text-white border-[#0F4C3A]"
+                            : "bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-[#0F4C3A]/60"
+                        }`}
+                      >
+                        {val}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-          {hasNegativeProfit && (
-            <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 -mt-1.5">
-              المبلغ المدفوع من العميل أقل من المخصوم من الماكينة ({parsedProfit.toFixed(2)} {currencySymbol}).
-            </p>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    خصم الماكينة
+                  </label>
+                  <input
+                    ref={!isInclusiveMode ? primaryAmountRef : undefined}
+                    type="number"
+                    dir="ltr"
+                    inputMode="decimal"
+                    required
+                    min="0.01"
+                    step="0.01"
+                    value={walletCostInput}
+                    onChange={(e) => handleWalletCostChange(e.target.value)}
+                    className="w-full min-h-[42px] text-center tabular-nums bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-1.5 text-sm font-mono font-black text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-emerald-700 dark:text-emerald-400 mb-1">
+                    يدفع العميل
+                  </label>
+                  <input
+                    ref={isInclusiveMode ? primaryAmountRef : undefined}
+                    type="number"
+                    dir="ltr"
+                    inputMode="decimal"
+                    required
+                    min="0.01"
+                    step="0.01"
+                    value={customerPaidInput}
+                    onChange={(e) => handleCustomerPaidChange(e.target.value)}
+                    className="w-full min-h-[42px] text-center tabular-nums bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-400 dark:border-emerald-700 rounded-xl px-2 py-1.5 text-sm font-mono font-black text-emerald-900 dark:text-emerald-200 focus:outline-hidden focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-indigo-700 dark:text-indigo-400 mb-1">
+                    ربح المحل
+                  </label>
+                  <input
+                    type="number"
+                    dir="ltr"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    readOnly={!isVariableFee}
+                    value={profitInput}
+                    onChange={(e) => handleProfitChange(e.target.value)}
+                    className={`w-full min-h-[42px] text-center tabular-nums border rounded-xl px-2 py-1.5 text-sm font-mono font-black focus:outline-hidden ${
+                      hasNegativeProfit
+                        ? "bg-rose-50 dark:bg-rose-950/40 border-rose-400 text-rose-700 dark:text-rose-300"
+                        : "bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 focus:border-indigo-500"
+                    } ${!isVariableFee ? "opacity-75 cursor-not-allowed" : ""}`}
+                  />
+                </div>
+              </div>
+
+              {hasNegativeProfit && (
+                <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 -mt-1">
+                  المدفوع أقل من المخصوم من الماكينة ({parsedProfit.toFixed(2)} {currencySymbol}).
+                </p>
+              )}
+              {targetWallet && !hasSufficientWallet && parsedWalletCost > 0 && (
+                <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 -mt-1">
+                  الرصيد المتاح ({availableWalletBalance.toFixed(2)} {currencySymbol}) لا يكفي.
+                </p>
+              )}
+            </>
           )}
 
-          {quickAmounts.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {quickAmounts.map((val) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => {
-                    if (isInclusiveMode) {
-                      const rawProfit = Number.parseFloat(profitInput);
-                      const keepProfit =
-                        Number.isFinite(rawProfit) && rawProfit >= 0
-                          ? rawProfit
-                          : Number(service.customer_fee ?? 0);
-                      const safeProfit = keepProfit <= val ? keepProfit : 0;
-                      setCustomerPaidInput(String(val));
-                      setProfitInput(String(Number(safeProfit.toFixed(2))));
-                      setWalletCostInput(String(Number(Math.max(0, val - safeProfit).toFixed(2))));
-                      setSelectedPresetLabel(null);
-                      if (error) setError(null);
-                    } else {
-                      handleWalletCostChange(String(val));
+          {/* Optional Phone / Customer / Note — NEVER required */}
+          <div className="pt-0.5">
+            {isLockedPreset ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOptionalDetails((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      window.setTimeout(() => identifierInputRef.current?.focus(), 20);
                     }
-                  }}
-                  className={`px-2.5 py-1 rounded-[6px] text-[11px] font-mono font-bold border transition-colors cursor-pointer ${
-                    Number(isInclusiveMode ? customerPaidInput : walletCostInput) === val
-                      ? "bg-sky-600 text-white border-sky-600"
-                      : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-sky-400"
+                    return next;
+                  });
+                }}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:border-slate-400 cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Smartphone className="w-3.5 h-3.5" />
+                  {customerIdentifier || customerName
+                    ? `رقم / ملاحظة: ${[customerIdentifier, customerName].filter(Boolean).join(" • ")}`
+                    : "إضافة رقم هاتف أو ملاحظة قبل الاختيار (اختياري)"}
+                </span>
+                {showOptionalDetails ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    ref={identifierInputRef}
+                    type="text"
+                    dir="ltr"
+                    autoComplete="off"
+                    placeholder="01012345678"
+                    aria-label="رقم الهاتف أو المشترك (اختياري)"
+                    value={customerIdentifier}
+                    onChange={(e) => setCustomerIdentifier(e.target.value)}
+                    className="w-full min-h-[38px] text-left bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl pr-9 pl-3 py-1.5 text-xs font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:border-sky-500"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOptionalDetails((prev) => !prev)}
+                  className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-bold shrink-0 cursor-pointer transition-colors ${
+                    showOptionalDetails || customerName
+                      ? "bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-700 text-sky-700 dark:text-sky-300"
+                      : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400"
                   }`}
                 >
-                  {val} {currencySymbol}
+                  + ملاحظة
                 </button>
-              ))}
+              </div>
+            )}
+
+            {showOptionalDetails && (
+              <div className="mt-2 space-y-2">
+                {isLockedPreset && (
+                  <div className="relative">
+                    <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      ref={identifierInputRef}
+                      type="text"
+                      dir="ltr"
+                      autoComplete="off"
+                      placeholder="01012345678"
+                      aria-label="رقم الهاتف أو المشترك (اختياري)"
+                      value={customerIdentifier}
+                      onChange={(e) => setCustomerIdentifier(e.target.value)}
+                      className="w-full min-h-[38px] text-left bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl pr-9 pl-3 py-1.5 text-xs font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:border-sky-500"
+                    />
+                  </div>
+                )}
+                <input
+                  type="text"
+                  placeholder={notePlaceholder}
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  className="w-full min-h-[36px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          {isLockedPreset ? (
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={!hasSufficientWallet || hasNegativeProfit}
+                className="flex-1 min-h-[44px] bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-colors tabular-nums"
+              >
+                <Zap className="w-4 h-4 shrink-0" />
+                <span>
+                  إضافة للفاتورة • {parsedCustomerPaid.toFixed(2)} {currencySymbol}
+                </span>
+              </button>
             </div>
           )}
-
-          <p className="text-[10px] text-slate-400">
-            {cardPresets.length > 0
-              ? isLockedPreset
-                ? "أسعار وتكلفة الكروت محددة مسبقاً ومقفلة لمنع الأخطاء."
-                : "السعر والمخصوم من الماكينة والربح محسوبون تلقائياً لكل كارت مع إمكانية التعديل."
-              : isInclusiveMode
-                ? "الربح داخل المبلغ: مثال كرت كهرباء — العميل دفع 100 والماكينة 95.2 ← الربح 4.8."
-                : "الربح فوق المبلغ: مثال فاتورة نت — الماكينة 437 + الربح 8 = العميل يدفع 445."}
-          </p>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              اسم العميل / ملاحظة (اختياري)
-            </label>
-            <input
-              type="text"
-              placeholder="مثال: فاتورة كهرباء المنزل"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              className="w-full min-h-[36px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-[8px] px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500"
-            />
-          </div>
-
-          {/* Calculation Preview */}
-          <div className="bg-slate-50 dark:bg-slate-800/70 rounded-xl p-3 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
-            <div className="flex justify-between text-slate-500 dark:text-slate-400">
-              <span>يُخصم من الماكينة:</span>
-              <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
-                -{parsedWalletCost.toFixed(2)} {currencySymbol}
-              </span>
-            </div>
-            <div className="flex justify-between text-slate-500 dark:text-slate-400">
-              <span>ربح المحل:</span>
-              <span
-                className={`font-mono font-bold ${
-                  parsedProfit >= 0
-                    ? "text-indigo-600 dark:text-indigo-400"
-                    : "text-rose-600 dark:text-rose-400"
-                }`}
-              >
-                {parsedProfit >= 0 ? "+" : ""}
-                {parsedProfit.toFixed(2)} {currencySymbol}
-              </span>
-            </div>
-            <div className="flex justify-between font-black text-sm pt-1.5 border-t border-slate-200 dark:border-slate-700 text-[#0F4C3A] dark:text-[#4ADE80]">
-              <span>المبلغ المضاف للفاتورة (الدرج):</span>
-              <span className="font-mono">
-                {parsedCustomerPaid.toFixed(2)} {currencySymbol}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[42px] px-4 py-2 rounded-[8px] bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              disabled={!hasSufficientWallet || hasNegativeProfit}
-              className="flex-1 min-h-[42px] bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-50 text-white px-4 py-2 rounded-[8px] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Zap className="w-4 h-4" />
-              <span>إضافة للفاتورة</span>
-            </button>
-          </div>
         </form>
       </div>
     </div>

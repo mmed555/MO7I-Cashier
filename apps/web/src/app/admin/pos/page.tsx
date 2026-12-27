@@ -1201,7 +1201,12 @@ function PosPageContent() {
     }: DigitalServiceCartAddition) => {
       const fee = Number(customerFee ?? Math.max(0, customerPaid - serviceAmount));
       const totalLine = Number((customerPaid ?? serviceAmount + fee).toFixed(2));
-      const cartKey = `digital::${service.id}::${customerIdentifier}::${Date.now()}`;
+      const cleanId = customerIdentifier.trim();
+      const cartKey = `digital::${service.id}::${cleanId || "quick"}::${Date.now()}`;
+      const displayName =
+        srvCustomerName && !service.name.includes(srvCustomerName)
+          ? `${service.name} — ${srvCustomerName}`
+          : service.name;
 
       setCart((prev) =>
         upsertCartItemFront(prev, {
@@ -1211,11 +1216,11 @@ function PosPageContent() {
           product_unit_id: null,
           digital_service_id: service.id,
           digital_wallet_id: walletId ?? service.wallet_id,
-          customer_identifier: customerIdentifier,
+          customer_identifier: cleanId,
           customer_name: srvCustomerName,
           service_amount: serviceAmount,
           service_fee: fee,
-          name: service.name,
+          name: displayName,
           barcode: service.code || "",
           unit_price: totalLine,
           original_price: totalLine,
@@ -1232,8 +1237,8 @@ function PosPageContent() {
       setActiveDigitalService(null);
       pushToast({
         variant: "success",
-        title: `تمت إضافة (${service.name}) للفاتورة`,
-        description: `رقم المشترك: ${customerIdentifier} • ${totalLine.toFixed(2)} ${currencySymbol}`,
+        title: `تمت إضافة (${displayName})`,
+        description: `${cleanId ? `رقم: ${cleanId} • ` : ""}${totalLine.toFixed(2)} ${currencySymbol}`,
       });
       focusBarcodeInput();
     },

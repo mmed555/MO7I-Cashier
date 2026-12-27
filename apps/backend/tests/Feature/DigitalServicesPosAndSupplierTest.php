@@ -1222,4 +1222,115 @@ class DigitalServicesPosAndSupplierTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('success', false);
     }
+
+    public function test_customer_identifier_is_optional_across_pos_execute_and_ewallet_transfer(): void
+    {
+        $warehouse = Warehouse::create([
+            'tenant_id' => $this->tenant->id,
+            'code' => 'WH-OPT-' . $this->tenant->id,
+            'name' => 'مخزن سريع',
+            'keeper_id' => $this->manager->id,
+            'status' => 'active',
+        ]);
+
+        $safe = Safe::create([
+            'tenant_id' => $this->tenant->id,
+            'name_ar' => 'درج الكاشير السريع',
+            'name_en' => 'Fast Drawer',
+            'type' => 'pos_drawer',
+            'current_balance' => 1000.00,
+            'status' => 'active',
+        ]);
+
+        $machine = DigitalWallet::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'ماكينة سريعة',
+            'wallet_type' => 'machine',
+            'provider_code' => 'fawry',
+            'current_balance' => 500.00,
+            'currency' => 'EGP',
+            'is_active' => true,
+        ]);
+
+        $cardService = DigitalService::create([
+            'tenant_id' => $this->tenant->id,
+            'wallet_id' => null,
+            'name' => 'كروت شحن سريعة',
+            'category' => 'mobile_recharge',
+            'service_mode' => 'recharge_card',
+            'fee_mode' => 'inclusive',
+            'provider_name' => 'Vodafone',
+            'commission_type' => 'fixed',
+            'commission_rate' => 0,
+            'customer_fee' => 0,
+            'allow_variable_fee' => false,
+            'min_amount' => 10,
+            'max_amount' => 500,
+            'card_presets' => [
+                ['label' => 'كرت فكة 17 ج', 'customer_price' => 17, 'wallet_cost' => 15],
+            ],
+            'is_active' => true,
+        ]);
+
+        // 1. Direct execution without customer_identifier
+        $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson('/api/digital-services/transactions/execute', [
+                'service_id' => $cardService->id,
+                'wallet_id' => $machine->id,
+                'amount' => 15.00,
+                'customer_paid' => 17.00,
+                'safe_id' => $safe->id,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.customer_identifier', '');
+
+        // 2. POS invoice without customer_identifier
+        $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson('/api/sales/invoices', [
+                'warehouse_id' => $warehouse->id,
+                'payment_method' => 'cash',
+                'paid_amount' => 17.00,
+                'items' => [
+                    [
+                        'item_type' => 'digital_service',
+                        'digital_service_id' => $cardService->id,
+                        'digital_wallet_id' => $machine->id,
+                        'customer_identifier' => '',
+                        'service_amount' => 15.00,
+                        'customer_paid' => 17.00,
+                        'service_fee' => 2.00,
+                        'quantity' => 1,
+                        'unit_price' => 17.00,
+                    ],
+                ],
+            ])
+            ->assertCreated()
+            ->assertJsonPath('status', 'success');
+
+        // 3. E-wallet transfer without customer_identifier
+        $ewallet = DigitalWallet::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'فودافون كاش سريع',
+            'wallet_type' => 'ewallet',
+            'provider_code' => 'vodafone_cash',
+            'current_balance' => 500.00,
+            'receive_fee_type' => 'percentage',
+            'receive_fee_rate' => 1.50,
+            'send_fee_type' => 'percentage',
+            'send_fee_rate' => 1.00,
+            'currency' => 'EGP',
+            'is_active' => true,
+        ]);
+
+        $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+            ->postJson("/api/digital-wallets/{$ewallet->id}/transfer", [
+                'direction' => 'out',
+                'amount' => 100.00,
+                'safe_id' => $safe->id,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.customer_identifier', '');
+    }
 }

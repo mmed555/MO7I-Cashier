@@ -2228,7 +2228,13 @@ export default function DigitalServicesPage() {
                             </span>
                           </td>
                           <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-300">
-                            {tx.customer_identifier}
+                            {tx.customer_identifier ? (
+                              <span dir="ltr" className="inline-block">
+                                {tx.customer_identifier}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 font-sans text-[11px]">بدون رقم</span>
+                            )}
                             {tx.customer_name && (
                               <span className="block text-[10px] text-slate-400">
                                 {tx.customer_name}
@@ -2369,12 +2375,14 @@ export default function DigitalServicesPage() {
                 </div>
 
                 <div className="bg-slate-50 dark:bg-slate-950/60 p-4 rounded-xl text-xs space-y-2 text-right border border-slate-200 dark:border-slate-800">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">رقم المشترك / الهاتف:</span>
-                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                      {execSuccessData.customer_identifier}
-                    </span>
-                  </div>
+                  {execSuccessData.customer_identifier && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">رقم المشترك / الهاتف:</span>
+                      <span dir="ltr" className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                        {execSuccessData.customer_identifier}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-slate-500">قيمة الشحن:</span>
                     <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
@@ -2419,14 +2427,13 @@ export default function DigitalServicesPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    رقم الهاتف / كود المشترك / رقم الفاتورة
+                    رقم الهاتف / كود المشترك (اختياري)
                   </label>
                   <input
                     type="text"
-                    required
                     dir="ltr"
                     autoComplete="off"
-                    placeholder="مثال: 05XXXXXXXX أو رقم الاشتراك"
+                    placeholder="01012345678"
                     value={execForm.customer_identifier}
                     onChange={(e) =>
                       setExecForm({
@@ -4197,12 +4204,14 @@ export default function DigitalServicesPage() {
                         : "إيداع / تحويل (صادر محفظة / تحصيل نقدي)"}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">رقم العميل:</span>
-                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                      {transferSuccessData.customer_identifier}
-                    </span>
-                  </div>
+                  {transferSuccessData.customer_identifier && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">رقم العميل:</span>
+                      <span dir="ltr" className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                        {transferSuccessData.customer_identifier}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-slate-500">قيمة العملية:</span>
                     <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
@@ -4310,12 +4319,14 @@ export default function DigitalServicesPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    رقم المحفظة / الهاتف *
+                    رقم المحفظة / الهاتف{" "}
+                    <span className="font-normal text-slate-400">(اختياري)</span>
                   </label>
                   <input
                     type="text"
-                    required
-                    placeholder="مثال: 010XXXXXXXX"
+                    dir="ltr"
+                    autoComplete="off"
+                    placeholder="01012345678"
                     value={transferForm.customer_identifier}
                     onChange={(e) =>
                       setTransferForm({
@@ -4323,7 +4334,7 @@ export default function DigitalServicesPage() {
                         customer_identifier: e.target.value,
                       })
                     }
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-left text-slate-900 dark:text-white"
                   />
                 </div>
 

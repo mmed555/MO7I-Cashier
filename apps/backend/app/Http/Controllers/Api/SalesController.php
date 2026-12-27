@@ -256,8 +256,8 @@ class SalesController extends Controller
                         $serviceId = (int) ($item['digital_service_id'] ?? 0);
                         $customerIdentifier = trim((string) ($item['customer_identifier'] ?? ''));
 
-                        if ($serviceId <= 0 || $customerIdentifier === '') {
-                            throw new \InvalidArgumentException('يرجى تحديد الخدمة الرقمية ورقم المشترك / الهاتف.');
+                        if ($serviceId <= 0) {
+                            throw new \InvalidArgumentException('يرجى تحديد الخدمة الرقمية المطلوبة.');
                         }
 
                         $service = DigitalService::findOrFail($serviceId);

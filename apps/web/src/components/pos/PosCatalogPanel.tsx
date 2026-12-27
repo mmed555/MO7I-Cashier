@@ -355,21 +355,27 @@ export function PosCatalogPanel({
                         {srv.name}
                       </p>
                       <div className="flex items-center justify-between text-[10px] gap-1">
-                        <span className="text-slate-400 truncate">
+                        <span className="text-slate-500 dark:text-slate-400 truncate">
                           {presetCount > 0
-                            ? `${presetCount} كروت ثابتة`
+                            ? `${presetCount} فئات كروت`
                             : srv.fee_mode === "inclusive"
-                              ? "الربح داخل المبلغ"
+                              ? "ربح شامل"
                               : srv.allow_variable_fee || srv.service_mode === "bill_payment"
-                                ? "ربح متغير للفاتورة"
+                                ? "ربح متغير"
                                 : fee > 0
-                                  ? `رسوم: +${fee} ${currencySymbol}`
+                                  ? `+${fee} ${currencySymbol}`
                                   : isShared
-                                    ? `${poolWallets.length} ماكينات`
+                                    ? `${poolWallets.length} ماكينة`
                                     : "بدون رسوم"}
                         </span>
-                        <span className={`font-bold shrink-0 ${canSell ? "text-sky-600" : "text-rose-500"}`}>
-                          {canSell ? "+ شحن" : isShared && poolWallets.length === 0 ? "لا توجد ماكينة" : "رصيد غير كافٍ"}
+                        <span className={`font-bold shrink-0 ${canSell ? "text-[#0F4C3A] dark:text-[#4ADE80]" : "text-rose-500"}`}>
+                          {canSell
+                            ? presetCount > 0
+                              ? "اختر كارت"
+                              : "+ بيع سريع"
+                            : isShared && poolWallets.length === 0
+                              ? "لا توجد ماكينة"
+                              : "رصيد غير كافٍ"}
                         </span>
                       </div>
                     </button>
