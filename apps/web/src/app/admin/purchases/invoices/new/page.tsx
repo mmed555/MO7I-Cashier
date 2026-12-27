@@ -21,6 +21,7 @@ import {
   Tag,
   Sparkles,
   X,
+  Loader2,
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
@@ -116,20 +117,57 @@ function blurOnWheel(e: React.WheelEvent<HTMLInputElement>) {
   e.currentTarget.blur();
 }
 
+const ARABIC_DIGIT_MAP: Record<string, string> = {
+  "٠": "0",
+  "١": "1",
+  "٢": "2",
+  "٣": "3",
+  "٤": "4",
+  "٥": "5",
+  "٦": "6",
+  "٧": "7",
+  "٨": "8",
+  "٩": "9",
+  "۰": "0",
+  "۱": "1",
+  "۲": "2",
+  "۳": "3",
+  "۴": "4",
+  "۵": "5",
+  "۶": "6",
+  "۷": "7",
+  "۸": "8",
+  "۹": "9",
+};
+
+function normalizeSearchDigits(raw: string): string {
+  return raw.replace(/[٠-٩۰-۹]/g, (ch) => ARABIC_DIGIT_MAP[ch] ?? ch);
+}
+
+function mergeProducts(prev: ProductOption[], incoming: ProductOption[]): ProductOption[] {
+  if (incoming.length === 0) return prev;
+  const byId = new Map<number, ProductOption>();
+  for (const item of prev) byId.set(item.id, item);
+  for (const item of incoming) byId.set(item.id, item);
+  return Array.from(byId.values());
+}
+
 function getMatchedBarcodeForUnit(
   product: ProductOption,
   code: string
 ): ProductUnitOption | null {
-  const normalized = code.trim().toLowerCase();
+  const normalized = normalizeSearchDigits(code).trim().toLowerCase();
   if (!normalized) return null;
 
   for (const unit of product.units) {
-    if (unit.barcode && unit.barcode.trim().toLowerCase() === normalized) {
+    if (unit.barcode && normalizeSearchDigits(unit.barcode).trim().toLowerCase() === normalized) {
       return unit;
     }
     if (
       Array.isArray(unit.barcodes) &&
-      unit.barcodes.some((bc) => bc.barcode && bc.barcode.trim().toLowerCase() === normalized)
+      unit.barcodes.some(
+        (bc) => bc.barcode && normalizeSearchDigits(bc.barcode).trim().toLowerCase() === normalized
+      )
     ) {
       return unit;
     }
@@ -260,8 +298,13 @@ export default function NewPurchaseInvoicePage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [activeResultIdx, setActiveResultIdx] = useState(0);
+  const [isRefreshingProducts, setIsRefreshingProducts] = useState(false);
+  const [isSearchingServer, setIsSearchingServer] = useState(false);
+  const [notFoundCode, setNotFoundCode] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const pickerContainerRef = useRef<HTMLDivElement>(null);
+  const lastProductsRefreshRef = useRef<number>(0);
+  const serverLookupSeqRef = useRef<number>(0);
 
   // Additional Charges
   const [shippingCost, setShippingCost] = useState<number>(0);
@@ -308,6 +351,65 @@ export default function NewPurchaseInvoicePage() {
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
+  const refreshProducts = useCallback(async (force = false): Promise<ProductOption[]> => {
+    const now = Date.now();
+    if (!force && now - lastProductsRefreshRef.current < 2500) {
+      return [];
+    }
+    lastProductsRefreshRef.current = now;
+    setIsRefreshingProducts(true);
+    try {
+      const res = await authFetch("/api/products?pos_compact=1");
+      if (!res.ok) return [];
+      const prodJson = await res.json();
+      const rawList = Array.isArray(prodJson?.data?.data)
+        ? prodJson.data.data
+        : Array.isArray(prodJson?.data)
+        ? prodJson.data
+        : [];
+      const mapped = rawList.map((p: Record<string, unknown>) => mapRawProduct(p));
+      setProducts(mapped);
+      return mapped;
+    } catch (err) {
+      console.error("Failed to refresh products catalog:", err);
+      return [];
+    } finally {
+      setIsRefreshingProducts(false);
+    }
+  }, []);
+
+  const lookupProductsOnServer = useCallback(async (rawQuery: string): Promise<ProductOption[]> => {
+    const normalized = normalizeSearchDigits(rawQuery).trim();
+    if (!normalized) return [];
+
+    const seq = ++serverLookupSeqRef.current;
+    setIsSearchingServer(true);
+    try {
+      const res = await authFetch(
+        `/api/products?pos_compact=1&search=${encodeURIComponent(normalized)}`
+      );
+      if (!res.ok) return [];
+      const json = await res.json();
+      const rawList = Array.isArray(json?.data?.data)
+        ? json.data.data
+        : Array.isArray(json?.data)
+        ? json.data
+        : [];
+      const mapped = rawList.map((p: Record<string, unknown>) => mapRawProduct(p));
+      if (mapped.length > 0) {
+        setProducts((prev) => mergeProducts(prev, mapped));
+      }
+      return seq === serverLookupSeqRef.current ? mapped : [];
+    } catch (err) {
+      console.error("Failed live product lookup:", err);
+      return [];
+    } finally {
+      if (seq === serverLookupSeqRef.current) {
+        setIsSearchingServer(false);
+      }
+    }
+  }, []);
+
   const loadReferenceData = useCallback(async (isInitialMount = false) => {
     if (!isInitialMount) {
       setIsLoadingRefs(true);
@@ -331,6 +433,7 @@ export default function NewPurchaseInvoicePage() {
           ? prodJson.data
           : [];
         setProducts(rawList.map((p: Record<string, unknown>) => mapRawProduct(p)));
+        lastProductsRefreshRef.current = Date.now();
       } else {
         errors.push("المنتجات");
       }
@@ -383,6 +486,24 @@ export default function NewPurchaseInvoicePage() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadReferenceData]);
+
+  // Automatically sync newly added/edited products when user switches back from another tab
+  useEffect(() => {
+    const handleFocus = () => {
+      void refreshProducts(false);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void refreshProducts(false);
+      }
+    };
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [refreshProducts]);
 
   // Selected header reference records
   const selectedSupplier = useMemo(
@@ -452,7 +573,7 @@ export default function NewPurchaseInvoicePage() {
 
   // Filtered product suggestions (fast cap at 20 results)
   const searchResults = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const q = normalizeSearchDigits(searchTerm).trim().toLowerCase();
     if (!q) return products.slice(0, 12);
 
     const matches: ProductOption[] = [];
@@ -460,14 +581,16 @@ export default function NewPurchaseInvoicePage() {
       const directMatch =
         p.name.toLowerCase().includes(q) ||
         p.name_en.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        p.barcode.toLowerCase().includes(q);
+        normalizeSearchDigits(p.sku).toLowerCase().includes(q) ||
+        normalizeSearchDigits(p.barcode).toLowerCase().includes(q);
       const unitMatch =
         !directMatch &&
         p.units.some(
           (u) =>
-            (u.barcode && u.barcode.toLowerCase().includes(q)) ||
-            (u.barcodes?.some((bc) => bc.barcode.toLowerCase().includes(q)) ?? false)
+            (u.barcode && normalizeSearchDigits(u.barcode).toLowerCase().includes(q)) ||
+            (u.barcodes?.some((bc) =>
+              normalizeSearchDigits(bc.barcode).toLowerCase().includes(q)
+            ) ?? false)
         );
       if (directMatch || unitMatch) {
         matches.push(p);
@@ -477,9 +600,22 @@ export default function NewPurchaseInvoicePage() {
     return matches;
   }, [products, searchTerm]);
 
+  // Live debounced server fallback when user types >= 2 chars with no local matches
+  useEffect(() => {
+    const trimmed = normalizeSearchDigits(searchTerm).trim();
+    if (isLoadingRefs || trimmed.length < 2 || searchResults.length > 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void lookupProductsOnServer(trimmed);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm, searchResults.length, isLoadingRefs, lookupProductsOnServer]);
+
   const addProductToInvoice = useCallback(
     (product: ProductOption, forcedUnit?: ProductUnitOption | null) => {
       setErrorMessage(null);
+      setNotFoundCode(null);
       const unit = forcedUnit ?? getDefaultPurchaseUnit(product);
       const unitPrice = resolveUnitPurchasePrice(product, unit);
 
@@ -538,25 +674,57 @@ export default function NewPurchaseInvoicePage() {
   );
 
   const findExactProductMatch = useCallback(
-    (rawCode: string): { product: ProductOption; unit: ProductUnitOption | null } | null => {
-      const code = rawCode.trim().toLowerCase();
+    (
+      rawCode: string,
+      list: ProductOption[] = products
+    ): { product: ProductOption; unit: ProductUnitOption | null } | null => {
+      const code = normalizeSearchDigits(rawCode).trim().toLowerCase();
       if (!code) return null;
 
-      for (const product of products) {
+      for (const product of list) {
         const matchedUnit = getMatchedBarcodeForUnit(product, code);
         if (matchedUnit) {
           return { product, unit: matchedUnit };
         }
-        if (product.barcode && product.barcode.trim().toLowerCase() === code) {
+        if (product.barcode && normalizeSearchDigits(product.barcode).trim().toLowerCase() === code) {
           return { product, unit: null };
         }
-        if (product.sku && product.sku.trim().toLowerCase() === code) {
+        if (product.sku && normalizeSearchDigits(product.sku).trim().toLowerCase() === code) {
           return { product, unit: null };
         }
       }
       return null;
     },
     [products]
+  );
+
+  const performServerScanLookup = useCallback(
+    async (rawQuery: string) => {
+      const trimmed = normalizeSearchDigits(rawQuery).trim();
+      if (!trimmed) return;
+
+      const remoteMatches = await lookupProductsOnServer(trimmed);
+      if (remoteMatches.length > 0) {
+        const remoteExact = findExactProductMatch(trimmed, remoteMatches);
+        if (remoteExact && autoAddBarcode) {
+          addProductToInvoice(remoteExact.product, remoteExact.unit);
+          return;
+        }
+        if (remoteMatches.length === 1 && autoAddBarcode) {
+          addProductToInvoice(remoteMatches[0]);
+          return;
+        }
+        setNotFoundCode(null);
+        setErrorMessage(null);
+        setIsDropdownOpen(true);
+        setActiveResultIdx(0);
+        return;
+      }
+
+      setNotFoundCode(trimmed);
+      setErrorMessage(`لم يتم العثور على صنف مطابق لـ [${trimmed}] في دليل المنتجات.`);
+    },
+    [lookupProductsOnServer, findExactProductMatch, autoAddBarcode, addProductToInvoice]
   );
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -582,7 +750,7 @@ export default function NewPurchaseInvoicePage() {
 
     if (e.key === "Enter") {
       e.preventDefault();
-      const trimmed = searchTerm.trim();
+      const trimmed = normalizeSearchDigits(searchTerm).trim();
       if (!trimmed) return;
 
       const exact = findExactProductMatch(trimmed);
@@ -607,7 +775,8 @@ export default function NewPurchaseInvoicePage() {
         return;
       }
 
-      setErrorMessage(`لم يتم العثور على صنف مطابق لـ [${trimmed}] في دليل المنتجات.`);
+      // Not found in local snapshot — check the server live (handles products added in another tab)
+      void performServerScanLookup(trimmed);
     }
   };
 
@@ -865,19 +1034,49 @@ export default function NewPurchaseInvoicePage() {
       )}
 
       {errorMessage && (
-        <div className="p-4 bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 rounded-2xl text-xs font-bold flex items-center justify-between gap-2">
+        <div className="p-4 bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 rounded-2xl text-xs font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{errorMessage}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setErrorMessage(null)}
-            aria-label="إغلاق رسالة الخطأ"
-            className="p-1 hover:bg-rose-500/15 rounded-lg transition-colors cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {notFoundCode && (
+              <>
+                <button
+                  type="button"
+                  disabled={isRefreshingProducts || isSearchingServer}
+                  onClick={async () => {
+                    await refreshProducts(true);
+                    await performServerScanLookup(notFoundCode);
+                  }}
+                  className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-200 px-3 py-1.5 rounded-xl text-[11px] font-bold hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingProducts || isSearchingServer ? "animate-spin" : ""}`} />
+                  <span>تحديث وإعادة البحث</span>
+                </button>
+                <a
+                  href="/admin/products/new"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 bg-primary text-white px-3 py-1.5 rounded-xl text-[11px] font-bold hover:bg-[#0A3A2C] transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>إضافة صنف جديد</span>
+                </a>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMessage(null);
+                setNotFoundCode(null);
+              }}
+              aria-label="إغلاق رسالة الخطأ"
+              className="p-1 hover:bg-rose-500/15 rounded-lg transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -898,15 +1097,27 @@ export default function NewPurchaseInvoicePage() {
 
       {/* Invoice Header Details Card */}
       <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-border dark:border-slate-800 shadow-sm space-y-4">
-        <div className="flex items-center justify-between border-b border-border dark:border-slate-800 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border dark:border-slate-800 pb-3">
           <h3 className="font-bold text-xs text-foreground dark:text-slate-100 flex items-center gap-2">
             <Building2 className="w-4 h-4 text-primary dark:text-emerald-400" />
             <span>البيانات الأساسية للفاتورة والاستلام</span>
           </h3>
           {!isLoadingRefs && (
-            <span className="text-[11px] font-bold text-text-muted dark:text-slate-400">
-              <span dir="ltr" className="tabular-nums">{formatArNumber(products.length)}</span> صنف جاهز للبحث
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold text-text-muted dark:text-slate-400">
+                <span dir="ltr" className="tabular-nums">{formatArNumber(products.length)}</span> صنف جاهز للبحث
+              </span>
+              <button
+                type="button"
+                disabled={isRefreshingProducts}
+                onClick={() => void refreshProducts(true)}
+                title="تحديث دليل المنتجات لجلب الأصناف الجديدة"
+                className="inline-flex items-center gap-1 rounded-lg border border-border dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-foreground dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3 h-3 ${isRefreshingProducts ? "animate-spin" : ""}`} />
+                <span>{isRefreshingProducts ? "جاري التحديث..." : "تحديث الأصناف"}</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -1071,11 +1282,14 @@ export default function NewPurchaseInvoicePage() {
               placeholder="امسح الباركود أو اكتب اسم الصنف / SKU ثم اضغط Enter..."
               className="w-full h-11 bg-white dark:bg-slate-900 border border-primary/30 dark:border-emerald-700/60 rounded-xl pr-10 pl-10 text-xs font-bold text-foreground dark:text-slate-100 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 shadow-sm"
             />
-            {searchTerm && (
+            {isSearchingServer ? (
+              <Loader2 className="w-4 h-4 text-primary dark:text-emerald-400 absolute left-3 top-1/2 -translate-y-1/2 animate-spin pointer-events-none" />
+            ) : searchTerm ? (
               <button
                 type="button"
                 onClick={() => {
                   setSearchTerm("");
+                  setNotFoundCode(null);
                   searchInputRef.current?.focus();
                 }}
                 aria-label="مسح البحث"
@@ -1083,13 +1297,46 @@ export default function NewPurchaseInvoicePage() {
               >
                 <X className="w-3.5 h-3.5" />
               </button>
-            )}
+            ) : null}
 
             {isDropdownOpen && !isLoadingRefs && (
               <div className="absolute left-0 right-0 top-full mt-1.5 z-40 bg-white dark:bg-slate-900 border border-border dark:border-slate-700 rounded-xl shadow-xl max-h-72 overflow-y-auto divide-y divide-border dark:divide-slate-800">
                 {searchResults.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-text-muted dark:text-slate-400">
-                    لا توجد منتجات مطابقة للبحث &quot;{searchTerm}&quot;
+                  <div className="p-4 text-center text-xs text-text-muted dark:text-slate-400 space-y-2.5">
+                    {isSearchingServer ? (
+                      <div className="inline-flex items-center gap-2 font-bold text-primary dark:text-emerald-400">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>جاري البحث المباشر في الخادم عن &quot;{searchTerm}&quot;...</span>
+                      </div>
+                    ) : (
+                      <>
+                        <div>لا توجد منتجات مطابقة للبحث &quot;{searchTerm}&quot;</div>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await refreshProducts(true);
+                              if (searchTerm.trim()) {
+                                await performServerScanLookup(searchTerm);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-border dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-[11px] font-bold text-foreground dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${isRefreshingProducts ? "animate-spin" : ""}`} />
+                            <span>تحديث والبحث مجدداً</span>
+                          </button>
+                          <a
+                            href="/admin/products/new"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-white px-3 py-1.5 text-[11px] font-bold hover:bg-[#0A3A2C] transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>إضافة صنف جديد (نافذة جديدة)</span>
+                          </a>
+                        </div>
+                      </>
+                    )}
                   </div>
                 ) : (
                   searchResults.map((product, idx) => {
