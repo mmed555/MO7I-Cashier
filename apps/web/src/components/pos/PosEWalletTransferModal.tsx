@@ -1,0 +1,508 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Loader2,
+  RotateCcw,
+  Smartphone,
+  Wallet,
+  X,
+} from "lucide-react";
+import type { DigitalTransactionDirection, DigitalWallet } from "@mo7i/shared-types";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArNumber } from "@/lib/store-currency";
+
+function computeWalletFee(
+  type: "percentage" | "fixed" | undefined,
+  rate: number | string | undefined,
+  amount: number,
+): number {
+  const numericRate = Number.parseFloat(String(rate ?? 0)) || 0;
+  if (amount <= 0) return 0;
+  if ((type ?? "percentage") === "percentage") {
+    return Number(((amount * numericRate) / 100).toFixed(2));
+  }
+  return Number(numericRate.toFixed(2));
+}
+
+const QUICK_AMOUNTS = [100, 200, 500, 1000, 2000, 5000];
+
+export interface EWalletTransferSuccessPayload {
+  wallet?: DigitalWallet;
+  direction: DigitalTransactionDirection;
+  amount: number;
+  fee: number;
+  cashAmount: number;
+  transactionRef?: string;
+  customerIdentifier: string;
+}
+
+interface PosEWalletTransferModalProps {
+  open: boolean;
+  wallet: DigitalWallet | null;
+  initialDirection: DigitalTransactionDirection;
+  shiftId?: number | null;
+  currencySymbol: string;
+  onClose: () => void;
+  onSuccess: (payload: EWalletTransferSuccessPayload) => void;
+}
+
+export function PosEWalletTransferModal({
+  open,
+  wallet,
+  initialDirection,
+  shiftId = null,
+  currencySymbol,
+  onClose,
+  onSuccess,
+}: PosEWalletTransferModalProps) {
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const [direction, setDirection] = useState<DigitalTransactionDirection>(initialDirection);
+  const [amountInput, setAmountInput] = useState("");
+  const [feeInput, setFeeInput] = useState("0");
+  const [feeManuallyEdited, setFeeManuallyEdited] = useState(false);
+  const [customerIdentifier, setCustomerIdentifier] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [notes, setNotes] = useState("");
+  const [showOptionalDetails, setShowOptionalDetails] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const sessionKey = open && wallet ? `${wallet.id}-${initialDirection}` : "closed";
+  const [prevSessionKey, setPrevSessionKey] = useState<string>(sessionKey);
+  if (prevSessionKey !== sessionKey) {
+    setPrevSessionKey(sessionKey);
+    if (open && wallet) {
+      setDirection(initialDirection);
+      setAmountInput("");
+      setFeeInput("0");
+      setFeeManuallyEdited(false);
+      setCustomerIdentifier("");
+      setCustomerName("");
+      setNotes("");
+      setShowOptionalDetails(false);
+      setSubmitting(false);
+      setError(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!open || !wallet) return;
+    const timer = window.setTimeout(() => {
+      amountInputRef.current?.focus();
+    }, 30);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submitting) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, wallet, submitting, onClose]);
+
+  if (!open || !wallet) return null;
+
+  const isReceive = direction === "in";
+  const walletBalance = Number(wallet.current_balance ?? 0);
+  const feeType = isReceive ? wallet.receive_fee_type : wallet.send_fee_type;
+  const feeRate = isReceive ? wallet.receive_fee_rate : wallet.send_fee_rate;
+  const per1000 = computeWalletFee(feeType, feeRate, 1000);
+
+  const parsedAmount = Math.max(0, Number.parseFloat(amountInput) || 0);
+  const autoFee = computeWalletFee(feeType, feeRate, parsedAmount);
+  const effectiveFee = feeManuallyEdited
+    ? Math.max(0, Number.parseFloat(feeInput) || 0)
+    : autoFee;
+  const cashAmount = isReceive
+    ? Math.max(0, Number((parsedAmount - effectiveFee).toFixed(2)))
+    : Number((parsedAmount + effectiveFee).toFixed(2));
+  const projectedWalletBalance = isReceive
+    ? Number((walletBalance + parsedAmount).toFixed(2))
+    : Number((walletBalance - parsedAmount).toFixed(2));
+
+  const feeExceedsAmount = isReceive && parsedAmount > 0 && effectiveFee > parsedAmount;
+  const insufficientBalance = !isReceive && parsedAmount > walletBalance;
+  const canSubmit =
+    !submitting &&
+    wallet.is_active !== false &&
+    parsedAmount >= 1 &&
+    !feeExceedsAmount &&
+    !insufficientBalance;
+
+  const handleDirectionChange = (next: DigitalTransactionDirection) => {
+    setDirection(next);
+    setFeeManuallyEdited(false);
+    setError(null);
+    const nextFeeType = next === "in" ? wallet.receive_fee_type : wallet.send_fee_type;
+    const nextFeeRate = next === "in" ? wallet.receive_fee_rate : wallet.send_fee_rate;
+    const nextAutoFee = computeWalletFee(nextFeeType, nextFeeRate, parsedAmount);
+    setFeeInput(String(nextAutoFee));
+  };
+
+  const handleAmountChange = (raw: string) => {
+    setAmountInput(raw);
+    if (error) setError(null);
+    if (!feeManuallyEdited) {
+      const nextAmount = Math.max(0, Number.parseFloat(raw) || 0);
+      setFeeInput(String(computeWalletFee(feeType, feeRate, nextAmount)));
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (parsedAmount < 1) {
+      setError("يرجى إدخال مبلغ صحيح (1 على الأقل).");
+      return;
+    }
+    if (feeExceedsAmount) {
+      setError("رسوم الاستقبال لا يمكن أن تتجاوز قيمة المبلغ المستلم.");
+      return;
+    }
+    if (insufficientBalance) {
+      setError(
+        `رصيد المحفظة (${formatArNumber(walletBalance)} ${currencySymbol}) لا يكفي هذا التحويل.`,
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const cleanId = customerIdentifier.trim();
+      const res = await fetch(`${API_BASE}/digital-wallets/${wallet.id}/transfer`, {
+        method: "POST",
+        headers: {
+          ...getAuthHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          direction,
+          amount: parsedAmount,
+          customer_fee: effectiveFee,
+          customer_identifier: cleanId,
+          customer_name: customerName.trim() || null,
+          shift_id: shiftId ?? null,
+          notes: notes.trim() || null,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setError(json?.message || "تعذر تنفيذ حركة المحفظة.");
+        return;
+      }
+
+      onSuccess({
+        wallet: json.wallet,
+        direction,
+        amount: parsedAmount,
+        fee: effectiveFee,
+        cashAmount,
+        transactionRef: json.data?.transaction_ref,
+        customerIdentifier: cleanId,
+      });
+    } catch {
+      setError("حدث خطأ في الاتصال بالخادم.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      onClick={() => {
+        if (!submitting) onClose();
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-auto"
+      >
+        {/* Header */}
+        <div className="px-4 py-3.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700/80 flex items-start justify-between gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0 mt-0.5 ${
+                isReceive ? "bg-emerald-600" : "bg-rose-600"
+              }`}
+            >
+              <Wallet className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-black text-sm text-slate-900 dark:text-white leading-snug line-clamp-2">
+                {wallet.name}
+              </h3>
+              <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-bold text-emerald-700 dark:text-emerald-400 tabular-nums" dir="ltr">
+                  الرصيد: {formatArNumber(walletBalance)} {currencySymbol}
+                </span>
+                {wallet.account_number && (
+                  <span dir="ltr" className="font-mono text-[10px]">
+                    {wallet.account_number}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-4 space-y-3">
+          {/* Two-way direction switch */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={() => handleDirectionChange("in")}
+              className={`min-h-[38px] rounded-lg text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                isReceive
+                  ? "bg-emerald-600 text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-700/60"
+              }`}
+            >
+              <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />
+              <span>سحب / استقبال</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDirectionChange("out")}
+              className={`min-h-[38px] rounded-lg text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                !isReceive
+                  ? "bg-rose-600 text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-700/60"
+              }`}
+            >
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+              <span>إيداع / تحويل</span>
+            </button>
+          </div>
+
+          {error && (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Quick amount chips */}
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_AMOUNTS.map((val) => {
+              const isActive = parsedAmount === val;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => handleAmountChange(String(val))}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-mono font-bold tabular-nums border transition-colors cursor-pointer ${
+                    isActive
+                      ? isReceive
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-rose-600 text-white border-rose-600"
+                      : "bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-400"
+                  }`}
+                >
+                  {val}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Amount & editable profit/fee */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                المبلغ ({currencySymbol})
+              </label>
+              <input
+                ref={amountInputRef}
+                type="number"
+                dir="ltr"
+                inputMode="decimal"
+                required
+                min="1"
+                step="0.01"
+                placeholder="1000"
+                value={amountInput}
+                onChange={(e) => handleAmountChange(e.target.value)}
+                className="w-full min-h-[44px] text-center tabular-nums bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-2 text-base font-mono font-black text-slate-900 dark:text-white focus:outline-hidden focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-bold text-indigo-700 dark:text-indigo-400">
+                  الرسوم / الربح
+                </label>
+                {feeManuallyEdited ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeeManuallyEdited(false);
+                      setFeeInput(String(autoFee));
+                    }}
+                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    <span>افتراضي</span>
+                  </button>
+                ) : (
+                  <span className="text-[10px] text-slate-400 tabular-nums">
+                    {formatArNumber(per1000)}/1000
+                  </span>
+                )}
+              </div>
+              <input
+                type="number"
+                dir="ltr"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                value={feeManuallyEdited ? feeInput : String(autoFee)}
+                onChange={(e) => {
+                  setFeeManuallyEdited(true);
+                  setFeeInput(e.target.value);
+                  if (error) setError(null);
+                }}
+                className="w-full min-h-[44px] text-center tabular-nums bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-300 dark:border-indigo-700 rounded-xl px-2.5 py-2 text-base font-mono font-black text-indigo-800 dark:text-indigo-200 focus:outline-hidden focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          {/* Concise live cash & wallet impact strip */}
+          <div
+            className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 tabular-nums ${
+              feeExceedsAmount || insufficientBalance
+                ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300"
+                : isReceive
+                  ? "bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
+                  : "bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200"
+            }`}
+          >
+            {feeExceedsAmount ? (
+              <span className="font-bold">الرسوم لا يمكن أن تتجاوز المبلغ.</span>
+            ) : insufficientBalance ? (
+              <span className="font-bold">
+                الرصيد ({formatArNumber(walletBalance)}) غير كافٍ للتحويل.
+              </span>
+            ) : (
+              <>
+                <span className="font-bold">
+                  {isReceive ? "يُصرف للعميل من الدرج:" : "يُحصّل من العميل للدرج:"}
+                </span>
+                <span dir="ltr" className="font-mono font-black text-sm shrink-0">
+                  {formatArNumber(cashAmount)} {currencySymbol}
+                </span>
+              </>
+            )}
+          </div>
+
+          {parsedAmount > 0 && !feeExceedsAmount && !insufficientBalance && (
+            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-1 -mt-1 tabular-nums">
+              <span>رصيد المحفظة بعد العملية:</span>
+              <span dir="ltr" className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                {formatArNumber(projectedWalletBalance)} {currencySymbol}
+              </span>
+            </div>
+          )}
+
+          {/* Optional phone / note — NEVER required */}
+          <div className="pt-0.5">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  dir="ltr"
+                  autoComplete="off"
+                  placeholder="01012345678"
+                  aria-label="رقم المحفظة أو الهاتف (اختياري)"
+                  value={customerIdentifier}
+                  onChange={(e) => setCustomerIdentifier(e.target.value)}
+                  className="w-full min-h-[38px] text-left bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl pr-9 pl-3 py-1.5 text-xs font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:border-sky-500"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowOptionalDetails((prev) => !prev)}
+                className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-bold shrink-0 cursor-pointer transition-colors ${
+                  showOptionalDetails || customerName || notes
+                    ? "bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-700 text-sky-700 dark:text-sky-300"
+                    : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400"
+                }`}
+              >
+                + ملاحظة
+              </button>
+            </div>
+
+            {showOptionalDetails && (
+              <div className="mt-2 space-y-2">
+                <input
+                  type="text"
+                  placeholder="اسم العميل (اختياري)"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  className="w-full min-h-[36px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500"
+                />
+                <input
+                  type="text"
+                  placeholder="ملاحظة أو مرجع العملية (اختياري)"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full min-h-[36px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:border-sky-500"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          <div className="flex items-center gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onClose}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className={`flex-1 min-h-[44px] text-white px-4 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed tabular-nums ${
+                isReceive
+                  ? "bg-emerald-600 hover:bg-emerald-700"
+                  : "bg-rose-600 hover:bg-rose-700"
+              }`}
+            >
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : isReceive ? (
+                <ArrowDownLeft className="w-4 h-4 shrink-0" />
+              ) : (
+                <ArrowUpRight className="w-4 h-4 shrink-0" />
+              )}
+              <span>
+                {parsedAmount > 0
+                  ? isReceive
+                    ? `تأكيد سحب • صرف ${formatArNumber(cashAmount)} ${currencySymbol}`
+                    : `تأكيد تحويل • تحصيل ${formatArNumber(cashAmount)} ${currencySymbol}`
+                  : isReceive
+                    ? "تأكيد سحب / استقبال"
+                    : "تأكيد إيداع / تحويل"}
+              </span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

@@ -2,8 +2,23 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Barcode, CreditCard, Gamepad2, RefreshCw, Smartphone, Wallet, X, Zap } from "lucide-react";
-import type { DigitalService, DigitalWallet } from "@mo7i/shared-types";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Barcode,
+  CreditCard,
+  Gamepad2,
+  RefreshCw,
+  Smartphone,
+  Wallet,
+  X,
+  Zap,
+} from "lucide-react";
+import type {
+  DigitalService,
+  DigitalTransactionDirection,
+  DigitalWallet,
+} from "@mo7i/shared-types";
 import type { PosProductFamily, PosProductUnit } from "@/components/pos/FamilyVariantPickerDrawer";
 import { PosFamilyCard } from "@/components/pos/PosFamilyCard";
 import { PosProductCard } from "@/components/pos/PosProductCard";
@@ -21,7 +36,8 @@ export const DIGITAL_SERVICES_CATEGORY = "الخدمات الرقمية والش
 export type PosGridEntry =
   | { kind: "family"; key: string; family: PosProductFamily }
   | { kind: "product"; key: string; product: PosProduct }
-  | { kind: "digital_service"; key: string; service: DigitalService };
+  | { kind: "digital_service"; key: string; service: DigitalService }
+  | { kind: "digital_wallet"; key: string; wallet: DigitalWallet };
 
 export interface BrandFilterOption {
   key: string;
@@ -55,6 +71,7 @@ interface PosCatalogPanelProps {
   onPreviewProduct: (product: PosProduct, unitKey: string) => void;
   onSelectFamily: (family: PosProductFamily) => void;
   onSelectDigitalService: (service: DigitalService) => void;
+  onSelectDigitalWallet?: (wallet: DigitalWallet, direction: DigitalTransactionDirection) => void;
   hasMoreCatalogPages: boolean;
   isLoadingMoreCatalog: boolean;
   onLoadMoreCatalog: () => void;
@@ -88,6 +105,7 @@ export function PosCatalogPanel({
   onPreviewProduct,
   onSelectFamily,
   onSelectDigitalService,
+  onSelectDigitalWallet,
   hasMoreCatalogPages,
   isLoadingMoreCatalog,
   onLoadMoreCatalog,
@@ -244,7 +262,7 @@ export function PosCatalogPanel({
               <>
                 <Zap className="w-10 h-10 stroke-1 mx-auto mb-2 text-sky-400" />
                 <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                  لا توجد خدمات رقمية مضافة بعد
+                  لا توجد خدمات رقمية أو محافظ إلكترونية مفعّلة بعد
                 </p>
                 <Link
                   href="/admin/digital-services"
@@ -281,6 +299,74 @@ export function PosCatalogPanel({
                   currencySymbol={currencySymbol}
                   onSelectFamily={onSelectFamily}
                 />
+              ) : entry.kind === "digital_wallet" ? (
+                (() => {
+                  const wallet = entry.wallet;
+                  const balance = Number(wallet.current_balance ?? 0);
+                  const canSend = balance > 0;
+                  const isLow = balance <= Number(wallet.alert_threshold ?? 0);
+                  return (
+                    <div
+                      key={entry.key}
+                      className={`p-2 rounded-[8px] border flex flex-col justify-between gap-2 ${
+                        isLow
+                          ? "bg-rose-50/50 dark:bg-rose-950/20 border-rose-200 dark:border-rose-800/70"
+                          : "bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-200 dark:border-emerald-800/70"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="w-8 h-8 rounded-[8px] bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                          <Wallet className="w-4 h-4" />
+                        </div>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 truncate">
+                          محفظة إلكترونية
+                        </span>
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-slate-900 dark:text-white line-clamp-2 leading-snug">
+                          {wallet.name}
+                        </p>
+                        <div className="flex items-center justify-between gap-1 mt-1">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                            الرصيد:
+                          </span>
+                          <span
+                            dir="ltr"
+                            className={`text-xs font-mono font-black tabular-nums ${
+                              canSend
+                                ? "text-emerald-700 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
+                            }`}
+                          >
+                            {formatArNumber(balance)} {currencySymbol}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onSelectDigitalWallet?.(wallet, "in")}
+                          className="min-h-[30px] px-1.5 py-1 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black flex items-center justify-center gap-0.5 cursor-pointer transition-colors"
+                        >
+                          <ArrowDownLeft className="w-3 h-3 shrink-0" />
+                          <span>سحب</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canSend}
+                          title={!canSend ? "رصيد المحفظة غير كافٍ للتحويل" : undefined}
+                          onClick={() => onSelectDigitalWallet?.(wallet, "out")}
+                          className="min-h-[30px] px-1.5 py-1 rounded-[6px] bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-[10px] font-black flex items-center justify-center gap-0.5 cursor-pointer transition-colors"
+                        >
+                          <ArrowUpRight className="w-3 h-3 shrink-0" />
+                          <span>تحويل</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()
               ) : entry.kind === "digital_service" ? (
                 (() => {
                   const srv = entry.service;

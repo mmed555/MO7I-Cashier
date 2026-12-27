@@ -10,7 +10,11 @@ import React, {
   useState,
 } from "react";
 import { useSearchParams } from "next/navigation";
-import type { DigitalService, DigitalWallet } from "@mo7i/shared-types";
+import type {
+  DigitalService,
+  DigitalTransactionDirection,
+  DigitalWallet,
+} from "@mo7i/shared-types";
 import FamilyVariantPickerDrawer, {
   type PosBrand,
   type PosProductFamily,
@@ -28,6 +32,10 @@ import {
   PosDigitalServiceModal,
   type DigitalServiceCartAddition,
 } from "@/components/pos/PosDigitalServiceModal";
+import {
+  PosEWalletTransferModal,
+  type EWalletTransferSuccessPayload,
+} from "@/components/pos/PosEWalletTransferModal";
 import {
   PosChangeRequestModal,
   PosDrawerOpenModal,
@@ -162,6 +170,10 @@ function PosPageContent() {
   const [digitalServices, setDigitalServices] = useState<DigitalService[]>([]);
   const [digitalWallets, setDigitalWallets] = useState<DigitalWallet[]>([]);
   const [activeDigitalService, setActiveDigitalService] = useState<DigitalService | null>(null);
+  const [activeEWalletTransfer, setActiveEWalletTransfer] = useState<{
+    wallet: DigitalWallet;
+    direction: DigitalTransactionDirection;
+  } | null>(null);
 
   // Cart & Customer State
   const [cart, setCart] = useState<PosCartItem[]>([]);
@@ -670,14 +682,36 @@ function PosPageContent() {
     });
   }, [digitalServices, catalogSearch]);
 
+  const filteredEWallets = useMemo(() => {
+    const rawQ = catalogSearch.trim();
+    const q = rawQ.toLowerCase();
+    return digitalWallets.filter((w) => {
+      if (!w.is_active) return false;
+      if ((w.wallet_type ?? "machine") !== "ewallet") return false;
+      if (!q) return true;
+      return (
+        w.name.toLowerCase().includes(q) ||
+        w.provider_code.toLowerCase().includes(q) ||
+        Boolean(w.account_number?.toLowerCase().includes(q))
+      );
+    });
+  }, [digitalWallets, catalogSearch]);
+
   const gridEntries = useMemo<PosGridEntry[]>(() => {
     const rawSearch = catalogSearch.trim();
     if (activeCategory === DIGITAL_SERVICES_CATEGORY) {
-      return filteredDigitalServices.map((srv) => ({
-        kind: "digital_service",
-        key: `digital-${srv.id}`,
-        service: srv,
-      }));
+      return [
+        ...filteredEWallets.map((wallet) => ({
+          kind: "digital_wallet" as const,
+          key: `ewallet-${wallet.id}`,
+          wallet,
+        })),
+        ...filteredDigitalServices.map((srv) => ({
+          kind: "digital_service" as const,
+          key: `digital-${srv.id}`,
+          service: srv,
+        })),
+      ];
     }
 
     if (!rawSearch && activeCategory === POS_QUICK_PICK_CATEGORY) {
@@ -740,8 +774,15 @@ function PosPageContent() {
       }
     }
 
-    // Also surface matching digital services when searching in "الكل"
+    // Also surface matching e-wallets & digital services when searching in "الكل"
     if ((activeCategory === "الكل" || activeCategory === POS_QUICK_PICK_CATEGORY) && selectedBrand === "all" && q !== "") {
+      for (const wallet of filteredEWallets) {
+        entries.push({
+          kind: "digital_wallet",
+          key: `ewallet-${wallet.id}`,
+          wallet,
+        });
+      }
       for (const srv of filteredDigitalServices) {
         entries.push({
           kind: "digital_service",
@@ -754,6 +795,7 @@ function PosPageContent() {
     return entries;
   }, [
     filteredProducts,
+    filteredEWallets,
     filteredDigitalServices,
     effectiveFamilies,
     activeCategory,
@@ -1243,6 +1285,36 @@ function PosPageContent() {
       focusBarcodeInput();
     },
     [currencySymbol, focusBarcodeInput, pushToast],
+  );
+
+  const handleEWalletTransferSuccess = useCallback(
+    ({
+      wallet: updatedWallet,
+      direction,
+      amount,
+      fee,
+      cashAmount,
+      transactionRef,
+      customerIdentifier,
+    }: EWalletTransferSuccessPayload) => {
+      if (updatedWallet?.id) {
+        setDigitalWallets((prev) =>
+          prev.map((w) => (w.id === updatedWallet.id ? { ...w, ...updatedWallet } : w)),
+        );
+      }
+      setActiveEWalletTransfer(null);
+      void fetchDigitalServices();
+      void fetchDrawerStatus();
+      const actionLabel = direction === "in" ? "سحب / استقبال" : "إيداع / تحويل";
+      const cashLabel = direction === "in" ? "صرف للعميل" : "تحصيل من العميل";
+      pushToast({
+        variant: "success",
+        title: `تم تسجيل ${actionLabel} (${updatedWallet?.name ?? "المحفظة"})`,
+        description: `${cashLabel}: ${cashAmount.toFixed(2)} ${currencySymbol} • المبلغ: ${amount.toFixed(2)} • ربح: +${fee.toFixed(2)}${customerIdentifier ? ` • رقم: ${customerIdentifier}` : ""}${transactionRef ? ` • مرجع: ${transactionRef}` : ""}`,
+      });
+      focusBarcodeInput();
+    },
+    [currencySymbol, fetchDigitalServices, fetchDrawerStatus, focusBarcodeInput, pushToast],
   );
 
   const handleCardAdd = useCallback(
@@ -2288,6 +2360,9 @@ function PosPageContent() {
             onPreviewProduct={handlePreviewProduct}
             onSelectFamily={setActiveFamily}
             onSelectDigitalService={setActiveDigitalService}
+            onSelectDigitalWallet={(wallet, direction) =>
+              setActiveEWalletTransfer({ wallet, direction })
+            }
             hasMoreCatalogPages={catalogPage < catalogLastPage}
             isLoadingMoreCatalog={isLoadingMoreCatalog}
             onLoadMoreCatalog={() => void fetchProductsPage(catalogPage + 1, true)}
@@ -2574,6 +2649,19 @@ function PosPageContent() {
             focusBarcodeInput();
           }}
           onConfirm={addDigitalServiceToCart}
+        />
+
+        <PosEWalletTransferModal
+          open={activeEWalletTransfer !== null}
+          wallet={activeEWalletTransfer?.wallet ?? null}
+          initialDirection={activeEWalletTransfer?.direction ?? "in"}
+          shiftId={currentShift?.id || drawerStatus?.shift?.id || null}
+          currencySymbol={currencySymbol}
+          onClose={() => {
+            setActiveEWalletTransfer(null);
+            focusBarcodeInput();
+          }}
+          onSuccess={handleEWalletTransferSuccess}
         />
       </div>
 
