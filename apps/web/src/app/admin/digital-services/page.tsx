@@ -26,6 +26,7 @@ import {
   ChevronLeft,
   ArrowDownLeft,
   ArrowUpRight,
+  Trash2,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { useStoreCurrency, formatArNumber, formatArDate } from "@/lib/store-currency";
@@ -205,6 +206,7 @@ export default function DigitalServicesPage() {
   >("catalog");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [walletTypeFilter, setWalletTypeFilter] = useState<"all" | "machine" | "ewallet">("all");
   const [topupSearch, setTopupSearch] = useState("");
   const [topupStatusFilter, setTopupStatusFilter] = useState<string>("all");
   const [txSearch, setTxSearch] = useState("");
@@ -441,12 +443,25 @@ export default function DigitalServicesPage() {
   }, [fetchData]);
 
   // Open Formal Top-Up Invoice Modal
-  const openTopUpModal = (wallet: DigitalWallet) => {
+  const openTopUpModal = (wallet?: DigitalWallet) => {
+    const targetWallet =
+      wallet ??
+      wallets.find((w) => w.is_active && (w.wallet_type ?? "machine") === "machine") ??
+      wallets.find((w) => w.is_active) ??
+      wallets[0] ??
+      null;
+    if (!targetWallet) {
+      showBanner("error", "أضف محفظة أو ماكينة دفع أولاً قبل تسجيل فاتورة شحن من المورد.");
+      setEditingWallet(null);
+      setWalletError(null);
+      setIsWalletModalOpen(true);
+      return;
+    }
     const defaultSafe =
       safes.find((s) => s.type === "main_safe") ?? safes[0] ?? null;
-    setSelectedWalletForTopUp(wallet);
+    setSelectedWalletForTopUp(targetWallet);
     setTopUpForm({
-      supplier_id: wallet.supplier_id ? String(wallet.supplier_id) : "",
+      supplier_id: targetWallet.supplier_id ? String(targetWallet.supplier_id) : "",
       safe_id: defaultSafe ? String(defaultSafe.id) : "",
       invoice_date: new Date().toISOString().slice(0, 10),
       amount: "",
@@ -829,16 +844,26 @@ export default function DigitalServicesPage() {
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const cleanedPresets =
+    const rawPresets =
       serviceForm.service_mode === "recharge_card"
-        ? serviceForm.card_presets
-            .map((p) => ({
-              label: (p.label || "").trim(),
-              customer_price: Number(p.customer_price) || 0,
-              wallet_cost: Number(p.wallet_cost) || 0,
-            }))
-            .filter((p) => p.customer_price > 0 && p.wallet_cost > 0)
+        ? serviceForm.card_presets.map((p) => ({
+            label: (p.label || "").trim(),
+            customer_price: Number(p.customer_price) || 0,
+            wallet_cost: Number(p.wallet_cost) || 0,
+          }))
         : [];
+
+    const invalidPresetIdx = rawPresets.findIndex(
+      (p) => p.customer_price <= 0 || p.wallet_cost <= 0,
+    );
+    if (invalidPresetIdx !== -1) {
+      setServiceError(
+        `في فئة الكارت رقم ${invalidPresetIdx + 1}، يجب إدخال سعر بيع وتكلفة ماكينة أكبر من صفر.`,
+      );
+      return;
+    }
+
+    const cleanedPresets = rawPresets;
 
     if (
       cleanedPresets.some((p) => p.customer_price < p.wallet_cost)
@@ -1065,6 +1090,61 @@ export default function DigitalServicesPage() {
     return matchesCategory && matchesSearch;
   });
 
+  const filteredWallets = wallets.filter((w) => {
+    if (walletTypeFilter === "all") return true;
+    return (w.wallet_type ?? "machine") === walletTypeFilter;
+  });
+
+  const handleDeleteWallet = async (wallet: DigitalWallet) => {
+    if (
+      !window.confirm(
+        `هل تريد حذف الحساب "${wallet.name}"؟ ملاحظة: يرفض النظام الحذف إذا كان هناك رصيد أو حركات مرتبطة ويمكنك إيقافه بدلاً من ذلك.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/digital-wallets/${wallet.id}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        showBanner("error", json?.message || "تعذر حذف الحساب.");
+        return;
+      }
+      showBanner("success", json.message || "تم حذف الحساب بنجاح.");
+      await fetchData();
+    } catch {
+      showBanner("error", "حدث خطأ في الاتصال بالخادم.");
+    }
+  };
+
+  const handleDeleteService = async (service: DigitalService) => {
+    if (
+      !window.confirm(
+        `هل تريد حذف الخدمة "${service.name}"؟ ملاحظة: يرفض النظام الحذف إذا كانت هناك معاملات مسجلة ويمكنك إيقافها بدلاً من ذلك.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/digital-services/${service.id}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        showBanner("error", json?.message || "تعذر حذف الخدمة.");
+        return;
+      }
+      showBanner("success", json.message || "تم حذف الخدمة بنجاح.");
+      await fetchData();
+    } catch {
+      showBanner("error", "حدث خطأ في الاتصال بالخادم.");
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Feedback Banner */}
@@ -1111,6 +1191,23 @@ export default function DigitalServicesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          <button
+            type="button"
+            onClick={() => void fetchData()}
+            disabled={isLoading}
+            title="تحديث البيانات"
+            className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 transition-all cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => openTopUpModal()}
+            className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+          >
+            <Truck className="w-4 h-4" />
+            شراء / شحن رصيد من مورد
+          </button>
           <Link
             href="/admin/pos"
             className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-2 transition-all"
@@ -1404,6 +1501,14 @@ export default function DigitalServicesPage() {
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteService(service)}
+                            title="حذف الخدمة"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
 
@@ -1453,9 +1558,12 @@ export default function DigitalServicesPage() {
                         {!isShared && wallet?.supplier && (
                           <div className="flex items-center justify-between">
                             <span>المورد:</span>
-                            <span className="font-bold text-slate-700 dark:text-slate-300">
+                            <Link
+                              href={`/admin/suppliers/${wallet.supplier.id}`}
+                              className="font-bold text-sky-700 dark:text-sky-400 hover:underline"
+                            >
                               {wallet.supplier.name}
-                            </span>
+                            </Link>
                           </div>
                         )}
                         <div className="flex items-center justify-between">
@@ -1527,25 +1635,36 @@ export default function DigitalServicesPage() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => openExecuteModal(service)}
-                      disabled={!hasBalance || !service.is_active}
-                      className={`mt-4 w-full py-2.5 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all ${
-                        hasBalance && service.is_active
-                          ? "bg-sky-600 hover:bg-sky-500 text-white shadow-sky-600/20 cursor-pointer"
-                          : "bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed"
-                      }`}
-                    >
-                      <Zap className="w-4 h-4" />
-                      {!service.is_active
-                        ? "الخدمة موقفة"
-                        : hasBalance
-                          ? "تنفيذ شحن / دفع فوري"
-                          : isShared
-                            ? "لا توجد ماكينة برصيد كافٍ"
-                            : "رصيد المحفظة غير كافٍ"}
-                    </button>
+                    {!service.is_active ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="mt-4 w-full py-2.5 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed"
+                      >
+                        <Zap className="w-4 h-4" />
+                        الخدمة موقفة
+                      </button>
+                    ) : hasBalance ? (
+                      <button
+                        type="button"
+                        onClick={() => openExecuteModal(service)}
+                        className="mt-4 w-full py-2.5 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all bg-sky-600 hover:bg-sky-500 text-white shadow-sky-600/20 cursor-pointer"
+                      >
+                        <Zap className="w-4 h-4" />
+                        تنفيذ شحن / دفع فوري
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openTopUpModal(wallet ?? poolWallets[0])}
+                        className="mt-4 w-full py-2.5 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        {isShared
+                          ? "شحن رصيد ماكينة"
+                          : "شحن رصيد المحفظة"}
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -1556,8 +1675,55 @@ export default function DigitalServicesPage() {
 
       {/* TAB 2: Wallets & Machines */}
       {activeTab === "wallets" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              {(
+                [
+                  { id: "all", label: `الكل (${wallets.length})` },
+                  {
+                    id: "machine",
+                    label: `ماكينات الدفع (${wallets.filter((w) => (w.wallet_type ?? "machine") === "machine").length})`,
+                  },
+                  {
+                    id: "ewallet",
+                    label: `المحافظ الإلكترونية (${wallets.filter((w) => (w.wallet_type ?? "machine") === "ewallet").length})`,
+                  },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setWalletTypeFilter(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    walletTypeFilter === tab.id
+                      ? "bg-sky-600 text-white shadow-sm"
+                      : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={openCreateWalletModal}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-300 dark:border-slate-700 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              إضافة محفظة / ماكينة
+            </button>
+          </div>
+
+          {filteredWallets.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center">
+              <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+                لا توجد محافظ أو ماكينات مطابقة لهذا التصنيف.
+              </p>
+            </div>
+          ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {wallets.map((wallet) => {
+          {filteredWallets.map((wallet) => {
             const isLow =
               Number.parseFloat(String(wallet.current_balance)) <=
               Number.parseFloat(String(wallet.alert_threshold));
@@ -1620,6 +1786,14 @@ export default function DigitalServicesPage() {
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteWallet(wallet)}
+                        title="حذف الحساب"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
 
@@ -1665,7 +1839,16 @@ export default function DigitalServicesPage() {
                           المورد المرتبط:
                         </span>
                         <span className="font-bold">
-                          {wallet.supplier ? wallet.supplier.name : "غير مرتبط بمورد"}
+                          {wallet.supplier ? (
+                            <Link
+                              href={`/admin/suppliers/${wallet.supplier.id}`}
+                              className="text-sky-700 dark:text-sky-400 hover:underline"
+                            >
+                              {wallet.supplier.name}
+                            </Link>
+                          ) : (
+                            "غير مرتبط بمورد"
+                          )}
                         </span>
                       </div>
                       {wallet.account_number && (
@@ -1719,11 +1902,40 @@ export default function DigitalServicesPage() {
             );
           })}
         </div>
+          )}
+        </div>
       )}
 
       {/* TAB 3: Wallet Top-Up Invoices */}
       {activeTab === "topups" && (
         <div className="space-y-4">
+          <div className="bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/60 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h4 className="text-xs font-black text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+                <Truck className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                كيف تشتري أو تشحن رصيد من مورد؟
+              </h4>
+              <p className="text-[11px] text-sky-800/90 dark:text-sky-300/90 leading-relaxed">
+                1) أضف المورد من{" "}
+                <Link
+                  href="/admin/suppliers"
+                  className="font-bold underline hover:text-sky-950 dark:hover:text-white"
+                >
+                  صفحة الموردين
+                </Link>{" "}
+                • 2) اضغط <strong>فاتورة شحن / شراء من مورد</strong> واختر الماكينة/المحفظة والمورد وقيمة الرصيد والخصم • 3) اختر الدفع (نقدي/تحويل من الخزينة أو آجل يُسجَّل تلقائياً في كشف حساب المورد).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openTopUpModal()}
+              className="shrink-0 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              فاتورة شحن / شراء من مورد
+            </button>
+          </div>
+
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <div className="relative flex-1 sm:w-72">
@@ -1792,7 +2004,15 @@ export default function DigitalServicesPage() {
                         colSpan={11}
                         className="py-10 text-center text-slate-400 font-bold"
                       >
-                        لا توجد فواتير شحن محافظ مسجلة حتى الآن.
+                        <p>لا توجد فواتير شحن محافظ مسجلة حتى الآن.</p>
+                        <button
+                          type="button"
+                          onClick={() => openTopUpModal()}
+                          className="mt-3 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                          تسجيل أول فاتورة شحن من مورد
+                        </button>
                       </td>
                     </tr>
                   ) : (
@@ -1818,7 +2038,16 @@ export default function DigitalServicesPage() {
                             {t.wallet?.name ?? "-"}
                           </td>
                           <td className="py-3 px-4 text-slate-700 dark:text-slate-300 font-semibold">
-                            {t.supplier?.name ?? "شحن مباشر"}
+                            {t.supplier ? (
+                              <Link
+                                href={`/admin/suppliers/${t.supplier.id}`}
+                                className="text-sky-700 dark:text-sky-400 hover:underline"
+                              >
+                                {t.supplier.name}
+                              </Link>
+                            ) : (
+                              "شحن مباشر"
+                            )}
                           </td>
                           <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">
                             {formatArNumber(t.amount)} {currencySymbol}
@@ -2195,6 +2424,8 @@ export default function DigitalServicesPage() {
                   <input
                     type="text"
                     required
+                    dir="ltr"
+                    autoComplete="off"
                     placeholder="مثال: 05XXXXXXXX أو رقم الاشتراك"
                     value={execForm.customer_identifier}
                     onChange={(e) =>
@@ -2203,7 +2434,7 @@ export default function DigitalServicesPage() {
                         customer_identifier: e.target.value,
                       })
                     }
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 text-left"
                   />
                 </div>
 
@@ -2309,6 +2540,7 @@ export default function DigitalServicesPage() {
                         {selectedServiceForExec.fixed_amounts.map((den) => {
                           const amt = Number(den);
                           const isInclusive = selectedServiceForExec.fee_mode === "inclusive";
+                          const defaultFee = Math.max(0, Number(selectedServiceForExec.customer_fee) || 0);
                           const currentProfit = Math.max(0, Number.parseFloat(execForm.customer_fee) || 0);
                           return (
                             <button
@@ -2316,19 +2548,28 @@ export default function DigitalServicesPage() {
                               type="button"
                               onClick={() => {
                                 if (isInclusive) {
-                                  const nextCost = Math.max(0, Number((amt - currentProfit).toFixed(2)));
+                                  const safeProfit =
+                                    currentProfit > 0 && currentProfit < amt
+                                      ? currentProfit
+                                      : defaultFee < amt
+                                        ? defaultFee
+                                        : 0;
+                                  const nextCost = Math.max(0, Number((amt - safeProfit).toFixed(2)));
                                   setExecForm({
                                     ...execForm,
                                     customer_paid: String(amt),
                                     wallet_cost: String(nextCost),
+                                    customer_fee: String(safeProfit),
                                     selected_preset_label: null,
                                   });
                                 } else {
-                                  const nextPaid = Number((amt + currentProfit).toFixed(2));
+                                  const safeProfit = currentProfit > 0 ? currentProfit : defaultFee;
+                                  const nextPaid = Number((amt + safeProfit).toFixed(2));
                                   setExecForm({
                                     ...execForm,
                                     wallet_cost: String(amt),
                                     customer_paid: String(nextPaid),
+                                    customer_fee: String(safeProfit),
                                     selected_preset_label: null,
                                   });
                                 }
@@ -2364,7 +2605,7 @@ export default function DigitalServicesPage() {
                           setExecForm({
                             ...execForm,
                             wallet_cost: raw,
-                            customer_fee: String(Math.max(0, nextProfit)),
+                            customer_fee: String(nextProfit),
                             selected_preset_label: null,
                           });
                         } else {
@@ -2398,7 +2639,7 @@ export default function DigitalServicesPage() {
                         setExecForm({
                           ...execForm,
                           customer_paid: raw,
-                          customer_fee: String(Math.max(0, nextProfit)),
+                          customer_fee: String(nextProfit),
                           selected_preset_label: null,
                         });
                       }}
@@ -2480,58 +2721,108 @@ export default function DigitalServicesPage() {
                     selectedServiceForExec.commission_rate,
                     wCost,
                   );
+                  const selectedExecWallet = wallets.find(
+                    (w) => String(w.id) === execForm.wallet_id,
+                  );
+                  const walletBalanceBefore = selectedExecWallet
+                    ? Number.parseFloat(String(selectedExecWallet.current_balance)) || 0
+                    : null;
+                  const walletBalanceAfter =
+                    walletBalanceBefore !== null
+                      ? Number((walletBalanceBefore - wCost).toFixed(2))
+                      : null;
+                  const hasNegativeProfit = spreadProfit < 0;
+                  const hasInsufficientBalance =
+                    walletBalanceAfter !== null && walletBalanceAfter < -0.001;
                   return (
-                    <div className="bg-slate-50 dark:bg-slate-950/60 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">يُخصم من الماكينة:</span>
-                        <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
-                          -{formatArNumber(wCost)} {currencySymbol}
-                        </span>
+                    <>
+                      <div className="bg-slate-50 dark:bg-slate-950/60 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">يُخصم من الماكينة:</span>
+                          <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                            -{formatArNumber(wCost)} {currencySymbol}
+                          </span>
+                        </div>
+                        {walletBalanceAfter !== null && (
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-slate-500">
+                              الرصيد المتبقي في {selectedExecWallet?.name}:
+                            </span>
+                            <span
+                              className={`font-mono font-bold ${
+                                hasInsufficientBalance
+                                  ? "text-rose-600 dark:text-rose-400"
+                                  : "text-slate-700 dark:text-slate-200"
+                              }`}
+                            >
+                              {formatArNumber(walletBalanceAfter)} {currencySymbol}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between font-bold text-slate-900 dark:text-white">
+                          <span>يُحصّل نقداً من العميل:</span>
+                          <span className="font-mono text-primary dark:text-[#22C55E]">
+                            +{formatArNumber(cPaid)} {currencySymbol}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-[11px] pt-1 border-t border-slate-200 dark:border-slate-800">
+                          <span className="text-slate-500">صافي ربح المحل:</span>
+                          <span
+                            className={`font-mono font-bold ${
+                              hasNegativeProfit
+                                ? "text-rose-600 dark:text-rose-400"
+                                : "text-indigo-600 dark:text-indigo-400"
+                            }`}
+                          >
+                            {hasNegativeProfit ? "" : "+"}
+                            {formatArNumber(
+                              hasNegativeProfit
+                                ? spreadProfit
+                                : spreadProfit + extraCommission,
+                            )}{" "}
+                            {currencySymbol}
+                          </span>
+                        </div>
+                        {(hasNegativeProfit || hasInsufficientBalance) && (
+                          <div className="pt-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {hasNegativeProfit
+                                ? "المبلغ المدفوع من العميل أقل من المخصوم من الماكينة."
+                                : "رصيد الماكينة المختارة غير كافٍ لتنفيذ هذه العملية."}
+                            </span>
+                          </div>
+                        )}
                       </div>
-                      <div className="flex justify-between font-bold text-slate-900 dark:text-white">
-                        <span>يُحصّل نقداً من العميل:</span>
-                        <span className="font-mono text-primary dark:text-[#22C55E]">
-                          +{formatArNumber(cPaid)} {currencySymbol}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-[11px] pt-1 border-t border-slate-200 dark:border-slate-800">
-                        <span className="text-slate-500">صافي ربح المحل:</span>
-                        <span
-                          className={`font-mono font-bold ${
-                            spreadProfit >= 0
-                              ? "text-indigo-600 dark:text-indigo-400"
-                              : "text-rose-600 dark:text-rose-400"
-                          }`}
+
+                      <div className="flex items-center justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsExecuteModalOpen(false)}
+                          className="px-4 py-2 rounded-xl text-xs font-bold text-slate-500"
                         >
-                          {spreadProfit >= 0 ? "+" : ""}
-                          {formatArNumber(spreadProfit + extraCommission)} {currencySymbol}
-                        </span>
+                          إلغاء
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={
+                            isExecuting ||
+                            hasNegativeProfit ||
+                            hasInsufficientBalance
+                          }
+                          className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-sky-600/20 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          {isExecuting ? (
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Zap className="w-4 h-4" />
+                          )}
+                          تأكيد وتنفيذ العملية
+                        </button>
                       </div>
-                    </div>
+                    </>
                   );
                 })()}
-
-                <div className="flex items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsExecuteModalOpen(false)}
-                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-500"
-                  >
-                    إلغاء
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isExecuting}
-                    className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-sky-600/20 disabled:opacity-50 cursor-pointer"
-                  >
-                    {isExecuting ? (
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Zap className="w-4 h-4" />
-                    )}
-                    تأكيد وتنفيذ العملية
-                  </button>
-                </div>
               </form>
             )}
           </div>
@@ -2573,11 +2864,53 @@ export default function DigitalServicesPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    المورد / وكيل الشحن
+                    المحفظة / الماكينة المستهدفة للشحن *
                   </label>
+                  <select
+                    required
+                    value={selectedWalletForTopUp.id}
+                    onChange={(e) => {
+                      const nextWallet = wallets.find(
+                        (w) => String(w.id) === e.target.value,
+                      );
+                      if (nextWallet) {
+                        setSelectedWalletForTopUp(nextWallet);
+                        setTopUpForm((prev) => ({
+                          ...prev,
+                          supplier_id: nextWallet.supplier_id
+                            ? String(nextWallet.supplier_id)
+                            : prev.supplier_id,
+                        }));
+                        if (topUpError) setTopUpError(null);
+                      }
+                    }}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
+                  >
+                    {wallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({(w.wallet_type ?? "machine") === "ewallet" ? "محفظة" : "ماكينة"} — رصيد: {formatArNumber(w.current_balance)} {currencySymbol})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      المورد / وكيل الشحن
+                    </label>
+                    <Link
+                      href="/admin/suppliers"
+                      className="text-[10px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
+                    >
+                      إدارة الموردين ↗
+                    </Link>
+                  </div>
                   <select
                     value={topUpForm.supplier_id}
                     onChange={(e) => {
@@ -3558,68 +3891,136 @@ export default function DigitalServicesPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    نوع عمولة إضافية
-                  </label>
-                  <select
-                    value={serviceForm.commission_type}
-                    onChange={(e) =>
-                      setServiceForm({
-                        ...serviceForm,
-                        commission_type: e.target.value as
-                          | "percentage"
-                          | "fixed",
-                      })
-                    }
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
-                  >
-                    <option value="percentage">نسبة مئوية (%)</option>
-                    <option value="fixed">مبلغ ثابت ({currencySymbol})</option>
-                  </select>
+              {serviceForm.service_mode === "recharge_card" ? (
+                <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
+                  <summary className="text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                    إعدادات عمولة مزود إضافية (اختياري — اتركها صفراً للكروت المحددة)
+                  </summary>
+                  <div className="grid grid-cols-3 gap-3 mt-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        نوع عمولة إضافية
+                      </label>
+                      <select
+                        value={serviceForm.commission_type}
+                        onChange={(e) =>
+                          setServiceForm({
+                            ...serviceForm,
+                            commission_type: e.target.value as
+                              | "percentage"
+                              | "fixed",
+                          })
+                        }
+                        className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value="fixed">مبلغ ثابت ({currencySymbol})</option>
+                        <option value="percentage">نسبة مئوية (%)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        {serviceForm.commission_type === "percentage"
+                          ? "نسبة العمولة (%)"
+                          : `عمولة ثابتة (${currencySymbol})`}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={serviceForm.commission_rate}
+                        onChange={(e) =>
+                          setServiceForm({
+                            ...serviceForm,
+                            commission_rate: e.target.value,
+                          })
+                        }
+                        className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        رسوم افتراضية ({currencySymbol})
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={serviceForm.customer_fee}
+                        onChange={(e) =>
+                          setServiceForm({
+                            ...serviceForm,
+                            customer_fee: e.target.value,
+                          })
+                        }
+                        className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+                </details>
+              ) : (
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      نوع عمولة إضافية
+                    </label>
+                    <select
+                      value={serviceForm.commission_type}
+                      onChange={(e) =>
+                        setServiceForm({
+                          ...serviceForm,
+                          commission_type: e.target.value as
+                            | "percentage"
+                            | "fixed",
+                        })
+                      }
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    >
+                      <option value="fixed">مبلغ ثابت ({currencySymbol})</option>
+                      <option value="percentage">نسبة مئوية (%)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      {serviceForm.commission_type === "percentage"
+                        ? "نسبة العمولة (%)"
+                        : `عمولة ثابتة (${currencySymbol})`}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={serviceForm.commission_rate}
+                      onChange={(e) =>
+                        setServiceForm({
+                          ...serviceForm,
+                          commission_rate: e.target.value,
+                        })
+                      }
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      {serviceForm.allow_variable_fee
+                        ? `رسوم افتراضية (${currencySymbol})`
+                        : `رسوم العميل (${currencySymbol})`}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={serviceForm.customer_fee}
+                      onChange={(e) =>
+                        setServiceForm({
+                          ...serviceForm,
+                          customer_fee: e.target.value,
+                        })
+                      }
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    {serviceForm.commission_type === "percentage"
-                      ? "نسبة العمولة (%)"
-                      : `عمولة ثابتة (${currencySymbol})`}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={serviceForm.commission_rate}
-                    onChange={(e) =>
-                      setServiceForm({
-                        ...serviceForm,
-                        commission_rate: e.target.value,
-                      })
-                    }
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    {serviceForm.allow_variable_fee
-                      ? `رسوم افتراضية (${currencySymbol})`
-                      : `رسوم العميل (${currencySymbol})`}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={serviceForm.customer_fee}
-                    onChange={(e) =>
-                      setServiceForm({
-                        ...serviceForm,
-                        customer_fee: e.target.value,
-                      })
-                    }
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
+              )}
 
               <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 cursor-pointer">
                 <input
@@ -3637,8 +4038,7 @@ export default function DigitalServicesPage() {
                 </span>
               </label>
 
-              {serviceForm.service_mode !== "recharge_card" &&
-                serviceForm.fixed_amounts_text.trim().length > 0 && (
+              {serviceForm.service_mode !== "recharge_card" && (
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                     مبالغ سريعة مقترحة ({currencySymbol}) (اختياري)

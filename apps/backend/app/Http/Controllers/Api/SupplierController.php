@@ -263,6 +263,39 @@ class SupplierController extends Controller
             }
         }
 
+        // Digital Wallet Top-Up Invoices (purchases of digital wallet / machine credit)
+        $walletTopups = $supplier->digitalWalletTopups()->with('wallet:id,name')->oldest('invoice_date')->get();
+        foreach ($walletTopups as $topup) {
+            $netCost = (float) $topup->net_cost;
+            $walletName = $topup->wallet?->name ?? 'محفظة رقمية';
+            $dateStr = $topup->invoice_date ? $topup->invoice_date->format('Y-m-d') : ($topup->created_at?->format('Y-m-d') ?? date('Y-m-d'));
+
+            if ($netCost > 0) {
+                $rawEntries->push([
+                    'date' => $dateStr,
+                    'type' => 'digital_wallet_topup',
+                    'document_number' => $topup->invoice_number,
+                    'description' => "فاتورة شحن محفظة [{$walletName}] رقم {$topup->invoice_number}" . ($topup->commission_discount > 0 ? " (بعد خصم {$topup->commission_discount})" : ''),
+                    'credit' => $netCost, // دائن (زيادة المديونية بصافي التكلفة)
+                    'debit' => 0.00,
+                    'reference_id' => $topup->id,
+                ]);
+            }
+
+            $paid = (float) $topup->paid_amount;
+            if ($paid > 0) {
+                $rawEntries->push([
+                    'date' => $dateStr,
+                    'type' => 'wallet_topup_payment',
+                    'document_number' => 'PAY-' . $topup->invoice_number,
+                    'description' => "دفعة مسددة مع فاتورة شحن محفظة [{$walletName}] {$topup->invoice_number}",
+                    'credit' => 0.00,
+                    'debit' => $paid, // مدين (سداد ونقص المديونية)
+                    'reference_id' => $topup->id,
+                ]);
+            }
+        }
+
         // Sort chronologically ascending and compute sequential running balance
         $sortedEntries = $rawEntries->sortBy('date')->values();
         $runningBalance = 0.0;

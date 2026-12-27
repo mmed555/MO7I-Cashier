@@ -672,7 +672,7 @@ function PosPageContent() {
 
   const gridEntries = useMemo<PosGridEntry[]>(() => {
     const rawSearch = catalogSearch.trim();
-    if (activeCategory === DIGITAL_SERVICES_CATEGORY && !rawSearch) {
+    if (activeCategory === DIGITAL_SERVICES_CATEGORY) {
       return filteredDigitalServices.map((srv) => ({
         kind: "digital_service",
         key: `digital-${srv.id}`,
@@ -2274,6 +2274,7 @@ function PosPageContent() {
             }
             gridEntries={gridEntries}
             selectedUnitKeyByProduct={selectedUnitKeyByProduct}
+            digitalWallets={digitalWallets}
             reservedWalletAmounts={reservedWalletAmounts}
             invoiceType={invoiceType}
             currencySymbol={currencySymbol}

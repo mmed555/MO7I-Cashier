@@ -26,7 +26,14 @@ interface LedgerEntry {
   id?: string;
   reference_id?: number;
   date: string;
-  type: "opening_balance" | "purchase_invoice" | "invoice_payment" | "supplier_payment" | "purchase_return";
+  type:
+    | "opening_balance"
+    | "purchase_invoice"
+    | "invoice_payment"
+    | "supplier_payment"
+    | "purchase_return"
+    | "digital_wallet_topup"
+    | "wallet_topup_payment";
   document_number: string;
   description: string;
   credit: number;
@@ -42,6 +49,18 @@ interface SupplierDetail extends Supplier {
     total_amount: number;
     paid_amount: number;
     status?: string;
+  }>;
+  digital_wallet_topups?: Array<{
+    id: number;
+    invoice_number: string;
+    invoice_date: string;
+    amount: number | string;
+    commission_discount?: number | string;
+    net_cost: number | string;
+    paid_amount: number | string;
+    remaining_amount: number | string;
+    payment_status: string;
+    wallet?: { id: number; name: string } | null;
   }>;
   payments?: Array<{
     id: number;
@@ -375,6 +394,16 @@ export default function SupplierProfilePage() {
                             مرتجع شراء
                           </span>
                         )}
+                        {entry.type === "digital_wallet_topup" && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/10 text-sky-700">
+                            شحن محفظة رقمية
+                          </span>
+                        )}
+                        {entry.type === "wallet_topup_payment" && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-700">
+                            سداد شحن محفظة
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-foreground">
                         {entry.document_number}
@@ -400,41 +429,85 @@ export default function SupplierProfilePage() {
 
       {/* Tab Content: Invoices */}
       {activeTab === "invoices" && (
-        <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
-          {supplier.purchase_invoices && supplier.purchase_invoices.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-accent/50 text-text-muted font-bold border-b border-border">
-                  <tr>
-                    <th className="py-3 px-4">رقم الفاتورة</th>
-                    <th className="py-3 px-4">التاريخ</th>
-                    <th className="py-3 px-4">الإجمالي</th>
-                    <th className="py-3 px-4">المدفوع</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {supplier.purchase_invoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-accent/20">
-                      <td className="py-3 px-4 font-mono font-bold text-primary">{inv.invoice_number}</td>
-                      <td className="py-3 px-4 text-text-muted">{formatArDate(inv.invoice_date)}</td>
-                      <td className="py-3 px-4 font-black">{formatArNumber(Number(inv.total_amount))} {currencySymbol}</td>
-                      <td className="py-3 px-4 font-bold text-primary">{formatArNumber(Number(inv.paid_amount))} {currencySymbol}</td>
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
+            {supplier.purchase_invoices && supplier.purchase_invoices.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs">
+                  <thead className="bg-accent/50 text-text-muted font-bold border-b border-border">
+                    <tr>
+                      <th className="py-3 px-4">رقم الفاتورة</th>
+                      <th className="py-3 px-4">التاريخ</th>
+                      <th className="py-3 px-4">الإجمالي</th>
+                      <th className="py-3 px-4">المدفوع</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="p-6 text-xs text-text-muted text-center space-y-2">
-              <ReceiptText className="w-8 h-8 text-primary mx-auto mb-1" />
-              <p className="font-bold text-foreground">لا توجد فواتير شراء مسجلة لهذا المورد بعد</p>
-              <Link
-                href="/admin/purchases/invoices"
-                className="inline-flex items-center gap-1 text-primary font-bold hover:underline mt-2"
-              >
-                <span>الانتقال لسجل فواتير المشتريات العام</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </Link>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {supplier.purchase_invoices.map((inv) => (
+                      <tr key={inv.id} className="hover:bg-accent/20">
+                        <td className="py-3 px-4 font-mono font-bold text-primary">{inv.invoice_number}</td>
+                        <td className="py-3 px-4 text-text-muted">{formatArDate(inv.invoice_date)}</td>
+                        <td className="py-3 px-4 font-black">{formatArNumber(Number(inv.total_amount))} {currencySymbol}</td>
+                        <td className="py-3 px-4 font-bold text-primary">{formatArNumber(Number(inv.paid_amount))} {currencySymbol}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="p-6 text-xs text-text-muted text-center space-y-2">
+                <ReceiptText className="w-8 h-8 text-primary mx-auto mb-1" />
+                <p className="font-bold text-foreground">لا توجد فواتير شراء بضاعة مسجلة لهذا المورد بعد</p>
+                <Link
+                  href="/admin/purchases/invoices"
+                  className="inline-flex items-center gap-1 text-primary font-bold hover:underline mt-2"
+                >
+                  <span>الانتقال لسجل فواتير المشتريات العام</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
+          </div>
+
+          {supplier.digital_wallet_topups && supplier.digital_wallet_topups.length > 0 && (
+            <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
+              <div className="px-4 py-3 bg-sky-50/70 border-b border-border flex items-center justify-between">
+                <h3 className="text-xs font-black text-sky-900">
+                  فواتير شحن المحافظ والماكينات الرقمية
+                </h3>
+                <Link
+                  href="/admin/digital-services"
+                  className="text-[11px] font-bold text-sky-700 hover:underline"
+                >
+                  إدارة الخدمات الرقمية
+                </Link>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs">
+                  <thead className="bg-accent/50 text-text-muted font-bold border-b border-border">
+                    <tr>
+                      <th className="py-3 px-4">رقم الفاتورة</th>
+                      <th className="py-3 px-4">التاريخ</th>
+                      <th className="py-3 px-4">المحفظة / الماكينة</th>
+                      <th className="py-3 px-4">صافي التكلفة</th>
+                      <th className="py-3 px-4">المدفوع</th>
+                      <th className="py-3 px-4">المتبقي</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {supplier.digital_wallet_topups.map((t) => (
+                      <tr key={t.id} className="hover:bg-accent/20">
+                        <td className="py-3 px-4 font-mono font-bold text-sky-700">{t.invoice_number}</td>
+                        <td className="py-3 px-4 text-text-muted">{formatArDate(t.invoice_date)}</td>
+                        <td className="py-3 px-4 font-bold">{t.wallet?.name || "-"}</td>
+                        <td className="py-3 px-4 font-black">{formatArNumber(Number(t.net_cost))} {currencySymbol}</td>
+                        <td className="py-3 px-4 font-bold text-primary">{formatArNumber(Number(t.paid_amount))} {currencySymbol}</td>
+                        <td className="py-3 px-4 font-bold text-rose-600">{formatArNumber(Number(t.remaining_amount))} {currencySymbol}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
