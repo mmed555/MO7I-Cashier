@@ -19,6 +19,12 @@ class DigitalWallet extends Model
         'alert_threshold' => 'decimal:2',
         'receive_fee_rate' => 'decimal:2',
         'send_fee_rate' => 'decimal:2',
+        'installment_amount' => 'decimal:2',
+        'installment_start_date' => 'date',
+        'installment_total_count' => 'integer',
+        'installments_paid_count' => 'integer',
+        'installment_last_deducted_at' => 'date',
+        'monthly_target_amount' => 'decimal:2',
         'is_active' => 'boolean',
     ];
 
@@ -40,6 +46,11 @@ class DigitalWallet extends Model
     public function topups(): HasMany
     {
         return $this->hasMany(DigitalWalletTopup::class, 'wallet_id');
+    }
+
+    public function deductions(): HasMany
+    {
+        return $this->hasMany(DigitalWalletDeduction::class, 'wallet_id');
     }
 
     public function hasSufficientBalance(float $amount): bool

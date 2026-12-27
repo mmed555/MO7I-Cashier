@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\ChartOfAccount;
 use App\Models\DigitalServiceTransaction;
 use App\Models\DigitalWallet;
+use App\Models\DigitalWalletDeduction;
 use App\Models\Safe;
 use Illuminate\Support\Facades\Log;
 
@@ -157,6 +158,78 @@ class DigitalServiceAccountingService
                 'type' => 'revenue',
                 'nature' => 'credit',
                 'parent_id' => ChartOfAccount::where('code', '4000')->value('id'),
+                'level' => 2,
+                'is_leaf' => true,
+                'is_system' => true,
+                'current_balance' => 0,
+                'is_active' => true,
+            ]
+        );
+    }
+
+    /**
+     * Post a balanced double-entry journal entry when a machine installment or
+     * monthly target shortfall penalty is deducted from a wallet balance.
+     *
+     * Dr 5199 Machine Fees & Installments Expense (amount)
+     * Cr 1125 Digital Service Wallets Asset (amount)
+     */
+    public function postDeductionEntry(
+        DigitalWalletDeduction $deduction,
+        DigitalWallet $wallet,
+        ?int $tenantId,
+        ?int $userId = null,
+    ): void {
+        try {
+            $amount = round((float) $deduction->amount, 2);
+            if (!$tenantId || $amount <= 0) {
+                return;
+            }
+
+            $walletAccount = $this->resolveWalletAssetAccount($tenantId);
+            $expenseAccount = $this->resolveMachineFeesExpenseAccount($tenantId);
+            $isPenalty = $deduction->deduction_type === 'target_penalty';
+            $label = $isPenalty
+                ? "غرامة عدم تحقيق تارجت ماكينة [{$wallet->name}] فترة [{$deduction->period_key}]"
+                : "قسط ماكينة دفع [{$wallet->name}] فترة [{$deduction->period_key}]";
+
+            $this->accountingService->postEntry([
+                'entry_date' => $deduction->deducted_at?->format('Y-m-d') ?? date('Y-m-d'),
+                'type' => 'automated',
+                'source_document_type' => 'DigitalWalletDeduction',
+                'source_document_id' => $deduction->id,
+                'source_document_number' => ($isPenalty ? 'TRG-' : 'INS-') . $deduction->id,
+                'notes' => $label,
+                'lines' => [
+                    [
+                        'account_id' => $expenseAccount->id,
+                        'debit' => $amount,
+                        'credit' => 0,
+                        'description' => $label,
+                    ],
+                    [
+                        'account_id' => $walletAccount->id,
+                        'debit' => 0,
+                        'credit' => $amount,
+                        'description' => "خصم من رصيد ماكينة [{$wallet->name}] فترة [{$deduction->period_key}]",
+                    ],
+                ],
+            ], $userId);
+        } catch (\Throwable $e) {
+            Log::warning("Digital wallet deduction accounting skipped for deduction #{$deduction->id}: " . $e->getMessage());
+        }
+    }
+
+    protected function resolveMachineFeesExpenseAccount(int $tenantId): ChartOfAccount
+    {
+        return ChartOfAccount::firstOrCreate(
+            ['tenant_id' => $tenantId, 'code' => '5199'],
+            [
+                'name_ar' => 'مصروف أقساط ورسوم ماكينات الدفع',
+                'name_en' => 'Payment Machine Fees & Installments',
+                'type' => 'expense',
+                'nature' => 'debit',
+                'parent_id' => ChartOfAccount::where('code', '5000')->value('id'),
                 'level' => 2,
                 'is_leaf' => true,
                 'is_system' => true,
