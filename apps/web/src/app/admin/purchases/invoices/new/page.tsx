@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ReceiptText,
   Plus,
+  Minus,
   Trash2,
   Boxes,
   ShieldAlert,
@@ -39,6 +40,7 @@ interface ProductBarcodeOption {
 interface ProductUnitOption {
   id: number | null;
   name: string;
+  unit_type?: string;
   factor: number;
   barcode: string | null;
   barcodes?: ProductBarcodeOption[];
@@ -111,6 +113,23 @@ function formatMoneyLtr(value: number, currencySymbol: string, prefix = ""): str
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })} ${currencySymbol}`;
+}
+
+function formatClockTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function isMeaningfulCostIncrease(baseLanded: number, lastBaseCost: number): boolean {
+  if (!(lastBaseCost > 0) || !Number.isFinite(baseLanded)) return false;
+  const diff = baseLanded - lastBaseCost;
+  // Ignore rounding noise (e.g. 100 / 24 = 4.1667 vs stored 4.16)
+  const minThreshold = Math.max(0.02, lastBaseCost * 0.01);
+  return diff >= minThreshold;
 }
 
 function blurOnWheel(e: React.WheelEvent<HTMLInputElement>) {
@@ -187,6 +206,7 @@ function getDefaultPurchaseUnit(product: ProductOption): ProductUnitOption {
   return {
     id: null,
     name: product.unit || "قطعة",
+    unit_type: "base",
     factor: 1,
     barcode: product.barcode || null,
     is_default_purchase: true,
@@ -195,6 +215,35 @@ function getDefaultPurchaseUnit(product: ProductOption): ProductUnitOption {
     wholesale_price: product.wholesale_price || null,
     available_stock: product.stock_quantity,
   };
+}
+
+/**
+ * When scanning a product barcode on a purchase invoice:
+ * - Always pick the default purchase unit if the barcode matches the base/product barcode
+ *   (common case: merchant scans a piece inside a carton while carton is default purchase unit).
+ * - Only override to a matched non-base packaging unit if it has its own distinct barcode
+ *   with factor > 1 (e.g. a dedicated outer-carton barcode).
+ */
+function resolveUnitForBarcodeMatch(
+  product: ProductOption,
+  matchedUnit: ProductUnitOption | null,
+  code: string
+): ProductUnitOption {
+  const defaultPurchase = getDefaultPurchaseUnit(product);
+  if (!matchedUnit) return defaultPurchase;
+
+  const normalizedCode = normalizeSearchDigits(code).trim().toLowerCase();
+  const productBaseCode = normalizeSearchDigits(product.barcode || "").trim().toLowerCase();
+  const isBaseOrPrimaryCode =
+    matchedUnit.unit_type === "base" ||
+    matchedUnit.factor <= 1 ||
+    (productBaseCode.length > 0 && normalizedCode === productBaseCode);
+
+  if (defaultPurchase.is_default_purchase && isBaseOrPrimaryCode) {
+    return defaultPurchase;
+  }
+
+  return matchedUnit;
 }
 
 function resolveUnitPurchasePrice(product: ProductOption, unit: ProductUnitOption): number {
@@ -221,6 +270,7 @@ function mapRawProduct(p: Record<string, unknown>): ProductOption {
       return {
         id: u.id != null ? Number(u.id) : null,
         name: String(u.name || baseUnitName),
+        unit_type: u.unit_type ? String(u.unit_type) : undefined,
         factor: Math.max(0.0001, Number(u.factor ?? 1)),
         barcode: u.barcode ? String(u.barcode) : null,
         barcodes: rawBarcodes.map((b) => {
@@ -246,6 +296,7 @@ function mapRawProduct(p: Record<string, unknown>): ProductOption {
     units.push({
       id: null,
       name: baseUnitName,
+      unit_type: "base",
       factor: 1,
       barcode: baseBarcode || null,
       is_default_purchase: true,
@@ -284,6 +335,8 @@ export default function NewPurchaseInvoicePage() {
   const [safes, setSafes] = useState<SafeOption[]>([]);
   const [isLoadingRefs, setIsLoadingRefs] = useState(true);
   const [refErrors, setRefErrors] = useState<string[]>([]);
+  const [isRefreshingSafes, setIsRefreshingSafes] = useState(false);
+  const [lastSafesUpdatedAt, setLastSafesUpdatedAt] = useState<number | null>(null);
 
   // Invoice Header State
   const [supplierId, setSupplierId] = useState("");
@@ -301,10 +354,20 @@ export default function NewPurchaseInvoicePage() {
   const [isRefreshingProducts, setIsRefreshingProducts] = useState(false);
   const [isSearchingServer, setIsSearchingServer] = useState(false);
   const [notFoundCode, setNotFoundCode] = useState<string | null>(null);
+  const [scanNotice, setScanNotice] = useState<{
+    type: "added" | "updated";
+    message: string;
+  } | null>(null);
+  const [lastAddedKey, setLastAddedKey] = useState<string | null>(null);
+  const [confirmClearItems, setConfirmClearItems] = useState(false);
+  const [hideMarginBanner, setHideMarginBanner] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const pickerContainerRef = useRef<HTMLDivElement>(null);
   const lastProductsRefreshRef = useRef<number>(0);
+  const lastSafesRefreshRef = useRef<number>(0);
   const serverLookupSeqRef = useRef<number>(0);
+  const scanNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Additional Charges
   const [shippingCost, setShippingCost] = useState<number>(0);
@@ -322,6 +385,11 @@ export default function NewPurchaseInvoicePage() {
 
   // Line items
   const [items, setItems] = useState<InvoiceLineItem[]>([]);
+  const itemsRef = useRef<InvoiceLineItem[]>([]);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   useEffect(() => {
     if (!vatInitializedRef.current && Number.isFinite(storeVatRate)) {
@@ -332,9 +400,9 @@ export default function NewPurchaseInvoicePage() {
 
   useEffect(() => {
     return () => {
-      if (redirectTimerRef.current) {
-        clearTimeout(redirectTimerRef.current);
-      }
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      if (scanNoticeTimerRef.current) clearTimeout(scanNoticeTimerRef.current);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
     };
   }, []);
 
@@ -349,6 +417,22 @@ export default function NewPurchaseInvoicePage() {
     };
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  const showScanFeedback = useCallback((type: "added" | "updated", message: string) => {
+    setScanNotice({ type, message });
+    if (scanNoticeTimerRef.current) clearTimeout(scanNoticeTimerRef.current);
+    scanNoticeTimerRef.current = setTimeout(() => {
+      setScanNotice(null);
+    }, 2800);
+  }, []);
+
+  const flashRowHighlight = useCallback((key: string) => {
+    setLastAddedKey(key);
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => {
+      setLastAddedKey((prev) => (prev === key ? null : prev));
+    }, 2000);
   }, []);
 
   const refreshProducts = useCallback(async (force = false): Promise<ProductOption[]> => {
@@ -375,6 +459,55 @@ export default function NewPurchaseInvoicePage() {
       return [];
     } finally {
       setIsRefreshingProducts(false);
+    }
+  }, []);
+
+  const refreshSafes = useCallback(async (force = false): Promise<SafeOption[] | null> => {
+    const now = Date.now();
+    if (!force && now - lastSafesRefreshRef.current < 2500) {
+      return null;
+    }
+    lastSafesRefreshRef.current = now;
+    setIsRefreshingSafes(true);
+    try {
+      const [safeRes, supRes] = await Promise.allSettled([
+        authFetch("/api/treasury/safes"),
+        authFetch("/api/suppliers"),
+      ]);
+
+      let nextSafes: SafeOption[] | null = null;
+      if (safeRes.status === "fulfilled" && safeRes.value.ok) {
+        const safeJson = await safeRes.value.json();
+        const list: SafeOption[] = Array.isArray(safeJson?.data)
+          ? safeJson.data
+          : Array.isArray(safeJson?.safes)
+          ? safeJson.safes
+          : [];
+        nextSafes = list;
+        setSafes(list);
+        setSafeId((prev) => {
+          if (prev && list.some((s) => String(s.id) === prev)) return prev;
+          return list.length > 0 ? String(list[0].id) : "";
+        });
+        setLastSafesUpdatedAt(Date.now());
+      }
+
+      if (supRes.status === "fulfilled" && supRes.value.ok) {
+        const supJson = await supRes.value.json();
+        const list: Supplier[] = Array.isArray(supJson?.data) ? supJson.data : [];
+        setSuppliers(list);
+        setSupplierId((prev) => {
+          if (prev && list.some((s) => String(s.id) === prev)) return prev;
+          return list.length > 0 ? String(list[0].id) : "";
+        });
+      }
+
+      return nextSafes;
+    } catch (err) {
+      console.error("Failed to refresh safes/suppliers balances:", err);
+      return null;
+    } finally {
+      setIsRefreshingSafes(false);
     }
   }, []);
 
@@ -442,7 +575,10 @@ export default function NewPurchaseInvoicePage() {
         const supJson = await supRes.value.json();
         const list: Supplier[] = Array.isArray(supJson?.data) ? supJson.data : [];
         setSuppliers(list);
-        setSupplierId((prev) => prev || (list.length > 0 ? String(list[0].id) : ""));
+        setSupplierId((prev) => {
+          if (prev && list.some((s) => String(s.id) === prev)) return prev;
+          return list.length > 0 ? String(list[0].id) : "";
+        });
       } else {
         errors.push("الموردين");
       }
@@ -451,7 +587,10 @@ export default function NewPurchaseInvoicePage() {
         const whJson = await whRes.value.json();
         const list: Warehouse[] = Array.isArray(whJson?.data) ? whJson.data : [];
         setWarehouses(list);
-        setWarehouseId((prev) => prev || (list.length > 0 ? String(list[0].id) : ""));
+        setWarehouseId((prev) => {
+          if (prev && list.some((w) => String(w.id) === prev)) return prev;
+          return list.length > 0 ? String(list[0].id) : "";
+        });
       } else {
         errors.push("المستودعات");
       }
@@ -464,7 +603,13 @@ export default function NewPurchaseInvoicePage() {
           ? safeJson.safes
           : [];
         setSafes(list);
-        setSafeId((prev) => prev || (list.length > 0 ? String(list[0].id) : ""));
+        setSafeId((prev) => {
+          if (prev && list.some((s) => String(s.id) === prev)) return prev;
+          return list.length > 0 ? String(list[0].id) : "";
+        });
+        const now = Date.now();
+        lastSafesRefreshRef.current = now;
+        setLastSafesUpdatedAt(now);
       } else {
         errors.push("الخزائن");
       }
@@ -487,23 +632,24 @@ export default function NewPurchaseInvoicePage() {
     return () => window.clearTimeout(timer);
   }, [loadReferenceData]);
 
-  // Automatically sync newly added/edited products when user switches back from another tab
+  // Automatically sync products, safes & supplier balances when switching back from POS or another tab
   useEffect(() => {
-    const handleFocus = () => {
+    const syncAll = () => {
       void refreshProducts(false);
+      void refreshSafes(false);
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        void refreshProducts(false);
+        syncAll();
       }
     };
-    window.addEventListener("focus", handleFocus);
+    window.addEventListener("focus", syncAll);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("focus", syncAll);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [refreshProducts]);
+  }, [refreshProducts, refreshSafes]);
 
   // Selected header reference records
   const selectedSupplier = useMemo(
@@ -522,6 +668,10 @@ export default function NewPurchaseInvoicePage() {
   );
   const totalQuantity = useMemo(
     () => items.reduce((sum, item) => sum + item.quantity, 0),
+    [items]
+  );
+  const totalBasePieces = useMemo(
+    () => items.reduce((sum, item) => sum + item.quantity * Math.max(0.0001, item.unit_factor), 0),
     [items]
   );
   const taxableSubtotal = useMemo(
@@ -571,20 +721,24 @@ export default function NewPurchaseInvoicePage() {
     [getLandedUnitCost]
   );
 
-  // Filtered product suggestions (fast cap at 20 results)
+  // Ranked product suggestions (exact barcode/SKU -> startsWith -> contains; fast cap at 20)
   const searchResults = useMemo(() => {
     const q = normalizeSearchDigits(searchTerm).trim().toLowerCase();
     if (!q) return products.slice(0, 12);
 
-    const matches: ProductOption[] = [];
+    const scored: { product: ProductOption; score: number }[] = [];
     for (const p of products) {
-      const directMatch =
-        p.name.toLowerCase().includes(q) ||
-        p.name_en.toLowerCase().includes(q) ||
-        normalizeSearchDigits(p.sku).toLowerCase().includes(q) ||
-        normalizeSearchDigits(p.barcode).toLowerCase().includes(q);
-      const unitMatch =
-        !directMatch &&
+      const name = p.name.toLowerCase();
+      const nameEn = p.name_en.toLowerCase();
+      const sku = normalizeSearchDigits(p.sku).toLowerCase();
+      const barcode = normalizeSearchDigits(p.barcode).toLowerCase();
+      const hasExactUnitBarcode = p.units.some(
+        (u) =>
+          (u.barcode && normalizeSearchDigits(u.barcode).toLowerCase() === q) ||
+          (u.barcodes?.some((bc) => normalizeSearchDigits(bc.barcode).toLowerCase() === q) ?? false)
+      );
+      const hasPartialUnitBarcode =
+        !hasExactUnitBarcode &&
         p.units.some(
           (u) =>
             (u.barcode && normalizeSearchDigits(u.barcode).toLowerCase().includes(q)) ||
@@ -592,12 +746,21 @@ export default function NewPurchaseInvoicePage() {
               normalizeSearchDigits(bc.barcode).toLowerCase().includes(q)
             ) ?? false)
         );
-      if (directMatch || unitMatch) {
-        matches.push(p);
-        if (matches.length >= 20) break;
+
+      let score = -1;
+      if (barcode === q || sku === q || hasExactUnitBarcode) score = 0;
+      else if (barcode.startsWith(q) || sku.startsWith(q)) score = 1;
+      else if (name.startsWith(q) || nameEn.startsWith(q)) score = 2;
+      else if (name.includes(q) || nameEn.includes(q)) score = 3;
+      else if (barcode.includes(q) || sku.includes(q) || hasPartialUnitBarcode) score = 4;
+
+      if (score >= 0) {
+        scored.push({ product: p, score });
       }
     }
-    return matches;
+
+    scored.sort((a, b) => a.score - b.score);
+    return scored.slice(0, 20).map((s) => s.product);
   }, [products, searchTerm]);
 
   // Live debounced server fallback when user types >= 2 chars with no local matches
@@ -616,81 +779,108 @@ export default function NewPurchaseInvoicePage() {
     (product: ProductOption, forcedUnit?: ProductUnitOption | null) => {
       setErrorMessage(null);
       setNotFoundCode(null);
+      setConfirmClearItems(false);
       const unit = forcedUnit ?? getDefaultPurchaseUnit(product);
       const unitPrice = resolveUnitPurchasePrice(product, unit);
 
-      setItems((prev) => {
-        const existingIndex = prev.findIndex(
-          (i) =>
-            i.product_id === product.id &&
-            (i.product_unit_id ?? null) === (unit.id ?? null) &&
-            i.unit_name === unit.name
-        );
+      const currentItems = itemsRef.current;
+      const existingIndex = currentItems.findIndex(
+        (i) =>
+          i.product_id === product.id &&
+          (i.product_unit_id ?? null) === (unit.id ?? null) &&
+          i.unit_name === unit.name
+      );
 
-        if (existingIndex > -1) {
-          const updated = [...prev];
-          updated[existingIndex] = {
-            ...updated[existingIndex],
-            quantity: Number((updated[existingIndex].quantity + 1).toFixed(2)),
-          };
-          return updated;
-        }
+      let nextItems: InvoiceLineItem[];
+      let feedbackType: "added" | "updated";
+      let feedbackQty: number;
+      let targetKey: string;
 
-        return [
-          ...prev,
-          {
-            key: `item-${Date.now()}-${product.id}-${unit.id ?? "base"}-${Math.random()
-              .toString(36)
-              .slice(2, 6)}`,
-            product_id: product.id,
-            product_name: product.name,
-            barcode: unit.barcode || product.barcode,
-            sku: product.sku,
-            is_taxable: product.is_taxable,
-            product_unit_id: unit.id,
-            unit_name: unit.name,
-            unit_factor: unit.factor,
-            quantity: 1,
-            unit_price: unitPrice,
-            batch_number: "",
-            expiry_date: "",
-            last_base_cost: product.purchase_price,
-            current_selling_price: product.selling_price,
-            current_wholesale_price: product.wholesale_price,
-            new_selling_price: product.selling_price,
-            new_wholesale_price: product.wholesale_price,
-            show_margin_override: false,
-            units: product.units,
-          },
-        ];
-      });
+      if (existingIndex > -1) {
+        const existing = currentItems[existingIndex];
+        const nextQty = Number((existing.quantity + 1).toFixed(2));
+        feedbackType = "updated";
+        feedbackQty = nextQty;
+        targetKey = existing.key;
+        const bumpedItem: InvoiceLineItem = {
+          ...existing,
+          quantity: nextQty,
+        };
+        // Move the most recently updated item to the top of the table
+        const rest = currentItems.filter((_, idx) => idx !== existingIndex);
+        nextItems = [bumpedItem, ...rest];
+      } else {
+        feedbackType = "added";
+        feedbackQty = 1;
+        targetKey = `item-${Date.now()}-${product.id}-${unit.id ?? "base"}-${Math.random()
+          .toString(36)
+          .slice(2, 6)}`;
+        const newItem: InvoiceLineItem = {
+          key: targetKey,
+          product_id: product.id,
+          product_name: product.name,
+          barcode: unit.barcode || product.barcode,
+          sku: product.sku,
+          is_taxable: product.is_taxable,
+          product_unit_id: unit.id,
+          unit_name: unit.name,
+          unit_factor: unit.factor,
+          quantity: 1,
+          unit_price: unitPrice,
+          batch_number: "",
+          expiry_date: "",
+          last_base_cost: product.purchase_price,
+          current_selling_price: product.selling_price,
+          current_wholesale_price: product.wholesale_price,
+          new_selling_price: product.selling_price > 0 ? product.selling_price : undefined,
+          new_wholesale_price: product.wholesale_price > 0 ? product.wholesale_price : undefined,
+          show_margin_override: false,
+          units: product.units,
+        };
+        // Prepend newest item at the top of the invoice
+        nextItems = [newItem, ...currentItems];
+      }
+
+      itemsRef.current = nextItems;
+      setItems(nextItems);
+
+      flashRowHighlight(targetKey);
+      showScanFeedback(
+        feedbackType,
+        feedbackType === "updated"
+          ? `تم تحديث الكمية: ${product.name} (${unit.name}) ← ${feedbackQty}`
+          : `تمت الإضافة: ${product.name} (${unit.name}${unit.factor !== 1 ? ` ×${unit.factor}` : ""})`
+      );
 
       setSearchTerm("");
       setIsDropdownOpen(false);
       setActiveResultIdx(0);
       searchInputRef.current?.focus();
     },
-    []
+    [flashRowHighlight, showScanFeedback]
   );
 
   const findExactProductMatch = useCallback(
     (
       rawCode: string,
       list: ProductOption[] = products
-    ): { product: ProductOption; unit: ProductUnitOption | null } | null => {
+    ): { product: ProductOption; unit: ProductUnitOption } | null => {
       const code = normalizeSearchDigits(rawCode).trim().toLowerCase();
       if (!code) return null;
 
       for (const product of list) {
         const matchedUnit = getMatchedBarcodeForUnit(product, code);
         if (matchedUnit) {
-          return { product, unit: matchedUnit };
+          return {
+            product,
+            unit: resolveUnitForBarcodeMatch(product, matchedUnit, code),
+          };
         }
         if (product.barcode && normalizeSearchDigits(product.barcode).trim().toLowerCase() === code) {
-          return { product, unit: null };
+          return { product, unit: getDefaultPurchaseUnit(product) };
         }
         if (product.sku && normalizeSearchDigits(product.sku).trim().toLowerCase() === code) {
-          return { product, unit: null };
+          return { product, unit: getDefaultPurchaseUnit(product) };
         }
       }
       return null;
@@ -722,7 +912,7 @@ export default function NewPurchaseInvoicePage() {
       }
 
       setNotFoundCode(trimmed);
-      setErrorMessage(`لم يتم العثور على صنف مطابق لـ [${trimmed}] في دليل المنتجات.`);
+      setIsDropdownOpen(false);
     },
     [lookupProductsOnServer, findExactProductMatch, autoAddBarcode, addProductToInvoice]
   );
@@ -818,32 +1008,66 @@ export default function NewPurchaseInvoicePage() {
     });
   };
 
+  const computeSuggestedPrices = useCallback(
+    (item: InvoiceLineItem): { suggestedSell: number | undefined; suggestedWholesale: number | undefined } | null => {
+      const baseLanded = getBaseLandedUnitCost(item);
+      if (!isMeaningfulCostIncrease(baseLanded, item.last_base_cost)) return null;
+      const ratio = (baseLanded - item.last_base_cost) / item.last_base_cost;
+      const suggestedSell =
+        item.current_selling_price > 0
+          ? Number((item.current_selling_price * (1 + ratio)).toFixed(2))
+          : undefined;
+      // Only suggest wholesale price when the product already has wholesale pricing configured
+      const suggestedWholesale =
+        item.current_wholesale_price > 0
+          ? Number((item.current_wholesale_price * (1 + ratio)).toFixed(2))
+          : undefined;
+      return { suggestedSell, suggestedWholesale };
+    },
+    [getBaseLandedUnitCost]
+  );
+
   const applySuggestedSellingPrice = (item: InvoiceLineItem) => {
-    const baseLanded = getBaseLandedUnitCost(item);
-    if (item.last_base_cost <= 0 || baseLanded <= item.last_base_cost) return;
-    const ratio = (baseLanded - item.last_base_cost) / item.last_base_cost;
-    const suggestedSell = Number((item.current_selling_price * (1 + ratio)).toFixed(2));
-    const suggestedWholesale =
-      item.current_wholesale_price > 0
-        ? Number((item.current_wholesale_price * (1 + ratio)).toFixed(2))
-        : Number((baseLanded * 1.15).toFixed(2));
+    const suggested = computeSuggestedPrices(item);
+    if (!suggested) return;
 
     updateItem(item.key, {
       show_margin_override: true,
-      new_selling_price: suggestedSell,
-      new_wholesale_price: suggestedWholesale,
+      new_selling_price: suggested.suggestedSell,
+      new_wholesale_price: suggested.suggestedWholesale,
     });
   };
 
-  // Margin alerts (comparing base-unit landed cost vs product last base cost)
+  // Margin alerts (ignores tiny rounding differences < max(0.02, 1%))
   const marginAlertItems = useMemo(
-    () =>
-      items.filter((item) => {
-        const baseLanded = getBaseLandedUnitCost(item);
-        return item.last_base_cost > 0 && baseLanded > item.last_base_cost + 0.005;
-      }),
+    () => items.filter((item) => isMeaningfulCostIncrease(getBaseLandedUnitCost(item), item.last_base_cost)),
     [items, getBaseLandedUnitCost]
   );
+
+  const applyAllSuggestedPrices = () => {
+    setItems((prev) =>
+      prev.map((item) => {
+        const suggested = computeSuggestedPrices(item);
+        if (!suggested) return item;
+        return {
+          ...item,
+          show_margin_override: true,
+          new_selling_price: suggested.suggestedSell,
+          new_wholesale_price: suggested.suggestedWholesale,
+        };
+      })
+    );
+    showScanFeedback("updated", "تم تطبيق أسعار البيع المقترحة على البنود المتأثرة.");
+  };
+
+  // Re-show margin banner whenever the alert count grows
+  const prevAlertCountRef = useRef(0);
+  useEffect(() => {
+    if (marginAlertItems.length > prevAlertCountRef.current) {
+      setHideMarginBanner(false);
+    }
+    prevAlertCountRef.current = marginAlertItems.length;
+  }, [marginAlertItems.length]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -875,7 +1099,28 @@ export default function NewPurchaseInvoicePage() {
       setErrorMessage("يرجى اختيار الخزينة المسدد منها عند تسجيل دفعة نقدية.");
       return;
     }
-    if (isSafeBalanceInsufficient && selectedSafe) {
+
+    // Verify latest safe balance from server before submitting cash disbursement
+    let activeSafe = selectedSafe;
+    if (paidAmount > 0 && safeId) {
+      const freshSafes = await refreshSafes(true);
+      if (freshSafes) {
+        activeSafe = freshSafes.find((s) => String(s.id) === safeId) ?? null;
+      }
+      if (
+        activeSafe != null &&
+        !activeSafe.allow_overdraft &&
+        Number(activeSafe.current_balance) < paidAmount
+      ) {
+        setErrorMessage(
+          `رصيد الخزينة [${activeSafe.name_ar || activeSafe.name}] المحدّث (${formatMoneyLtr(
+            Number(activeSafe.current_balance),
+            currencySymbol
+          )}) غير كافٍ لسداد هذه الدفعة.`
+        );
+        return;
+      }
+    } else if (isSafeBalanceInsufficient && selectedSafe) {
       setErrorMessage(
         `رصيد الخزينة [${selectedSafe.name_ar || selectedSafe.name}] غير كافٍ لسداد هذه الدفعة.`
       );
@@ -1034,63 +1279,53 @@ export default function NewPurchaseInvoicePage() {
       )}
 
       {errorMessage && (
-        <div className="p-4 bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 rounded-2xl text-xs font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 rounded-2xl text-xs font-bold flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{errorMessage}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {notFoundCode && (
-              <>
-                <button
-                  type="button"
-                  disabled={isRefreshingProducts || isSearchingServer}
-                  onClick={async () => {
-                    await refreshProducts(true);
-                    await performServerScanLookup(notFoundCode);
-                  }}
-                  className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-200 px-3 py-1.5 rounded-xl text-[11px] font-bold hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingProducts || isSearchingServer ? "animate-spin" : ""}`} />
-                  <span>تحديث وإعادة البحث</span>
-                </button>
-                <a
-                  href="/admin/products/new"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 bg-primary text-white px-3 py-1.5 rounded-xl text-[11px] font-bold hover:bg-[#0A3A2C] transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>إضافة صنف جديد</span>
-                </a>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setErrorMessage(null);
-                setNotFoundCode(null);
-              }}
-              aria-label="إغلاق رسالة الخطأ"
-              className="p-1 hover:bg-rose-500/15 rounded-lg transition-colors cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setErrorMessage(null)}
+            aria-label="إغلاق رسالة الخطأ"
+            className="p-1 hover:bg-rose-500/15 rounded-lg transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
       {/* Global Margin Protection Warning Banner */}
-      {marginAlertItems.length > 0 && (
-        <div className="p-4 bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-100 rounded-2xl flex items-start gap-3">
-          <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-          <div className="text-xs space-y-1">
-            <div className="font-black text-amber-800 dark:text-amber-200 text-sm">
-              تنبيه حماية هامش الربح: {marginAlertItems.length} صنف بتكلفة وحدة أعلى من السابقة
+      {marginAlertItems.length > 0 && !hideMarginBanner && (
+        <div className="p-4 bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-100 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-xs space-y-1">
+              <div className="font-black text-amber-800 dark:text-amber-200 text-sm">
+                تنبيه حماية هامش الربح: {marginAlertItems.length} صنف بارتفاع حقيقي في تكلفة الوحدة
+              </div>
+              <p className="text-amber-700 dark:text-amber-300">
+                يُتجاهل فرق التقريب البسيط (أقل من 1% أو 0.02 {currencySymbol}). لن تتغير أسعار البيع إلا إذا عدّلتها أو طبّقت المقترح.
+              </p>
             </div>
-            <p className="text-amber-700 dark:text-amber-300">
-              المقارنة محسوبة على أساس الوحدة الأساسية بعد توزيع الشحن. يمكنك تحديث أسعار البيع مباشرة من الجدول أدناه.
-            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={applyAllSuggestedPrices}
+              className="inline-flex items-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>تطبيق المقترح على الكل</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHideMarginBanner(true)}
+              aria-label="إخفاء التنبيه"
+              className="p-1.5 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 rounded-lg transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}
@@ -1275,6 +1510,7 @@ export default function NewPurchaseInvoicePage() {
               onFocus={() => setIsDropdownOpen(true)}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
+                setNotFoundCode(null);
                 setActiveResultIdx(0);
                 setIsDropdownOpen(true);
               }}
@@ -1341,16 +1577,18 @@ export default function NewPurchaseInvoicePage() {
                 ) : (
                   searchResults.map((product, idx) => {
                     const matchedUnit = getMatchedBarcodeForUnit(product, searchTerm);
-                    const unitToShow = matchedUnit ?? getDefaultPurchaseUnit(product);
+                    const unitToShow = matchedUnit
+                      ? resolveUnitForBarcodeMatch(product, matchedUnit, searchTerm)
+                      : getDefaultPurchaseUnit(product);
                     const priceToShow = resolveUnitPurchasePrice(product, unitToShow);
-                    const isActive = idx === activeResultIdx;
+                    const isActive = idx === Math.min(activeResultIdx, searchResults.length - 1);
 
                     return (
                       <button
                         key={product.id}
                         type="button"
                         onMouseEnter={() => setActiveResultIdx(idx)}
-                        onClick={() => addProductToInvoice(product, matchedUnit)}
+                        onClick={() => addProductToInvoice(product, unitToShow)}
                         className={`w-full text-right px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs transition-colors cursor-pointer ${
                           isActive
                             ? "bg-primary/10 dark:bg-emerald-900/40"
@@ -1362,9 +1600,9 @@ export default function NewPurchaseInvoicePage() {
                             {product.name}
                           </div>
                           <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted dark:text-slate-400 mt-0.5">
-                            {(matchedUnit?.barcode || product.barcode) && (
+                            {(unitToShow.barcode || product.barcode) && (
                               <span dir="ltr" className="font-mono tabular-nums">
-                                {matchedUnit?.barcode || product.barcode}
+                                {unitToShow.barcode || product.barcode}
                               </span>
                             )}
                             {product.sku && (
@@ -1372,9 +1610,16 @@ export default function NewPurchaseInvoicePage() {
                                 {product.sku}
                               </span>
                             )}
-                            <span>
-                              الوحدة: <strong className="text-foreground dark:text-slate-200">{unitToShow.name}</strong>
-                              {unitToShow.factor !== 1 ? ` (×${unitToShow.factor})` : ""}
+                            <span className="inline-flex items-center gap-1">
+                              <span>
+                                الوحدة: <strong className="text-foreground dark:text-slate-200">{unitToShow.name}</strong>
+                                {unitToShow.factor !== 1 ? ` (×${unitToShow.factor})` : ""}
+                              </span>
+                              {unitToShow.is_default_purchase && (
+                                <span className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 rounded text-[9px] font-bold">
+                                  افتراضية للشراء
+                                </span>
+                              )}
                             </span>
                             <span>
                               المتوفر: <span dir="ltr" className="tabular-nums font-bold">{formatArNumber(product.stock_quantity)}</span>
@@ -1397,13 +1642,82 @@ export default function NewPurchaseInvoicePage() {
               </div>
             )}
           </div>
+
+          {scanNotice && (
+            <div
+              className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[11px] font-bold border ${
+                scanNotice.type === "added"
+                  ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-800 dark:text-emerald-200"
+                  : "bg-sky-500/10 border-sky-500/25 text-sky-800 dark:text-sky-200"
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{scanNotice.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScanNotice(null)}
+                aria-label="إغلاق الإشعار"
+                className="p-0.5 hover:opacity-70 cursor-pointer shrink-0"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
+          {notFoundCode && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[11px] font-bold bg-rose-500/10 border border-rose-500/25 text-rose-800 dark:text-rose-200">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                <span>
+                  لم يتم العثور على صنف مطابق لـ{" "}
+                  <span dir="ltr" className="font-mono">
+                    [{notFoundCode}]
+                  </span>{" "}
+                  في دليل المنتجات.
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isRefreshingProducts || isSearchingServer}
+                  onClick={async () => {
+                    await refreshProducts(true);
+                    await performServerScanLookup(notFoundCode);
+                  }}
+                  className="inline-flex items-center gap-1 bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-200 px-2.5 py-1 rounded-lg text-[11px] font-bold hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isRefreshingProducts || isSearchingServer ? "animate-spin" : ""}`} />
+                  <span>تحديث وإعادة البحث</span>
+                </button>
+                <a
+                  href="/admin/products/new"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 bg-primary text-white px-2.5 py-1 rounded-lg text-[11px] font-bold hover:bg-[#0A3A2C]"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>إضافة صنف جديد</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setNotFoundCode(null)}
+                  aria-label="إغلاق التنبيه"
+                  className="p-1 hover:bg-rose-500/15 rounded-lg cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Items Table Card */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border dark:border-slate-800 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-border dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/60">
-          <div className="flex items-center gap-2">
+        <div className="p-4 border-b border-border dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60">
+          <div className="flex flex-wrap items-center gap-2">
             <Boxes className="w-4 h-4 text-primary dark:text-emerald-400" />
             <h3 className="font-bold text-xs text-foreground dark:text-slate-100">
               جدول أصناف وبنود الشحنة المستلمة
@@ -1411,40 +1725,84 @@ export default function NewPurchaseInvoicePage() {
             <span className="text-[11px] font-bold text-text-muted dark:text-slate-300 bg-white dark:bg-slate-900 px-2.5 py-0.5 rounded-full border border-border dark:border-slate-700 tabular-nums">
               {items.length} أصناف
             </span>
+            {items.length > 0 && (
+              <span className="text-[11px] font-medium text-text-muted dark:text-slate-400 hidden sm:inline">
+                (إجمالي الوحدات الأساسية:{" "}
+                <strong dir="ltr" className="tabular-nums text-foreground dark:text-slate-200">
+                  {formatArNumber(totalBasePieces, { maximumFractionDigits: 2 })}
+                </strong>
+                {" — "}الأحدث في الأعلى)
+              </span>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={focusProductSearch}
-            className="flex items-center gap-1.5 bg-primary/10 dark:bg-emerald-500/15 text-primary dark:text-emerald-300 hover:bg-primary/20 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>إضافة صنف</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {items.length > 0 &&
+              (confirmClearItems ? (
+                <div className="inline-flex items-center gap-1.5 bg-rose-500/10 border border-rose-500/30 rounded-xl px-2.5 py-1 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                  <span>تأكيد إفراغ الجدول؟</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setItems([]);
+                      setConfirmClearItems(false);
+                    }}
+                    className="bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 rounded-lg cursor-pointer"
+                  >
+                    نعم
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearItems(false)}
+                    className="hover:underline px-1 cursor-pointer"
+                  >
+                    تراجع
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearItems(true)}
+                  className="inline-flex items-center gap-1 text-text-muted hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 px-2.5 py-1.5 rounded-xl text-[11px] font-bold hover:bg-rose-500/10 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>إفراغ الجدول</span>
+                </button>
+              ))}
+            <button
+              type="button"
+              onClick={focusProductSearch}
+              className="flex items-center gap-1.5 bg-primary/10 dark:bg-emerald-500/15 text-primary dark:text-emerald-300 hover:bg-primary/20 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>إضافة صنف</span>
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs min-w-[920px]">
+          <table className="w-full text-right text-xs min-w-[960px]">
             <thead className="bg-slate-100/80 dark:bg-slate-800/80 text-text-muted dark:text-slate-300 font-bold border-b border-border dark:border-slate-700">
               <tr>
-                <th className="py-3 px-3 min-w-[240px]">الصنف</th>
+                <th className="py-3 px-2.5 w-10 text-center">#</th>
+                <th className="py-3 px-3 min-w-[245px]">الصنف</th>
                 <th className="py-3 px-3 min-w-[155px]">الوحدة والمعامل</th>
-                <th className="py-3 px-3 w-24">الكمية</th>
+                <th className="py-3 px-3 w-32 text-center">الكمية</th>
                 <th className="py-3 px-3 w-28">سعر الشراء ({currencySymbol})</th>
-                <th className="py-3 px-3 w-28">التكلفة بعد الشحن</th>
-                <th className="py-3 px-3 min-w-[165px]">التشغيلة والصلاحية</th>
+                <th className="py-3 px-3 w-32">التكلفة بعد الشحن</th>
+                <th className="py-3 px-3 min-w-[155px]">التشغيلة والصلاحية</th>
                 <th className="py-3 px-3 w-28">الإجمالي</th>
-                <th className="py-3 px-3 w-14 text-center">حذف</th>
+                <th className="py-3 px-2.5 w-12 text-center">حذف</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border dark:divide-slate-800">
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={9}>
                     <EmptyState
                       icon={ScanLine}
                       title="لم يتم إضافة أصناف بعد"
-                      description="امسح الباركود أو ابحث باسم الصنف في الشريط أعلاه لإضافته فوراً مع وحدته وآخر سعر شراء مسجّل."
+                      description="امسح الباركود أو ابحث باسم الصنف في الشريط أعلاه لإضافته فوراً بوحدة الشراء الافتراضية وآخر سعر شراء مسجّل."
                       actionLabel="البحث عن صنف"
                       onAction={focusProductSearch}
                       compact
@@ -1452,27 +1810,81 @@ export default function NewPurchaseInvoicePage() {
                   </td>
                 </tr>
               ) : (
-                items.map((item) => {
+                items.map((item, idx) => {
                   const landed = getLandedUnitCost(item);
                   const baseLanded = getBaseLandedUnitCost(item);
-                  const isCostIncreased =
-                    item.last_base_cost > 0 && baseLanded > item.last_base_cost + 0.005;
+                  const isCostIncreased = isMeaningfulCostIncrease(baseLanded, item.last_base_cost);
+                  const costIncreasePct =
+                    item.last_base_cost > 0
+                      ? ((baseLanded - item.last_base_cost) / item.last_base_cost) * 100
+                      : 0;
                   const unitKey = `${item.product_unit_id ?? "base"}::${item.unit_name}`;
+                  const isHighlighted = lastAddedKey === item.key;
+                  const retailMarginPct =
+                    baseLanded > 0 && item.current_selling_price > 0
+                      ? ((item.current_selling_price - baseLanded) / baseLanded) * 100
+                      : null;
 
                   return (
                     <tr
                       key={item.key}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors align-top"
+                      className={`transition-colors align-top ${
+                        isHighlighted
+                          ? "bg-emerald-500/10 dark:bg-emerald-900/25"
+                          : "hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                      }`}
                     >
+                      {/* Row Number */}
+                      <td className="py-3 px-2.5 text-center">
+                        <span
+                          dir="ltr"
+                          className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-[11px] font-bold tabular-nums ${
+                            idx === 0
+                              ? "bg-primary text-white"
+                              : "bg-slate-100 dark:bg-slate-800 text-text-muted dark:text-slate-400"
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                      </td>
+
                       {/* Product Info & Price Override */}
-                      <td className="py-3 px-3 min-w-[240px]">
-                        <div className="font-bold text-foreground dark:text-slate-100 leading-snug">
-                          {item.product_name}
+                      <td className="py-3 px-3 min-w-[245px]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-foreground dark:text-slate-100 leading-snug">
+                            {item.product_name}
+                          </span>
+                          {idx === 0 && isHighlighted && (
+                            <span className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 rounded text-[9px] font-bold">
+                              أحدث إضافة
+                            </span>
+                          )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-text-muted dark:text-slate-400">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[10px] text-text-muted dark:text-slate-400">
                           {item.barcode && (
                             <span dir="ltr" className="font-mono tabular-nums">
                               {item.barcode}
+                            </span>
+                          )}
+                          {item.current_selling_price > 0 && (
+                            <span>
+                              البيع:{" "}
+                              <strong dir="ltr" className="tabular-nums text-foreground dark:text-slate-200">
+                                {formatMoneyLtr(item.current_selling_price, currencySymbol)}
+                              </strong>
+                              {retailMarginPct !== null && (
+                                <span
+                                  dir="ltr"
+                                  className={`mr-1 font-bold tabular-nums ${
+                                    retailMarginPct < 5
+                                      ? "text-rose-600 dark:text-rose-400"
+                                      : "text-emerald-600 dark:text-emerald-400"
+                                  }`}
+                                >
+                                  ({retailMarginPct >= 0 ? "+" : ""}
+                                  {retailMarginPct.toFixed(0)}%)
+                                </span>
+                              )}
                             </span>
                           )}
                           {!item.is_taxable && (
@@ -1500,13 +1912,12 @@ export default function NewPurchaseInvoicePage() {
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-amber-800 dark:text-amber-200 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/25 font-bold">
                             <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
                             <span>
-                              تكلفة الوحدة الأساسية ارتفعت من{" "}
+                              ارتفعت التكلفة{" "}
                               <span dir="ltr" className="tabular-nums">
-                                {formatMoneyLtr(item.last_base_cost, currencySymbol)}
+                                ({formatMoneyLtr(item.last_base_cost, currencySymbol)} ← {formatMoneyLtr(baseLanded, currencySymbol)})
                               </span>{" "}
-                              إلى{" "}
-                              <span dir="ltr" className="tabular-nums">
-                                {formatMoneyLtr(baseLanded, currencySymbol)}
+                              <span dir="ltr" className="text-amber-700 dark:text-amber-300 tabular-nums">
+                                +{costIncreasePct.toFixed(1)}%
                               </span>
                             </span>
                             <button
@@ -1521,51 +1932,60 @@ export default function NewPurchaseInvoicePage() {
                         )}
 
                         {item.show_margin_override && (
-                          <div className="mt-2 p-2.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-border dark:border-slate-700 grid grid-cols-2 gap-2 text-[11px]">
-                            <div>
-                              <span className="text-text-muted dark:text-slate-400 block mb-0.5 font-bold">
-                                سعر البيع الجديد ({currencySymbol}):
-                              </span>
-                              <input
-                                type="number"
-                                dir="ltr"
-                                inputMode="decimal"
-                                step="0.01"
-                                min="0"
-                                onFocus={(e) => e.currentTarget.select()}
-                                onWheel={blurOnWheel}
-                                value={item.new_selling_price ?? ""}
-                                onChange={(e) =>
-                                  updateItem(item.key, {
-                                    new_selling_price:
-                                      e.target.value === "" ? undefined : Number(e.target.value),
-                                  })
-                                }
-                                className="w-full bg-white dark:bg-slate-900 border border-border dark:border-slate-700 rounded-md px-2 py-1 font-bold tabular-nums text-foreground dark:text-slate-100"
-                              />
+                          <div className="mt-2 p-2.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-border dark:border-slate-700 space-y-2 text-[11px]">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <span className="text-text-muted dark:text-slate-400 block mb-0.5 font-bold">
+                                  سعر البيع الجديد ({currencySymbol}):
+                                </span>
+                                <input
+                                  type="number"
+                                  dir="ltr"
+                                  lang="en"
+                                  inputMode="decimal"
+                                  step="0.01"
+                                  min="0"
+                                  placeholder="اتركه للإبقاء"
+                                  onFocus={(e) => e.currentTarget.select()}
+                                  onWheel={blurOnWheel}
+                                  value={item.new_selling_price ?? ""}
+                                  onChange={(e) =>
+                                    updateItem(item.key, {
+                                      new_selling_price:
+                                        e.target.value === "" ? undefined : Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-full bg-white dark:bg-slate-900 border border-border dark:border-slate-700 rounded-md px-2 py-1 font-bold tabular-nums text-foreground dark:text-slate-100"
+                                />
+                              </div>
+                              <div>
+                                <span className="text-text-muted dark:text-slate-400 block mb-0.5 font-bold">
+                                  سعر الجملة الجديد ({currencySymbol}):
+                                </span>
+                                <input
+                                  type="number"
+                                  dir="ltr"
+                                  lang="en"
+                                  inputMode="decimal"
+                                  step="0.01"
+                                  min="0"
+                                  placeholder="اختياري"
+                                  onFocus={(e) => e.currentTarget.select()}
+                                  onWheel={blurOnWheel}
+                                  value={item.new_wholesale_price ?? ""}
+                                  onChange={(e) =>
+                                    updateItem(item.key, {
+                                      new_wholesale_price:
+                                        e.target.value === "" ? undefined : Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-full bg-white dark:bg-slate-900 border border-border dark:border-slate-700 rounded-md px-2 py-1 font-bold tabular-nums text-foreground dark:text-slate-100"
+                                />
+                              </div>
                             </div>
-                            <div>
-                              <span className="text-text-muted dark:text-slate-400 block mb-0.5 font-bold">
-                                سعر الجملة الجديد ({currencySymbol}):
-                              </span>
-                              <input
-                                type="number"
-                                dir="ltr"
-                                inputMode="decimal"
-                                step="0.01"
-                                min="0"
-                                onFocus={(e) => e.currentTarget.select()}
-                                onWheel={blurOnWheel}
-                                value={item.new_wholesale_price ?? ""}
-                                onChange={(e) =>
-                                  updateItem(item.key, {
-                                    new_wholesale_price:
-                                      e.target.value === "" ? undefined : Number(e.target.value),
-                                  })
-                                }
-                                className="w-full bg-white dark:bg-slate-900 border border-border dark:border-slate-700 rounded-md px-2 py-1 font-bold tabular-nums text-foreground dark:text-slate-100"
-                              />
-                            </div>
+                            <p className="text-[10px] text-text-muted dark:text-slate-400">
+                              سيُحدّث سعر الوحدة الأساسية للمنتج بالقيم المدخلة عند ترحيل الفاتورة.
+                            </p>
                           </div>
                         )}
                       </td>
@@ -1585,11 +2005,17 @@ export default function NewPurchaseInvoicePage() {
                                   value={`${u.id ?? "base"}::${u.name}`}
                                 >
                                   {u.name} {u.factor !== 1 ? `(×${u.factor})` : ""}
+                                  {u.is_default_purchase ? " ★" : ""}
                                 </option>
                               ))}
                             </select>
                             <span className="text-[10px] text-text-muted dark:text-slate-400 block px-0.5">
-                              معامل التحويل: <span dir="ltr" className="font-mono font-bold">×{item.unit_factor}</span>
+                              معامل: <span dir="ltr" className="font-mono font-bold">×{item.unit_factor}</span>
+                              {item.quantity > 0 && item.unit_factor !== 1 && (
+                                <span className="mr-1.5">
+                                  ({formatArNumber(item.quantity * item.unit_factor, { maximumFractionDigits: 2 })} وحدة أساسية)
+                                </span>
+                              )}
                             </span>
                           </div>
                         ) : (
@@ -1604,24 +2030,51 @@ export default function NewPurchaseInvoicePage() {
                         )}
                       </td>
 
-                      {/* Quantity */}
+                      {/* Quantity with quick steppers */}
                       <td className="py-3 px-3">
-                        <input
-                          type="number"
-                          dir="ltr"
-                          inputMode="decimal"
-                          min="0.01"
-                          step="0.01"
-                          onFocus={(e) => e.currentTarget.select()}
-                          onWheel={blurOnWheel}
-                          value={item.quantity === 0 ? "" : item.quantity}
-                          onChange={(e) =>
-                            updateItem(item.key, {
-                              quantity: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)),
-                            })
-                          }
-                          className="w-full h-9 bg-slate-50 dark:bg-slate-800 border border-border dark:border-slate-700 rounded-lg px-2.5 text-xs font-bold tabular-nums text-foreground dark:text-slate-100 focus:outline-none focus:border-primary"
-                        />
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateItem(item.key, {
+                                quantity: Number(Math.max(1, item.quantity - 1).toFixed(2)),
+                              })
+                            }
+                            aria-label="تقليل الكمية"
+                            className="w-7 h-9 shrink-0 flex items-center justify-center rounded-lg border border-border dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-foreground dark:text-slate-200 cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <input
+                            type="number"
+                            dir="ltr"
+                            lang="en"
+                            inputMode="decimal"
+                            min="0.01"
+                            step="0.01"
+                            onFocus={(e) => e.currentTarget.select()}
+                            onWheel={blurOnWheel}
+                            value={item.quantity === 0 ? "" : item.quantity}
+                            onChange={(e) =>
+                              updateItem(item.key, {
+                                quantity: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)),
+                              })
+                            }
+                            className="w-full min-w-[48px] h-9 bg-slate-50 dark:bg-slate-800 border border-border dark:border-slate-700 rounded-lg px-1.5 text-center text-xs font-bold tabular-nums text-foreground dark:text-slate-100 focus:outline-none focus:border-primary"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateItem(item.key, {
+                                quantity: Number((item.quantity + 1).toFixed(2)),
+                              })
+                            }
+                            aria-label="زيادة الكمية"
+                            className="w-7 h-9 shrink-0 flex items-center justify-center rounded-lg border border-border dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-foreground dark:text-slate-200 cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
                       </td>
 
                       {/* Unit Price */}
@@ -1629,6 +2082,7 @@ export default function NewPurchaseInvoicePage() {
                         <input
                           type="number"
                           dir="ltr"
+                          lang="en"
                           inputMode="decimal"
                           min="0"
                           step="0.01"
@@ -1653,9 +2107,18 @@ export default function NewPurchaseInvoicePage() {
                         >
                           {formatMoneyLtr(landed, currencySymbol)}
                         </span>
-                        <span className="text-[10px] text-text-muted dark:text-slate-400 block">
-                          {shippingCost > 0 ? "شامل نصيب الشحن" : "بدون شحن"}
-                        </span>
+                        {item.unit_factor > 1 ? (
+                          <span className="text-[10px] text-text-muted dark:text-slate-400 block">
+                            للقطعة:{" "}
+                            <strong dir="ltr" className="tabular-nums text-foreground dark:text-slate-200">
+                              {formatMoneyLtr(baseLanded, currencySymbol)}
+                            </strong>
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-text-muted dark:text-slate-400 block">
+                            {shippingCost > 0 ? "شامل نصيب الشحن" : "بدون شحن"}
+                          </span>
+                        )}
                       </td>
 
                       {/* Batch & Expiry */}
@@ -1664,6 +2127,7 @@ export default function NewPurchaseInvoicePage() {
                           <input
                             type="text"
                             placeholder="رقم التشغيلة"
+                            aria-label="رقم التشغيلة"
                             value={item.batch_number}
                             onChange={(e) =>
                               updateItem(item.key, { batch_number: e.target.value })
@@ -1674,6 +2138,8 @@ export default function NewPurchaseInvoicePage() {
                             type="date"
                             dir="ltr"
                             lang="en"
+                            aria-label="تاريخ الصلاحية"
+                            title="تاريخ الصلاحية"
                             value={item.expiry_date}
                             onChange={(e) =>
                               updateItem(item.key, { expiry_date: e.target.value })
@@ -1694,7 +2160,7 @@ export default function NewPurchaseInvoicePage() {
                       </td>
 
                       {/* Delete Action */}
-                      <td className="py-3 px-3 text-center">
+                      <td className="py-3 px-2.5 text-center">
                         <button
                           type="button"
                           onClick={() => removeItem(item.key)}
@@ -1719,10 +2185,22 @@ export default function NewPurchaseInvoicePage() {
         {/* Safe & Payment Details */}
         <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-border dark:border-slate-800 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border dark:border-slate-800 pb-3">
-            <h3 className="font-bold text-xs text-foreground dark:text-slate-100 flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-primary dark:text-emerald-400" />
-              <span>تسوية السداد والخزينة</span>
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-bold text-xs text-foreground dark:text-slate-100 flex items-center gap-2">
+                <Wallet className="w-4 h-4 text-primary dark:text-emerald-400" />
+                <span>تسوية السداد والخزينة</span>
+              </h3>
+              <button
+                type="button"
+                disabled={isRefreshingSafes}
+                onClick={() => void refreshSafes(true)}
+                title="تحديث أرصدة الخزائن والموردين"
+                className="inline-flex items-center gap-1 rounded-lg border border-border dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-text-muted dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3 h-3 ${isRefreshingSafes ? "animate-spin" : ""}`} />
+                <span>{isRefreshingSafes ? "تحديث..." : "تحديث الخزن"}</span>
+              </button>
+            </div>
 
             {/* Quick Payment Buttons */}
             <div className="flex items-center gap-1.5 text-[11px]">
@@ -1740,7 +2218,10 @@ export default function NewPurchaseInvoicePage() {
               <button
                 type="button"
                 disabled={netGrandTotal <= 0}
-                onClick={() => setPaidAmount(Number((netGrandTotal / 2).toFixed(2)))}
+                onClick={() => {
+                  setPaidAmount(Number((netGrandTotal / 2).toFixed(2)));
+                  void refreshSafes(false);
+                }}
                 className="px-2.5 py-1 rounded-lg font-bold border bg-slate-50 dark:bg-slate-800 border-border dark:border-slate-700 text-text-muted dark:text-slate-300 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
               >
                 50%
@@ -1748,7 +2229,10 @@ export default function NewPurchaseInvoicePage() {
               <button
                 type="button"
                 disabled={netGrandTotal <= 0}
-                onClick={() => setPaidAmount(Number(netGrandTotal.toFixed(2)))}
+                onClick={() => {
+                  setPaidAmount(Number(netGrandTotal.toFixed(2)));
+                  void refreshSafes(false);
+                }}
                 className="px-2.5 py-1 rounded-lg font-bold border bg-primary/10 border-primary/30 text-primary dark:text-emerald-300 hover:bg-primary/20 disabled:opacity-50 cursor-pointer"
               >
                 سداد كامل
@@ -1778,19 +2262,29 @@ export default function NewPurchaseInvoicePage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground dark:text-slate-200 block">
-                الخزينة المسدد منها
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-bold text-foreground dark:text-slate-200 block">
+                  الخزينة المسدد منها
+                </label>
+                {lastSafesUpdatedAt && (
+                  <span className="text-[10px] text-text-muted dark:text-slate-400 tabular-nums" dir="ltr">
+                    آخر تحديث: {formatClockTime(lastSafesUpdatedAt)}
+                  </span>
+                )}
+              </div>
               <select
                 value={safeId}
-                onChange={(e) => setSafeId(e.target.value)}
+                onChange={(e) => {
+                  setSafeId(e.target.value);
+                  void refreshSafes(false);
+                }}
                 disabled={paidAmount <= 0}
                 className="w-full h-10 bg-slate-50 dark:bg-slate-800 border border-border dark:border-slate-700 rounded-xl px-3 text-xs font-medium text-foreground dark:text-slate-100 focus:outline-none focus:border-primary disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <option value="">-- اختر الخزينة --</option>
                 {safes.map((sf) => (
                   <option key={sf.id} value={sf.id}>
-                    {sf.name_ar || sf.name || sf.code}
+                    {sf.name_ar || sf.name || sf.code} ({formatMoneyLtr(Number(sf.current_balance), currencySymbol)})
                   </option>
                 ))}
               </select>
@@ -1811,7 +2305,7 @@ export default function NewPurchaseInvoicePage() {
               )}
               {isSafeBalanceInsufficient && (
                 <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 px-1">
-                  رصيد الخزينة غير كافٍ لسداد هذه الدفعة.
+                  رصيد الخزينة غير كافٍ لسداد هذه الدفعة. حدّث الخزن إذا تم تحصيل مبيعات جديدة.
                 </p>
               )}
             </div>
@@ -1823,10 +2317,14 @@ export default function NewPurchaseInvoicePage() {
               <input
                 type="number"
                 dir="ltr"
+                lang="en"
                 inputMode="decimal"
                 step="0.01"
                 min="0"
-                onFocus={(e) => e.currentTarget.select()}
+                onFocus={(e) => {
+                  e.currentTarget.select();
+                  void refreshSafes(false);
+                }}
                 onWheel={blurOnWheel}
                 value={paidAmount === 0 ? "" : paidAmount}
                 placeholder="0.00"
@@ -1897,6 +2395,7 @@ export default function NewPurchaseInvoicePage() {
                 <input
                   type="number"
                   dir="ltr"
+                  lang="en"
                   inputMode="decimal"
                   min="0"
                   step="0.01"
@@ -1921,6 +2420,7 @@ export default function NewPurchaseInvoicePage() {
                 <input
                   type="number"
                   dir="ltr"
+                  lang="en"
                   inputMode="decimal"
                   min="0"
                   step="0.01"
@@ -1967,6 +2467,7 @@ export default function NewPurchaseInvoicePage() {
                 <input
                   type="number"
                   dir="ltr"
+                  lang="en"
                   inputMode="decimal"
                   min="0"
                   max="100"

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { API_BASE, authFetch, getAuthHeaders } from "@/lib/api";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { authFetch } from "@/lib/api";
 import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import Link from "next/link";
 import {
@@ -12,6 +12,9 @@ import {
   X,
   FileCheck2,
   Coins,
+  RefreshCw,
+  AlertTriangle,
+  CheckCircle2,
 } from "lucide-react";
 import type { Supplier, SupplierPayment, SupplierPaymentMethod } from "@/lib/domain-types";
 
@@ -19,7 +22,78 @@ interface SafeOption {
   id: number;
   name?: string;
   name_ar?: string;
+  code?: string;
   current_balance: number;
+  allow_overdraft?: boolean;
+}
+
+const ARABIC_DIGIT_MAP: Record<string, string> = {
+  "٠": "0",
+  "١": "1",
+  "٢": "2",
+  "٣": "3",
+  "٤": "4",
+  "٥": "5",
+  "٦": "6",
+  "٧": "7",
+  "٨": "8",
+  "٩": "9",
+  "۰": "0",
+  "۱": "1",
+  "۲": "2",
+  "۳": "3",
+  "۴": "4",
+  "۵": "5",
+  "۶": "6",
+  "۷": "7",
+  "۸": "8",
+  "۹": "9",
+};
+
+function normalizeDigits(raw: string): string {
+  return raw.replace(/[٠-٩۰-۹]/g, (ch) => ARABIC_DIGIT_MAP[ch] ?? ch);
+}
+
+function getLocalIsoDate(): string {
+  const now = new Date();
+  const offsetMs = now.getTimezoneOffset() * 60_000;
+  return new Date(now.getTime() - offsetMs).toISOString().split("T")[0];
+}
+
+function formatMoneyLtr(value: number, currencySymbol: string): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return `${formatArNumber(safe, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} ${currencySymbol}`;
+}
+
+function formatClockTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function extractList<T>(json: Record<string, unknown> | null, extraKey?: string): T[] {
+  if (!json) return [];
+  const ok =
+    json.success === true ||
+    json.status === "success" ||
+    Array.isArray(json.data) ||
+    (extraKey ? Array.isArray(json[extraKey]) : false);
+  if (!ok) return [];
+  if (Array.isArray(json.data)) return json.data as T[];
+  const nested = json.data as Record<string, unknown> | null | undefined;
+  if (nested && Array.isArray(nested.data)) return nested.data as T[];
+  if (extraKey && Array.isArray(json[extraKey])) return json[extraKey] as T[];
+  return [];
+}
+
+function blurOnWheel(e: React.WheelEvent<HTMLInputElement>) {
+  e.currentTarget.blur();
 }
 
 function normalizePayment(raw: SupplierPayment): SupplierPayment {
@@ -39,10 +113,16 @@ export default function SupplierPaymentsPage() {
   const [suppliersList, setSuppliersList] = useState<Supplier[]>([]);
   const [safesList, setSafesList] = useState<SafeOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshingLookups, setIsRefreshingLookups] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lastLookupAt, setLastLookupAt] = useState<number | null>(null);
+  const lastLookupRef = useRef<number>(0);
+
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<string>("all");
   const [isDisburseModalOpen, setIsDisburseModalOpen] = useState(false);
   const [receiptPayment, setReceiptPayment] = useState<SupplierPayment | null>(null);
+  const [pageSuccess, setPageSuccess] = useState<string | null>(null);
 
   // Form State
   const [formSupplierId, setFormSupplierId] = useState("");
@@ -57,15 +137,19 @@ export default function SupplierPaymentsPage() {
   const fetchPayments = useCallback(async () => {
     setIsLoading(true);
     try {
-      let url = `${API_BASE}/purchases/payments?search=${encodeURIComponent(search)}`;
-      if (methodFilter !== "all") url += `&payment_method=${methodFilter}`;
-      const res = await fetch(url, { headers: getAuthHeaders() });
-      const data = await res.json();
-      if (data.status === "success" && Array.isArray(data.data)) {
-        setPayments((data.data as SupplierPayment[]).map(normalizePayment));
-      } else {
+      const params = new URLSearchParams();
+      const trimmedSearch = normalizeDigits(search).trim();
+      if (trimmedSearch) params.set("search", trimmedSearch);
+      if (methodFilter !== "all") params.set("payment_method", methodFilter);
+      const query = params.toString();
+      const res = await authFetch(`/api/purchases/payments${query ? `?${query}` : ""}`);
+      if (!res.ok) {
         setPayments([]);
+        return;
       }
+      const data = (await res.json()) as Record<string, unknown>;
+      const list = extractList<SupplierPayment>(data);
+      setPayments(list.map(normalizePayment));
     } catch (err) {
       console.error("Error fetching supplier payments:", err);
       setPayments([]);
@@ -74,82 +158,165 @@ export default function SupplierPaymentsPage() {
     }
   }, [search, methodFilter]);
 
-  const fetchFormLookups = useCallback(async () => {
+  const fetchFormLookups = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastLookupRef.current < 2500) {
+      return;
+    }
+    lastLookupRef.current = now;
+    setIsRefreshingLookups(true);
+    const errors: string[] = [];
+
     try {
-      const [supRes, safesRes] = await Promise.all([
+      const [supRes, safesRes] = await Promise.allSettled([
         authFetch("/api/suppliers"),
         authFetch("/api/treasury/safes"),
       ]);
-      const supJson = await supRes.json();
-      const safesJson = await safesRes.json();
 
-      const sups: Supplier[] = supJson.status === "success" && Array.isArray(supJson.data) ? supJson.data : [];
-      const safes: SafeOption[] = safesJson.status === "success" && Array.isArray(safesJson.data)
-        ? safesJson.data
-        : Array.isArray(safesJson.data?.data)
-        ? safesJson.data.data
-        : [];
+      if (supRes.status === "fulfilled" && supRes.value.ok) {
+        const supJson = (await supRes.value.json()) as Record<string, unknown>;
+        const sups = extractList<Supplier>(supJson, "suppliers");
+        setSuppliersList(sups);
 
-      setSuppliersList(sups);
-      setSafesList(safes);
+        const urlSupplierId =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("supplier_id")
+            : null;
 
-      const urlSupplierId =
-        typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("supplier_id") : null;
-      if (urlSupplierId && sups.some((s) => String(s.id) === urlSupplierId)) {
-        setFormSupplierId(urlSupplierId);
-      } else if (sups.length > 0) {
-        setFormSupplierId((prev) => prev || String(sups[0].id));
+        setFormSupplierId((prev) => {
+          if (urlSupplierId && sups.some((s) => String(s.id) === urlSupplierId)) {
+            return prev || urlSupplierId;
+          }
+          if (prev && sups.some((s) => String(s.id) === prev)) return prev;
+          return sups.length > 0 ? String(sups[0].id) : "";
+        });
+      } else {
+        errors.push("الموردين");
       }
 
-      if (safes.length > 0) {
-        setFormSafeId((prev) => prev || String(safes[0].id));
+      if (safesRes.status === "fulfilled" && safesRes.value.ok) {
+        const safesJson = (await safesRes.value.json()) as Record<string, unknown>;
+        const safes = extractList<SafeOption>(safesJson, "safes");
+        setSafesList(safes);
+        setFormSafeId((prev) => {
+          if (prev && safes.some((s) => String(s.id) === prev)) return prev;
+          return safes.length > 0 ? String(safes[0].id) : "";
+        });
+      } else {
+        errors.push("الخزائن");
+      }
+
+      if (errors.length > 0) {
+        setLookupError(`تعذر تحديث بيانات: ${errors.join("، ")}. يرجى إعادة المحاولة.`);
+      } else {
+        setLookupError(null);
+        setLastLookupAt(Date.now());
       }
     } catch (err) {
       console.error("Error loading suppliers/safes:", err);
+      setLookupError("حدث خطأ أثناء تحميل بيانات الموردين والخزائن.");
+    } finally {
+      setIsRefreshingLookups(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchPayments();
+    const timer = window.setTimeout(() => {
+      void fetchPayments();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchPayments]);
 
   useEffect(() => {
-    fetchFormLookups();
+    const timer = window.setTimeout(() => {
+      void fetchFormLookups(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchFormLookups]);
 
-  const selectedSupplier = suppliersList.find((s) => String(s.id) === formSupplierId);
+  // Keep safe and supplier balances fresh when switching back from POS or another tab
+  useEffect(() => {
+    const handleFocus = () => {
+      void fetchFormLookups(false);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void fetchFormLookups(false);
+      }
+    };
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [fetchFormLookups]);
 
-  const filtered = payments.filter((p) => {
-    const matchesSearch =
-      p.payment_number.toLowerCase().includes(search.toLowerCase()) ||
-      (p.supplier?.name ?? "").toLowerCase().includes(search.toLowerCase()) ||
-      (p.reference_number && p.reference_number.toLowerCase().includes(search.toLowerCase()));
+  const openDisburseModal = () => {
+    setSubmitError(null);
+    setPageSuccess(null);
+    setIsDisburseModalOpen(true);
+    void fetchFormLookups(true);
+  };
 
-    const matchesMethod = methodFilter === "all" || p.payment_method === methodFilter;
+  const selectedSupplier = useMemo(
+    () => suppliersList.find((s) => String(s.id) === formSupplierId) ?? null,
+    [suppliersList, formSupplierId]
+  );
+  const selectedSafe = useMemo(
+    () => safesList.find((s) => String(s.id) === formSafeId) ?? null,
+    [safesList, formSafeId]
+  );
+  const amountNum = useMemo(() => Number(normalizeDigits(formAmount)) || 0, [formAmount]);
+  const isSafeBalanceInsufficient =
+    amountNum > 0 &&
+    selectedSafe != null &&
+    !selectedSafe.allow_overdraft &&
+    Number(selectedSafe.current_balance) < amountNum;
 
-    return matchesSearch && matchesMethod;
-  });
+  const filtered = useMemo(() => {
+    const q = normalizeDigits(search).trim().toLowerCase();
+    return payments.filter((p) => {
+      const matchesSearch =
+        !q ||
+        (p.payment_number ?? "").toLowerCase().includes(q) ||
+        (p.supplier?.name ?? "").toLowerCase().includes(q) ||
+        (p.reference_number ?? "").toLowerCase().includes(q);
+
+      const matchesMethod = methodFilter === "all" || p.payment_method === methodFilter;
+
+      return matchesSearch && matchesMethod;
+    });
+  }, [payments, search, methodFilter]);
 
   const totalDisbursed = payments.reduce((sum, p) => sum + Number(p.amount), 0);
 
   const handleDisburse = async (e: React.FormEvent) => {
     e.preventDefault();
-    const amountNum = Number(formAmount) || 0;
     if (!formSupplierId || !formSafeId || amountNum <= 0) {
-      setSubmitError("يرجى اختيار المورد والخزينة وإدخال مبلغ صحيح.");
+      setSubmitError("يرجى اختيار المورد والخزينة وإدخال مبلغ صحيح أكبر من صفر.");
+      return;
+    }
+    if (isSafeBalanceInsufficient && selectedSafe) {
+      setSubmitError(
+        `رصيد الخزينة [${selectedSafe.name_ar || selectedSafe.name}] غير كافٍ لصرف المبلغ. الرصيد الحالي: ${formatMoneyLtr(
+          Number(selectedSafe.current_balance),
+          currencySymbol
+        )}`
+      );
       return;
     }
 
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      const today = new Date().toISOString().split("T")[0];
+      const today = getLocalIsoDate();
       const res = await authFetch("/api/purchases/payments", {
         method: "POST",
         body: JSON.stringify({
           supplier_id: Number(formSupplierId),
           safe_id: Number(formSafeId),
-          amount: amountNum,
+          amount: Number(amountNum.toFixed(2)),
           payment_method: formMethod,
           payment_date: today,
           reference_number: formRefNumber.trim() || null,
@@ -159,6 +326,7 @@ export default function SupplierPaymentsPage() {
       const json = await res.json();
       if (!res.ok || json.status !== "success") {
         setSubmitError(json.message || "تعذر تسجيل سند الصرف. تأكد من كفاية رصيد الخزينة.");
+        void fetchFormLookups(true);
         return;
       }
 
@@ -167,8 +335,11 @@ export default function SupplierPaymentsPage() {
       setFormAmount("");
       setFormRefNumber("");
       setFormNotes("");
+      setPageSuccess(
+        json.message || `تم صرف السند رقم ${created.payment_number} وتحديث أرصدة الخزينة والمورد بنجاح.`
+      );
       setReceiptPayment(created);
-      await Promise.all([fetchPayments(), fetchFormLookups()]);
+      await Promise.all([fetchPayments(), fetchFormLookups(true)]);
     } catch {
       setSubmitError("حدث خطأ في الاتصال بالخادم أثناء صرف الدفعة.");
     } finally {
@@ -198,16 +369,48 @@ export default function SupplierPaymentsPage() {
         </div>
 
         <button
-          onClick={() => {
-            setSubmitError(null);
-            setIsDisburseModalOpen(true);
-          }}
-          className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all"
+          onClick={openDisburseModal}
+          className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] transition-all cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>صرف دفعة نقدية جديدة لمورد</span>
         </button>
       </div>
+
+      {lookupError && (
+        <div className="p-4 bg-rose-500/10 border border-rose-500/30 text-rose-700 rounded-2xl text-xs font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{lookupError}</span>
+          </div>
+          <button
+            type="button"
+            disabled={isRefreshingLookups}
+            onClick={() => void fetchFormLookups(true)}
+            className="inline-flex items-center gap-1.5 bg-white border border-rose-300 text-rose-700 px-3 py-1.5 rounded-xl font-bold hover:bg-rose-50 cursor-pointer disabled:opacity-60 shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLookups ? "animate-spin" : ""}`} />
+            <span>إعادة المحاولة</span>
+          </button>
+        </div>
+      )}
+
+      {pageSuccess && (
+        <div className="p-4 bg-[#22C55E]/10 border border-[#22C55E]/30 text-primary rounded-2xl text-xs font-bold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{pageSuccess}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPageSuccess(null)}
+            aria-label="إغلاق الرسالة"
+            className="p-1 hover:bg-[#22C55E]/15 rounded-lg cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -243,7 +446,9 @@ export default function SupplierPaymentsPage() {
             <div className="text-2xl font-black text-foreground">
               {formatArNumber(safesList.length)} <span className="text-xs font-normal">خزائن / حسابات</span>
             </div>
-            <span className="text-[11px] text-text-muted block mt-1">متاحة لصرف دفعات الموردين</span>
+            <span className="text-[11px] text-text-muted block mt-1">
+              {lastLookupAt ? `آخر تحديث للأرصدة: ${formatClockTime(lastLookupAt)}` : "متاحة لصرف دفعات الموردين"}
+            </span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-accent text-foreground flex items-center justify-center">
             <Wallet className="w-6 h-6 text-primary" />
@@ -274,11 +479,21 @@ export default function SupplierPaymentsPage() {
             <option value="cash">نقداً من الخزينة</option>
             <option value="bank_transfer">تحويل بنكي</option>
             <option value="check">شيك بنكي</option>
+            <option value="card">بطاقة دفع</option>
           </select>
         </div>
 
-        <div className="text-xs text-text-muted font-bold">
+        <div className="flex items-center gap-3 text-xs text-text-muted font-bold">
           <span>المعروض: {formatArNumber(filtered.length)} سند صرف</span>
+          <button
+            type="button"
+            disabled={isRefreshingLookups}
+            onClick={() => void Promise.all([fetchPayments(), fetchFormLookups(true)])}
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-accent/30 px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-accent/60 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3 h-3 ${isRefreshingLookups ? "animate-spin" : ""}`} />
+            <span>تحديث الأرصدة</span>
+          </button>
         </div>
       </div>
 
@@ -347,7 +562,7 @@ export default function SupplierPaymentsPage() {
                     <td className="py-3.5 px-4 text-center">
                       <button
                         onClick={() => setReceiptPayment(pay)}
-                        className="inline-flex items-center gap-1 bg-accent hover:bg-accent/80 text-foreground px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all"
+                        className="inline-flex items-center gap-1 bg-accent hover:bg-accent/80 text-foreground px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer"
                         title="طباعة إيصال السند الرسمي"
                       >
                         <Printer className="w-3.5 h-3.5 text-primary" />
@@ -386,8 +601,9 @@ export default function SupplierPaymentsPage() {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setIsDisburseModalOpen(false)}
-                className="p-2 text-text-muted hover:text-foreground hover:bg-accent rounded-lg"
+                className="p-2 text-text-muted hover:text-foreground hover:bg-accent rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -395,16 +611,27 @@ export default function SupplierPaymentsPage() {
 
             <form onSubmit={handleDisburse} className="p-6 overflow-y-auto space-y-4 text-xs">
               {submitError && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 font-bold">
-                  {submitError}
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 font-bold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{submitError}</span>
                 </div>
               )}
 
               <div>
-                <label className="font-bold text-foreground block mb-1">المورد المصروف له *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-foreground">المورد المصروف له *</label>
+                  {lastLookupAt && (
+                    <span className="text-[10px] text-text-muted tabular-nums" dir="ltr">
+                      تحديث: {formatClockTime(lastLookupAt)}
+                    </span>
+                  )}
+                </div>
                 <select
                   value={formSupplierId}
-                  onChange={(e) => setFormSupplierId(e.target.value)}
+                  onChange={(e) => {
+                    setFormSupplierId(e.target.value);
+                    setSubmitError(null);
+                  }}
                   required
                   className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
                 >
@@ -422,15 +649,31 @@ export default function SupplierPaymentsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="font-bold text-foreground block mb-1">الخزينة المسدد منها *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-foreground">الخزينة المسدد منها *</label>
+                    <button
+                      type="button"
+                      disabled={isRefreshingLookups}
+                      onClick={() => void fetchFormLookups(true)}
+                      className="inline-flex items-center gap-1 text-[10px] text-primary font-bold hover:underline cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isRefreshingLookups ? "animate-spin" : ""}`} />
+                      <span>تحديث</span>
+                    </button>
+                  </div>
                   <select
                     value={formSafeId}
-                    onChange={(e) => setFormSafeId(e.target.value)}
+                    onChange={(e) => {
+                      setFormSafeId(e.target.value);
+                      setSubmitError(null);
+                    }}
                     required
                     className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-primary"
                   >
                     {safesList.length === 0 ? (
-                      <option value="">لا توجد خزائن متاحة</option>
+                      <option value="">
+                        {isRefreshingLookups ? "جاري تحميل الخزائن..." : "لا توجد خزائن متاحة"}
+                      </option>
                     ) : (
                       safesList.map((safe) => (
                         <option key={safe.id} value={String(safe.id)}>
@@ -439,6 +682,19 @@ export default function SupplierPaymentsPage() {
                       ))
                     )}
                   </select>
+                  {selectedSafe && (
+                    <div className="flex items-center justify-between text-[11px] mt-1 px-0.5 text-text-muted">
+                      <span>الرصيد المتاح:</span>
+                      <span
+                        dir="ltr"
+                        className={`font-bold tabular-nums ${
+                          isSafeBalanceInsufficient ? "text-rose-600" : "text-primary"
+                        }`}
+                      >
+                        {formatMoneyLtr(Number(selectedSafe.current_balance), currencySymbol)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -456,14 +712,26 @@ export default function SupplierPaymentsPage() {
                 </div>
               </div>
 
+              {isSafeBalanceInsufficient && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 text-[11px] font-bold flex items-center gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>
+                    المبلغ المطلوب يتجاوز رصيد الخزينة المحددة. اختر خزينة أخرى أو حدّث الأرصدة إذا تم إيداع مبلغ جديد.
+                  </span>
+                </div>
+              )}
+
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="font-bold text-foreground">المبلغ المنصرف ({currencySymbol}) *</label>
                   {selectedSupplier && Number(selectedSupplier.current_balance) > 0 && (
                     <button
                       type="button"
-                      onClick={() => setFormAmount(String(Number(selectedSupplier.current_balance)))}
-                      className="text-[11px] text-primary font-bold hover:underline"
+                      onClick={() => {
+                        setFormAmount(String(Number(selectedSupplier.current_balance)));
+                        setSubmitError(null);
+                      }}
+                      className="text-[11px] text-primary font-bold hover:underline cursor-pointer"
                     >
                       سداد كامل المديونية ({formatArNumber(Number(selectedSupplier.current_balance))} {currencySymbol})
                     </button>
@@ -471,13 +739,25 @@ export default function SupplierPaymentsPage() {
                 </div>
                 <input
                   type="number"
+                  dir="ltr"
+                  lang="en"
+                  inputMode="decimal"
                   min="0.01"
                   step="0.01"
                   required
+                  onFocus={(e) => e.currentTarget.select()}
+                  onWheel={blurOnWheel}
                   value={formAmount}
-                  onChange={(e) => setFormAmount(e.target.value)}
+                  onChange={(e) => {
+                    setFormAmount(e.target.value);
+                    setSubmitError(null);
+                  }}
                   placeholder="0.00"
-                  className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-base font-black text-primary focus:outline-none focus:border-primary"
+                  className={`w-full bg-accent/40 border rounded-xl px-3 py-2 text-base font-black tabular-nums focus:outline-none ${
+                    isSafeBalanceInsufficient
+                      ? "border-rose-500 text-rose-600"
+                      : "border-border text-primary focus:border-primary"
+                  }`}
                 />
               </div>
 
@@ -507,14 +787,20 @@ export default function SupplierPaymentsPage() {
                 <button
                   type="button"
                   onClick={() => setIsDisburseModalOpen(false)}
-                  className="bg-accent hover:bg-accent/80 text-foreground px-4 py-2 rounded-xl font-bold"
+                  className="bg-accent hover:bg-accent/80 text-foreground px-4 py-2 rounded-xl font-bold cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting || suppliersList.length === 0 || safesList.length === 0}
-                  className="bg-primary text-white px-5 py-2 rounded-xl font-bold hover:bg-[#0A3A2C] disabled:opacity-60"
+                  disabled={
+                    isSubmitting ||
+                    suppliersList.length === 0 ||
+                    safesList.length === 0 ||
+                    amountNum <= 0 ||
+                    isSafeBalanceInsufficient
+                  }
+                  className="bg-primary text-white px-5 py-2 rounded-xl font-bold hover:bg-[#0A3A2C] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {isSubmitting ? "جاري الصرف..." : "تأكيد وصرف السند"}
                 </button>
