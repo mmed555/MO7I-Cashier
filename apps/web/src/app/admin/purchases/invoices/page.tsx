@@ -31,7 +31,7 @@ export default function PurchaseInvoicesListPage() {
 
   const fetchWarehouses = useCallback(async () => {
     try {
-      const res = await authFetch("/api/warehouses");
+      const res = await authFetch("/api/inventory/warehouses");
       const json = await res.json();
       if (res.ok && json.status === "success" && Array.isArray(json.data)) {
         setWarehouses(json.data as Warehouse[]);

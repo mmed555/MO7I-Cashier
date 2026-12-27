@@ -131,24 +131,27 @@ class PurchaseInvoiceController extends Controller
                 : 0.0;
             $landedCost = ($qty > 0) ? (($lineSubtotal + $lineFreight) / $qty) : $unitPrice;
 
+            $unitFactor = max(0.0001, (float) ($item['unit_factor'] ?? 1));
+            $baseLandedCost = $landedCost / $unitFactor;
+
             $lastCost = (float) ($product->purchase_price ?? 0);
             $currentSellingPrice = (float) ($product->selling_price ?? $product->price ?? $product->sale_price ?? 0);
             $currentWholesalePrice = (float) ($product->wholesale_price ?? 0);
 
-            // Margin protection trigger: if new landed cost > last cost
-            if ($lastCost > 0 && $landedCost > $lastCost) {
-                $costIncreaseRatio = ($landedCost - $lastCost) / $lastCost;
+            // Margin protection trigger: if new base-unit landed cost > last cost
+            if ($lastCost > 0 && $baseLandedCost > $lastCost) {
+                $costIncreaseRatio = ($baseLandedCost - $lastCost) / $lastCost;
                 $suggestedSellingPrice = round($currentSellingPrice * (1 + $costIncreaseRatio), 2);
                 $suggestedWholesalePrice = $currentWholesalePrice > 0
                     ? round($currentWholesalePrice * (1 + $costIncreaseRatio), 2)
-                    : round($landedCost * 1.15, 2);
+                    : round($baseLandedCost * 1.15, 2);
 
                 $alerts[] = [
                     'product_id' => $product->id,
                     'product_name' => $product->name,
                     'barcode' => $product->barcode,
                     'last_cost' => round($lastCost, 2),
-                    'new_cost' => round($landedCost, 2),
+                    'new_cost' => round($baseLandedCost, 2),
                     'increase_percentage' => round($costIncreaseRatio * 100, 1),
                     'current_selling_price' => round($currentSellingPrice, 2),
                     'current_wholesale_price' => round($currentWholesalePrice, 2),
@@ -248,8 +251,17 @@ class PurchaseInvoiceController extends Controller
             $discount = (float) ($validated['discount_amount'] ?? 0.00);
             $tax = (float) ($validated['tax_amount'] ?? 0.00);
             $shippingCost = (float) ($validated['shipping_cost'] ?? 0.00);
-            $totalAmount = round($totalItemsSubtotal - $discount + $tax + $shippingCost, 2);
+            $totalAmount = max(0, round($totalItemsSubtotal - $discount + $tax + $shippingCost, 2));
             $paidAmount = round((float) ($validated['paid_amount'] ?? 0.00), 2);
+
+            if ($paidAmount > $totalAmount + 0.009) {
+                return response()->json([
+                    'status' => 'error',
+                    'code' => 'PAID_AMOUNT_EXCEEDS_TOTAL',
+                    'message' => 'يجب ألا يتجاوز المبلغ المسدد صافي إجمالي الفاتورة.',
+                ], 422);
+            }
+
             $remainingAmount = round(max(0, $totalAmount - $paidAmount), 2);
 
             // Determine payment status
@@ -352,9 +364,10 @@ class PurchaseInvoiceController extends Controller
                     allowNegative: false,
                 );
 
-                // Update product last purchase price
+                // Update product last purchase price (normalized to base unit)
                 $product = $movement['product'];
-                $product->purchase_price = $landedCost;
+                $factor = max(0.0001, (float) ($data['conversion_factor'] ?? $data['unit_factor'] ?? 1));
+                $product->purchase_price = round($landedCost / $factor, 4);
                 $product->save();
             }
 

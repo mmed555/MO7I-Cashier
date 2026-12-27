@@ -16,6 +16,7 @@
   --color-foreground: var(--mq-text, var(--text-color, #1f2937));
   --color-text-muted: #334155;
   --color-border: var(--border-color, #e5e7eb);
+  --color-accent: var(--accent-color, #e2e8f0);
   --color-pine: #0f4c3a;
   --color-emerald-brand: #22c55e;
   --color-gold: #f6c667;

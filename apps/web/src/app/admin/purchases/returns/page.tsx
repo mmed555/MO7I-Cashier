@@ -70,9 +70,9 @@ export default function PurchaseReturnsPage() {
     try {
       const [supRes, whRes, safeRes, prodRes] = await Promise.all([
         authFetch("/api/suppliers"),
-        authFetch("/api/warehouses"),
+        authFetch("/api/inventory/warehouses"),
         authFetch("/api/treasury/safes"),
-        authFetch("/api/products?per_page=500"),
+        authFetch("/api/products?pos_compact=1"),
       ]);
 
       if (supRes.ok) {
