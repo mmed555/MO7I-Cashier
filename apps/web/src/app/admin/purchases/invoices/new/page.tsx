@@ -23,11 +23,18 @@ import {
   Sparkles,
   X,
   Loader2,
+  Camera,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  CameraBarcodeScannerModal,
+  type CameraScanFeedback,
+} from "@/components/CameraBarcodeScannerModal";
 import type { Supplier, Warehouse } from "@/lib/domain-types";
 
 interface ProductBarcodeOption {
@@ -361,6 +368,8 @@ export default function NewPurchaseInvoicePage() {
   const [lastAddedKey, setLastAddedKey] = useState<string | null>(null);
   const [confirmClearItems, setConfirmClearItems] = useState(false);
   const [hideMarginBanner, setHideMarginBanner] = useState(false);
+  const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
+  const [expandedBatchKeys, setExpandedBatchKeys] = useState<Record<string, boolean>>({});
   const searchInputRef = useRef<HTMLInputElement>(null);
   const pickerContainerRef = useRef<HTMLDivElement>(null);
   const lastProductsRefreshRef = useRef<number>(0);
@@ -776,7 +785,11 @@ export default function NewPurchaseInvoicePage() {
   }, [searchTerm, searchResults.length, isLoadingRefs, lookupProductsOnServer]);
 
   const addProductToInvoice = useCallback(
-    (product: ProductOption, forcedUnit?: ProductUnitOption | null) => {
+    (
+      product: ProductOption,
+      forcedUnit?: ProductUnitOption | null,
+      options?: { skipFocus?: boolean }
+    ) => {
       setErrorMessage(null);
       setNotFoundCode(null);
       setConfirmClearItems(false);
@@ -855,7 +868,17 @@ export default function NewPurchaseInvoicePage() {
       setSearchTerm("");
       setIsDropdownOpen(false);
       setActiveResultIdx(0);
-      searchInputRef.current?.focus();
+      if (!options?.skipFocus) {
+        searchInputRef.current?.focus();
+      }
+
+      return {
+        type: feedbackType,
+        quantity: feedbackQty,
+        productName: product.name,
+        unitName: unit.name,
+        unitFactor: unit.factor,
+      };
     },
     [flashRowHighlight, showScanFeedback]
   );
@@ -915,6 +938,67 @@ export default function NewPurchaseInvoicePage() {
       setIsDropdownOpen(false);
     },
     [lookupProductsOnServer, findExactProductMatch, autoAddBarcode, addProductToInvoice]
+  );
+
+  const handleCameraScan = useCallback(
+    async (rawCode: string): Promise<CameraScanFeedback | null> => {
+      const trimmed = normalizeSearchDigits(rawCode).trim();
+      if (!trimmed) return null;
+
+      // 1) Fast local exact match (always honors default purchase unit for base barcode)
+      const localExact = findExactProductMatch(trimmed);
+      if (localExact) {
+        const res = addProductToInvoice(localExact.product, localExact.unit, {
+          skipFocus: true,
+        });
+        return {
+          type: res.type,
+          code: trimmed,
+          message:
+            res.type === "updated"
+              ? `تمت زيادة الكمية: ${res.productName} (${res.unitName}) ← ${res.quantity}`
+              : `تمت الإضافة: ${res.productName} (${res.unitName}${res.unitFactor !== 1 ? ` ×${res.unitFactor}` : ""})`,
+          timestamp: Date.now(),
+        };
+      }
+
+      // 2) Live server fallback (finds products newly added in another tab/device)
+      const remoteMatches = await lookupProductsOnServer(trimmed);
+      if (remoteMatches.length > 0) {
+        const remoteExact = findExactProductMatch(trimmed, remoteMatches);
+        const targetProduct = remoteExact?.product ?? (remoteMatches.length === 1 ? remoteMatches[0] : null);
+        if (targetProduct) {
+          const res = addProductToInvoice(targetProduct, remoteExact?.unit ?? null, {
+            skipFocus: true,
+          });
+          return {
+            type: res.type,
+            code: trimmed,
+            message:
+              res.type === "updated"
+                ? `تمت زيادة الكمية: ${res.productName} (${res.unitName}) ← ${res.quantity}`
+                : `تمت الإضافة: ${res.productName} (${res.unitName}${res.unitFactor !== 1 ? ` ×${res.unitFactor}` : ""})`,
+            timestamp: Date.now(),
+          };
+        }
+      }
+
+      return {
+        type: "error",
+        code: trimmed,
+        message: "لم يتم العثور على صنف مطابق لهذا الباركود في دليل المنتجات.",
+        timestamp: Date.now(),
+      };
+    },
+    [findExactProductMatch, addProductToInvoice, lookupProductsOnServer]
+  );
+
+  const handleCameraRefreshAndRetry = useCallback(
+    async (code: string): Promise<CameraScanFeedback | null> => {
+      await refreshProducts(true);
+      return handleCameraScan(code);
+    },
+    [refreshProducts, handleCameraScan]
   );
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -1199,6 +1283,7 @@ export default function NewPurchaseInvoicePage() {
   };
 
   return (
+    <>
     <form onSubmit={handleSubmit} className="space-y-6 pb-28">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-border dark:border-slate-800 shadow-sm">
@@ -1501,39 +1586,40 @@ export default function NewPurchaseInvoicePage() {
             </label>
           </div>
 
-          <div className="relative">
-            <Search className="w-4 h-4 text-text-muted dark:text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchTerm}
-              onFocus={() => setIsDropdownOpen(true)}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setNotFoundCode(null);
-                setActiveResultIdx(0);
-                setIsDropdownOpen(true);
-              }}
-              onKeyDown={handleSearchKeyDown}
-              placeholder="امسح الباركود أو اكتب اسم الصنف / SKU ثم اضغط Enter..."
-              className="w-full h-11 bg-white dark:bg-slate-900 border border-primary/30 dark:border-emerald-700/60 rounded-xl pr-10 pl-10 text-xs font-bold text-foreground dark:text-slate-100 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 shadow-sm"
-            />
-            {isSearchingServer ? (
-              <Loader2 className="w-4 h-4 text-primary dark:text-emerald-400 absolute left-3 top-1/2 -translate-y-1/2 animate-spin pointer-events-none" />
-            ) : searchTerm ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchTerm("");
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-text-muted dark:text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchTerm}
+                onFocus={() => setIsDropdownOpen(true)}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
                   setNotFoundCode(null);
-                  searchInputRef.current?.focus();
+                  setActiveResultIdx(0);
+                  setIsDropdownOpen(true);
                 }}
-                aria-label="مسح البحث"
-                className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-foreground dark:hover:text-white rounded-md cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            ) : null}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="امسح الباركود أو اكتب اسم الصنف / SKU ثم اضغط Enter..."
+                className="w-full h-11 bg-white dark:bg-slate-900 border border-primary/30 dark:border-emerald-700/60 rounded-xl pr-10 pl-10 text-xs font-bold text-foreground dark:text-slate-100 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 shadow-sm"
+              />
+              {isSearchingServer ? (
+                <Loader2 className="w-4 h-4 text-primary dark:text-emerald-400 absolute left-3 top-1/2 -translate-y-1/2 animate-spin pointer-events-none" />
+              ) : searchTerm ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm("");
+                    setNotFoundCode(null);
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="مسح البحث"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-foreground dark:hover:text-white rounded-md cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : null}
 
             {isDropdownOpen && !isLoadingRefs && (
               <div className="absolute left-0 right-0 top-full mt-1.5 z-40 bg-white dark:bg-slate-900 border border-border dark:border-slate-700 rounded-xl shadow-xl max-h-72 overflow-y-auto divide-y divide-border dark:divide-slate-800">
@@ -1641,6 +1727,19 @@ export default function NewPurchaseInvoicePage() {
                 )}
               </div>
             )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsDropdownOpen(false);
+                setIsCameraScannerOpen(true);
+              }}
+              className="h-11 px-4 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white text-xs font-black shadow-sm shadow-primary/20 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0"
+            >
+              <Camera className="w-4 h-4 shrink-0" />
+              <span>مسح بالكاميرا</span>
+            </button>
           </div>
 
           {scanNotice && (
@@ -1771,6 +1870,18 @@ export default function NewPurchaseInvoicePage() {
               ))}
             <button
               type="button"
+              onClick={() => {
+                setIsDropdownOpen(false);
+                setIsCameraScannerOpen(true);
+              }}
+              className="flex items-center gap-1.5 bg-primary text-white hover:bg-[#0A3A2C] px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">مسح بالكاميرا</span>
+              <span className="sm:hidden">مسح</span>
+            </button>
+            <button
+              type="button"
               onClick={focusProductSearch}
               className="flex items-center gap-1.5 bg-primary/10 dark:bg-emerald-500/15 text-primary dark:text-emerald-300 hover:bg-primary/20 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer"
             >
@@ -1780,7 +1891,385 @@ export default function NewPurchaseInvoicePage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Cards View (Zero Horizontal Scroll) */}
+        <div className="md:hidden divide-y divide-border dark:divide-slate-800">
+          {items.length === 0 ? (
+            <div className="p-5">
+              <EmptyState
+                icon={Camera}
+                title="لم يتم إضافة أصناف بعد"
+                description="اضغط زر مسح بالكاميرا لتصوير الباركود وإضافة الأصناف بسرعة من هاتفك، أو ابحث باسم الصنف."
+                actionLabel="مسح باركود بالكاميرا"
+                onAction={() => {
+                  setIsDropdownOpen(false);
+                  setIsCameraScannerOpen(true);
+                }}
+                compact
+              />
+            </div>
+          ) : (
+            items.map((item, idx) => {
+              const landed = getLandedUnitCost(item);
+              const baseLanded = getBaseLandedUnitCost(item);
+              const isCostIncreased = isMeaningfulCostIncrease(baseLanded, item.last_base_cost);
+              const costIncreasePct =
+                item.last_base_cost > 0
+                  ? ((baseLanded - item.last_base_cost) / item.last_base_cost) * 100
+                  : 0;
+              const unitKey = `${item.product_unit_id ?? "base"}::${item.unit_name}`;
+              const isHighlighted = lastAddedKey === item.key;
+              const isBatchExpanded = Boolean(expandedBatchKeys[item.key] || item.batch_number || item.expiry_date);
+              const retailMarginPct =
+                baseLanded > 0 && item.current_selling_price > 0
+                  ? ((item.current_selling_price - baseLanded) / baseLanded) * 100
+                  : null;
+
+              return (
+                <div
+                  key={`mobile-${item.key}`}
+                  className={`p-3.5 space-y-3 transition-colors ${
+                    isHighlighted ? "bg-emerald-500/10 dark:bg-emerald-900/25" : ""
+                  }`}
+                >
+                  {/* Card Header: Index + Name + Delete */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <span
+                        dir="ltr"
+                        className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-[11px] font-bold tabular-nums shrink-0 mt-0.5 ${
+                          idx === 0
+                            ? "bg-primary text-white"
+                            : "bg-slate-100 dark:bg-slate-800 text-text-muted dark:text-slate-400"
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-xs text-foreground dark:text-slate-100 leading-snug">
+                            {item.product_name}
+                          </span>
+                          {idx === 0 && isHighlighted && (
+                            <span className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 rounded text-[9px] font-bold">
+                              أحدث إضافة
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[10px] text-text-muted dark:text-slate-400">
+                          {item.barcode && (
+                            <span dir="ltr" className="font-mono tabular-nums">
+                              {item.barcode}
+                            </span>
+                          )}
+                          {item.current_selling_price > 0 && (
+                            <span>
+                              البيع:{" "}
+                              <strong dir="ltr" className="tabular-nums text-foreground dark:text-slate-200">
+                                {formatMoneyLtr(item.current_selling_price, currencySymbol)}
+                              </strong>
+                              {retailMarginPct !== null && (
+                                <span
+                                  dir="ltr"
+                                  className={`mr-1 font-bold tabular-nums ${
+                                    retailMarginPct < 5
+                                      ? "text-rose-600 dark:text-rose-400"
+                                      : "text-emerald-600 dark:text-emerald-400"
+                                  }`}
+                                >
+                                  ({retailMarginPct >= 0 ? "+" : ""}
+                                  {retailMarginPct.toFixed(0)}%)
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => removeItem(item.key)}
+                      aria-label={`حذف ${item.product_name}`}
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-text-muted hover:text-rose-600 hover:bg-rose-500/10 shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Unit Picker */}
+                  <div className="space-y-1">
+                    {item.units.length > 1 ? (
+                      <select
+                        value={unitKey}
+                        onChange={(e) => handleUnitChange(item, e.target.value)}
+                        aria-label="وحدة الشراء"
+                        className="w-full h-10 bg-slate-50 dark:bg-slate-800 border border-border dark:border-slate-700 rounded-xl px-3 text-xs font-bold text-foreground dark:text-slate-100 focus:outline-none focus:border-primary"
+                      >
+                        {item.units.map((u) => (
+                          <option
+                            key={`${u.id ?? "base"}::${u.name}`}
+                            value={`${u.id ?? "base"}::${u.name}`}
+                          >
+                            {u.name} {u.factor !== 1 ? `(×${u.factor})` : ""}
+                            {u.is_default_purchase ? " ★" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800 border border-border dark:border-slate-700 rounded-xl px-3 h-9 text-xs font-bold text-foreground dark:text-slate-100">
+                        <span>{item.unit_name}</span>
+                        <span dir="ltr" className="text-[10px] font-mono text-text-muted">
+                          ×{item.unit_factor}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Quantity Stepper & Unit Price */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold text-text-muted dark:text-slate-400 block">
+                        الكمية
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateItem(item.key, {
+                              quantity: Number(Math.max(1, item.quantity - 1).toFixed(2)),
+                            })
+                          }
+                          aria-label="تقليل الكمية"
+                          className="w-9 h-10 shrink-0 flex items-center justify-center rounded-xl border border-border dark:border-slate-700 bg-slate-50 dark:bg-slate-800 active:bg-slate-200 text-foreground dark:text-slate-200 cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          dir="ltr"
+                          lang="en"
+                          inputMode="decimal"
+                          min="0.01"
+                          step="0.01"
+                          onFocus={(e) => e.currentTarget.select()}
+                          onWheel={blurOnWheel}
+                          value={item.quantity === 0 ? "" : item.quantity}
+                          onChange={(e) =>
+                            updateItem(item.key, {
+                              quantity: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)),
+                            })
+                          }
+                          className="w-full min-w-0 h-10 bg-slate-50 dark:bg-slate-800 border border-border dark:border-slate-700 rounded-xl px-1.5 text-center text-xs font-black tabular-nums text-foreground dark:text-slate-100 focus:outline-none focus:border-primary"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateItem(item.key, {
+                              quantity: Number((item.quantity + 1).toFixed(2)),
+                            })
+                          }
+                          aria-label="زيادة الكمية"
+                          className="w-9 h-10 shrink-0 flex items-center justify-center rounded-xl border border-border dark:border-slate-700 bg-slate-50 dark:bg-slate-800 active:bg-slate-200 text-foreground dark:text-slate-200 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold text-text-muted dark:text-slate-400 block">
+                        سعر الشراء ({currencySymbol})
+                      </span>
+                      <input
+                        type="number"
+                        dir="ltr"
+                        lang="en"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        onFocus={(e) => e.currentTarget.select()}
+                        onWheel={blurOnWheel}
+                        value={item.unit_price === 0 ? "" : item.unit_price}
+                        placeholder="0.00"
+                        onChange={(e) =>
+                          updateItem(item.key, {
+                            unit_price: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)),
+                          })
+                        }
+                        className="w-full h-10 bg-slate-50 dark:bg-slate-800 border border-border dark:border-slate-700 rounded-xl px-3 text-xs font-black tabular-nums text-foreground dark:text-slate-100 focus:outline-none focus:border-primary"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Subtotal & Landed Breakdown */}
+                  <div className="flex items-center justify-between gap-2 bg-slate-50/90 dark:bg-slate-800/60 border border-border/70 dark:border-slate-700/70 rounded-xl px-3 py-2 text-[11px]">
+                    <div className="text-text-muted dark:text-slate-400">
+                      {item.unit_factor > 1 ? (
+                        <span>
+                          للقطعة:{" "}
+                          <strong dir="ltr" className="tabular-nums text-primary dark:text-emerald-400">
+                            {formatMoneyLtr(baseLanded, currencySymbol)}
+                          </strong>
+                        </span>
+                      ) : (
+                        <span>
+                          بعد الشحن:{" "}
+                          <strong dir="ltr" className="tabular-nums text-primary dark:text-emerald-400">
+                            {formatMoneyLtr(landed, currencySymbol)}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-text-muted dark:text-slate-400">الإجمالي:</span>
+                      <strong dir="ltr" className="text-xs font-black tabular-nums text-foreground dark:text-slate-100">
+                        {formatMoneyLtr(item.quantity * item.unit_price, currencySymbol)}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {/* Cost Increase Alert */}
+                  {isCostIncreased && (
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-amber-800 dark:text-amber-200 bg-amber-500/10 px-2.5 py-2 rounded-xl border border-amber-500/25 font-bold">
+                      <div className="flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span>
+                          ارتفاع التكلفة{" "}
+                          <span dir="ltr" className="tabular-nums">
+                            +{costIncreasePct.toFixed(1)}%
+                          </span>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => applySuggestedSellingPrice(item)}
+                        className="inline-flex items-center gap-1 text-primary dark:text-emerald-300 underline cursor-pointer"
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        تطبيق المقترح
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Quick Toggles: Price Override & Batch/Expiry */}
+                  <div className="flex items-center gap-3 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateItem(item.key, {
+                          show_margin_override: !item.show_margin_override,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 text-primary dark:text-emerald-400 cursor-pointer"
+                    >
+                      <Tag className="w-3 h-3" />
+                      <span>{item.show_margin_override ? "إخفاء التسعير" : "تعديل سعر البيع"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedBatchKeys((prev) => ({
+                          ...prev,
+                          [item.key]: !prev[item.key],
+                        }))
+                      }
+                      className="inline-flex items-center gap-1 text-text-muted dark:text-slate-400 cursor-pointer"
+                    >
+                      {isBatchExpanded ? (
+                        <ChevronUp className="w-3 h-3" />
+                      ) : (
+                        <ChevronDown className="w-3 h-3" />
+                      )}
+                      <span>تشغيلة / صلاحية</span>
+                    </button>
+                  </div>
+
+                  {item.show_margin_override && (
+                    <div className="p-2.5 bg-slate-100 dark:bg-slate-800 rounded-xl border border-border dark:border-slate-700 grid grid-cols-2 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-text-muted dark:text-slate-400 block mb-1 font-bold">
+                          البيع الجديد ({currencySymbol})
+                        </span>
+                        <input
+                          type="number"
+                          dir="ltr"
+                          lang="en"
+                          inputMode="decimal"
+                          step="0.01"
+                          min="0"
+                          placeholder="اتركه للإبقاء"
+                          onFocus={(e) => e.currentTarget.select()}
+                          onWheel={blurOnWheel}
+                          value={item.new_selling_price ?? ""}
+                          onChange={(e) =>
+                            updateItem(item.key, {
+                              new_selling_price:
+                                e.target.value === "" ? undefined : Number(e.target.value),
+                            })
+                          }
+                          className="w-full h-9 bg-white dark:bg-slate-900 border border-border dark:border-slate-700 rounded-lg px-2 font-bold tabular-nums text-foreground dark:text-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-text-muted dark:text-slate-400 block mb-1 font-bold">
+                          الجملة الجديد ({currencySymbol})
+                        </span>
+                        <input
+                          type="number"
+                          dir="ltr"
+                          lang="en"
+                          inputMode="decimal"
+                          step="0.01"
+                          min="0"
+                          placeholder="اختياري"
+                          onFocus={(e) => e.currentTarget.select()}
+                          onWheel={blurOnWheel}
+                          value={item.new_wholesale_price ?? ""}
+                          onChange={(e) =>
+                            updateItem(item.key, {
+                              new_wholesale_price:
+                                e.target.value === "" ? undefined : Number(e.target.value),
+                            })
+                          }
+                          className="w-full h-9 bg-white dark:bg-slate-900 border border-border dark:border-slate-700 rounded-lg px-2 font-bold tabular-nums text-foreground dark:text-slate-100"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {isBatchExpanded && (
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <input
+                        type="text"
+                        placeholder="رقم التشغيلة"
+                        aria-label="رقم التشغيلة"
+                        value={item.batch_number}
+                        onChange={(e) =>
+                          updateItem(item.key, { batch_number: e.target.value })
+                        }
+                        className="w-full h-9 bg-slate-50 dark:bg-slate-800 border border-border dark:border-slate-700 rounded-lg px-2.5 text-foreground dark:text-slate-100 focus:outline-none focus:border-primary"
+                      />
+                      <input
+                        type="date"
+                        dir="ltr"
+                        lang="en"
+                        aria-label="تاريخ الصلاحية"
+                        value={item.expiry_date}
+                        onChange={(e) =>
+                          updateItem(item.key, { expiry_date: e.target.value })
+                        }
+                        className="w-full h-9 bg-slate-50 dark:bg-slate-800 border border-border dark:border-slate-700 rounded-lg px-2 text-text-muted dark:text-slate-300 focus:outline-none focus:border-primary"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-right text-xs min-w-[960px]">
             <thead className="bg-slate-100/80 dark:bg-slate-800/80 text-text-muted dark:text-slate-300 font-bold border-b border-border dark:border-slate-700">
               <tr>
@@ -2556,21 +3045,50 @@ export default function NewPurchaseInvoicePage() {
           )}
         </div>
 
-        <button
-          type="submit"
-          disabled={
-            isSubmitting ||
-            isLoadingRefs ||
-            warehouses.length === 0 ||
-            isPaidExcessive ||
-            isSafeBalanceInsufficient
-          }
-          className="flex items-center justify-center gap-2 bg-primary text-white px-6 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:bg-[#0A3A2C] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
-        >
-          <Save className="w-4 h-4" />
-          <span>{isSubmitting ? "جاري الحفظ والترحيل..." : "تأكيد وترحيل الفاتورة"}</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setIsDropdownOpen(false);
+              setIsCameraScannerOpen(true);
+            }}
+            className="md:hidden flex items-center justify-center gap-1.5 bg-primary/10 dark:bg-emerald-500/15 text-primary dark:text-emerald-300 border border-primary/25 dark:border-emerald-500/30 px-3.5 py-2.5 rounded-xl text-xs font-black cursor-pointer shrink-0"
+          >
+            <Camera className="w-4 h-4" />
+            <span>مسح</span>
+          </button>
+
+          <button
+            type="submit"
+            disabled={
+              isSubmitting ||
+              isLoadingRefs ||
+              warehouses.length === 0 ||
+              isPaidExcessive ||
+              isSafeBalanceInsufficient
+            }
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-primary text-white px-6 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:bg-[#0A3A2C] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+          >
+            <Save className="w-4 h-4" />
+            <span>{isSubmitting ? "جاري الحفظ والترحيل..." : "تأكيد وترحيل الفاتورة"}</span>
+          </button>
+        </div>
       </div>
     </form>
+
+    <CameraBarcodeScannerModal
+      open={isCameraScannerOpen}
+      onClose={() => setIsCameraScannerOpen(false)}
+      onScan={handleCameraScan}
+      onRefreshAndRetry={handleCameraRefreshAndRetry}
+      summary={{
+        itemCount: items.length,
+        totalLabel: formatMoneyLtr(netGrandTotal, currencySymbol),
+      }}
+      addProductHref="/admin/products/new"
+      title="مسح باركود المشتريات بالكاميرا"
+      subtitle="يضيف الصنف تلقائياً بوحدة الشراء الافتراضية"
+    />
+    </>
   );
 }
