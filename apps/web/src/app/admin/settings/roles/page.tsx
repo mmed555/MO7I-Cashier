@@ -353,10 +353,10 @@ export default function RolesAndPermissionsPage() {
         </div>
 
         {/* Global Tabs */}
-        <div className="flex items-center gap-1.5 bg-muted p-1 rounded-xl self-stretch md:self-auto">
+        <div className="flex items-center gap-1.5 bg-muted p-1 rounded-xl self-stretch md:self-auto overflow-x-auto hide-scrollbar">
           <button
             onClick={() => setActiveTab("matrix")}
-            className={`flex-1 md:flex-none px-4 py-2 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 ${
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "matrix"
                 ? "bg-white dark:bg-card text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -366,7 +366,7 @@ export default function RolesAndPermissionsPage() {
           </button>
           <button
             onClick={() => setActiveTab("overrides")}
-            className={`flex-1 md:flex-none px-4 py-2 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 ${
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "overrides"
                 ? "bg-white dark:bg-card text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -376,7 +376,7 @@ export default function RolesAndPermissionsPage() {
           </button>
           <button
             onClick={() => setActiveTab("fraud")}
-            className={`flex-1 md:flex-none px-4 py-2 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 ${
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "fraud"
                 ? "bg-white dark:bg-card text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"

@@ -74,6 +74,7 @@ interface PosCartPanelProps {
   totalAmount: number;
   currencySymbol: string;
   onOpenPayment: (method: PosPaymentMethod) => void;
+  className?: string;
 }
 
 const INVOICE_TYPES: Array<{ id: PosInvoiceType; label: string }> = [
@@ -127,11 +128,12 @@ export function PosCartPanel({
   totalAmount,
   currencySymbol,
   onOpenPayment,
+  className = "",
 }: PosCartPanelProps) {
   return (
     <div
       data-tour="pos-cart-panel"
-      className="lg:col-span-6 flex flex-col min-h-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden"
+      className={`lg:col-span-6 flex flex-col min-h-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden ${className}`}
     >
       {/* Cart Header + Invoice Type Switcher */}
       <div className="p-2.5 sm:p-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 space-y-2">

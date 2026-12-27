@@ -97,11 +97,11 @@ export default function MerchantLoginPage() {
   return (
     <PageGuard pageKey="auth_login">
       <div
-        className="min-h-screen grid lg:grid-cols-2 bg-[var(--mq-canvas)] text-[var(--mq-text)] dark:bg-[var(--mq-obsidian)] dark:text-[var(--mq-canvas)]"
+        className="min-h-dvh grid lg:grid-cols-2 bg-[var(--mq-canvas)] text-[var(--mq-text)] dark:bg-[var(--mq-obsidian)] dark:text-[var(--mq-canvas)]"
         dir="rtl"
       >
         <aside
-          className="relative flex flex-col justify-between overflow-hidden bg-[var(--mq-pine)] text-white px-8 py-10 lg:px-14 lg:py-16 mq-login-brand mq-login-shell"
+          className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[var(--mq-pine)] text-white px-8 py-10 lg:px-14 lg:py-16 mq-login-brand mq-login-shell"
           aria-label="هوية مُقْتَرِن"
         >
           <div
@@ -172,16 +172,48 @@ export default function MerchantLoginPage() {
           </ul>
         </aside>
 
-        <main className="relative flex items-center justify-center px-6 py-12 sm:px-10 lg:px-16 mq-login-form">
-          <div className="w-full max-w-md space-y-8">
+        <main className="relative flex items-center justify-center px-5 py-8 sm:px-10 sm:py-12 lg:px-16 mq-login-form">
+          <div className="w-full max-w-md space-y-7 sm:space-y-8">
+            <div className="flex items-center justify-between lg:hidden pb-2 border-b border-[var(--mq-pine)]/10 dark:border-white/10">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-2.5 rounded-[var(--mq-radius)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald)]"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--mq-pine)]">
+                  <Image
+                    src="/brand/muqtaren-symbol-white.svg"
+                    alt="MUQTAREN"
+                    width={28}
+                    height={28}
+                    className="h-7 w-7"
+                    priority
+                  />
+                </span>
+                <div className="text-start leading-tight">
+                  <p className="text-sm font-extrabold tracking-tight text-[var(--mq-pine)] dark:text-white">
+                    MUQTAREN
+                  </p>
+                  <p className="text-[11px] font-semibold text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]">
+                    مُقْتَرِن كاشير
+                  </p>
+                </div>
+              </Link>
+              <Link
+                href="/"
+                className="text-xs font-bold text-[var(--mq-pine)] dark:text-[var(--mq-emerald)] hover:underline"
+              >
+                الرئيسية
+              </Link>
+            </div>
+
             <div className="space-y-2">
               <p className="text-sm font-bold text-[var(--mq-pine)] dark:text-[var(--mq-emerald)]">
                 حساب التاجر
               </p>
-              <h2 className="text-3xl font-black tracking-tight text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
                 تسجيل الدخول
               </h2>
-              <p className="text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)] leading-relaxed">
+              <p className="text-sm sm:text-base text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)] leading-relaxed">
                 استخدم بريد المتجر وكلمة المرور للوصول إلى لوحة التحكم.
               </p>
             </div>
@@ -196,7 +228,7 @@ export default function MerchantLoginPage() {
               </div>
             )}
 
-            <form onSubmit={handleLogin} className="space-y-6">
+            <form onSubmit={handleLogin} className="space-y-5 sm:space-y-6">
               <div className="space-y-2">
                 <label htmlFor="email" className="block text-sm font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
                   البريد الإلكتروني
@@ -205,12 +237,14 @@ export default function MerchantLoginPage() {
                   id="email"
                   name="email"
                   type="email"
+                  inputMode="email"
+                  dir="ltr"
                   autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@store.com"
-                  className="h-11 w-full rounded-[var(--mq-radius)] border border-[var(--mq-pine)]/30 bg-white px-4 text-[var(--mq-text)] outline-none transition-[border-color,box-shadow] placeholder:text-[var(--mq-muted)] focus-visible:border-[var(--mq-emerald)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald)]/35 dark:border-[var(--mq-slate)] dark:bg-[var(--mq-surface)] dark:text-[var(--mq-canvas)]"
+                  className="h-11 w-full rounded-[var(--mq-radius)] border border-[var(--mq-pine)]/30 bg-white px-4 text-base text-[var(--mq-text)] outline-none transition-[border-color,box-shadow] placeholder:text-[var(--mq-muted)] focus-visible:border-[var(--mq-emerald)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald)]/35 dark:border-[var(--mq-slate)] dark:bg-[var(--mq-surface)] dark:text-[var(--mq-canvas)]"
                 />
               </div>
 
@@ -236,7 +270,7 @@ export default function MerchantLoginPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="h-11 w-full rounded-[var(--mq-radius)] border border-[var(--mq-pine)]/30 bg-white px-4 pe-12 text-[var(--mq-text)] outline-none transition-[border-color,box-shadow] placeholder:text-[var(--mq-muted)] focus-visible:border-[var(--mq-emerald)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald)]/35 dark:border-[var(--mq-slate)] dark:bg-[var(--mq-surface)] dark:text-[var(--mq-canvas)]"
+                    className="h-11 w-full rounded-[var(--mq-radius)] border border-[var(--mq-pine)]/30 bg-white px-4 pe-12 text-base text-[var(--mq-text)] outline-none transition-[border-color,box-shadow] placeholder:text-[var(--mq-muted)] focus-visible:border-[var(--mq-emerald)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald)]/35 dark:border-[var(--mq-slate)] dark:bg-[var(--mq-surface)] dark:text-[var(--mq-canvas)]"
                   />
                   <button
                     type="button"

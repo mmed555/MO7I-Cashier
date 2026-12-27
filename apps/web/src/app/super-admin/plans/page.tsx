@@ -228,12 +228,12 @@ export default function PlansPage() {
   };
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6" dir="rtl">
+    <div className="max-w-7xl mx-auto space-y-6" dir="rtl">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-black text-gray-900 flex items-center gap-3">
-            <CreditCard className="w-8 h-8 text-primary" />
+          <h1 className="text-xl sm:text-3xl font-black text-gray-900 flex items-center gap-3">
+            <CreditCard className="w-7 h-7 sm:w-8 sm:h-8 text-primary shrink-0" />
             منشئ الباقات والأسعار (Plan Builder)
           </h1>
           <p className="text-gray-500 text-sm mt-1">
@@ -241,7 +241,7 @@ export default function PlansPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={loadPlans}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 font-bold text-gray-700 text-sm transition-colors"
@@ -458,8 +458,8 @@ export default function PlansPage() {
       {/* Plan Create/Edit Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-8 shadow-2xl border border-gray-100 max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
-            <h2 className="text-2xl font-black text-gray-900 mb-2">
+          <div className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-8 shadow-2xl border border-gray-100 max-h-[90dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
+            <h2 className="text-xl sm:text-2xl font-black text-gray-900 mb-2">
               {editingPlan ? "تعديل خطة الاشتراك" : "إنشاء باقة جديدة"}
             </h2>
             <p className="text-gray-500 text-xs mb-6">
@@ -467,7 +467,7 @@ export default function PlansPage() {
             </p>
 
             <form onSubmit={handleSavePlan} className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-gray-700 mb-1">اسم الباقة *</label>
                   <input
@@ -476,7 +476,7 @@ export default function PlansPage() {
                     placeholder="مثال: الباقة الاحترافية"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full px-3 py-2 border rounded-xl"
+                    className="w-full px-3 py-2 border rounded-xl text-base sm:text-xs"
                   />
                 </div>
                 <div>
@@ -486,12 +486,12 @@ export default function PlansPage() {
                     placeholder="pro-plan"
                     value={formData.slug}
                     onChange={(e) => setFormData({ ...formData, slug: e.target.value })}
-                    className="w-full px-3 py-2 border rounded-xl font-mono"
+                    className="w-full px-3 py-2 border rounded-xl font-mono text-base sm:text-xs"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-gray-700 mb-1">السعر الشهري ($)</label>
                   <input

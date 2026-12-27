@@ -155,12 +155,12 @@ export default function BillingPage() {
   });
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6" dir="rtl">
+    <div className="max-w-7xl mx-auto space-y-6" dir="rtl">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-black text-gray-900 flex items-center gap-3">
-            <ReceiptText className="w-8 h-8 text-primary" />
+          <h1 className="text-xl sm:text-3xl font-black text-gray-900 flex items-center gap-3">
+            <ReceiptText className="w-7 h-7 sm:w-8 sm:h-8 text-primary shrink-0" />
             فواتير واشتراكات المنصة (Billing Ledger)
           </h1>
           <p className="text-gray-500 text-sm mt-1">
@@ -168,7 +168,7 @@ export default function BillingPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={loadData}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 font-bold text-gray-700 text-sm transition-colors"
@@ -215,11 +215,11 @@ export default function BillingPage() {
           />
         </div>
 
-        <div className="flex items-center gap-3 w-full md:w-auto">
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-4 py-2.5 border border-gray-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/20"
+            className="flex-1 sm:flex-none px-4 py-2.5 border border-gray-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/20"
           >
             <option value="all">كل الحالات</option>
             <option value="paid">مدفوعة</option>
@@ -230,7 +230,7 @@ export default function BillingPage() {
           <select
             value={gatewayFilter}
             onChange={(e) => setGatewayFilter(e.target.value)}
-            className="px-4 py-2.5 border border-gray-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/20"
+            className="flex-1 sm:flex-none px-4 py-2.5 border border-gray-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/20"
           >
             <option value="all">كل بوابات الدفع</option>
             <option value="stripe">Stripe</option>
@@ -244,7 +244,7 @@ export default function BillingPage() {
       {/* Table */}
       <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-sm">
+          <table className="w-full min-w-[680px] text-right text-sm">
             <thead className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-bold">
               <tr>
                 <th className="p-4">رقم الفاتورة</th>
@@ -318,8 +318,8 @@ export default function BillingPage() {
       {/* Manual Payment Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-8 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-150">
-            <h2 className="text-2xl font-black text-gray-900 mb-2">تسجيل دفعة يدوية وتمديد الاشتراك</h2>
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-150">
+            <h2 className="text-xl sm:text-2xl font-black text-gray-900 mb-2">تسجيل دفعة يدوية وتمديد الاشتراك</h2>
             <p className="text-gray-500 text-sm mb-6">
               يتم إصدار فاتورة مسددة فترتها ممتدة وتحديث موعد انتهاء اشتراك المشترك تلقائياً.
             </p>
@@ -331,7 +331,7 @@ export default function BillingPage() {
                   required
                   value={paymentForm.tenant_id}
                   onChange={(e) => setPaymentForm({ ...paymentForm, tenant_id: e.target.value })}
-                  className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                  className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm focus:ring-2 focus:ring-primary/20 focus:outline-none"
                 >
                   <option value="">-- حدد الشركة المشتركة --</option>
                   {tenants.map((t) => (
@@ -342,38 +342,40 @@ export default function BillingPage() {
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1.5">المبلغ المدفوع *</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     required
                     placeholder="0.00"
                     value={paymentForm.amount}
                     onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
-                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm focus:ring-2 focus:ring-primary/20 focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1.5">أيام التمديد</label>
                   <input
                     type="number"
+                    inputMode="numeric"
                     min="1"
                     value={paymentForm.extend_days}
                     onChange={(e) => setPaymentForm({ ...paymentForm, extend_days: Number(e.target.value) })}
-                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm focus:ring-2 focus:ring-primary/20 focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1.5">طريقة التحصيل</label>
                   <select
                     value={paymentForm.gateway}
                     onChange={(e) => setPaymentForm({ ...paymentForm, gateway: e.target.value as any })}
-                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm focus:ring-2 focus:ring-primary/20 focus:outline-none"
                   >
                     <option value="bank_transfer">تحويل بنكي</option>
                     <option value="cash">نقداً (كاش)</option>
@@ -387,7 +389,7 @@ export default function BillingPage() {
                     placeholder="مثال: TRX-99214"
                     value={paymentForm.external_reference}
                     onChange={(e) => setPaymentForm({ ...paymentForm, external_reference: e.target.value })}
-                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm focus:ring-2 focus:ring-primary/20 focus:outline-none"
                   />
                 </div>
               </div>

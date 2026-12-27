@@ -241,7 +241,7 @@ export function SaqrFloatingWidget({
   return (
     <div
       ref={containerRef}
-      className="fixed bottom-5 left-0 z-40 print:hidden flex flex-col items-start pointer-events-none"
+      className="hidden md:flex fixed bottom-5 left-0 z-40 print:hidden flex-col items-start pointer-events-none"
       dir="rtl"
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}

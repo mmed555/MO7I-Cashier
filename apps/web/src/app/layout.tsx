@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import ThemeProvider from "../providers/ThemeProvider";
@@ -30,6 +30,13 @@ export const metadata: Metadata = {
   description: "منظومة مقترن كاشير السحابية لإدارة نقاط البيع، المخازن، والفوترة الإلكترونية عبر الويب وسطح المكتب والموبايل.",
 };
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0F4C3A",
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -38,7 +45,7 @@ export default function RootLayout({
   return (
     <html lang="ar" dir="rtl" className={`${tajawal.variable} ${inter.variable} h-full antialiased`} suppressHydrationWarning>
       <body
-        className="min-h-full flex flex-col font-tajawal bg-[var(--mq-canvas,#F8FAFC)] text-[var(--mq-text,#1F2937)]"
+        className="min-h-full flex flex-col font-tajawal bg-[var(--mq-bg,var(--mq-canvas,#F8FAFC))] text-[var(--mq-fg,var(--mq-text,#1F2937))]"
         style={{ fontFamily: "var(--font-tajawal), Tajawal, sans-serif" }}
         suppressHydrationWarning
       >

@@ -472,7 +472,8 @@ export default function KitchenDisplaySystemPage() {
             <button
               onClick={fetchKdsData}
               title="تحديث فوري"
-              className="p-2 rounded-lg bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition-all"
+              aria-label="تحديث فوري"
+              className="size-10 flex items-center justify-center rounded-lg bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition-all"
             >
               <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin text-amber-400" : ""}`} />
             </button>
@@ -480,7 +481,7 @@ export default function KitchenDisplaySystemPage() {
             {/* New Kitchen Order */}
             <button
               onClick={() => setIsNewOrderModalOpen(true)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-bold text-xs shadow-md shadow-orange-950 transition-all"
+              className="flex items-center gap-2 px-3 min-h-10 rounded-lg bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-bold text-xs shadow-md shadow-orange-950 transition-all"
             >
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">طلب مطبخ جديد</span>
@@ -493,7 +494,7 @@ export default function KitchenDisplaySystemPage() {
       <div className="bg-slate-900/60 border-b border-slate-800 px-4 py-2.5 backdrop-blur-md">
         <div className="max-w-[1920px] mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
           {/* Station Filters */}
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 scrollbar-none">
+          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar w-full md:w-auto pb-1 md:pb-0">
             {STATIONS.map((station) => {
               const Icon = station.icon;
               const isSelected = selectedStation === station.id;
@@ -501,7 +502,7 @@ export default function KitchenDisplaySystemPage() {
                 <button
                   key={station.id}
                   onClick={() => setSelectedStation(station.id)}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                  className={`flex items-center gap-2 px-3.5 min-h-10 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                     isSelected
                       ? "bg-orange-500 text-white shadow-md shadow-orange-500/20"
                       : "bg-slate-800/80 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
@@ -515,10 +516,10 @@ export default function KitchenDisplaySystemPage() {
           </div>
 
           {/* Status Tabs */}
-          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 w-full md:w-auto justify-between md:justify-start">
+          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 w-full md:w-auto overflow-x-auto hide-scrollbar">
             <button
               onClick={() => setSelectedTab("active")}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+              className={`px-3 min-h-10 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 selectedTab === "active"
                   ? "bg-slate-800 text-white shadow"
                   : "text-slate-400 hover:text-slate-200"
@@ -528,7 +529,7 @@ export default function KitchenDisplaySystemPage() {
             </button>
             <button
               onClick={() => setSelectedTab("pending")}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+              className={`px-3 min-h-10 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 selectedTab === "pending"
                   ? "bg-slate-800 text-blue-400 shadow"
                   : "text-slate-400 hover:text-slate-200"
@@ -538,7 +539,7 @@ export default function KitchenDisplaySystemPage() {
             </button>
             <button
               onClick={() => setSelectedTab("preparing")}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+              className={`px-3 min-h-10 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 selectedTab === "preparing"
                   ? "bg-slate-800 text-amber-400 shadow"
                   : "text-slate-400 hover:text-slate-200"
@@ -548,7 +549,7 @@ export default function KitchenDisplaySystemPage() {
             </button>
             <button
               onClick={() => setSelectedTab("ready")}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+              className={`px-3 min-h-10 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 selectedTab === "ready"
                   ? "bg-slate-800 text-[#22C55E] shadow"
                   : "text-slate-400 hover:text-slate-200"
@@ -558,7 +559,7 @@ export default function KitchenDisplaySystemPage() {
             </button>
             <button
               onClick={() => setSelectedTab("completed")}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+              className={`px-3 min-h-10 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 selectedTab === "completed"
                   ? "bg-slate-800 text-indigo-400 shadow"
                   : "text-slate-400 hover:text-slate-200"
@@ -723,7 +724,8 @@ export default function KitchenDisplaySystemPage() {
                         onClick={() => handleRecall(order.id)}
                         disabled={actionLoadingId === order.id}
                         title="استرجاع للمرحلة السابقة"
-                        className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-bold transition-all disabled:opacity-50"
+                        aria-label="استرجاع للمرحلة السابقة"
+                        className="min-h-11 min-w-11 flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-bold transition-all disabled:opacity-50"
                       >
                         <RotateCcw className="w-4 h-4" />
                       </button>
@@ -733,7 +735,7 @@ export default function KitchenDisplaySystemPage() {
                     <button
                       onClick={() => handleBump(order.id)}
                       disabled={actionLoadingId === order.id || isServed}
-                      className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 shadow-lg transition-all ${
+                      className={`flex-1 py-3 min-h-11 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 shadow-lg transition-all ${
                         order.status === "pending"
                           ? "bg-blue-600 hover:bg-blue-500 text-white shadow-blue-900/40"
                           : order.status === "preparing"
@@ -774,23 +776,24 @@ export default function KitchenDisplaySystemPage() {
 
       {/* New Manual Order Modal */}
       {isNewOrderModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden my-8">
-            <div className="px-6 py-4 bg-slate-800/80 border-b border-slate-700 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto shadow-2xl">
+            <div className="px-6 py-4 bg-slate-800/80 border-b border-slate-700 flex items-center justify-between sticky top-0 z-10 backdrop-blur-sm">
               <h3 className="font-black text-base text-white flex items-center gap-2">
                 <ChefHat className="w-5 h-5 text-orange-400" />
                 إنشاء طلب مطبخ تجريبي / يدوي
               </h3>
               <button
                 onClick={() => setIsNewOrderModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg"
+                aria-label="إغلاق"
+                className="size-10 flex items-center justify-center text-slate-400 hover:text-white rounded-lg hover:bg-slate-700/60"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateOrder} className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleCreateOrder} className="p-4 sm:p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-400 mb-1">رقم الطلب (اختياري)</label>
                   <input
@@ -798,7 +801,7 @@ export default function KitchenDisplaySystemPage() {
                     value={newOrderForm.order_number}
                     onChange={(e) => setNewOrderForm({ ...newOrderForm, order_number: e.target.value })}
                     placeholder="مثال: #104"
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-base sm:text-xs text-white focus:outline-none focus:border-orange-500"
                   />
                 </div>
                 <div>
@@ -806,7 +809,7 @@ export default function KitchenDisplaySystemPage() {
                   <select
                     value={newOrderForm.order_type}
                     onChange={(e) => setNewOrderForm({ ...newOrderForm, order_type: e.target.value as any })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-base sm:text-xs text-white focus:outline-none focus:border-orange-500"
                   >
                     <option value="dine_in">صالة</option>
                     <option value="takeaway">استلام ذاتي</option>
@@ -815,7 +818,7 @@ export default function KitchenDisplaySystemPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-400 mb-1">رقم الطاولة</label>
                   <input
@@ -823,7 +826,7 @@ export default function KitchenDisplaySystemPage() {
                     value={newOrderForm.table_number}
                     onChange={(e) => setNewOrderForm({ ...newOrderForm, table_number: e.target.value })}
                     placeholder="مثال: T-04"
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-base sm:text-xs text-white focus:outline-none focus:border-orange-500"
                   />
                 </div>
                 <div>
@@ -831,7 +834,7 @@ export default function KitchenDisplaySystemPage() {
                   <select
                     value={newOrderForm.priority}
                     onChange={(e) => setNewOrderForm({ ...newOrderForm, priority: e.target.value as any })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-base sm:text-xs text-white focus:outline-none focus:border-orange-500"
                   >
                     <option value="normal">عادي</option>
                     <option value="urgent">عاجل</option>
@@ -842,10 +845,11 @@ export default function KitchenDisplaySystemPage() {
                   <label className="block text-xs font-bold text-slate-400 mb-1">وقت التحضير (د)</label>
                   <input
                     type="number"
+                    inputMode="numeric"
                     min="1"
                     value={newOrderForm.target_prep_minutes}
                     onChange={(e) => setNewOrderForm({ ...newOrderForm, target_prep_minutes: parseInt(e.target.value) || 15 })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-base sm:text-xs text-white focus:outline-none focus:border-orange-500"
                   />
                 </div>
               </div>

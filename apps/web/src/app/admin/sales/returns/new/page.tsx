@@ -569,26 +569,29 @@ function NewSalesReturnContent() {
                             {returnType === "linked" ? `${formatArNumber(item.original_qty)} ${item.unit}` : "—"}
                           </td>
                           <td className="p-3 text-center">
-                            <div className="flex items-center justify-center gap-1">
+                            <div className="flex items-center justify-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => updateItemQty(item.id, item.return_qty - 1)}
-                                className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
+                                aria-label="تقليل الكمية"
+                                className="size-9 sm:size-7 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
                               >
                                 -
                               </button>
                               <input
                                 type="number"
+                                inputMode="numeric"
                                 min={0}
                                 max={item.original_qty}
                                 value={item.return_qty}
                                 onChange={(e) => updateItemQty(item.id, parseFloat(e.target.value) || 0)}
-                                className="w-12 text-center border border-border rounded-md py-1 font-bold text-xs font-mono focus:outline-hidden focus:border-rose-500"
+                                className="w-14 text-center border border-border rounded-md py-1.5 font-bold text-sm sm:text-xs font-mono focus:outline-hidden focus:border-rose-500"
                               />
                               <button
                                 type="button"
                                 onClick={() => updateItemQty(item.id, item.return_qty + 1)}
-                                className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
+                                aria-label="زيادة الكمية"
+                                className="size-9 sm:size-7 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
                               >
                                 +
                               </button>

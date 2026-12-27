@@ -459,21 +459,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
 
           {/* Top Header */}
-          <header className="sticky top-0 z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-3 sm:px-4 backdrop-blur-md shadow-xs lg:px-6 print:hidden">
+          <header className="sticky top-0 z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-2.5 sm:px-4 backdrop-blur-md shadow-xs lg:px-6 print:hidden">
             {/* Right Section: Sidebar Trigger & Status Badges */}
-            <div className="flex items-center gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
               {/* Canonical shadcn SidebarTrigger with RTL flip */}
-              <SidebarTrigger className="text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-1.5 size-8 shadow-2xs" />
+              <SidebarTrigger className="text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg size-10 sm:size-9 shrink-0 shadow-2xs" />
 
-              <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
+              <div className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-slate-700" />
 
               {/* Live Operational Status Pills */}
-              <div className="flex items-center gap-2 text-xs font-bold">
-                {/* Fullscreen Toggle Button - Global for entire system */}
+              <div className="flex items-center gap-1.5 sm:gap-2 text-xs font-bold min-w-0">
+                {/* Fullscreen Toggle Button - hidden on phones where iOS Safari doesn't support Fullscreen API */}
                 <button
                   type="button"
                   onClick={toggleFullscreen}
-                  className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 px-3 py-1 rounded-full border border-slate-200/80 dark:border-slate-700 shadow-2xs transition-all cursor-pointer text-xs font-bold active:scale-95"
+                  className="hidden sm:inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700 shadow-2xs transition-all cursor-pointer text-xs font-bold active:scale-95"
                   title={isFullscreen ? "إنهاء وضع الشاشة الكاملة" : "تفعيل وضع الشاشة الكاملة"}
                 >
                   {isFullscreen ? (
@@ -489,21 +489,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   )}
                 </button>
 
-                <span className="inline-flex items-center gap-1.5 bg-[#ECFDF5] dark:bg-emerald-950/60 text-[#0F4C3A] dark:text-emerald-300 px-3 py-1 rounded-full border border-[#BBF7D0]/70 dark:border-emerald-800 shadow-2xs">
+                <span
+                  className="inline-flex items-center gap-1.5 bg-[#ECFDF5] dark:bg-emerald-950/60 text-[#0F4C3A] dark:text-emerald-300 px-2 sm:px-3 py-1 rounded-full border border-[#BBF7D0]/70 dark:border-emerald-800 shadow-2xs shrink-0"
+                  title="سحابي متصل"
+                >
                   <span className="size-2 rounded-full bg-[#22C55E] animate-pulse motion-reduce:animate-none" />
                   <Wifi className="size-3.5 text-primary dark:text-emerald-400" />
-                  <span>سحابي متصل</span>
+                  <span className="hidden sm:inline">سحابي متصل</span>
                 </span>
 
-                <span className="hidden sm:inline-flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 px-3 py-1 rounded-full border border-amber-200/70 dark:border-amber-800 shadow-2xs">
-                  <Clock className="size-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>{shiftLabel}</span>
+                <span className="hidden md:inline-flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 px-3 py-1 rounded-full border border-amber-200/70 dark:border-amber-800 shadow-2xs truncate max-w-[220px]">
+                  <Clock className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span className="truncate">{shiftLabel}</span>
                 </span>
               </div>
             </div>
 
             {/* Left Section: Unified Help Center & Tours, Nova AI, Quick Cashier Action & Notifications */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <TourLauncherButton
                 onOpenHelpCenter={openCurrentPageGuide}
                 hasUnreadBadge={!hasSeenGuide}
@@ -513,8 +516,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <button
                 type="button"
                 onClick={() => setIsNovaOpen(true)}
-                className="group flex items-center gap-1.5 bg-gradient-to-r from-[#052E1C] via-[#0F4C3A] to-[#14532D] hover:from-[#042315] hover:to-[#0F4C3A] text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-[#0F4C3A]/35 border border-[#F6C667]/30 transition-all duration-200 active:scale-95 cursor-pointer"
+                className="group inline-flex items-center justify-center gap-1.5 bg-gradient-to-r from-[#052E1C] via-[#0F4C3A] to-[#14532D] hover:from-[#042315] hover:to-[#0F4C3A] text-white min-h-10 min-w-10 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-[#0F4C3A]/35 border border-[#F6C667]/30 transition-all duration-200 active:scale-95 cursor-pointer"
                 title="مساعد صقر الذكي"
+                aria-label="مساعد صقر الذكي"
               >
                 <Sparkles className="size-4 text-[#F6C667] animate-pulse motion-reduce:animate-none transition-transform group-hover:rotate-12" />
                 <span className="hidden md:inline">مساعد صقر الذكي</span>
@@ -524,7 +528,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               {!isPosPage && (
                 <Link
                   href="/admin/pos"
-                  className="group relative flex items-center gap-2 bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98"
+                  className="group relative inline-flex items-center justify-center gap-2 bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white min-h-10 min-w-10 px-2.5 sm:px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98"
+                  aria-label="شاشة الكاشير السريع"
                 >
                   <ShoppingCart className="size-4 transition-transform group-hover:scale-110" />
                   <span className="hidden sm:inline">شاشة الكاشير السريع</span>
@@ -534,15 +539,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </Link>
               )}
 
-              {/* Notification Bell */}
-              <button
-                type="button"
-                className="relative p-2.5 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border border-slate-200/80 dark:border-slate-700 shadow-2xs"
+              {/* Notification Bell (links to Nova alerts hub instead of a dead button) */}
+              <Link
+                href="/admin/nova"
+                className="hidden sm:inline-flex relative items-center justify-center size-10 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border border-slate-200/80 dark:border-slate-700 shadow-2xs"
                 title="الإشعارات والتنبيهات"
+                aria-label="الإشعارات والتنبيهات"
               >
                 <Bell className="size-4" />
                 <span className="absolute top-1.5 right-1.5 size-2 bg-rose-500 rounded-full ring-2 ring-white dark:ring-slate-900 animate-pulse motion-reduce:animate-none" />
-              </button>
+              </Link>
             </div>
           </header>
 
@@ -553,7 +559,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           {/* Page Content */}
           <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden print:overflow-visible">
-            <div className={isPosPage ? "h-full p-2 lg:p-2.5 print:p-0" : "p-4 lg:p-6 print:p-0"}>
+            <div className={isPosPage ? "h-full p-2 lg:p-2.5 print:p-0" : "p-3 sm:p-4 lg:p-6 print:p-0"}>
               {isCashierBlockedRoute ? <CashierAccessDenied /> : children}
             </div>
           </main>

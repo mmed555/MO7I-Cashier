@@ -146,7 +146,7 @@ export function ImpersonationBanner({ impersonation }: ImpersonationBannerProps)
       dir="rtl"
       role="status"
       aria-live="polite"
-      className="sticky top-0 z-40 w-full bg-gradient-to-l from-amber-600 via-orange-600 to-rose-600 text-white border-b border-amber-300/40 shadow-md px-4 py-2.5 lg:px-6"
+      className="relative z-40 w-full bg-gradient-to-l from-amber-600 via-orange-600 to-rose-600 text-white border-b border-amber-300/40 shadow-md px-3 sm:px-4 py-2.5 lg:px-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">

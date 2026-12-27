@@ -75,6 +75,7 @@ interface PosCatalogPanelProps {
   hasMoreCatalogPages: boolean;
   isLoadingMoreCatalog: boolean;
   onLoadMoreCatalog: () => void;
+  className?: string;
 }
 
 const PROGRESSIVE_BATCH = 60;
@@ -109,6 +110,7 @@ export function PosCatalogPanel({
   hasMoreCatalogPages,
   isLoadingMoreCatalog,
   onLoadMoreCatalog,
+  className = "",
 }: PosCatalogPanelProps) {
   const [visibleLimit, setVisibleLimit] = useState(PROGRESSIVE_BATCH);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -144,7 +146,7 @@ export function PosCatalogPanel({
   const visibleEntries = gridEntries.slice(0, visibleLimit);
 
   return (
-    <div className="lg:col-span-6 flex flex-col min-h-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+    <div className={`lg:col-span-6 flex flex-col min-h-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden ${className}`}>
       <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/80 space-y-2">
         <form onSubmit={onBarcodeSubmit} className="flex gap-2">
           <div className="relative flex-1 min-w-0">
@@ -156,7 +158,7 @@ export function PosCatalogPanel({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="امسح الباركود أو ابحث ثم Enter..."
-              className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] pe-10 ps-9 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0F4C3A] dark:focus:border-[#22C55E] focus:ring-2 focus:ring-[#0F4C3A]/15 dark:focus:ring-[#22C55E]/20"
+              className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] pe-10 ps-9 py-2 text-base sm:text-xs font-bold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0F4C3A] dark:focus:border-[#22C55E] focus:ring-2 focus:ring-[#0F4C3A]/15 dark:focus:ring-[#22C55E]/20"
             />
             {searchQuery && (
               <button

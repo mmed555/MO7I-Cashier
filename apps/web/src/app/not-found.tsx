@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { ArrowRight, Home, ShoppingBag } from "lucide-react";
+import { ArrowLeft, Home, ShoppingBag } from "lucide-react";
 
 export default function NotFoundPage() {
   return (
-    <div dir="rtl" className="min-h-screen bg-[#f9fafb] flex items-center justify-center px-4 py-16">
+    <div dir="rtl" className="min-h-dvh bg-[#f9fafb] flex items-center justify-center px-4 py-16">
       <div className="max-w-lg w-full bg-white rounded-3xl border border-gray-100 shadow-sm p-8 sm:p-12 text-center">
         <div className="inline-flex items-center justify-center px-4 py-1.5 rounded-full bg-emerald-50 text-[#0F4C3A] text-sm font-black mb-5">
           404
@@ -29,7 +29,7 @@ export default function NotFoundPage() {
           >
             <ShoppingBag size={16} />
             <span>تصفح المتجر</span>
-            <ArrowRight size={15} />
+            <ArrowLeft size={15} />
           </Link>
         </div>
       </div>

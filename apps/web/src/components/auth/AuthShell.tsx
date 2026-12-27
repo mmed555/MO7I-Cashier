@@ -31,13 +31,13 @@ export function AuthShell({
   const reduceMotion = useReducedMotion();
 
   return (
-    <div
-      className={cn(
-        "min-h-screen grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] bg-[#F8FAFC]",
-        className
-      )}
-      dir="rtl"
-    >
+      <div
+        className={cn(
+          "min-h-dvh grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] bg-[#F8FAFC]",
+          className
+        )}
+        dir="rtl"
+      >
       {/* Brand panel — pine committed surface */}
       <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[#0F4C3A] text-white p-10 xl:p-12">
         <div
@@ -97,7 +97,7 @@ export function AuthShell({
       </aside>
 
       {/* Form panel */}
-      <main className="relative flex flex-col min-h-screen">
+      <main className="relative flex flex-col min-h-dvh">
         <div className="flex items-center justify-between px-4 sm:px-8 py-4 border-b border-slate-200/80 bg-white/80 backdrop-blur-sm lg:border-0 lg:bg-transparent lg:absolute lg:inset-x-0 lg:top-0 lg:z-10">
           <Link
             href="/"
@@ -178,7 +178,7 @@ export function AuthSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>)
     <select
       {...props}
       className={cn(
-        "flex h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-[#1F2937] shadow-xs transition-colors",
+        "flex h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-base sm:text-sm font-semibold text-[#1F2937] shadow-xs transition-colors",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F4C3A]/35 focus-visible:border-[#0F4C3A]",
         "disabled:cursor-not-allowed disabled:opacity-50",
         props.className

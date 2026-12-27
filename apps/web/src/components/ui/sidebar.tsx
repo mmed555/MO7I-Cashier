@@ -194,13 +194,13 @@ const Sidebar = React.forwardRef<
             data-sidebar="sidebar"
             data-slot="sidebar"
             data-mobile="true"
-            className="w-(--sidebar-width) bg-white p-0 text-slate-900 border-slate-200 shadow-xl [&>button]:hidden"
+            className="w-[18.5rem] max-w-[85vw] bg-white p-0 text-slate-900 border-slate-200 shadow-xl"
             side={side}
           >
             <div className="sr-only">
               <SheetTitle>القائمة الجانبية للنظام</SheetTitle>
             </div>
-            <div className="flex h-full w-full flex-col bg-white">{children}</div>
+            <div className="flex h-dvh w-full flex-col bg-white">{children}</div>
           </SheetContent>
         </Sheet>
       );

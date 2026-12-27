@@ -393,10 +393,10 @@ export default function WhatsAppHubPage({
       )}
 
       {/* Tabs Navigation */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800">
+      <div className="flex border-b border-slate-200 dark:border-slate-800 overflow-x-auto hide-scrollbar">
         <button
           onClick={() => setActiveTab("settings")}
-          className={`py-3 px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 ${
+          className={`py-3 px-4 sm:px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
             activeTab === "settings"
               ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
@@ -407,7 +407,7 @@ export default function WhatsAppHubPage({
         </button>
         <button
           onClick={() => setActiveTab("campaigns")}
-          className={`py-3 px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 ${
+          className={`py-3 px-4 sm:px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
             activeTab === "campaigns"
               ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
@@ -418,7 +418,7 @@ export default function WhatsAppHubPage({
         </button>
         <button
           onClick={() => setActiveTab("templates")}
-          className={`py-3 px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 ${
+          className={`py-3 px-4 sm:px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
             activeTab === "templates"
               ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
@@ -429,7 +429,7 @@ export default function WhatsAppHubPage({
         </button>
         <button
           onClick={() => setActiveTab("logs")}
-          className={`py-3 px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 ${
+          className={`py-3 px-4 sm:px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
             activeTab === "logs"
               ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"

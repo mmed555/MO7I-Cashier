@@ -171,7 +171,7 @@ export default function DriverMobileCourierPage() {
   const displayedOrders = activeTab === "active" ? activeOrders : completedOrders;
 
   return (
-    <div className="flex flex-col flex-1 pb-20">
+    <div className="flex flex-col flex-1 pb-24">
       {/* Top Header */}
       <header data-tour="driver-header" className="sticky top-0 z-20 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 p-4">
         <div className="flex items-center justify-between gap-2">
@@ -187,7 +187,8 @@ export default function DriverMobileCourierPage() {
 
           <button
             onClick={() => fetchDriverOrders(selectedAgentId)}
-            className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            aria-label="تحديث الطلبات"
+            className="size-10 flex items-center justify-center text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
             title="تحديث الطلبات"
           >
             <RefreshCw className={`size-4 ${isLoading ? "animate-spin text-indigo-400" : ""}`} />
@@ -196,12 +197,12 @@ export default function DriverMobileCourierPage() {
 
         {/* Courier Selector & Status */}
         <div className="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
-          <div className="flex-1">
+          <div className="flex-1 min-w-0">
             <label className="text-[10px] text-slate-400 block mb-1">اختر الكابتن الميداني:</label>
             <select
               value={selectedAgentId}
               onChange={(e) => setSelectedAgentId(e.target.value)}
-              className="w-full bg-slate-800 border border-slate-700 text-white text-xs py-1.5 px-2.5 rounded-xl font-bold focus:outline-hidden focus:border-indigo-500"
+              className="w-full bg-slate-800 border border-slate-700 text-white text-base sm:text-xs py-2 px-2.5 rounded-xl font-bold focus:outline-hidden focus:border-indigo-500"
             >
               {agents.map((ag) => (
                 <option key={ag.id} value={ag.id}>
@@ -427,7 +428,7 @@ export default function DriverMobileCourierPage() {
                     <button
                       onClick={() => handleOpenActionModal(ord, "fail")}
                       disabled={isSubmitting}
-                      className="w-full py-2 bg-slate-800 hover:bg-slate-700/80 text-rose-400 border border-rose-900/60 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 active:scale-98 transition-all"
+                      className="w-full py-3 min-h-11 bg-slate-800 hover:bg-slate-700/80 text-rose-400 border border-rose-900/60 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 active:scale-98 transition-all"
                     >
                       <AlertCircle className="size-3.5 text-rose-500" />
                       <span>تعذر التسليم / مرتجع للمتجر</span>
@@ -449,7 +450,7 @@ export default function DriverMobileCourierPage() {
 
       {/* Sticky Bottom Summary Bar */}
       {currentAgent && (
-        <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-slate-900/95 backdrop-blur-md border-t border-slate-800 p-3 z-30">
+        <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] z-30">
           <div className="flex items-center justify-between text-xs">
             <div className="flex items-center gap-2">
               <div className="size-7 rounded-lg bg-[#052E1C] border border-[#166534] text-[#22C55E] flex items-center justify-center font-black">
@@ -471,8 +472,8 @@ export default function DriverMobileCourierPage() {
       {/* CONFIRMATION / ACTION MODAL */}
       {confirmModalOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
-          <div className="bg-slate-900 text-slate-100 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-800">
-            <div className="flex items-center justify-between p-4 border-b border-slate-800">
+          <div className="bg-slate-900 text-slate-100 rounded-2xl shadow-2xl w-full max-w-sm max-h-[90dvh] overflow-y-auto border border-slate-800">
+            <div className="flex items-center justify-between p-4 border-b border-slate-800 sticky top-0 bg-slate-900 z-10">
               <h3 className="text-sm font-black text-white flex items-center gap-2">
                 {modalActionType === "deliver" ? (
                   <>
@@ -486,7 +487,11 @@ export default function DriverMobileCourierPage() {
                   </>
                 )}
               </h3>
-              <button onClick={() => setConfirmModalOrder(null)} className="text-slate-400 hover:text-white">
+              <button
+                onClick={() => setConfirmModalOrder(null)}
+                aria-label="إغلاق"
+                className="size-10 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
                 <X className="size-5" />
               </button>
             </div>
@@ -505,6 +510,7 @@ export default function DriverMobileCourierPage() {
                     </label>
                     <input
                       type="number"
+                      inputMode="decimal"
                       step="0.01"
                       required
                       value={codAmountToConfirm}
@@ -525,7 +531,7 @@ export default function DriverMobileCourierPage() {
                     value={failureReasonText}
                     onChange={(e) => setFailureReasonText(e.target.value)}
                     placeholder="مثال: العميل لم يرد على الهاتف، العنوان مغلق، رفض الاستلام بدون إبداء أسباب..."
-                    className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white"
+                    className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-base sm:text-xs"
                   />
                 </div>
               )}
@@ -534,14 +540,14 @@ export default function DriverMobileCourierPage() {
                 <button
                   type="button"
                   onClick={() => setConfirmModalOrder(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-bold hover:bg-slate-700"
+                  className="px-4 py-2.5 min-h-11 rounded-xl bg-slate-800 text-slate-300 font-bold hover:bg-slate-700"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className={`px-5 py-2 rounded-xl text-white font-black disabled:opacity-50 ${
+                  className={`px-5 py-2.5 min-h-11 rounded-xl text-white font-black disabled:opacity-50 ${
                     modalActionType === "deliver"
                       ? "bg-primary hover:bg-[#0A3A2C]"
                       : "bg-rose-600 hover:bg-rose-700"

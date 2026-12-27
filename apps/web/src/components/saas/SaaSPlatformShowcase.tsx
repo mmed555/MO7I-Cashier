@@ -279,25 +279,25 @@ export default function SaaSPlatformShowcase() {
                                       {item.price.toFixed(2)} ر.س
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-2 shrink-0">
+                                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                                     <button
                                       type="button"
                                       onClick={() => updateQty(item.id, -1)}
-                                      className="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center hover:bg-slate-100 active:scale-90 transition-transform"
+                                      className="size-9 sm:size-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center hover:bg-slate-100 active:scale-90 transition-transform"
                                       aria-label="تقليل الكمية"
                                     >
-                                      <Minus className="w-3 h-3" />
+                                      <Minus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                     </button>
-                                    <span className="font-bold w-4 text-center tabular-nums">
+                                    <span className="font-bold min-w-5 text-center tabular-nums">
                                       {item.qty}
                                     </span>
                                     <button
                                       type="button"
                                       onClick={() => updateQty(item.id, 1)}
-                                      className="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center hover:bg-slate-100 active:scale-90 transition-transform"
+                                      className="size-9 sm:size-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center hover:bg-slate-100 active:scale-90 transition-transform"
                                       aria-label="زيادة الكمية"
                                     >
-                                      <Plus className="w-3 h-3" />
+                                      <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                     </button>
                                   </div>
                                 </motion.div>
@@ -364,7 +364,7 @@ export default function SaaSPlatformShowcase() {
                     transition={{ duration: 0.25, ease: "easeOut" }}
                     className="relative z-10 bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-5"
                   >
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                       <div className="bg-[#F8FAFB] border border-slate-200/70 rounded-2xl p-4">
                         <span className="text-xs text-slate-500 font-semibold">
                           مبيعات اليوم (كل الفروع)
@@ -542,8 +542,8 @@ export default function SaaSPlatformShowcase() {
                 </div>
 
                 {/* Animated Flowing Data Beam */}
-                <div className="relative flex-1 h-8 w-full md:w-auto flex items-center justify-center">
-                  <svg viewBox="0 0 240 24" className="w-full h-6 overflow-visible" aria-hidden="true">
+                <div className="relative flex-1 md:h-8 w-full md:w-auto flex items-center justify-center">
+                  <svg viewBox="0 0 240 24" className="hidden md:block w-full h-6 overflow-visible" aria-hidden="true">
                     <line
                       x1="0"
                       y1="12"
@@ -563,7 +563,7 @@ export default function SaaSPlatformShowcase() {
                       transition={{ duration: 2.1, repeat: Infinity, ease: "linear" }}
                     />
                   </svg>
-                  <span className="absolute bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                  <span className="md:absolute bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
                     مزامنة تلقائية ذكية
                   </span>
                 </div>
@@ -578,8 +578,8 @@ export default function SaaSPlatformShowcase() {
                   </div>
                 </div>
 
-                <div className="relative flex-1 h-8 w-full md:w-auto flex items-center justify-center">
-                  <svg viewBox="0 0 240 24" className="w-full h-6 overflow-visible" aria-hidden="true">
+                <div className="relative flex-1 md:h-8 w-full md:w-auto flex items-center justify-center">
+                  <svg viewBox="0 0 240 24" className="hidden md:block w-full h-6 overflow-visible" aria-hidden="true">
                     <line
                       x1="0"
                       y1="12"
@@ -599,7 +599,7 @@ export default function SaaSPlatformShowcase() {
                       transition={{ duration: 2.1, repeat: Infinity, ease: "linear", delay: 0.7 }}
                     />
                   </svg>
-                  <span className="absolute bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                  <span className="md:absolute bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
                     فوترة وتقارير حية
                   </span>
                 </div>
@@ -745,18 +745,18 @@ export default function SaaSPlatformShowcase() {
             </div>
 
             {/* Orbiting AI Core */}
-            <div className="py-10 flex flex-col items-center justify-center relative">
+            <div className="py-12 sm:py-10 flex flex-col items-center justify-center relative">
               <motion.div
                 animate={{ rotate: 360 }}
                 transition={{ duration: 16, repeat: Infinity, ease: "linear" }}
-                className="absolute w-44 h-44 rounded-full border border-dashed border-[#4ADE80]/30"
+                className="absolute w-36 h-36 sm:w-44 sm:h-44 rounded-full border border-dashed border-[#4ADE80]/30"
               >
                 <span className="absolute -top-1.5 left-1/2 w-3 h-3 rounded-full bg-[#4ADE80] shadow-[0_0_12px_rgba(52,211,153,0.9)]" />
               </motion.div>
               <motion.div
                 animate={{ rotate: -360 }}
                 transition={{ duration: 24, repeat: Infinity, ease: "linear" }}
-                className="absolute w-56 h-56 rounded-full border border-[#22C55E]/15"
+                className="absolute w-48 h-48 sm:w-56 sm:h-56 rounded-full border border-[#22C55E]/15"
               >
                 <span className="absolute bottom-2 right-6 w-2 h-2 rounded-full bg-[#5EEAD4] shadow-[0_0_10px_rgba(94,234,212,0.8)]" />
               </motion.div>

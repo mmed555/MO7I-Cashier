@@ -475,7 +475,7 @@ export default function InventoryDashboardPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
             onSubmit={handleAdjustSubmit}
-            className="bg-white rounded-2xl border border-border shadow-xl w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl border border-border shadow-xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black text-foreground">إذن مخزني يدوي</h3>

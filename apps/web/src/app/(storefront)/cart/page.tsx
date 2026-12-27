@@ -77,9 +77,9 @@ export default function CartPage() {
                   return (
                     <div
                       key={itemKey}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-4 p-4 border-b border-gray-100 items-center text-center"
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 p-4 border-b border-gray-100 items-center sm:text-center"
                     >
-                      <div className="sm:col-span-5 flex items-center gap-4 text-right">
+                      <div className="sm:col-span-5 flex items-center gap-3.5 sm:gap-4 text-right">
                         <div className="w-16 h-16 bg-[#f9fafb] rounded-xl flex items-center justify-center shrink-0 overflow-hidden">
                           {imgSrc ? (
                             <img
@@ -91,9 +91,9 @@ export default function CartPage() {
                             <span className="text-2xl">📦</span>
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <h4 className="font-bold text-gray-800 truncate">{item.name}</h4>
-                          <div className="flex items-center gap-1.5 mt-1">
+                        <div className="min-w-0 flex-1">
+                          <h4 className="font-bold text-gray-800 line-clamp-2 sm:truncate">{item.name}</h4>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
                             <span className="text-xs font-bold text-[#0F4C3A] bg-[#ECFDF5] px-2 py-0.5 rounded-md">
                               {item.unit}
                             </span>
@@ -102,21 +102,24 @@ export default function CartPage() {
                                 (×{factor} قطعة)
                               </span>
                             )}
+                            <span className="sm:hidden text-xs font-bold text-gray-600 ms-auto">
+                              {formatPrice(item.price)}
+                            </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="sm:col-span-2 font-bold text-gray-600 text-sm">
+                      <div className="hidden sm:block sm:col-span-2 font-bold text-gray-600 text-sm">
                         {formatPrice(item.price)}
                       </div>
 
-                      <div className="sm:col-span-3 flex items-center justify-center">
+                      <div className="sm:col-span-3 flex items-center justify-between sm:justify-center gap-3">
                         <div className="flex items-center bg-gray-50 rounded-full border border-gray-200">
                           <button
                             type="button"
                             aria-label="إنقاص الكمية"
                             onClick={() => updateCartQty(itemKey, -1)}
-                            className="w-8 h-8 flex items-center justify-center text-gray-600 hover:text-[#0F4C3A] font-bold"
+                            className="size-10 flex items-center justify-center text-gray-600 hover:text-[#0F4C3A] font-bold text-lg"
                           >
                             -
                           </button>
@@ -127,14 +130,28 @@ export default function CartPage() {
                             type="button"
                             aria-label="زيادة الكمية"
                             onClick={() => updateCartQty(itemKey, 1)}
-                            className="w-8 h-8 flex items-center justify-center text-gray-600 hover:text-[#0F4C3A] font-bold"
+                            className="size-10 flex items-center justify-center text-gray-600 hover:text-[#0F4C3A] font-bold text-lg"
                           >
                             +
                           </button>
                         </div>
+
+                        <div className="flex sm:hidden items-center gap-2">
+                          <span className="font-bold text-[#0F4C3A] text-base">
+                            {formatPrice(item.price * item.qty)}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="حذف المنتج"
+                            onClick={() => removeFromCart(itemKey)}
+                            className="size-10 rounded-xl flex items-center justify-center text-red-500 hover:bg-red-50 transition-colors"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="sm:col-span-2 flex items-center justify-between sm:justify-center gap-3">
+                      <div className="hidden sm:flex sm:col-span-2 items-center justify-center gap-2">
                         <span className="font-bold text-[#0F4C3A]">
                           {formatPrice(item.price * item.qty)}
                         </span>
@@ -142,7 +159,7 @@ export default function CartPage() {
                           type="button"
                           aria-label="حذف المنتج"
                           onClick={() => removeFromCart(itemKey)}
-                          className="text-red-400 hover:text-red-600 p-1.5"
+                          className="size-9 rounded-lg flex items-center justify-center text-red-400 hover:text-red-600 hover:bg-red-50 transition-colors"
                         >
                           <Trash2 size={17} />
                         </button>

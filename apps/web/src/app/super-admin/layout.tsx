@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, LogOut, Shield } from "lucide-react";
+import { Bell, LogOut, Menu, Shield, X } from "lucide-react";
 import { MuqtarinLogo } from "@/components/brand/MuqtarinLogo";
 import {
   clearAuthSession,
@@ -47,6 +47,20 @@ export default function SuperAdminLayout({
   const [authorized, setAuthorized] = useState(false);
   const [currentUser, setCurrentUser] = useState<SuperAdminUser | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (isLoginPage) {
@@ -169,7 +183,7 @@ export default function SuperAdminLayout({
   if (!authorized) {
     return (
       <div
-        className="min-h-screen flex items-center justify-center bg-[var(--mq-canvas,#F8FAFC)]"
+        className="min-h-dvh flex items-center justify-center bg-[var(--mq-canvas,#F8FAFC)]"
         dir="rtl"
       >
         <div className="text-center space-y-4">
@@ -182,89 +196,133 @@ export default function SuperAdminLayout({
     );
   }
 
-  return (
-    <div
-      className="flex h-screen bg-[var(--mq-canvas,#F8FAFC)] text-[var(--mq-text,#1F2937)] overflow-hidden"
-      dir="rtl"
-    >
-      <aside className="w-72 bg-white border-e border-[var(--mq-pine,#0F4C3A)]/10 flex flex-col h-full z-10">
-        <div className="p-5 border-b border-white/10 bg-[var(--mq-pine,#0F4C3A)] text-white">
+  const renderSidebarContent = (showCloseButton: boolean) => (
+    <>
+      <div className="p-4 sm:p-5 border-b border-white/10 bg-[var(--mq-pine,#0F4C3A)] text-white flex items-start justify-between gap-2">
+        <div className="min-w-0">
           <MuqtarinLogo
-            size={44}
+            size={40}
             wordmarkVariant="light"
             layout="stacked"
             productName="MUQTAREN Cashier"
           />
-          <p className="mt-3 text-[11px] font-semibold text-white/70">منصة الإدارة العليا</p>
+          <p className="mt-2.5 text-[11px] font-semibold text-white/75">منصة الإدارة العليا</p>
         </div>
-
-        <div className="p-4 border-b border-[var(--mq-pine,#0F4C3A)]/10 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-[var(--mq-radius,8px)] bg-[var(--mq-pine,#0F4C3A)]/10 flex items-center justify-center font-bold text-[var(--mq-pine,#0F4C3A)] shrink-0">
-            {currentUser?.name ? currentUser.name.slice(0, 2) : "SA"}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold truncate">{currentUser?.name || "مشغّل المنصة"}</p>
-            {roleBadge && (
-              <span
-                className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-[var(--mq-radius,8px)] text-[11px] font-bold border ${roleBadge.className}`}
-              >
-                <Shield className="w-3 h-3 shrink-0" strokeWidth={1.75} />
-                <span>{roleBadge.label}</span>
-              </span>
-            )}
-          </div>
-        </div>
-
-        <nav className="flex-1 p-3 overflow-y-auto space-y-5">
-          {navGroups.map((group) => (
-            <div key={group.id} className="space-y-1">
-              <p className="px-3 pb-1 text-[11px] font-bold tracking-wide text-[var(--mq-muted,#5D796F)]">
-                {group.label}
-              </p>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive = item.href === activeHref;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href.split("#")[0]}
-                    className={`group flex items-center gap-3 px-3 py-2.5 rounded-[var(--mq-radius,8px)] text-sm font-bold transition-colors ${
-                      isActive
-                        ? "bg-[var(--mq-pine,#0F4C3A)] text-white"
-                        : "text-[var(--mq-text-muted,#4B5563)] hover:bg-[var(--mq-pine,#0F4C3A)]/8 hover:text-[var(--mq-pine,#0F4C3A)]"
-                    }`}
-                  >
-                    <Icon className="w-5 h-5 shrink-0" strokeWidth={1.75} />
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
-
-        <div className="p-3 border-t border-[var(--mq-pine,#0F4C3A)]/10">
+        {showCloseButton && (
           <button
             type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            className="flex items-center justify-center gap-2 w-full min-h-11 rounded-[var(--mq-radius,8px)] bg-red-50 text-red-700 px-4 py-2.5 font-bold hover:bg-red-600 hover:text-white transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
+            onClick={() => setMobileMenuOpen(false)}
+            className="inline-flex items-center justify-center size-11 -m-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            aria-label="إغلاق القائمة الجانبية"
           >
-            <LogOut className="w-5 h-5" strokeWidth={1.75} />
-            <span>{loggingOut ? "جاري الخروج..." : "تسجيل الخروج"}</span>
+            <X className="w-5 h-5" />
           </button>
+        )}
+      </div>
+
+      <div className="p-4 border-b border-[var(--mq-pine,#0F4C3A)]/10 flex items-center gap-3">
+        <div className="w-11 h-11 rounded-[var(--mq-radius,8px)] bg-[var(--mq-pine,#0F4C3A)]/10 flex items-center justify-center font-bold text-[var(--mq-pine,#0F4C3A)] shrink-0">
+          {currentUser?.name ? currentUser.name.slice(0, 2) : "SA"}
         </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold truncate">{currentUser?.name || "مشغّل المنصة"}</p>
+          {roleBadge && (
+            <span
+              className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-[var(--mq-radius,8px)] text-[11px] font-bold border ${roleBadge.className}`}
+            >
+              <Shield className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+              <span>{roleBadge.label}</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      <nav className="flex-1 p-3 overflow-y-auto space-y-5">
+        {navGroups.map((group) => (
+          <div key={group.id} className="space-y-1">
+            <p className="px-3 pb-1 text-[11px] font-bold tracking-wide text-[var(--mq-muted,#5D796F)]">
+              {group.label}
+            </p>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = item.href === activeHref;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href.split("#")[0]}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`group flex items-center gap-3 px-3 min-h-11 py-2.5 rounded-[var(--mq-radius,8px)] text-sm font-bold transition-colors ${
+                    isActive
+                      ? "bg-[var(--mq-pine,#0F4C3A)] text-white"
+                      : "text-[var(--mq-text-muted,#4B5563)] hover:bg-[var(--mq-pine,#0F4C3A)]/8 hover:text-[var(--mq-pine,#0F4C3A)]"
+                  }`}
+                >
+                  <Icon className="w-5 h-5 shrink-0" strokeWidth={1.75} />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      <div className="p-3 border-t border-[var(--mq-pine,#0F4C3A)]/10 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <button
+          type="button"
+          onClick={handleLogout}
+          disabled={loggingOut}
+          className="flex items-center justify-center gap-2 w-full min-h-11 rounded-[var(--mq-radius,8px)] bg-red-50 text-red-700 px-4 py-2.5 font-bold hover:bg-red-600 hover:text-white transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
+        >
+          <LogOut className="w-5 h-5" strokeWidth={1.75} />
+          <span>{loggingOut ? "جاري الخروج..." : "تسجيل الخروج"}</span>
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div
+      className="flex h-dvh bg-[var(--mq-canvas,#F8FAFC)] text-[var(--mq-text,#1F2937)] overflow-hidden"
+      dir="rtl"
+    >
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex w-72 shrink-0 bg-white border-e border-[var(--mq-pine,#0F4C3A)]/10 flex-col h-full z-10">
+        {renderSidebarContent(false)}
       </aside>
 
-      <div className="flex-1 flex flex-col h-full overflow-hidden">
-        <header className="h-16 bg-white/90 backdrop-blur border-b border-[var(--mq-pine,#0F4C3A)]/10 flex items-center justify-between px-6">
-          <div>
-            <p className="text-[11px] font-bold text-[var(--mq-pine,#0F4C3A)]">MUQTAREN Control</p>
-            <h1 className="text-lg font-black text-[var(--mq-text,#1F2937)] leading-tight">
-              {pageTitle}
-            </h1>
+      {/* Mobile Slide-Over Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex" dir="rtl" role="dialog" aria-modal="true" aria-label="قائمة الإدارة العليا">
+          <div
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 w-[18.5rem] max-w-[85vw] bg-white border-e border-[var(--mq-pine,#0F4C3A)]/10 flex flex-col h-full shadow-2xl">
+            {renderSidebarContent(true)}
+          </aside>
+        </div>
+      )}
+
+      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+        <header className="h-14 sm:h-16 shrink-0 bg-white/95 backdrop-blur border-b border-[var(--mq-pine,#0F4C3A)]/10 flex items-center justify-between gap-2 px-3 sm:px-6">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden inline-flex items-center justify-center size-11 rounded-[var(--mq-radius,8px)] border border-slate-200 text-slate-700 hover:bg-slate-100 hover:text-[var(--mq-pine,#0F4C3A)] transition-colors shrink-0 cursor-pointer"
+              aria-label="فتح القائمة الجانبية"
+              aria-expanded={mobileMenuOpen}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold text-[var(--mq-pine,#0F4C3A)] truncate">MUQTAREN Control</p>
+              <h1 className="text-base sm:text-lg font-black text-[var(--mq-text,#1F2937)] leading-tight truncate">
+                {pageTitle}
+              </h1>
+            </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {roleBadge && (
               <span
                 className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--mq-radius,8px)] text-xs font-bold border ${roleBadge.className}`}
@@ -275,7 +333,7 @@ export default function SuperAdminLayout({
             )}
             <Link
               href="/super-admin/health"
-              className="relative p-2.5 text-[var(--mq-text-muted,#4B5563)] hover:bg-[var(--mq-pine,#0F4C3A)]/8 hover:text-[var(--mq-pine,#0F4C3A)] rounded-[var(--mq-radius,8px)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
+              className="relative inline-flex items-center justify-center size-11 text-[var(--mq-text-muted,#4B5563)] hover:bg-[var(--mq-pine,#0F4C3A)]/8 hover:text-[var(--mq-pine,#0F4C3A)] rounded-[var(--mq-radius,8px)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
               aria-label="صحة النظام والتنبيهات"
             >
               <Bell className="w-5 h-5" strokeWidth={1.75} />
@@ -283,7 +341,7 @@ export default function SuperAdminLayout({
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6 scroll-smooth">{children}</main>
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-6 scroll-smooth">{children}</main>
       </div>
     </div>
   );

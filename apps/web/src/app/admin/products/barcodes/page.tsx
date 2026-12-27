@@ -511,12 +511,12 @@ export default function BarcodesAndScalesMasterPage() {
         ? "w-[40mm] h-[30mm] p-1.5"
         : "w-full min-h-[34mm] p-2.5 border border-gray-300 rounded-md"
       : labelSize === "38x25"
-      ? "w-72 min-h-[160px] p-4 rounded-xl shadow-md border border-gray-200"
+      ? "w-72 max-w-full min-h-[160px] p-4 rounded-xl shadow-md border border-gray-200"
       : labelSize === "50x25"
-      ? "w-88 min-h-[170px] p-4 rounded-xl shadow-md border border-gray-200"
+      ? "w-88 max-w-full min-h-[170px] p-4 rounded-xl shadow-md border border-gray-200"
       : labelSize === "50x30"
-      ? "w-88 min-h-[190px] p-4 rounded-xl shadow-md border border-gray-200"
-      : "w-80 min-h-[180px] p-4 rounded-xl shadow-md border border-gray-200";
+      ? "w-88 max-w-full min-h-[190px] p-4 rounded-xl shadow-md border border-gray-200"
+      : "w-80 max-w-full min-h-[180px] p-4 rounded-xl shadow-md border border-gray-200";
 
     return (
       <div

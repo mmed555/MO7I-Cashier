@@ -16,7 +16,7 @@ export function PosToastBanner({ toasts, onDismiss }: PosToastBannerProps) {
   return (
     <div
       aria-live="polite"
-      className="fixed top-16 left-4 z-[60] flex flex-col gap-2 w-[min(92vw,24rem)] pointer-events-none print:hidden"
+      className="fixed top-16 inset-x-3 sm:inset-x-auto sm:left-4 z-[60] flex flex-col gap-2 sm:w-96 pointer-events-none print:hidden"
     >
       {toasts.map((toast) => {
         const styles =

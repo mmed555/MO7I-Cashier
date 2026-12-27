@@ -107,16 +107,17 @@ export default function ForgotPasswordPage() {
           <div>
             <FieldLabel htmlFor="reset-email">البريد الإلكتروني</FieldLabel>
             <div className="relative">
-              <Mail className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 size-4 text-slate-400" />
+              <Mail className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-400" />
               <Input
                 id="reset-email"
                 type="email"
+                inputMode="email"
                 required
                 dir="ltr"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="owner@store.com"
-                className="h-11 rounded-lg bg-white pr-10"
+                className="h-11 rounded-lg bg-white pl-10"
                 autoComplete="email"
               />
             </div>
