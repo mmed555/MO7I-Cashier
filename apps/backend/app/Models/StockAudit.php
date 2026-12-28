@@ -17,9 +17,18 @@ class StockAudit extends Model
     protected $casts = [
         'warehouse_id' => 'integer',
         'auditor_id' => 'integer',
+        'approved_by' => 'integer',
+        'cancelled_by' => 'integer',
+        'journal_entry_id' => 'integer',
+        'total_items' => 'integer',
         'counted_items' => 'integer',
         'total_variance' => 'decimal:2',
+        'total_shortage_value' => 'decimal:2',
+        'total_surplus_value' => 'decimal:2',
+        'net_variance_value' => 'decimal:2',
+        'auto_create_waste' => 'boolean',
         'completed_at' => 'datetime',
+        'cancelled_at' => 'datetime',
     ];
 
     public function warehouse(): BelongsTo
@@ -32,8 +41,28 @@ class StockAudit extends Model
         return $this->belongsTo(User::class, 'auditor_id');
     }
 
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function canceller(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(StockAuditItem::class, 'stock_audit_id');
+    }
+
+    public function mobileSessions(): HasMany
+    {
+        return $this->hasMany(StockAuditMobileSession::class, 'stock_audit_id');
+    }
+
+    public function damagedGoods(): HasMany
+    {
+        return $this->hasMany(DamagedGoods::class, 'source_audit_id');
     }
 }

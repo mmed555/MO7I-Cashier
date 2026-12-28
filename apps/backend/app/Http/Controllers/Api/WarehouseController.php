@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\StockTransaction;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
+use App\Services\Inventory\InventoryLedgerService;
 use App\Services\QuotaGuardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,6 +18,7 @@ class WarehouseController extends Controller
 {
     public function __construct(
         private readonly QuotaGuardService $quotaGuard,
+        private readonly InventoryLedgerService $inventoryLedger,
     ) {
     }
 
@@ -278,7 +280,7 @@ class WarehouseController extends Controller
     }
 
     /**
-     * Manual stock adjustment voucher (In/Out/Adjust).
+     * Manual stock adjustment voucher (In/Out/Adjust) routed through InventoryLedgerService.
      */
     public function adjustStock(Request $request): JsonResponse
     {
@@ -286,57 +288,64 @@ class WarehouseController extends Controller
             'warehouse_id' => 'required|integer|exists:warehouses,id',
             'product_id' => 'required|integer|exists:products,id',
             'type' => 'required|in:in,out,adjust',
-            'quantity' => 'required|numeric|min:0.01',
+            'quantity' => 'required|numeric|min:0',
             'notes' => 'nullable|string|max:500',
             'location_bin' => 'nullable|string|max:50',
         ]);
 
-        return DB::transaction(function () use ($validated, $request) {
-            $inventory = WarehouseInventory::firstOrNew([
-                'warehouse_id' => $validated['warehouse_id'],
-                'product_id' => $validated['product_id'],
-            ]);
+        if (in_array($validated['type'], ['in', 'out'], true) && (float) $validated['quantity'] <= 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'الكمية يجب أن تكون أكبر من صفر لحركات الإضافة والصرف.',
+            ], 422);
+        }
 
-            $currentQty = (float) ($inventory->quantity ?? 0);
+        return DB::transaction(function () use ($validated, $request) {
+            $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
+            $tenantId = (int) ($warehouse->tenant_id ?? $request->user()?->tenant_id ?? app('current_tenant_id'));
             $qty = (float) $validated['quantity'];
 
-            if ($validated['type'] === 'in') {
-                $newQty = $currentQty + $qty;
-            } elseif ($validated['type'] === 'out') {
-                if ($currentQty < $qty) {
-                    return response()->json([
-                        'status' => 'error',
-                        'message' => 'الرصيد المتاح في المخزن غير كافٍ لإتمام عملية الصرف.',
-                    ], 422);
-                }
-                $newQty = $currentQty - $qty;
-            } else { // adjust
-                $newQty = $qty; // target quantity
+            $inventory = WarehouseInventory::where('warehouse_id', $warehouse->id)
+                ->where('product_id', $validated['product_id'])
+                ->lockForUpdate()
+                ->first();
+
+            $currentQty = (float) ($inventory->quantity ?? 0);
+
+            if ($validated['type'] === 'out' && $currentQty + 0.0001 < $qty) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'الرصيد المتاح في المخزن غير كافٍ لإتمام عملية الصرف.',
+                ], 422);
             }
 
-            $inventory->quantity = $newQty;
-            if (!empty($validated['location_bin'])) {
-                $inventory->location_bin = $validated['location_bin'];
-            }
-            $inventory->save();
+            $isDelta = in_array($validated['type'], ['in', 'out'], true);
+            $targetOrDelta = $validated['type'] === 'in'
+                ? $qty
+                : ($validated['type'] === 'out' ? -$qty : $qty);
 
-            $transaction = StockTransaction::create([
-                'warehouse_id' => $validated['warehouse_id'],
-                'product_id' => $validated['product_id'],
-                'type' => $validated['type'],
-                'quantity' => $qty,
-                'balance_after' => $newQty,
-                'reference_type' => 'manual_adjustment',
-                'notes' => $validated['notes'] ?? 'تسوية مخزنية يدوية',
-                'created_by' => $request->user()?->id,
-            ]);
+            $result = $this->inventoryLedger->applyAdjustment(
+                tenantId: $tenantId,
+                productId: (int) $validated['product_id'],
+                warehouse: $warehouse,
+                targetQuantity: $targetOrDelta,
+                referenceType: 'manual_adjustment',
+                referenceId: null,
+                notes: $validated['notes'] ?? 'تسوية مخزنية يدوية',
+                userId: $request->user()?->id,
+                transactionType: $validated['type'],
+                transactionQuantityOverride: $qty,
+                recordWhenUnchanged: true,
+                locationBin: $validated['location_bin'] ?? null,
+                isDelta: $isDelta,
+            );
 
             return response()->json([
                 'status' => 'success',
                 'message' => 'تمت تسوية الرصيد المخزني بنجاح',
                 'data' => [
-                    'inventory' => $inventory->load('product'),
-                    'transaction' => $transaction,
+                    'inventory' => $result['inventory']->load('product'),
+                    'transaction' => $result['transaction'],
                 ],
             ]);
         });
