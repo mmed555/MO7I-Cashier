@@ -254,6 +254,8 @@ class CustomerController extends Controller
             'phone_2' => 'nullable|string|max:50',
             'national_id' => 'nullable|string|max:20',
             'address' => 'nullable|string',
+            'opening_balance' => 'nullable|numeric|min:0',
+            'balance_type' => 'nullable|in:debit,credit',
             'credit_limit' => 'nullable|numeric|min:0',
             'credit_status' => 'nullable|in:active,overdue,blacklisted',
             'monthly_payment_day' => 'nullable|integer|between:1,31',
@@ -266,12 +268,40 @@ class CustomerController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $customer->update($validated);
+        $hasOpeningUpdate = array_key_exists('opening_balance', $validated) || array_key_exists('balance_type', $validated);
+
+        if ($hasOpeningUpdate) {
+            DB::transaction(function () use (&$customer, $validated) {
+                $customer = Customer::whereKey($customer->id)->lockForUpdate()->firstOrFail();
+
+                $oldType = $customer->balance_type ?: 'debit';
+                $oldOpening = (float) $customer->opening_balance;
+                $oldSigned = $oldType === 'credit' ? -$oldOpening : $oldOpening;
+
+                $newOpening = array_key_exists('opening_balance', $validated) && $validated['opening_balance'] !== null
+                    ? round((float) $validated['opening_balance'], 2)
+                    : $oldOpening;
+                $newType = array_key_exists('balance_type', $validated) && $validated['balance_type'] !== null
+                    ? (string) $validated['balance_type']
+                    : $oldType;
+                $newSigned = $newType === 'credit' ? -$newOpening : $newOpening;
+
+                $delta = round($newSigned - $oldSigned, 2);
+
+                $validated['opening_balance'] = $newOpening;
+                $validated['balance_type'] = $newType;
+                $validated['current_balance'] = round((float) $customer->current_balance + $delta, 2);
+
+                $customer->update($validated);
+            });
+        } else {
+            $customer->update($validated);
+        }
 
         return response()->json([
             'status' => 'success',
             'message' => 'تم تحديث بيانات العميل بنجاح',
-            'data' => $customer
+            'data' => $customer->fresh()
         ]);
     }
 

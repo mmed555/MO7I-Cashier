@@ -125,6 +125,78 @@ class CustomerCreateTenantIsolationTest extends TestCase
         $this->assertSame(0, Customer::withoutGlobalScopes()->count());
     }
 
+    public function test_updating_opening_balance_adjusts_current_balance_by_signed_delta(): void
+    {
+        [$tenant, $user] = $this->makeTenantUser('customer-opening-update');
+
+        Sanctum::actingAs($user);
+        $this->app->instance('current_tenant_id', $tenant->id);
+
+        $created = $this->withHeader('X-Tenant-ID', (string) $tenant->id)
+            ->postJson('/api/customers', [
+                'name' => 'عميل رصيد افتتاحي',
+                'phone_1' => '01044444444',
+                'opening_balance' => 100,
+                'balance_type' => 'debit',
+            ])
+            ->assertCreated();
+
+        $customerId = (int) $created->json('data.id');
+
+        // Simulate an existing unpaid invoice/activity delta (+50 on top of opening 100 => 150)
+        Customer::withoutGlobalScopes()->whereKey($customerId)->update(['current_balance' => 150]);
+
+        // Increase opening balance from 100 to 525 debit (+425 delta => 575 current)
+        $this->withHeader('X-Tenant-ID', (string) $tenant->id)
+            ->putJson('/api/customers/' . $customerId, [
+                'name' => 'عميل رصيد افتتاحي',
+                'phone_1' => '01044444444',
+                'opening_balance' => 525,
+                'balance_type' => 'debit',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.opening_balance', '525.00')
+            ->assertJsonPath('data.balance_type', 'debit')
+            ->assertJsonPath('data.current_balance', '575.00');
+
+        // Flip balance_type to credit with opening 50 (-50 - 525 = -575 delta => 0 current)
+        $this->withHeader('X-Tenant-ID', (string) $tenant->id)
+            ->putJson('/api/customers/' . $customerId, [
+                'name' => 'عميل رصيد افتتاحي',
+                'phone_1' => '01044444444',
+                'opening_balance' => 50,
+                'balance_type' => 'credit',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.opening_balance', '50.00')
+            ->assertJsonPath('data.balance_type', 'credit')
+            ->assertJsonPath('data.current_balance', '0.00');
+
+        // Omitting opening_balance and balance_type leaves balances untouched
+        $this->withHeader('X-Tenant-ID', (string) $tenant->id)
+            ->putJson('/api/customers/' . $customerId, [
+                'name' => 'عميل رصيد محدث',
+                'phone_1' => '01044444444',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.opening_balance', '50.00')
+            ->assertJsonPath('data.balance_type', 'credit')
+            ->assertJsonPath('data.current_balance', '0.00');
+
+        // Cross-tenant update is rejected
+        [$otherTenant, $otherUser] = $this->makeTenantUser('customer-opening-other', 'مدير آخر');
+        Sanctum::actingAs($otherUser);
+        $this->app->instance('current_tenant_id', $otherTenant->id);
+
+        $this->withHeader('X-Tenant-ID', (string) $otherTenant->id)
+            ->putJson('/api/customers/' . $customerId, [
+                'name' => 'اختراق',
+                'phone_1' => '01099999999',
+                'opening_balance' => 999,
+            ])
+            ->assertNotFound();
+    }
+
     /**
      * @return array{0: Tenant, 1: User}
      */
