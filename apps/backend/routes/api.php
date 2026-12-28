@@ -300,14 +300,19 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group
 });
 
 // Temporary Single-Use Encrypted QR Mobile Stock Audit API (Scoped & Rate-Limited)
-Route::prefix('mobile-audit')->middleware('throttle:60,1')->group(function () {
-    Route::get('preview', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'preview']);
+Route::prefix('mobile-audit')->group(function () {
+    Route::get('preview', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'preview'])
+        ->middleware('throttle:60,1,mobile_audit');
     Route::post('claim', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'claim'])
-        ->middleware('throttle:15,1');
-    Route::get('session', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'getSession']);
-    Route::get('lookup', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'lookup']);
-    Route::post('items', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'saveItems']);
-    Route::post('submit', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'submit']);
+        ->middleware('throttle:15,1,mobile_audit_claim');
+    Route::get('session', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'getSession'])
+        ->middleware('throttle:60,1,mobile_audit');
+    Route::get('lookup', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'lookup'])
+        ->middleware('throttle:60,1,mobile_audit');
+    Route::post('items', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'saveItems'])
+        ->middleware('throttle:60,1,mobile_audit');
+    Route::post('submit', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'submit'])
+        ->middleware('throttle:60,1,mobile_audit');
 });
 
 // Ticket 12: Promotions, Discounts, Quotations & Customer Loyalty APIs

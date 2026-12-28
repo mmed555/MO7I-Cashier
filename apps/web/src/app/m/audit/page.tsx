@@ -20,6 +20,7 @@ import {
   Loader2,
   Minus,
   Package,
+  Pencil,
   Plus,
   RefreshCw,
   ScanLine,
@@ -851,9 +852,11 @@ function MobileAuditContent() {
           </div>
 
           <div className="rounded-2xl bg-gray-50 border border-border p-3.5 text-xs space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-text-muted">رقم الجلسة:</span>
-              <span className="font-mono font-black text-foreground">{preview.audit_number}</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-text-muted shrink-0">رقم الجلسة:</span>
+              <span dir="ltr" className="font-mono font-black text-foreground whitespace-nowrap">
+                {preview.audit_number}
+              </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-text-muted">المخزن:</span>
@@ -911,7 +914,7 @@ function MobileAuditContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-28" dir="rtl">
+    <div className="min-h-screen bg-[#F8FAFC] pb-28 overflow-x-hidden" dir="rtl">
       {/* Toast */}
       {toast && (
         <div
@@ -929,26 +932,45 @@ function MobileAuditContent() {
       {/* Top Sticky Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-border px-4 py-3">
         <div className="max-w-lg mx-auto space-y-2.5">
+          {/* Row 1: Warehouse name + Audit type badge + Refresh */}
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-black text-foreground">{audit?.audit_number}</span>
-                <span
-                  className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                    audit?.type === "blind"
-                      ? "bg-purple-50 text-purple-700"
-                      : "bg-blue-50 text-blue-700"
-                  }`}
-                >
-                  {audit?.type === "blind" ? "جرد أعمى" : "موجه"}
-                </span>
-              </div>
-              <p className="text-[11px] text-text-muted truncate">{audit?.warehouse?.name}</p>
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-sm font-black text-foreground truncate">
+                {audit?.warehouse?.name || "جرد المخزن"}
+              </h1>
+              <span
+                className={`text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
+                  audit?.type === "blind"
+                    ? "bg-purple-50 text-purple-700 border border-purple-200/70"
+                    : "bg-blue-50 text-blue-700 border border-blue-200/70"
+                }`}
+              >
+                {audit?.type === "blind" ? "جرد أعمى" : "جرد موجه"}
+              </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => void refreshAudit()}
+              className="p-1.5 rounded-lg bg-gray-100 text-text-muted hover:text-foreground active:scale-95 shrink-0"
+              aria-label="تحديث"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Row 2: Audit code + Status chips (never wraps mid-token) */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span
+              dir="ltr"
+              className="font-mono text-[11px] font-bold text-text-muted whitespace-nowrap shrink-0"
+            >
+              {audit?.audit_number}
+            </span>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <span
-                className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-full ${
+                className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
                   isOnline ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
                 }`}
               >
@@ -956,19 +978,11 @@ function MobileAuditContent() {
                 <span>{isOnline ? "متصل" : "أوفلاين"}</span>
               </span>
               {countdown && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-full bg-gray-100 text-text-muted">
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-text-muted whitespace-nowrap shrink-0">
                   <Clock className="w-3 h-3" />
                   <span>{countdown}</span>
                 </span>
               )}
-              <button
-                type="button"
-                onClick={() => void refreshAudit()}
-                className="p-1.5 rounded-lg bg-gray-100 text-text-muted hover:text-foreground"
-                aria-label="تحديث"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-              </button>
             </div>
           </div>
 
@@ -978,12 +992,19 @@ function MobileAuditContent() {
               <span className="font-bold text-foreground">
                 تم عدّ {formatArNumber(audit?.counted_items ?? 0)} من {formatArNumber(audit?.total_items ?? 0)} صنف
               </span>
-              <span className="font-black text-primary">{formatArNumber(progressPct)}%</span>
+              <span className="font-black text-primary whitespace-nowrap">
+                {(audit?.counted_items ?? 0) > 0 && progressPct === 0
+                  ? "< 1%"
+                  : `${formatArNumber(progressPct)}%`}
+              </span>
             </div>
-            <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
+            <div className="h-2 w-full bg-slate-200/80 rounded-full overflow-hidden">
               <div
                 className="h-full bg-primary rounded-full transition-all duration-300"
-                style={{ width: `${progressPct}%` }}
+                style={{
+                  width: `${progressPct}%`,
+                  minWidth: (audit?.counted_items ?? 0) > 0 ? "6px" : undefined,
+                }}
               />
             </div>
           </div>
@@ -994,7 +1015,7 @@ function MobileAuditContent() {
               onClick={() => void flushQueue()}
               className="w-full flex items-center justify-center gap-2 py-1.5 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold"
             >
-              <CloudOff className="w-3.5 h-3.5" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {flushing
                   ? "جاري مزامنة الكميات..."
@@ -1011,7 +1032,7 @@ function MobileAuditContent() {
           <button
             type="button"
             onClick={() => setScanBehavior("prompt")}
-            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
               scanBehavior === "prompt"
                 ? "bg-white text-primary shadow-sm"
                 : "text-text-muted"
@@ -1022,7 +1043,7 @@ function MobileAuditContent() {
           <button
             type="button"
             onClick={() => setScanBehavior("quick_plus_one")}
-            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
               scanBehavior === "quick_plus_one"
                 ? "bg-white text-primary shadow-sm"
                 : "text-text-muted"
@@ -1036,14 +1057,14 @@ function MobileAuditContent() {
         <button
           type="button"
           onClick={() => setScannerOpen(true)}
-          className="w-full py-5 px-4 rounded-3xl bg-primary text-white shadow-lg shadow-primary/25 hover:bg-primary/95 active:scale-[0.99] transition-all flex items-center justify-center gap-3"
+          className="w-full py-4 px-4 rounded-3xl bg-[#0F4C3A] text-white shadow-lg shadow-[#0F4C3A]/20 hover:bg-[#0A3A2C] active:scale-[0.99] transition-all flex items-center justify-center gap-3"
         >
-          <div className="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center">
+          <div className="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
             <Camera className="w-6 h-6" />
           </div>
-          <div className="text-right">
+          <div className="text-right min-w-0">
             <p className="text-base font-black leading-tight">افتح كاميرا مسح الباركود</p>
-            <p className="text-[11px] text-white/80">
+            <p className="text-[11px] text-white/85 mt-0.5">
               {scanBehavior === "prompt"
                 ? "امسح الصنف واكتب الكمية الموجودة في اليد"
                 : "كل مسحة تزيد الكمية +1 تلقائياً مع صوت واهتزاز"}
@@ -1053,7 +1074,7 @@ function MobileAuditContent() {
 
         {/* Manual Barcode / Search Bar */}
         <form onSubmit={handleManualSearch} className="flex gap-2">
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-text-muted absolute right-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -1066,7 +1087,7 @@ function MobileAuditContent() {
           <button
             type="submit"
             disabled={searching}
-            className="px-4 py-3 rounded-2xl bg-foreground text-white text-xs font-bold shrink-0 disabled:opacity-60"
+            className="px-5 py-3 rounded-2xl bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white text-xs font-bold shrink-0 disabled:opacity-60 active:scale-95 transition-all"
           >
             {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : "بحث"}
           </button>
@@ -1091,14 +1112,18 @@ function MobileAuditContent() {
                     system_quantity: p.system_quantity,
                   })
                 }
-                className="w-full px-4 py-3 flex items-center justify-between text-right hover:bg-gray-50"
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-right hover:bg-gray-50"
               >
-                <div>
-                  <p className="text-xs font-bold text-foreground">{p.name}</p>
-                  <p className="text-[11px] font-mono text-text-muted">{p.barcode || "بدون باركود"}</p>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-foreground truncate">{p.name}</p>
+                  <p className="text-[11px] font-mono text-text-muted">
+                    <span dir="ltr" className="inline-block">
+                      {p.barcode || "بدون باركود"}
+                    </span>
+                  </p>
                 </div>
                 <span
-                  className={`text-[11px] font-black px-2.5 py-1 rounded-full ${
+                  className={`text-[11px] font-black px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 ${
                     p.counted_quantity !== null
                       ? "bg-[#ECFDF5] text-primary"
                       : "bg-gray-100 text-text-muted"
@@ -1143,21 +1168,29 @@ function MobileAuditContent() {
                       notes: it.notes,
                     })
                   }
-                  className="w-full bg-white rounded-2xl border border-border p-3.5 flex items-center justify-between text-right hover:border-primary/40 transition-all"
+                  className="w-full bg-white rounded-2xl border border-border p-3.5 flex items-center justify-between gap-3 text-right hover:border-primary/40 active:scale-[0.99] transition-all"
                 >
-                  <div className="min-w-0 flex-1 pl-3">
+                  <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-foreground truncate">{it.product?.name || "صنف"}</p>
-                    <p className="text-[11px] text-text-muted font-mono">
-                      {it.product?.barcode || "—"}
-                      {it.location_bin ? ` · رف ${it.location_bin}` : ""}
+                    <p className="text-[11px] text-text-muted mt-0.5 flex items-center gap-1.5 flex-wrap">
+                      <span dir="ltr" className="font-mono inline-block">
+                        {it.product?.barcode || "—"}
+                      </span>
+                      {it.location_bin && <span>· رف {it.location_bin}</span>}
                     </p>
                     {it.notes && <p className="text-[10px] text-amber-700 mt-0.5 truncate">{it.notes}</p>}
                   </div>
-                  <div className="text-center bg-[#ECFDF5] border border-[#BBF7D0] rounded-xl px-3 py-1.5 shrink-0">
-                    <span className="block text-sm font-black text-primary leading-none">
-                      {formatArNumber(it.counted_quantity ?? 0)}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-text-muted">
+                      <Pencil className="w-3 h-3" />
+                      <span>تعديل</span>
                     </span>
-                    <span className="text-[9px] text-[#0F4C3A] font-bold">{it.product?.unit || "قطعة"}</span>
+                    <div className="min-w-[54px] text-center bg-[#ECFDF5] border border-[#BBF7D0] rounded-xl px-2.5 py-1.5">
+                      <span className="block text-sm font-black text-primary leading-none tabular-nums">
+                        {formatArNumber(it.counted_quantity ?? 0)}
+                      </span>
+                      <span className="text-[9px] text-[#0F4C3A] font-bold">{it.product?.unit || "قطعة"}</span>
+                    </div>
                   </div>
                 </button>
               ))}
@@ -1167,12 +1200,12 @@ function MobileAuditContent() {
       </main>
 
       {/* Bottom Sticky Submit Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-20 bg-white/95 backdrop-blur border-t border-border p-3">
+      <div className="fixed bottom-0 left-0 right-0 z-20 bg-white/95 backdrop-blur border-t border-border px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="max-w-lg mx-auto">
           <button
             type="button"
             onClick={() => setConfirmSubmitOpen(true)}
-            className="w-full py-3.5 rounded-2xl bg-[#0F4C3A] text-white text-sm font-black flex items-center justify-center gap-2 shadow-lg hover:bg-[#0A3A2C]"
+            className="w-full py-3.5 rounded-2xl bg-[#0F4C3A] text-white text-sm font-black flex items-center justify-center gap-2 shadow-lg hover:bg-[#0A3A2C] active:scale-[0.99] transition-all"
           >
             <Send className="w-4 h-4" />
             <span>إنهاء وإرسال للمراجعة ({formatArNumber(audit?.counted_items ?? 0)} صنف)</span>
@@ -1202,17 +1235,25 @@ function MobileAuditContent() {
         <div className="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleSaveCard}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl animate-in slide-in-from-bottom duration-200"
+            className="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto overflow-x-hidden rounded-t-3xl sm:rounded-3xl px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-in slide-in-from-bottom duration-200"
           >
+            {/* Mobile drag handle */}
+            <div className="w-10 h-1 rounded-full bg-gray-200 mx-auto sm:hidden -mt-1" />
+
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="text-base font-black text-foreground">{activeCard.name}</h3>
-                <p className="text-[11px] font-mono text-text-muted mt-0.5">
-                  {activeCard.barcode || "بدون باركود"} · {activeCard.unit}
-                  {activeCard.location_bin ? ` · رف ${activeCard.location_bin}` : ""}
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-black text-foreground leading-snug break-words">
+                  {activeCard.name}
+                </h3>
+                <p className="text-[11px] text-text-muted mt-1 flex items-center gap-1.5 flex-wrap">
+                  <span dir="ltr" className="font-mono inline-block">
+                    {activeCard.barcode || "بدون باركود"}
+                  </span>
+                  <span>· {activeCard.unit}</span>
+                  {activeCard.location_bin && <span>· رف {activeCard.location_bin}</span>}
                 </p>
                 {activeCard.is_secondary && activeCard.conversion_factor > 1 && (
-                  <p className="text-[11px] font-bold text-blue-700 bg-blue-50 inline-block px-2 py-0.5 rounded-lg mt-1">
+                  <p className="text-[11px] font-bold text-blue-700 bg-blue-50 inline-block px-2 py-0.5 rounded-lg mt-1.5">
                     باركود وحدة فرعية: {activeCard.unit_name} (×{formatArNumber(activeCard.conversion_factor)} {activeCard.unit})
                   </p>
                 )}
@@ -1220,24 +1261,28 @@ function MobileAuditContent() {
               <button
                 type="button"
                 onClick={() => setActiveCard(null)}
-                className="p-1.5 rounded-lg text-text-muted hover:bg-gray-100"
+                className="p-1.5 rounded-lg text-text-muted hover:bg-gray-100 shrink-0"
+                aria-label="إغلاق"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex items-center gap-2 text-xs">
-              {activeCard.previous_count !== null && (
-                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
-                  العد السابق: {formatArNumber(activeCard.previous_count)} {activeCard.unit}
-                </span>
-              )}
-              {audit?.type === "guided" && activeCard.system_quantity !== null && (
-                <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-bold border border-blue-200">
-                  الدفتري: {formatArNumber(activeCard.system_quantity)} {activeCard.unit}
-                </span>
-              )}
-            </div>
+            {(activeCard.previous_count !== null ||
+              (audit?.type === "guided" && activeCard.system_quantity !== null)) && (
+              <div className="flex items-center gap-2 flex-wrap text-xs">
+                {activeCard.previous_count !== null && (
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 whitespace-nowrap">
+                    العد السابق: {formatArNumber(activeCard.previous_count)} {activeCard.unit}
+                  </span>
+                )}
+                {audit?.type === "guided" && activeCard.system_quantity !== null && (
+                  <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-bold border border-blue-200 whitespace-nowrap">
+                    الدفتري: {formatArNumber(activeCard.system_quantity)} {activeCard.unit}
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Replace vs Add toggle when already counted */}
             {activeCard.previous_count !== null && (
@@ -1248,7 +1293,7 @@ function MobileAuditContent() {
                     setCountMode("set");
                     setQtyInput(String(activeCard.previous_count ?? 0));
                   }}
-                  className={`py-2 rounded-lg transition-all ${
+                  className={`py-2 px-2 rounded-lg transition-all whitespace-nowrap ${
                     countMode === "set" ? "bg-white text-primary shadow-sm" : "text-text-muted"
                   }`}
                 >
@@ -1260,43 +1305,45 @@ function MobileAuditContent() {
                     setCountMode("add");
                     setQtyInput("");
                   }}
-                  className={`py-2 rounded-lg transition-all ${
+                  className={`py-2 px-2 rounded-lg transition-all whitespace-nowrap ${
                     countMode === "add" ? "bg-white text-primary shadow-sm" : "text-text-muted"
                   }`}
                 >
-                  إضافة فوق العد السابق (+)
+                  إضافة فوق العد (+)
                 </button>
               </div>
             )}
 
-            {/* Big numeric stepper */}
-            <div className="space-y-2">
+            {/* Big numeric stepper — min-w-0 prevents input from pushing + button off-screen */}
+            <div className="space-y-2.5">
               <label className="block text-xs font-bold text-foreground">
                 {countMode === "add" ? "الكمية الإضافية في اليد:" : "الكمية الموجودة في اليد الآن:"}
               </label>
-              <div className="flex items-center gap-2">
+              <div dir="ltr" className="flex items-center gap-2 w-full">
                 <button
                   type="button"
                   onClick={() => {
                     const cur = Number(qtyInput || 0);
                     setQtyInput(String(Math.max(0, cur - 1)));
                   }}
-                  className="w-14 h-14 rounded-2xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-foreground active:scale-95"
+                  className="w-12 h-12 shrink-0 rounded-2xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-foreground active:scale-95 transition-transform"
+                  aria-label="إنقاص 1"
                 >
-                  <Minus className="w-6 h-6" />
+                  <Minus className="w-5 h-5" />
                 </button>
 
                 <input
                   ref={qtyRef}
                   type="number"
                   inputMode="decimal"
+                  dir="ltr"
                   min="0"
                   step="any"
                   required
                   value={qtyInput}
                   onChange={(e) => setQtyInput(e.target.value)}
                   placeholder="0"
-                  className="flex-1 h-14 text-center text-3xl font-black bg-gray-50 border-2 border-primary/40 focus:border-primary rounded-2xl focus:outline-none tabular-nums"
+                  className="w-full min-w-0 flex-1 h-12 text-center text-2xl sm:text-3xl font-black bg-gray-50 border-2 border-primary/40 focus:border-primary rounded-2xl focus:outline-none tabular-nums"
                 />
 
                 <button
@@ -1305,13 +1352,14 @@ function MobileAuditContent() {
                     const cur = Number(qtyInput || 0);
                     setQtyInput(String(cur + 1));
                   }}
-                  className="w-14 h-14 rounded-2xl bg-[#ECFDF5] hover:bg-emerald-100 flex items-center justify-center text-primary active:scale-95"
+                  className="w-12 h-12 shrink-0 rounded-2xl bg-[#ECFDF5] hover:bg-emerald-100 border border-[#BBF7D0] flex items-center justify-center text-primary active:scale-95 transition-transform"
+                  aria-label="زيادة 1"
                 >
-                  <Plus className="w-6 h-6" />
+                  <Plus className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="flex items-center justify-center gap-2">
+              <div dir="ltr" className="flex items-center justify-center gap-2 flex-wrap">
                 {[5, 10, 12, 24].map((stepVal) => (
                   <button
                     key={stepVal}
@@ -1320,7 +1368,7 @@ function MobileAuditContent() {
                       const cur = Number(qtyInput || 0);
                       setQtyInput(String(cur + stepVal));
                     }}
-                    className="px-3 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-bold text-foreground"
+                    className="px-3.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-foreground active:scale-95 transition-transform tabular-nums"
                   >
                     +{stepVal}
                   </button>
@@ -1340,7 +1388,7 @@ function MobileAuditContent() {
               <button
                 type="submit"
                 disabled={savingItem}
-                className="flex-1 py-3.5 rounded-2xl bg-primary text-white text-sm font-black flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
+                className="flex-1 min-w-0 py-3.5 rounded-2xl bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white text-sm font-black flex items-center justify-center gap-2 shadow-md disabled:opacity-60 active:scale-[0.99] transition-all"
               >
                 {savingItem ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-5 h-5" />}
                 <span>حفظ والمتابعة</span>
@@ -1351,7 +1399,8 @@ function MobileAuditContent() {
                   setActiveCard(null);
                   setScannerOpen(true);
                 }}
-                className="px-4 py-3.5 rounded-2xl bg-gray-100 text-foreground text-xs font-bold"
+                className="w-12 shrink-0 rounded-2xl bg-gray-100 hover:bg-gray-200 text-foreground flex items-center justify-center active:scale-95 transition-transform"
+                aria-label="فتح الكاميرا"
               >
                 <Camera className="w-5 h-5" />
               </button>
