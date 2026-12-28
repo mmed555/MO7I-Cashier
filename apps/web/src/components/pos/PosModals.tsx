@@ -55,7 +55,7 @@ export function PosHeldInvoicesModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 rounded-2xl p-6 max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4"
+        className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
       >
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <div className="flex items-center gap-2">
@@ -68,7 +68,7 @@ export function PosHeldInvoicesModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق الفواتير المعلقة"
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-[8px] cursor-pointer"
+            className="size-9 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-[8px] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -83,10 +83,10 @@ export function PosHeldInvoicesModal({
             heldInvoices.map((h) => (
               <div
                 key={h.id}
-                className="p-3 bg-slate-50 dark:bg-slate-800/80 hover:bg-amber-50/50 dark:hover:bg-amber-950/30 border border-slate-200 dark:border-slate-700 rounded-[8px] flex items-center justify-between text-xs transition-colors"
+                className="p-3 bg-slate-50 dark:bg-slate-800/80 hover:bg-amber-50/50 dark:hover:bg-amber-950/30 border border-slate-200 dark:border-slate-700 rounded-[8px] flex items-center justify-between gap-2 text-xs transition-colors"
               >
-                <div>
-                  <p className="font-bold text-slate-800 dark:text-slate-100">
+                <div className="min-w-0">
+                  <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
                     {h.customer_name || h.client_name || "عميل نقدي"}{" "}
                     <span className="font-mono text-slate-400">#{h.id}</span>
                   </p>
@@ -99,7 +99,7 @@ export function PosHeldInvoicesModal({
                 <button
                   type="button"
                   onClick={() => onRestore(h)}
-                  className="min-h-[38px] bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white px-3 py-1.5 rounded-[8px] font-bold text-xs flex items-center gap-1 cursor-pointer"
+                  className="min-h-[38px] shrink-0 bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white px-3 py-1.5 rounded-[8px] font-bold text-xs flex items-center gap-1 cursor-pointer"
                 >
                   <Play className="w-3 h-3 fill-current" />
                   <span>استرجاع</span>
@@ -143,7 +143,7 @@ export function PosShortcutsModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 rounded-2xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4"
+        className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
       >
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <div className="flex items-center gap-2">
@@ -156,20 +156,20 @@ export function PosShortcutsModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق دليل الاختصارات"
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-[8px] cursor-pointer"
+            className="size-9 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-[8px] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
           {shortcuts.map((s) => (
             <div
               key={s.key}
               className="flex items-center justify-between p-2.5 bg-slate-50 dark:bg-slate-800/80 rounded-[8px] border border-slate-200 dark:border-slate-700"
             >
               <span className="font-bold text-slate-700 dark:text-slate-200">{s.desc}</span>
-              <kbd className="px-2 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-[6px] font-mono font-bold text-slate-800 dark:text-slate-100 text-[11px] shadow-2xs">
+              <kbd className="px-2 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-[6px] font-mono font-bold text-slate-800 dark:text-slate-100 text-[11px] shadow-2xs shrink-0">
                 {s.key}
               </kbd>
             </div>
@@ -215,14 +215,14 @@ export function PosDrawerOpenModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 rounded-2xl p-6 max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4"
+        className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
       >
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-[8px] bg-amber-100 dark:bg-amber-950/60 flex items-center justify-center text-amber-700 dark:text-amber-300">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-[8px] bg-amber-100 dark:bg-amber-950/60 flex items-center justify-center text-amber-700 dark:text-amber-300 shrink-0">
               <Lock className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm">
                 إذن فتح درج النقدية يدوياً بدون بيع (F10)
               </h3>
@@ -235,7 +235,7 @@ export function PosDrawerOpenModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق نافذة فتح الدرج"
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-[8px] cursor-pointer"
+            className="size-9 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-[8px] cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -256,7 +256,7 @@ export function PosDrawerOpenModal({
             <select
               value={reason}
               onChange={(e) => onChangeReason(e.target.value)}
-              className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-3 py-2 font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F4C3A]"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-3 py-2 text-base sm:text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F4C3A]"
             >
               <option value="change_exchange">تبديل نقدي / فكة (Exchange Change)</option>
               <option value="safe_drop">تسليم نقدية للمشرف / إخلاء أمان (Safe-Drop)</option>
@@ -278,7 +278,7 @@ export function PosDrawerOpenModal({
                 reason === "other" ? "يرجى كتابة سبب الفتح بالتفصيل..." : "ملاحظات اختيارية..."
               }
               required={reason === "other"}
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] p-3 text-slate-800 dark:text-slate-100 font-medium focus:outline-hidden focus:border-[#0F4C3A]"
+              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] p-3 text-base sm:text-xs text-slate-800 dark:text-slate-100 font-medium focus:outline-hidden focus:border-[#0F4C3A]"
             />
           </div>
 
@@ -288,11 +288,12 @@ export function PosDrawerOpenModal({
             </label>
             <input
               type="password"
+              inputMode="numeric"
               value={pin}
               onChange={(e) => onChangePin(e.target.value)}
               placeholder="••••"
               maxLength={6}
-              className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-3 py-2 font-mono text-center tracking-widest text-base font-black text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F4C3A]"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-3 py-2 font-mono text-center tracking-widest text-base font-black text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F4C3A]"
             />
           </div>
 
@@ -365,14 +366,14 @@ export function PosSafeDropModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 rounded-2xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4"
+        className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
       >
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-[8px] bg-rose-100 dark:bg-rose-950/60 flex items-center justify-center text-rose-700 dark:text-rose-300">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-[8px] bg-rose-100 dark:bg-rose-950/60 flex items-center justify-center text-rose-700 dark:text-rose-300 shrink-0">
               <ArrowDownToLine className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm">
                 إخلاء نقدية أمان للدرج (Safe-Drop)
               </h3>
@@ -385,7 +386,7 @@ export function PosSafeDropModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق إخلاء الدرج"
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-[8px] cursor-pointer"
+            className="size-9 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-[8px] cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -420,6 +421,7 @@ export function PosSafeDropModal({
             <div className="relative">
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="1"
                 max={drawerStatus?.current_balance || undefined}
@@ -427,13 +429,15 @@ export function PosSafeDropModal({
                 onChange={(e) => onChangeAmount(e.target.value)}
                 placeholder="أدخل المبلغ المراد ترحيله..."
                 required
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-3 py-2 font-black font-mono text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-rose-500 text-sm"
+                className={`w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] pe-3 py-2 font-black font-mono text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-rose-500 text-base sm:text-sm ${
+                  (drawerStatus?.excess_amount ?? 0) > 0 && drawerStatus ? "pl-32 ps-3" : "px-3"
+                }`}
               />
               {(drawerStatus?.excess_amount ?? 0) > 0 && drawerStatus && (
                 <button
                   type="button"
                   onClick={() => onChangeAmount(String(drawerStatus.excess_amount))}
-                  className="absolute left-2 top-1/2 -translate-y-1/2 bg-rose-100 dark:bg-rose-950/80 hover:bg-rose-200 text-rose-700 dark:text-rose-200 px-2 py-1 rounded-[6px] text-[10px] font-black cursor-pointer"
+                  className="absolute left-2 top-1/2 -translate-y-1/2 bg-rose-100 dark:bg-rose-950/80 hover:bg-rose-200 text-rose-700 dark:text-rose-200 px-2 py-1.5 rounded-[6px] text-[10px] font-black cursor-pointer"
                 >
                   إخلاء الفائض كاملاً
                 </button>
@@ -458,7 +462,7 @@ export function PosSafeDropModal({
               value={notes}
               onChange={(e) => onChangeNotes(e.target.value)}
               placeholder="ملاحظات الإخلاء (اختياري)..."
-              className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-3 py-2 text-slate-800 dark:text-slate-100 font-medium focus:outline-hidden focus:border-rose-500"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-3 py-2 text-base sm:text-xs text-slate-800 dark:text-slate-100 font-medium focus:outline-hidden focus:border-rose-500"
             />
           </div>
 
@@ -522,7 +526,7 @@ export function PosChangeRequestModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 rounded-2xl p-6 max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+        className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
       >
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <div className="flex items-center gap-2">

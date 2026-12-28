@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import {
   AnimatePresence,
   animate,
@@ -381,6 +381,7 @@ const BEAM_PATHS = [
 ];
 
 export function BackgroundBeams({ className }: { className?: string }) {
+  const gradientId = useId();
   return (
     <svg
       viewBox="0 0 1400 560"
@@ -393,7 +394,7 @@ export function BackgroundBeams({ className }: { className?: string }) {
       )}
     >
       <defs>
-        <linearGradient id="aceternityBeamGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#10b981" stopOpacity="0" />
           <stop offset="45%" stopColor="#10b981" stopOpacity="0.65" />
           <stop offset="55%" stopColor="#34d399" stopOpacity="0.95" />
@@ -406,7 +407,7 @@ export function BackgroundBeams({ className }: { className?: string }) {
           <path d={d} stroke="rgba(16, 185, 129, 0.08)" strokeWidth="1.2" />
           <motion.path
             d={d}
-            stroke="url(#aceternityBeamGrad)"
+            stroke={`url(#${gradientId})`}
             strokeWidth="2"
             strokeLinecap="round"
             initial={{ pathLength: 0.18, pathOffset: 0 }}

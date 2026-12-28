@@ -230,31 +230,31 @@ export default function PayrollPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar w-full sm:w-auto pb-0.5 sm:pb-0">
           <Link
             href="/admin/employees"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
           >
             <Users className="w-4 h-4 text-slate-500" />
             <span>دليل الموظفين</span>
           </Link>
           <Link
             href="/admin/employees/attendance"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
           >
             <Clock className="w-4 h-4 text-amber-600" />
             <span>الحضور والانصراف</span>
           </Link>
           <Link
             href="/admin/employees/advances"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
           >
             <Wallet className="w-4 h-4 text-purple-600" />
             <span>السلف النقدية</span>
           </Link>
           <Link
             href="/admin/employees/payroll"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 text-white shadow-xs"
+            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white shadow-xs whitespace-nowrap shrink-0"
           >
             <ReceiptText className="w-4 h-4" />
             <span>مسيرات الرواتب</span>

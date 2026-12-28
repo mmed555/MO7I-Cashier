@@ -54,7 +54,7 @@ export function OnboardingProgress({
       </div>
 
       {currentStep >= 1 && currentStep <= 4 && (
-        <ol className="grid grid-cols-4 gap-2" aria-label="خطوات إعداد المتجر">
+        <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2" aria-label="خطوات إعداد المتجر">
           {ONBOARDING_SETUP_STEPS.map((s) => {
             const Icon = s.icon;
             const active = currentStep === s.id;
@@ -68,7 +68,7 @@ export function OnboardingProgress({
                   disabled={!canClick}
                   onClick={() => canClick && onSelectStep?.(s.id)}
                   className={cn(
-                    "w-full flex flex-col items-center gap-1.5 rounded-xl border px-1 py-2.5 text-center transition-all",
+                    "w-full min-h-11 flex sm:flex-col items-center justify-center gap-1.5 rounded-xl border px-2 sm:px-1 py-2 sm:py-2.5 text-center transition-all",
                     active &&
                       "border-[#0F4C3A] bg-[#0F4C3A] text-white shadow-sm",
                     done &&
@@ -79,8 +79,8 @@ export function OnboardingProgress({
                       "border-slate-200 bg-slate-50 text-slate-400 cursor-default",
                   )}
                 >
-                  {done ? <CheckCircle2 className="size-4 text-[#16A34A]" /> : <Icon className="size-4" />}
-                  <span className="text-[10px] font-bold truncate w-full px-0.5">{s.title}</span>
+                  {done ? <CheckCircle2 className="size-4 shrink-0 text-[#16A34A]" /> : <Icon className="size-4 shrink-0" />}
+                  <span className="text-[11px] sm:text-[10px] font-bold truncate">{s.title}</span>
                 </button>
               </li>
             );

@@ -522,7 +522,8 @@ export default function AuditsPage() {
 
             {/* Counting Worksheet */}
             <div className="overflow-y-auto flex-1 space-y-3">
-              <table className="w-full text-right text-xs">
+              <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-right text-xs">
                 <thead>
                   <tr className="bg-gray-50 text-text-muted border-b border-border">
                     <th className="py-2.5 px-3 font-bold">الصنف</th>
@@ -599,6 +600,7 @@ export default function AuditsPage() {
                   )}
                 </tbody>
               </table>
+              </div>
 
               <div className="bg-gray-50 rounded-xl p-3 flex items-center justify-between border border-border/60 text-xs">
                 <span className="text-text-muted">صافي الفروقات الإجمالية للجلسة:</span>

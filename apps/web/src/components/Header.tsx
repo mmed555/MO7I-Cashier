@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useRef, useEffect, useMemo } from "react";
-import { Search, MapPin, Heart, ShoppingCart, User, Trash2, X, Store } from "lucide-react";
+import { Search, MapPin, Heart, ShoppingCart, User, Trash2, X, Store, Menu, Phone, Scale } from "lucide-react";
 import Dropdown from "./Dropdown";
 import { getStorefrontCartKey, useStorefront } from "@/components/storefront/StorefrontProvider";
 import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
@@ -31,6 +31,7 @@ export default function Header() {
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showMiniCart, setShowMiniCart] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
   const cartRef = useRef<HTMLDivElement>(null);
 
@@ -77,6 +78,15 @@ export default function Header() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileDrawerOpen]);
+
   const handleSearchSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     setShowSuggestions(false);
@@ -91,57 +101,70 @@ export default function Header() {
   const businessTypeLabel = formatBusinessTypeAr(store?.business_type);
 
   return (
-    <header className="bg-white py-4 border-b border-gray-100 relative z-50">
-      <div className="container mx-auto px-4 flex items-center justify-between gap-4 flex-wrap md:flex-nowrap">
-        {/* Store Brand */}
-        <Link href={storeHref("/")} className="flex items-center gap-2.5 shrink-0 min-w-0">
-          {store?.logo_url ? (
-            <img
-              src={store.logo_url}
-              alt={storeDisplayName || "شعار المتجر"}
-              className="h-11 w-11 rounded-xl object-cover border border-gray-100"
-            />
-          ) : (
-            <div className="h-11 w-11 rounded-xl bg-[#0F4C3A] text-white flex items-center justify-center shrink-0">
-              <Store size={22} />
-            </div>
-          )}
-          <div className="flex flex-col min-w-0 max-w-[240px] sm:max-w-[340px]">
-            {storeDisplayName ? (
-              <span className="font-black text-base sm:text-lg text-gray-900 leading-snug line-clamp-2 break-words">
-                {storeDisplayName}
-              </span>
+    <>
+    <header className="bg-white/95 backdrop-blur-md py-3 sm:py-4 border-b border-gray-100 sticky top-0 z-40 shadow-2xs">
+      <div className="container mx-auto px-3 sm:px-4 flex items-center justify-between gap-2.5 sm:gap-4 flex-wrap md:flex-nowrap">
+        {/* Mobile Menu Trigger + Store Brand */}
+        <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-initial">
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(true)}
+            aria-label="فتح القائمة"
+            aria-expanded={mobileDrawerOpen}
+            className="md:hidden inline-flex items-center justify-center size-10 rounded-xl border border-gray-200 text-gray-700 hover:text-[#0F4C3A] hover:bg-gray-50 shrink-0 cursor-pointer"
+          >
+            <Menu size={20} />
+          </button>
+
+          <Link href={storeHref("/")} className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 md:flex-initial">
+            {store?.logo_url ? (
+              <img
+                src={resolveMediaPreviewUrl(store.logo_url) || store.logo_url}
+                alt={storeDisplayName || "شعار المتجر"}
+                className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl object-cover border border-gray-100 shrink-0"
+              />
             ) : (
-              <span className="h-5 w-32 rounded-md bg-gray-100 animate-pulse" aria-hidden="true" />
+              <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-[#0F4C3A] text-white flex items-center justify-center shrink-0">
+                <Store size={20} />
+              </div>
             )}
-            {businessTypeLabel && (
-              <span className="text-[11px] text-gray-500 truncate">{businessTypeLabel}</span>
-            )}
-          </div>
-        </Link>
+            <div className="flex flex-col min-w-0 max-w-full sm:max-w-[300px]">
+              {storeDisplayName ? (
+                <span className="font-black text-sm sm:text-lg text-gray-900 leading-snug truncate">
+                  {storeDisplayName}
+                </span>
+              ) : (
+                <span className="h-5 w-28 rounded-md bg-gray-100 animate-pulse" aria-hidden="true" />
+              )}
+              {businessTypeLabel && (
+                <span className="text-[11px] text-gray-500 truncate">{businessTypeLabel}</span>
+              )}
+            </div>
+          </Link>
+        </div>
 
         {/* Search Bar */}
         <div
-          className="flex-1 max-w-3xl flex items-center w-full order-last md:order-none mt-2 md:mt-0 relative z-40"
+          className="flex-1 max-w-3xl flex items-center w-full order-last md:order-none mt-1.5 md:mt-0 relative z-30"
           ref={searchRef}
         >
           <form
             onSubmit={handleSearchSubmit}
             className="flex w-full border-2 border-[#0F4C3A] rounded-full bg-white relative"
           >
-            <div className="border-l border-gray-200 shrink-0 relative z-50 h-full hidden sm:block">
+            <div className="border-e border-gray-200 shrink-0 relative z-50 h-full hidden sm:block">
               <Dropdown
                 options={categoryOptions}
                 value={selectedCategory}
                 onChange={(val) => setSelectedCategory(val)}
                 className="min-w-[130px] h-full"
-                buttonClassName="rounded-r-full bg-gray-50 hover:bg-gray-100"
+                buttonClassName="rounded-s-full bg-gray-50 hover:bg-gray-100"
               />
             </div>
             <input
               type="text"
               placeholder="ابحث عن منتج..."
-              className="flex-1 px-4 py-2.5 sm:py-3 outline-none text-sm text-gray-700 bg-transparent relative z-40 w-full min-w-0"
+              className="flex-1 px-4 py-2 sm:py-3 outline-none text-base sm:text-sm text-gray-700 bg-transparent relative z-40 w-full min-w-0"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -154,7 +177,7 @@ export default function Header() {
             <button
               type="submit"
               aria-label="بحث"
-              className="bg-[#0F4C3A] text-white px-6 sm:px-8 flex items-center justify-center hover:bg-[#0D3F31] transition-colors rounded-l-full z-40 relative shrink-0"
+              className="bg-[#0F4C3A] text-white px-5 sm:px-8 flex items-center justify-center hover:bg-[#0D3F31] transition-colors rounded-e-full z-40 relative shrink-0 min-h-10 cursor-pointer"
             >
               <Search size={18} />
             </button>
@@ -173,7 +196,7 @@ export default function Header() {
                         setShowSuggestions(false);
                         router.push(storeHref(`/shop?q=${encodeURIComponent(item.name)}`));
                       }}
-                      className="w-full px-4 py-3 hover:bg-gray-50 cursor-pointer rounded-xl flex items-center justify-between gap-3 transition-colors text-right"
+                      className="w-full px-4 py-3 hover:bg-gray-50 cursor-pointer rounded-xl flex items-center justify-between gap-3 transition-colors text-start"
                     >
                       <span className="flex items-center gap-3 min-w-0">
                         <Search size={15} className="text-gray-400 shrink-0" />
@@ -195,12 +218,12 @@ export default function Header() {
         </div>
 
         {/* Location & Actions */}
-        <div className="flex items-center gap-4 shrink-0 z-50">
+        <div className="flex items-center gap-2 sm:gap-4 shrink-0 z-40">
           {store?.address && (
             <div className="hidden xl:flex items-center gap-2 text-gray-600">
               <MapPin size={18} className="text-gray-400 shrink-0" />
               <div className="flex flex-col">
-                <span className="text-[11px] text-gray-400">موقع المتجر</span>
+                <span className="text-[11px] text-gray-500">موقع المتجر</span>
                 <span className="text-xs font-medium text-gray-800 max-w-[150px] truncate">
                   {store.address}
                 </span>
@@ -208,23 +231,23 @@ export default function Header() {
             </div>
           )}
 
-          <div className="flex items-center gap-2 sm:gap-3 relative">
+          <div className="flex items-center gap-1 sm:gap-2 relative">
             <Link
               href={storeHref("/account")}
               aria-label="حسابي"
-              className="relative text-gray-600 hover:text-[#0F4C3A] transition-colors p-2"
+              className="hidden sm:inline-flex items-center justify-center size-10 rounded-xl relative text-gray-600 hover:text-[#0F4C3A] hover:bg-gray-50 transition-colors"
             >
-              <User size={22} />
+              <User size={21} />
             </Link>
 
             <Link
               href={storeHref("/wishlist")}
               aria-label="المفضلة"
-              className="relative text-gray-600 hover:text-[#0F4C3A] transition-colors p-2"
+              className="hidden sm:inline-flex items-center justify-center size-10 rounded-xl relative text-gray-600 hover:text-[#0F4C3A] hover:bg-gray-50 transition-colors"
             >
-              <Heart size={22} />
+              <Heart size={21} />
               {shouldShowCountBadge(storageReady) && (
-                <span className="absolute top-0 right-0 bg-orange-500 text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
+                <span className="absolute top-0.5 start-0.5 bg-orange-500 text-white text-[10px] min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center font-bold">
                   {wishlistIds.length}
                 </span>
               )}
@@ -236,24 +259,25 @@ export default function Header() {
                 type="button"
                 aria-label="سلة المشتريات"
                 onClick={() => setShowMiniCart(!showMiniCart)}
-                className="relative text-gray-600 hover:text-[#0F4C3A] transition-colors p-2"
+                className="relative inline-flex items-center justify-center size-10 rounded-xl text-gray-700 hover:text-[#0F4C3A] hover:bg-gray-50 transition-colors cursor-pointer"
               >
-                <ShoppingCart size={22} />
+                <ShoppingCart size={21} />
                 {shouldShowCountBadge(storageReady) && (
-                  <span className="absolute top-0 right-0 bg-[#0F4C3A] text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
+                  <span className="absolute top-0.5 start-0.5 bg-[#0F4C3A] text-white text-[10px] min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center font-bold">
                     {cartCount}
                   </span>
                 )}
               </button>
 
               {showMiniCart && (
-                <div className="absolute top-full left-0 mt-3 w-80 bg-white border border-gray-100 rounded-2xl shadow-xl z-50 overflow-hidden">
-                  <div className="p-4 border-b border-gray-100 flex justify-between items-center">
+                <div className="absolute top-full end-0 mt-2 w-[min(20rem,calc(100vw-1.5rem))] bg-white border border-gray-100 rounded-2xl shadow-xl z-50 overflow-hidden">
+                  <div className="p-3.5 border-b border-gray-100 flex justify-between items-center">
                     <h4 className="font-bold text-gray-800">سلة المشتريات ({cartCount})</h4>
                     <button
                       type="button"
+                      aria-label="إغلاق السلة"
                       onClick={() => setShowMiniCart(false)}
-                      className="text-gray-400 hover:text-gray-600"
+                      className="inline-flex items-center justify-center size-9 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 cursor-pointer"
                     >
                       <X size={18} />
                     </button>
@@ -334,5 +358,100 @@ export default function Header() {
         </div>
       </div>
     </header>
+
+    {/* Mobile Slide-Over Navigation Drawer */}
+    {mobileDrawerOpen && (
+      <div
+        className="fixed inset-0 z-50 md:hidden flex"
+        dir="rtl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="قائمة المتجر"
+      >
+        <div
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+          onClick={() => setMobileDrawerOpen(false)}
+        />
+        <aside className="relative z-10 w-[18.5rem] max-w-[85vw] h-dvh bg-white shadow-2xl flex flex-col overflow-hidden">
+          <div className="p-4 bg-[#0F4C3A] text-white flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="size-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                <Store size={18} />
+              </div>
+              <div className="min-w-0">
+                <p className="font-black text-sm truncate">{storeDisplayName || "المتجر الإلكتروني"}</p>
+                {businessTypeLabel && (
+                  <p className="text-[11px] text-white/75 truncate">{businessTypeLabel}</p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(false)}
+              aria-label="إغلاق القائمة"
+              className="inline-flex items-center justify-center size-10 rounded-lg text-white/85 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+            >
+              <X size={20} />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-5">
+            <div className="space-y-1">
+              <p className="px-3 text-[11px] font-bold text-gray-500">تصفح المتجر</p>
+              {[
+                { href: "/", label: "الرئيسية" },
+                { href: "/shop", label: "جميع المنتجات" },
+                { href: "/compare", label: "مقارنة المنتجات", icon: Scale },
+                { href: "/wishlist", label: "المفضلة", icon: Heart },
+                { href: "/account", label: "حسابي وطلباتي", icon: User },
+                { href: "/about", label: "من نحن" },
+                { href: "/returns", label: "سياسة الإرجاع" },
+                { href: "/contact", label: "اتصل بنا" },
+              ].map((item) => (
+                <Link
+                  key={item.href}
+                  href={storeHref(item.href)}
+                  onClick={() => setMobileDrawerOpen(false)}
+                  className="flex items-center justify-between px-3 min-h-11 rounded-xl text-sm font-bold text-gray-800 hover:bg-[#ECFDF5] hover:text-[#0F4C3A] transition-colors"
+                >
+                  <span>{item.label}</span>
+                  {item.icon && <item.icon size={16} className="text-gray-400" />}
+                </Link>
+              ))}
+            </div>
+
+            {categories.length > 0 && (
+              <div className="space-y-1 border-t border-gray-100 pt-4">
+                <p className="px-3 text-[11px] font-bold text-gray-500">الأقسام</p>
+                {categories.filter((c) => c.name).map((cat) => (
+                  <Link
+                    key={cat.id ?? cat.name}
+                    href={storeHref(`/shop?category=${encodeURIComponent(cat.name)}`)}
+                    onClick={() => setMobileDrawerOpen(false)}
+                    className="flex items-center px-3 min-h-10 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-[#0F4C3A] transition-colors"
+                  >
+                    <span className="truncate">{cat.name}</span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {store?.phone && (
+            <div className="p-3 border-t border-gray-100 bg-gray-50 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+              <a
+                href={`tel:${store.phone}`}
+                dir="ltr"
+                className="flex items-center justify-center gap-2 w-full min-h-11 rounded-xl bg-[#0F4C3A] text-white font-bold text-sm hover:bg-[#0D3F31] transition-colors"
+              >
+                <Phone size={16} />
+                <span>{store.phone}</span>
+              </a>
+            </div>
+          )}
+        </aside>
+      </div>
+    )}
+    </>
   );
 }

@@ -483,8 +483,8 @@ export function NovaAiDrawer({
         onClick={onClose}
       />
 
-      <div className="fixed inset-y-0 left-0 max-w-full flex pl-10 sm:pl-0">
-        <div className="w-screen max-w-md sm:max-w-lg bg-white shadow-2xl flex flex-col border-r border-slate-200 animate-in slide-in-from-left duration-300">
+      <div className="fixed inset-y-0 left-0 max-w-full flex">
+        <div className="w-screen max-w-[100vw] sm:max-w-lg h-dvh bg-white shadow-2xl flex flex-col border-r border-slate-200 animate-in slide-in-from-left duration-300">
           {/* Header */}
           <div className="p-4 border-b border-emerald-900/40 bg-gradient-to-l from-[#052E1C] via-[#0F4C3A] to-[#0A3A2C] text-white flex items-center justify-between">
             <div className="flex items-center gap-3">

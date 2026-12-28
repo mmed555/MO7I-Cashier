@@ -7,8 +7,8 @@ export default function TopBar() {
   const { storeHref, currencyLabel, store } = useStorefront();
 
   return (
-    <div className="bg-[#0D3F31] text-white text-xs sm:text-sm py-2">
-      <div className="container mx-auto px-4 flex flex-col sm:flex-row justify-between items-center gap-2">
+    <div className="hidden sm:block bg-[#0D3F31] text-white text-xs sm:text-sm py-2">
+      <div className="container mx-auto px-4 flex flex-row justify-between items-center gap-2">
         <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
           <Link href={storeHref("/shop")} className="hover:text-gray-200 transition-colors whitespace-nowrap">
             تصفح المنتجات

@@ -301,12 +301,12 @@ export default function TenantsPage() {
   });
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6" dir="rtl">
+    <div className="max-w-7xl mx-auto space-y-6" dir="rtl">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-black text-gray-900 flex items-center gap-3">
-            <Building className="w-8 h-8 text-primary" />
+          <h1 className="text-xl sm:text-3xl font-black text-gray-900 flex items-center gap-3">
+            <Building className="w-7 h-7 sm:w-8 sm:h-8 text-primary shrink-0" />
             إدارة المشتركين والشركات (Tenants Lifecycle)
           </h1>
           <p className="text-gray-500 text-sm mt-1">
@@ -387,7 +387,7 @@ export default function TenantsPage() {
                 <th className="p-4">الباقة</th>
                 <th className="p-4">الحالة</th>
                 <th className="p-4">تاريخ الانتهاء</th>
-                <th className="p-4 text-center sticky start-0 z-10 bg-gray-50/95 backdrop-blur-sm shadow-[inset_1px_0_0_0_rgb(229_231_235)]">
+                <th className="p-4 text-center lg:sticky lg:start-0 z-10 bg-gray-50/95 backdrop-blur-sm shadow-[inset_1px_0_0_0_rgb(229_231_235)]">
                   الإجراءات
                 </th>
               </tr>
@@ -438,7 +438,7 @@ export default function TenantsPage() {
                   <td className="p-4 text-xs text-gray-500 font-mono">
                     {formatSubscriptionEnd(t.subscription_expires_at)}
                   </td>
-                  <td className="p-4 sticky start-0 z-10 bg-white shadow-[inset_1px_0_0_0_rgb(243_244_246)]">
+                  <td className="p-4 lg:sticky lg:start-0 z-10 bg-white shadow-[inset_1px_0_0_0_rgb(243_244_246)]">
                     <div className="flex flex-wrap items-center justify-center gap-2 min-w-[12rem]">
                       <button
                         onClick={() => openDrawer(t)}
@@ -490,28 +490,29 @@ export default function TenantsPage() {
       {/* Tenant Detail Drawer */}
       {selectedTenant && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end">
-          <div className="bg-white w-full max-w-xl h-full shadow-2xl flex flex-col animate-in slide-in-from-left duration-200">
+          <div className="bg-white w-full max-w-xl h-dvh shadow-2xl flex flex-col animate-in slide-in-from-left duration-200">
             {/* Drawer Header */}
-            <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
-              <div>
-                <h2 className="text-xl font-black text-gray-900">{selectedTenant.name}</h2>
-                <div className="text-xs text-gray-400 font-mono mt-0.5">
+            <div className="p-4 sm:p-6 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-xl font-black text-gray-900 truncate">{selectedTenant.name}</h2>
+                <div className="text-xs text-gray-400 font-mono mt-0.5 truncate">
                   ID: #{selectedTenant.id} | {selectedTenant.subdomain}.muqtaren.com
                 </div>
               </div>
               <button
                 onClick={() => setSelectedTenant(null)}
-                className="p-2 rounded-full hover:bg-gray-200 text-gray-500 transition-colors"
+                aria-label="إغلاق"
+                className="size-10 flex items-center justify-center rounded-full hover:bg-gray-200 text-gray-500 transition-colors shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Drawer Tabs */}
-            <div className="flex border-b border-gray-200 px-6 gap-4 text-xs font-bold">
+            <div className="flex border-b border-gray-200 px-4 sm:px-6 gap-4 text-xs font-bold overflow-x-auto hide-scrollbar">
               <button
                 onClick={() => setDrawerTab("overview")}
-                className={`py-3 border-b-2 transition-colors ${
+                className={`py-3 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   drawerTab === "overview" ? "border-primary text-primary" : "border-transparent text-gray-500"
                 }`}
               >
@@ -519,7 +520,7 @@ export default function TenantsPage() {
               </button>
               <button
                 onClick={() => setDrawerTab("overrides")}
-                className={`py-3 border-b-2 transition-colors ${
+                className={`py-3 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   drawerTab === "overrides" ? "border-primary text-primary" : "border-transparent text-gray-500"
                 }`}
               >
@@ -527,7 +528,7 @@ export default function TenantsPage() {
               </button>
               <button
                 onClick={() => setDrawerTab("devices")}
-                className={`py-3 border-b-2 transition-colors ${
+                className={`py-3 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   drawerTab === "devices" ? "border-primary text-primary" : "border-transparent text-gray-500"
                 }`}
               >
@@ -535,7 +536,7 @@ export default function TenantsPage() {
               </button>
               <button
                 onClick={() => setDrawerTab("domain")}
-                className={`py-3 border-b-2 transition-colors ${
+                className={`py-3 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   drawerTab === "domain" ? "border-primary text-primary" : "border-transparent text-gray-500"
                 }`}
               >
@@ -750,8 +751,8 @@ export default function TenantsPage() {
       {/* Create Tenant Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-8 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-150">
-            <h2 className="text-2xl font-black text-gray-900 mb-2">إنشاء وتجهيز شركة جديدة</h2>
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-150">
+            <h2 className="text-xl sm:text-2xl font-black text-gray-900 mb-2">إنشاء وتجهيز شركة جديدة</h2>
             <p className="text-gray-500 text-xs mb-6">
               يتم إنشاء قاعدة البيانات المستقلة وتخصيص النطاق الفرعي ومستخدم المدير تلقائياً.
             </p>
@@ -787,22 +788,22 @@ export default function TenantsPage() {
                   placeholder="مثال: مطاعم البركة"
                   value={tenantForm.name}
                   onChange={(e) => setTenantForm({ ...tenantForm, name: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-xl"
+                  className="w-full px-3 py-2 border rounded-xl text-base sm:text-xs"
                 />
               </div>
 
               {!isDemo && (
                 <div>
                   <label className="block font-bold text-gray-700 mb-1">الدومين الفرعي (Subdomain)</label>
-                  <div className="flex items-center">
+                  <div className="flex items-center" dir="ltr">
                     <input
                       type="text"
                       placeholder="albaraka"
                       value={tenantForm.subdomain}
                       onChange={(e) => setTenantForm({ ...tenantForm, subdomain: e.target.value })}
-                      className="flex-1 px-3 py-2 border rounded-r-xl font-mono text-left"
+                      className="flex-1 min-w-0 px-3 py-2 border rounded-l-xl font-mono text-left text-base sm:text-xs"
                     />
-                    <span className="bg-gray-100 border border-r-0 px-3 py-2 rounded-l-xl text-gray-500 font-mono">
+                    <span className="bg-gray-100 border border-l-0 px-3 py-2 rounded-r-xl text-gray-500 font-mono shrink-0">
                       .muqtaren.com
                     </span>
                   </div>
@@ -814,7 +815,7 @@ export default function TenantsPage() {
                 <select
                   value={tenantForm.plan_id}
                   onChange={(e) => setTenantForm({ ...tenantForm, plan_id: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-xl"
+                  className="w-full px-3 py-2 border rounded-xl text-base sm:text-xs"
                 >
                   <option value="">-- الباقة الافتراضية --</option>
                   {plans.map((p) => (
@@ -825,7 +826,7 @@ export default function TenantsPage() {
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-gray-700 mb-1">اسم المالك / المدير *</label>
                   <input
@@ -834,18 +835,19 @@ export default function TenantsPage() {
                     placeholder="محمد أحمد"
                     value={tenantForm.owner_name}
                     onChange={(e) => setTenantForm({ ...tenantForm, owner_name: e.target.value })}
-                    className="w-full px-3 py-2 border rounded-xl"
+                    className="w-full px-3 py-2 border rounded-xl text-base sm:text-xs"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-gray-700 mb-1">البريد الإلكتروني *</label>
                   <input
                     type="email"
+                    dir="ltr"
                     required={!isDemo}
                     placeholder="owner@domain.com"
                     value={tenantForm.owner_email}
                     onChange={(e) => setTenantForm({ ...tenantForm, owner_email: e.target.value })}
-                    className="w-full px-3 py-2 border rounded-xl font-mono"
+                    className="w-full px-3 py-2 border rounded-xl font-mono text-base sm:text-xs"
                   />
                 </div>
               </div>

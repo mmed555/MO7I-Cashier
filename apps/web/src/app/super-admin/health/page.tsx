@@ -170,12 +170,12 @@ export default function HealthPage() {
   };
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6" dir="rtl">
+    <div className="max-w-7xl mx-auto space-y-6" dir="rtl">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-black text-gray-900 flex items-center gap-3">
-            <Activity className="w-8 h-8 text-primary" />
+          <h1 className="text-xl sm:text-3xl font-black text-gray-900 flex items-center gap-3">
+            <Activity className="w-7 h-7 sm:w-8 sm:h-8 text-primary shrink-0" />
             مراقبة الخوادم وصحة النظام (System Health)
           </h1>
           <p className="text-gray-500 text-sm mt-1">
@@ -183,7 +183,7 @@ export default function HealthPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={fetchAll}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 font-bold text-gray-700 text-sm transition-colors"
@@ -297,10 +297,10 @@ export default function HealthPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-gray-200 gap-6">
+      <div className="flex border-b border-gray-200 gap-4 sm:gap-6 overflow-x-auto hide-scrollbar">
         <button
           onClick={() => setActiveTab("overview")}
-          className={`pb-3 text-sm font-bold transition-colors border-b-2 ${
+          className={`pb-3 text-sm font-bold transition-colors border-b-2 whitespace-nowrap shrink-0 ${
             activeTab === "overview"
               ? "border-primary text-primary"
               : "border-transparent text-gray-500 hover:text-gray-900"
@@ -310,7 +310,7 @@ export default function HealthPage() {
         </button>
         <button
           onClick={() => setActiveTab("queue")}
-          className={`pb-3 text-sm font-bold transition-colors border-b-2 flex items-center gap-2 ${
+          className={`pb-3 text-sm font-bold transition-colors border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 ${
             activeTab === "queue"
               ? "border-primary text-primary"
               : "border-transparent text-gray-500 hover:text-gray-900"
@@ -325,7 +325,7 @@ export default function HealthPage() {
         </button>
         <button
           onClick={() => setActiveTab("logs")}
-          className={`pb-3 text-sm font-bold transition-colors border-b-2 ${
+          className={`pb-3 text-sm font-bold transition-colors border-b-2 whitespace-nowrap shrink-0 ${
             activeTab === "logs"
               ? "border-primary text-primary"
               : "border-transparent text-gray-500 hover:text-gray-900"
@@ -335,7 +335,7 @@ export default function HealthPage() {
         </button>
         <button
           onClick={() => setActiveTab("backups")}
-          className={`pb-3 text-sm font-bold transition-colors border-b-2 ${
+          className={`pb-3 text-sm font-bold transition-colors border-b-2 whitespace-nowrap shrink-0 ${
             activeTab === "backups"
               ? "border-primary text-primary"
               : "border-transparent text-gray-500 hover:text-gray-900"
@@ -354,7 +354,7 @@ export default function HealthPage() {
               مجدول المهام (Task Scheduler)
             </h3>
             <div className="divide-y divide-gray-100 text-sm">
-              <div className="py-2.5 flex justify-between">
+              <div className="py-2.5 flex justify-between gap-2">
                 <span className="text-gray-500">حالة نبض المجدول</span>
                 <span className="font-bold text-green-600">
                   {loading
@@ -366,7 +366,7 @@ export default function HealthPage() {
                         : "غير متوفر"}
                 </span>
               </div>
-              <div className="py-2.5 flex justify-between">
+              <div className="py-2.5 flex justify-between gap-2">
                 <span className="text-gray-500">آخر إشارة نبض</span>
                 <span className="font-mono text-gray-700">
                   {loading
@@ -374,7 +374,7 @@ export default function HealthPage() {
                     : health?.scheduler_last_heartbeat || "لا توجد إشارة مسجلة"}
                 </span>
               </div>
-              <div className="py-2.5 flex justify-between">
+              <div className="py-2.5 flex justify-between gap-2">
                 <span className="text-gray-500">آخر نسخة احتياطية</span>
                 <span className="font-mono text-gray-700">
                   {loading ? "جاري التحميل..." : formatLastBackup(health, backups.length)}
@@ -394,15 +394,15 @@ export default function HealthPage() {
               بيئة التشغيل والبرمجيات
             </h3>
             <div className="divide-y divide-gray-100 text-sm">
-              <div className="py-2.5 flex justify-between">
+              <div className="py-2.5 flex justify-between gap-2">
                 <span className="text-gray-500">إصدار PHP</span>
                 <span className="font-mono font-bold text-gray-800">{health?.php_version || "8.4.x"}</span>
               </div>
-              <div className="py-2.5 flex justify-between">
+              <div className="py-2.5 flex justify-between gap-2">
                 <span className="text-gray-500">إصدار Laravel</span>
                 <span className="font-mono font-bold text-gray-800">{health?.laravel_version || "12.x"}</span>
               </div>
-              <div className="py-2.5 flex justify-between">
+              <div className="py-2.5 flex justify-between gap-2">
                 <span className="text-gray-500">طريقة اتصال الطابور</span>
                 <span className="font-mono text-gray-700">{health?.queue_connection || "database"}</span>
               </div>
@@ -414,12 +414,12 @@ export default function HealthPage() {
       {/* Tab: Queue */}
       {activeTab === "queue" && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-wrap justify-between items-center gap-2">
             <div className="text-sm font-bold text-gray-700">
               المهام الفاشلة في الطابور ({failedJobs.length})
             </div>
             {failedJobs.length > 0 && (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   onClick={handleRetryAll}
                   disabled={actionLoading}
@@ -438,8 +438,8 @@ export default function HealthPage() {
             )}
           </div>
 
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-            <table className="w-full text-right text-xs">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-x-auto">
+            <table className="w-full min-w-[600px] text-right text-xs">
               <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 font-bold">
                 <tr>
                   <th className="p-3">ID</th>
@@ -489,7 +489,7 @@ export default function HealthPage() {
       {/* Tab: Error Logs */}
       {activeTab === "logs" && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-wrap justify-between items-center gap-2">
             <div className="text-sm font-bold text-gray-700">سجل الأحداث والأخطاء المنقاة (Redacted Logs)</div>
             <select
               value={logLevel}
@@ -503,7 +503,7 @@ export default function HealthPage() {
             </select>
           </div>
 
-          <div className="bg-gray-900 text-gray-100 font-mono text-xs rounded-2xl p-5 overflow-x-auto shadow-inner space-y-2 max-h-[500px]">
+          <div className="bg-gray-900 text-gray-100 font-mono text-xs rounded-2xl p-4 sm:p-5 overflow-x-auto shadow-inner space-y-2 max-h-[500px]">
             {!loading && logs.map((log, idx) => (
               <div key={idx} className="border-b border-gray-800 pb-2 last:border-0">
                 <span className="text-gray-500">[{log.timestamp}]</span>{" "}
@@ -537,8 +537,8 @@ export default function HealthPage() {
       {activeTab === "backups" && (
         <div className="space-y-4">
           <div className="text-sm font-bold text-gray-700">سجل ملفات النسخ الاحتياطية</div>
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-            <table className="w-full text-right text-sm">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-x-auto">
+            <table className="w-full min-w-[540px] text-right text-sm">
               <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 font-bold">
                 <tr>
                   <th className="p-4">اسم الملف</th>

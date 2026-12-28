@@ -56,15 +56,15 @@ export default function HeroSection() {
   };
 
   return (
-    <section className="relative mt-6 mb-16 w-full">
+    <section className="relative mt-4 sm:mt-6 mb-10 sm:mb-16 w-full">
       <div
-        className={`relative bg-gradient-to-l ${slide.gradient} rounded-[2rem] overflow-hidden w-full min-h-[340px] md:min-h-[420px] flex items-center transition-colors duration-500`}
+        className={`relative bg-gradient-to-l ${slide.gradient} rounded-3xl sm:rounded-[2rem] overflow-hidden w-full min-h-[260px] md:min-h-[420px] flex items-center transition-colors duration-500`}
       >
         <button
           type="button"
           onClick={prevSlide}
           aria-label="الشريحة السابقة"
-          className="absolute right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 bg-white/85 hover:bg-white text-gray-800 rounded-full flex items-center justify-center shadow-md transition-all"
+          className="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 bg-white/85 hover:bg-white text-gray-800 rounded-full items-center justify-center shadow-md transition-all cursor-pointer"
         >
           <ChevronRight size={20} />
         </button>
@@ -72,44 +72,62 @@ export default function HeroSection() {
           type="button"
           onClick={nextSlide}
           aria-label="الشريحة التالية"
-          className="absolute left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 bg-white/85 hover:bg-white text-gray-800 rounded-full flex items-center justify-center shadow-md transition-all"
+          className="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 bg-white/85 hover:bg-white text-gray-800 rounded-full items-center justify-center shadow-md transition-all cursor-pointer"
         >
           <ChevronLeft size={20} />
         </button>
 
-        <div className="w-full px-8 sm:px-14 lg:px-20 py-10 flex flex-col md:flex-row items-center justify-between gap-8">
+        <div className="w-full px-5 sm:px-14 lg:px-20 py-7 sm:py-10 flex flex-col md:flex-row items-center justify-between gap-6 sm:gap-8">
           {/* Text */}
-          <div className="z-20 w-full md:w-3/5 text-center md:text-right">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3.5 py-1 text-xs font-bold text-[#0F4C3A] mb-4 shadow-2xs">
+          <div className="z-20 w-full md:w-3/5 text-center md:text-start">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3.5 py-1 text-xs font-bold text-[#0F4C3A] mb-3 sm:mb-4 shadow-2xs">
               <Sparkles size={13} />
               {slide.badge}
             </span>
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-[#1a2f33] leading-tight mb-4">
+            <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-[#1a2f33] leading-tight mb-3 sm:mb-4">
               {slide.title}
             </h1>
-            <p className="text-sm sm:text-base text-slate-600 mb-7 max-w-xl mx-auto md:mx-0">
+            <p className="text-sm sm:text-base text-slate-600 mb-5 sm:mb-7 max-w-xl mx-auto md:mx-0">
               {slide.subtitle}
             </p>
-            <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5 sm:gap-3">
               <Link
                 href={slide.href}
-                className="bg-[#0F4C3A] text-white px-7 py-3 rounded-full font-bold text-base hover:bg-[#0D3F31] transition-colors inline-flex items-center gap-2 shadow-sm"
+                className="bg-[#0F4C3A] text-white px-6 sm:px-7 min-h-11 py-2.5 sm:py-3 rounded-full font-bold text-sm sm:text-base hover:bg-[#0D3F31] transition-colors inline-flex items-center gap-2 shadow-sm"
               >
                 <ShoppingCart size={18} />
                 <span>{slide.buttonText}</span>
               </Link>
               <Link
                 href={storeHref("/about")}
-                className="bg-white/90 text-[#0F4C3A] px-6 py-3 rounded-full font-bold text-sm hover:bg-white transition-colors"
+                className="bg-white/90 text-[#0F4C3A] px-5 sm:px-6 min-h-11 py-2.5 sm:py-3 rounded-full font-bold text-sm hover:bg-white transition-colors inline-flex items-center"
               >
                 تعرف على المتجر
               </Link>
             </div>
+            {/* Mobile pagination dots */}
+            <div className="flex md:hidden items-center justify-center gap-1 mt-5">
+              {slides.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-label={`شريحة ${idx + 1}`}
+                  onClick={() => setCurrentSlide(idx)}
+                  className="p-2 flex items-center justify-center cursor-pointer"
+                >
+                  <span
+                    className={`h-2 rounded-full transition-all block ${
+                      idx === currentSlide ? "w-6 bg-[#0F4C3A]" : "w-2 bg-gray-400/60"
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
           </div>
 
-          {/* Visual Card (No broken external images) */}
-          <div className="z-20 w-full md:w-2/5 flex items-center justify-center">
-            <div className="w-56 h-56 sm:w-64 sm:h-64 rounded-3xl bg-white/90 backdrop-blur-sm border border-white shadow-xl flex flex-col items-center justify-center p-6 text-center">
+          {/* Visual Card (hidden on phones so products stay above the fold) */}
+          <div className="hidden md:flex z-20 w-full md:w-2/5 items-center justify-center">
+            <div className="w-64 h-64 rounded-3xl bg-white/90 backdrop-blur-sm border border-white shadow-xl flex flex-col items-center justify-center p-6 text-center">
               {store?.logo_url ? (
                 <img
                   src={store.logo_url}
@@ -127,17 +145,21 @@ export default function HeroSection() {
                   ? `${products.length} منتج جاهز للطلب`
                   : "تحديث فوري للمخزون والأسعار"}
               </div>
-              <div className="flex items-center gap-1.5 mt-4">
+              <div className="flex items-center gap-1 mt-4">
                 {slides.map((s, idx) => (
                   <button
                     key={s.id}
                     type="button"
                     aria-label={`شريحة ${idx + 1}`}
                     onClick={() => setCurrentSlide(idx)}
-                    className={`h-2 rounded-full transition-all ${
-                      idx === currentSlide ? "w-6 bg-[#0F4C3A]" : "w-2 bg-gray-300"
-                    }`}
-                  />
+                    className="p-1.5 flex items-center justify-center cursor-pointer"
+                  >
+                    <span
+                      className={`h-2 rounded-full transition-all block ${
+                        idx === currentSlide ? "w-6 bg-[#0F4C3A]" : "w-2 bg-gray-300"
+                      }`}
+                    />
+                  </button>
                 ))}
               </div>
             </div>

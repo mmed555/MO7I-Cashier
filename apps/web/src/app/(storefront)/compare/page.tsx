@@ -67,11 +67,11 @@ export default function ComparePage() {
             </div>
           ) : (
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
-              <table className="w-full min-w-[700px] text-right border-collapse">
+              <table className="w-full min-w-[640px] text-right border-collapse">
                 <tbody>
                   <tr className="border-b border-gray-100">
-                    <th className="w-1/4 p-6 bg-gray-50 border-l border-gray-100 align-top">
-                      <h3 className="text-lg font-bold text-gray-800 mb-1">المنتجات</h3>
+                    <th className="sticky right-0 z-10 w-32 sm:w-1/4 p-4 sm:p-6 bg-gray-50 border-l border-gray-100 align-top shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">
+                      <h3 className="text-base sm:text-lg font-bold text-gray-800 mb-1">المنتجات</h3>
                       <p className="text-xs text-gray-500 font-normal">
                         المنتجات التي اخترتها للمقارنة.
                       </p>
@@ -90,27 +90,27 @@ export default function ComparePage() {
                       return (
                         <td
                           key={p.id}
-                          className="p-6 border-l border-gray-100 last:border-l-0 text-center relative align-top"
+                          className="p-4 sm:p-6 border-l border-gray-100 last:border-l-0 text-center relative align-top"
                         >
                           <button
                             type="button"
                             aria-label="إزالة من المقارنة"
                             onClick={() => removeFromCompare(p.id)}
-                            className="absolute top-3 left-3 w-7 h-7 rounded-full bg-red-50 text-red-500 flex items-center justify-center hover:bg-red-500 hover:text-white transition-colors"
+                            className="absolute top-2.5 left-2.5 size-9 rounded-full bg-red-50 text-red-500 flex items-center justify-center hover:bg-red-500 hover:text-white transition-colors"
                           >
-                            <X size={14} />
+                            <X size={16} />
                           </button>
-                          <div className="h-36 bg-[#f9fafb] rounded-xl flex items-center justify-center mb-4 mx-auto w-full max-w-[180px] overflow-hidden">
+                          <div className="h-32 sm:h-36 bg-[#f9fafb] rounded-xl flex items-center justify-center mb-4 mx-auto w-full max-w-[180px] overflow-hidden">
                             {imgSrc ? (
                               <img src={imgSrc} alt={p.name} className="w-full h-full object-cover" />
                             ) : (
                               <span className="text-5xl">📦</span>
                             )}
                           </div>
-                          <h4 className="font-bold text-gray-900 text-base mb-1 line-clamp-2">
+                          <h4 className="font-bold text-gray-900 text-sm sm:text-base mb-1 line-clamp-2">
                             {p.name}
                           </h4>
-                          <p className="text-[#0F4C3A] font-black text-lg mb-2">
+                          <p className="text-[#0F4C3A] font-black text-base sm:text-lg mb-2">
                             {formatPrice(activePrice)}{" "}
                             <span className="text-xs font-normal text-gray-500">
                               / {activeUnit?.name || p.unit || "قطعة"}
@@ -128,7 +128,7 @@ export default function ComparePage() {
                                     onClick={() =>
                                       setSelectedUnitByProduct((prev) => ({ ...prev, [p.id]: uKey }))
                                     }
-                                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                                    className={`px-2 py-1 rounded-md text-[11px] font-bold border ${
                                       isSel
                                         ? "bg-[#0F4C3A] text-white border-[#0F4C3A]"
                                         : "bg-gray-50 text-gray-600 border-gray-200"
@@ -150,7 +150,7 @@ export default function ComparePage() {
                                 1200
                               );
                             }}
-                            className="bg-[#ECFDF5] text-[#0F4C3A] font-bold py-2 px-5 rounded-xl hover:bg-[#0F4C3A] hover:text-white transition-colors inline-flex items-center gap-1.5 text-sm"
+                            className="bg-[#ECFDF5] text-[#0F4C3A] font-bold py-2.5 px-4 sm:px-5 rounded-xl hover:bg-[#0F4C3A] hover:text-white transition-colors inline-flex items-center gap-1.5 text-sm"
                           >
                             {justAdded ? <Check size={15} /> : <Plus size={15} />}
                             <span>{justAdded ? "تمت الإضافة" : "إضافة للسلة"}</span>
@@ -161,7 +161,7 @@ export default function ComparePage() {
                   </tr>
 
                   <tr className="border-b border-gray-100">
-                    <th className="p-4 bg-gray-50 border-l border-gray-100 text-gray-700 font-bold text-sm">
+                    <th className="sticky right-0 z-10 p-3.5 sm:p-4 bg-gray-50 border-l border-gray-100 text-gray-700 font-bold text-xs sm:text-sm shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">
                       القسم
                     </th>
                     {comparedProducts.map((p) => (
@@ -172,7 +172,7 @@ export default function ComparePage() {
                   </tr>
 
                   <tr className="border-b border-gray-100">
-                    <th className="p-4 bg-gray-50 border-l border-gray-100 text-gray-700 font-bold text-sm">
+                    <th className="sticky right-0 z-10 p-3.5 sm:p-4 bg-gray-50 border-l border-gray-100 text-gray-700 font-bold text-xs sm:text-sm shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">
                       العلامة التجارية
                     </th>
                     {comparedProducts.map((p) => (
@@ -183,7 +183,7 @@ export default function ComparePage() {
                   </tr>
 
                   <tr>
-                    <th className="p-4 bg-gray-50 border-l border-gray-100 text-gray-700 font-bold text-sm">
+                    <th className="sticky right-0 z-10 p-3.5 sm:p-4 bg-gray-50 border-l border-gray-100 text-gray-700 font-bold text-xs sm:text-sm shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">
                       الوحدات المتاحة
                     </th>
                     {comparedProducts.map((p) => (

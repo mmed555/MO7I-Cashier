@@ -696,6 +696,26 @@ export default function NewStandardSalesInvoicePage() {
           ) : null}
         </div>
       </div>
+
+      {/* Mobile Sticky Bottom Submit Bar */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-border px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-[11px] text-text-muted block">صافي الفاتورة ({items.length})</span>
+            <span className="text-base font-black text-primary font-mono">{money(totalNet)}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={submitting || items.length === 0}
+            className="flex items-center justify-center gap-2 bg-primary text-white px-5 py-3 min-h-11 rounded-xl text-xs font-black shadow-md shadow-primary/20 hover:bg-primary/90 disabled:opacity-50 transition-all cursor-pointer shrink-0"
+          >
+            {submitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+            <span>{submitting ? "جاري الحفظ..." : "حفظ واعتماد"}</span>
+          </button>
+        </div>
+      </div>
+      <div className="h-20 lg:hidden" aria-hidden="true" />
     </div>
   );
 }

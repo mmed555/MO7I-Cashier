@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Phone } from "lucide-react";
 import Dropdown from "./Dropdown";
@@ -9,6 +9,7 @@ import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function Navbar() {
   const router = useRouter();
+  const pathname = usePathname() || "/";
   const { categories, store, storeHref } = useStorefront();
   const [selectedCategory, setSelectedCategory] = useState("all");
 
@@ -29,8 +30,18 @@ export default function Navbar() {
     }
   };
 
+  const navLinks = [
+    { href: "/", label: "الرئيسية", active: pathname === "/" || pathname === "/store" },
+    { href: "/shop", label: "المتجر", active: pathname.startsWith("/shop") },
+    { href: "/wishlist", label: "المفضلة", active: pathname.startsWith("/wishlist") },
+    { href: "/compare", label: "المقارنة", active: pathname.startsWith("/compare") },
+    { href: "/about", label: "من نحن", active: pathname.startsWith("/about") },
+    { href: "/returns", label: "سياسة الإرجاع", active: pathname.startsWith("/returns") || pathname.startsWith("/return-policy") },
+    { href: "/contact", label: "اتصل بنا", active: pathname.startsWith("/contact") },
+  ];
+
   return (
-    <nav className="bg-white border-b border-gray-100 hidden md:block relative z-40">
+    <nav className="bg-white border-b border-gray-100 hidden md:block relative z-30">
       <div className="container mx-auto px-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-4 lg:gap-6 min-w-0">
           {/* Categories Dropdown */}
@@ -44,42 +55,21 @@ export default function Navbar() {
           </div>
 
           {/* Nav Links */}
-          <ul className="flex items-center gap-4 lg:gap-7 font-medium text-sm text-gray-700 whitespace-nowrap">
-            <li>
-              <Link href={storeHref("/")} className="text-[#0F4C3A] font-bold whitespace-nowrap">
-                الرئيسية
-              </Link>
-            </li>
-            <li>
-              <Link href={storeHref("/shop")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
-                المتجر
-              </Link>
-            </li>
-            <li>
-              <Link href={storeHref("/wishlist")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
-                المفضلة
-              </Link>
-            </li>
-            <li>
-              <Link href={storeHref("/compare")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
-                المقارنة
-              </Link>
-            </li>
-            <li>
-              <Link href={storeHref("/about")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
-                من نحن
-              </Link>
-            </li>
-            <li>
-              <Link href={storeHref("/returns")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
-                سياسة الإرجاع
-              </Link>
-            </li>
-            <li>
-              <Link href={storeHref("/contact")} className="hover:text-[#0F4C3A] transition-colors whitespace-nowrap">
-                اتصل بنا
-              </Link>
-            </li>
+          <ul className="flex items-center gap-4 lg:gap-7 font-medium text-sm text-gray-700 whitespace-nowrap overflow-x-auto hide-scrollbar">
+            {navLinks.map((link) => (
+              <li key={link.href}>
+                <Link
+                  href={storeHref(link.href)}
+                  className={
+                    link.active
+                      ? "text-[#0F4C3A] font-bold whitespace-nowrap"
+                      : "hover:text-[#0F4C3A] transition-colors whitespace-nowrap"
+                  }
+                >
+                  {link.label}
+                </Link>
+              </li>
+            ))}
           </ul>
         </div>
 

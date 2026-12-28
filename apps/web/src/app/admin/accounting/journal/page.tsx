@@ -441,8 +441,8 @@ export default function JournalEntriesPage() {
               </div>
 
               {/* Lines Table */}
-              <div className="border border-border rounded-xl overflow-hidden">
-                <table className="w-full text-right text-xs">
+              <div className="border border-border rounded-xl overflow-x-auto">
+                <table className="w-full min-w-[640px] text-right text-xs">
                   <thead className="bg-gray-50 text-text-muted font-bold border-b border-border">
                     <tr>
                       <th className="p-2.5">الحساب المحاسبي (من الشجرة)</th>
@@ -482,6 +482,7 @@ export default function JournalEntriesPage() {
                         <td className="p-2">
                           <input
                             type="number"
+                            inputMode="decimal"
                             step="0.01"
                             min="0"
                             placeholder="0.00"
@@ -493,6 +494,7 @@ export default function JournalEntriesPage() {
                         <td className="p-2">
                           <input
                             type="number"
+                            inputMode="decimal"
                             step="0.01"
                             min="0"
                             placeholder="0.00"
@@ -516,7 +518,7 @@ export default function JournalEntriesPage() {
                 </table>
               </div>
 
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={addLine}
@@ -527,7 +529,7 @@ export default function JournalEntriesPage() {
                 </button>
 
                 {/* Balance Verification Box */}
-                <div className="flex items-center gap-4 text-xs font-bold font-mono">
+                <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs font-bold font-mono">
                   <div>
                     <span className="text-text-muted">إجمالي المدين: </span>
                     <span className="text-blue-700 font-black">{formatCurrency(totalDebit, currencyCode)}</span>
@@ -584,9 +586,9 @@ export default function JournalEntriesPage() {
       {/* MODAL: VIEW & PRINT JOURNAL ENTRY */}
       {viewEntryModalOpen && selectedEntry && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-border shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-3xl border border-border shadow-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
             {/* Header */}
-            <div className="p-5 flex items-center justify-between border-b bg-indigo-50 text-indigo-950 border-indigo-100 print:hidden">
+            <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-2 border-b bg-indigo-50 text-indigo-950 border-indigo-100 print:hidden sticky top-0 z-10">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-indigo-600" />
                 <span className="font-black text-sm">سند القيد المحاسبي رقم: {selectedEntry.entry_number}</span>
@@ -606,8 +608,8 @@ export default function JournalEntriesPage() {
             </div>
 
             {/* Printable Document Body */}
-            <div className="p-6 space-y-4 text-right font-sans">
-              <div className="border-b-2 border-slate-900 pb-3 flex items-center justify-between">
+            <div className="p-4 sm:p-6 space-y-4 text-right font-sans">
+              <div className="border-b-2 border-slate-900 pb-3 flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-black text-slate-900">{storeName}</h2>
                   <p className="text-[11px] text-slate-500 font-bold">الإدارة المالية - دفتر اليومية العامة</p>
@@ -620,7 +622,7 @@ export default function JournalEntriesPage() {
                 </div>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs flex items-center justify-between">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="text-slate-500 block text-[10px]">البيان العام:</span>
                   <span className="font-black text-slate-900">{selectedEntry.notes || "قيد محاسبي معتمد"}</span>
@@ -634,8 +636,8 @@ export default function JournalEntriesPage() {
               </div>
 
               {/* Lines Table */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
-                <table className="w-full text-right text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto">
+                <table className="w-full min-w-[540px] text-right text-xs">
                   <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200">
                     <tr>
                       <th className="p-2.5">كود الحساب</th>

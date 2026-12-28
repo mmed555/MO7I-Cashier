@@ -109,12 +109,12 @@ export default function FeedbacksPage() {
   });
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6" dir="rtl">
+    <div className="max-w-7xl mx-auto space-y-6" dir="rtl">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-black text-gray-900 flex items-center gap-3">
-            <MessageSquare className="w-8 h-8 text-primary" />
+          <h1 className="text-xl sm:text-3xl font-black text-gray-900 flex items-center gap-3">
+            <MessageSquare className="w-7 h-7 sm:w-8 sm:h-8 text-primary shrink-0" />
             صندوق مقترحات وشكاوى العملاء (Feedback Board)
           </h1>
           <p className="text-gray-500 text-sm mt-1">
@@ -149,7 +149,7 @@ export default function FeedbacksPage() {
 
       {/* Filter Row */}
       <div className="flex flex-wrap gap-3 items-center justify-between bg-white p-4 rounded-2xl border border-gray-200 shadow-sm">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
@@ -182,7 +182,7 @@ export default function FeedbacksPage() {
       {/* Feedbacks Table */}
       <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-sm">
+          <table className="w-full min-w-[680px] text-right text-sm">
             <thead className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-bold">
               <tr>
                 <th className="p-4">الشركة</th>
@@ -257,7 +257,7 @@ export default function FeedbacksPage() {
       {/* Reply Modal */}
       {selectedFeedback && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex justify-between items-start mb-4">
               <div>
                 <h3 className="text-lg font-black text-gray-900">الرد على المشترك</h3>

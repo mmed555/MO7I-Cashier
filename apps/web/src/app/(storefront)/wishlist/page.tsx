@@ -30,7 +30,7 @@ export default function WishlistPage() {
           </h2>
 
           {wishlistItems.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-5">
               {wishlistItems.map((product) => (
                 <StorefrontProductCard key={product.id} product={product} />
               ))}

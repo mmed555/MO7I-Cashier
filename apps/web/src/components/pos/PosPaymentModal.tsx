@@ -166,7 +166,7 @@ export function PosPaymentModal({
       <form
         onSubmit={handleFormSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 overflow-visible"
+        className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
       >
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <div className="flex items-center gap-2">
@@ -179,7 +179,7 @@ export function PosPaymentModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق نافذة التحصيل"
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-[8px] cursor-pointer"
+            className="size-9 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-[8px] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -224,7 +224,7 @@ export function PosPaymentModal({
         {/* Method-Specific Inputs */}
         {paymentMethod === "split" ? (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
                   <span>المبلغ النقدي</span>
@@ -243,6 +243,7 @@ export function PosPaymentModal({
                 <input
                   ref={splitCashRef}
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   min="0"
                   value={splitCashAmount}
@@ -275,6 +276,7 @@ export function PosPaymentModal({
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   min="0"
                   value={splitCardAmount}
@@ -318,7 +320,7 @@ export function PosPaymentModal({
             )}
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                   {paymentMethod === "credit" ? "الدفعة المقدمة (اختياري)" : "المبلغ المدفوع من العميل"}
                 </label>
@@ -326,7 +328,7 @@ export function PosPaymentModal({
                   <button
                     type="button"
                     onClick={() => onChangePaidAmount(totalAmount.toFixed(2))}
-                    className="text-[11px] font-bold text-[#0F4C3A] dark:text-[#4ADE80] hover:underline cursor-pointer"
+                    className="text-[11px] font-bold text-[#0F4C3A] dark:text-[#4ADE80] hover:underline cursor-pointer shrink-0"
                   >
                     المبلغ بالضبط ({totalAmount.toFixed(2)})
                   </button>
@@ -335,6 +337,7 @@ export function PosPaymentModal({
               <input
                 ref={cashInputRef}
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0"
                 value={paidAmount}

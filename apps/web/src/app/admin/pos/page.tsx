@@ -242,10 +242,17 @@ function PosPageContent() {
   );
   const [changeRequestSubmitting, setChangeRequestSubmitting] = useState(false);
 
+  const [mobileActiveTab, setMobileActiveTab] = useState<"catalog" | "cart">("catalog");
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   const hasHydratedCartRef = useRef(false);
 
   const focusBarcodeInput = useCallback(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(pointer: coarse)").matches
+    ) {
+      return;
+    }
     window.requestAnimationFrame(() => {
       barcodeInputRef.current?.focus();
     });
@@ -2304,7 +2311,11 @@ function PosPageContent() {
 
   return (
     <>
-      <div className="lg:h-[calc(100dvh-5.25rem)] min-h-[540px] flex flex-col gap-2.5 print:hidden">
+      <div
+        className={`lg:h-[calc(100dvh-5.25rem)] min-h-[540px] flex flex-col gap-2.5 print:hidden ${
+          mobileActiveTab === "catalog" && cart.length > 0 ? "pb-20 lg:pb-0" : ""
+        }`}
+      >
         <PosToastBanner toasts={toasts} onDismiss={dismissToast} />
 
         <PosTopBar
@@ -2325,9 +2336,45 @@ function PosPageContent() {
           onOpenShortcuts={() => setShortcutsModalOpen(true)}
         />
 
+        {/* Mobile / Tablet Segmented Switcher (Catalog vs Cart) */}
+        <div className="lg:hidden grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+          <button
+            type="button"
+            onClick={() => setMobileActiveTab("catalog")}
+            className={`min-h-11 px-3 py-2 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-2 ${
+              mobileActiveTab === "catalog"
+                ? "bg-[#0F4C3A] text-white shadow-xs"
+                : "text-slate-700 dark:text-slate-200"
+            }`}
+          >
+            <span>المنتجات والباركود</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileActiveTab("cart")}
+            className={`min-h-11 px-3 py-2 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-2 ${
+              mobileActiveTab === "cart"
+                ? "bg-[#0F4C3A] text-white shadow-xs"
+                : "text-slate-700 dark:text-slate-200"
+            }`}
+          >
+            <span>السلة والفاتورة</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black font-mono ${
+                mobileActiveTab === "cart"
+                  ? "bg-white/20 text-white"
+                  : "bg-[#0F4C3A] text-white"
+              }`}
+            >
+              {totalItemsCount}
+            </span>
+          </button>
+        </div>
+
         {/* Main Split Grid */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-2.5 min-h-0">
           <PosCatalogPanel
+            className={mobileActiveTab === "catalog" ? "flex" : "hidden lg:flex"}
             barcodeInputRef={barcodeInputRef}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
@@ -2369,6 +2416,7 @@ function PosPageContent() {
           />
 
           <PosCartPanel
+            className={mobileActiveTab === "cart" ? "flex" : "hidden lg:flex"}
             cart={cart}
             productById={barcodeIndex.productById}
             isRestoringSuspended={isRestoringSuspended}
@@ -2425,6 +2473,43 @@ function PosPageContent() {
             onOpenPayment={openPaymentWithMethod}
           />
         </div>
+
+        {/* Sticky Mobile Cart Summary Bar when browsing Catalog */}
+        {mobileActiveTab === "catalog" && cart.length > 0 && (
+          <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.08)] flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileActiveTab("cart")}
+              className="flex items-center gap-2.5 min-w-0 text-right"
+            >
+              <span className="size-10 rounded-xl bg-[#ECFDF5] dark:bg-[#0F4C3A]/40 text-[#0F4C3A] dark:text-[#4ADE80] font-black font-mono text-sm flex items-center justify-center shrink-0">
+                {totalItemsCount}
+              </span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">عرض السلة</p>
+                <p className="text-sm font-black font-mono text-[#0F4C3A] dark:text-[#4ADE80] truncate">
+                  {totalAmount.toFixed(2)} {currencySymbol}
+                </p>
+              </div>
+            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileActiveTab("cart")}
+                className="min-h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200"
+              >
+                الفاتورة
+              </button>
+              <button
+                type="button"
+                onClick={() => openPaymentWithMethod("cash")}
+                className="min-h-11 px-4 rounded-xl bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white text-xs font-bold shadow-xs"
+              >
+                تحصيل الآن
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Modals */}
         <PosPaymentModal

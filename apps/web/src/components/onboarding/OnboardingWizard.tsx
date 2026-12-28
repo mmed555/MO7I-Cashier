@@ -544,6 +544,7 @@ export function OnboardingWizard() {
       eyebrow={shellHeader.eyebrow}
       title={shellHeader.title}
       subtitle={shellHeader.subtitle}
+      className="pb-20 sm:pb-0"
     >
       <OnboardingProgress
         currentStep={step}
@@ -652,7 +653,7 @@ export function OnboardingWizard() {
                 <FieldLabel htmlFor="subdomain" hint="مطلوب">
                   رابط المتجر (النطاق الفرعي)
                 </FieldLabel>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2" dir="ltr">
                   <Input
                     id="subdomain"
                     required
@@ -662,19 +663,19 @@ export function OnboardingWizard() {
                       setSubdomain(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
                     }
                     className={cn(
-                      "h-11 rounded-lg font-mono text-sm",
+                      "h-11 min-w-0 flex-1 rounded-lg font-mono text-base sm:text-sm",
                       fieldErrors.subdomain && "border-rose-400",
                     )}
                     dir="ltr"
                   />
-                  <span className="text-xs font-bold text-slate-400 shrink-0" dir="ltr">
+                  <span className="text-xs font-bold text-slate-500 shrink-0" dir="ltr">
                     .{PLATFORM_ROOT_DOMAIN}
                   </span>
                 </div>
                 {fieldErrors.subdomain && (
                   <p className="mt-1 text-xs font-semibold text-rose-600">{fieldErrors.subdomain}</p>
                 )}
-                <p className="mt-1.5 text-[11px] font-semibold text-slate-600">
+                <p className="mt-1.5 text-[11px] font-semibold text-slate-600 break-all">
                   معاينة الرابط:{" "}
                   <span dir="ltr" className="font-mono font-bold text-[#0F4C3A]">
                     {buildStorefrontSubdomainUrl(subdomain)}
@@ -736,7 +737,7 @@ export function OnboardingWizard() {
                 </AuthSelect>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <FieldLabel htmlFor="vatRate" hint="مطلوب">
                     نسبة الضريبة %
@@ -744,6 +745,7 @@ export function OnboardingWizard() {
                   <Input
                     id="vatRate"
                     type="number"
+                    inputMode="decimal"
                     min={0}
                     max={100}
                     step={0.01}
@@ -908,12 +910,13 @@ export function OnboardingWizard() {
                     className="h-11 rounded-lg"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <FieldLabel htmlFor="productPrice">سعر البيع ({currency})</FieldLabel>
                     <Input
                       id="productPrice"
                       type="number"
+                      inputMode="decimal"
                       min={0}
                       step={0.01}
                       value={productPrice}
@@ -938,7 +941,7 @@ export function OnboardingWizard() {
             ) : (
               <div className="space-y-2.5">
                 <div className="flex gap-2">
-                  <div className="relative flex-1">
+                  <div className="relative flex-1 min-w-0">
                     <Search className="size-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
                     <Input
                       value={catalogQuery}
@@ -950,7 +953,7 @@ export function OnboardingWizard() {
                         }
                       }}
                       placeholder="ابحث في الكتالوج العام..."
-                      className="h-10 ps-9 rounded-lg text-xs"
+                      className="h-10 ps-9 rounded-lg text-base sm:text-xs"
                     />
                   </div>
                   <Button

@@ -196,7 +196,7 @@ export default function SuperAdminLogin() {
                   رمز التحقق
                 </label>
                 <div className="relative">
-                  <KeyRound className="absolute end-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--mq-muted,#5D796F)]" />
+                  <KeyRound className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--mq-muted,#5D796F)]" />
                   <input
                     id="otp"
                     type="text"
@@ -206,7 +206,7 @@ export default function SuperAdminLogin() {
                     dir="ltr"
                     autoFocus
                     autoComplete="one-time-code"
-                    className="h-11 w-full rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/30 bg-white pe-12 ps-4 text-center font-mono text-xl tracking-[0.35em] font-bold outline-none focus-visible:border-[var(--mq-emerald,#22C55E)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald,#22C55E)]/35"
+                    className="h-11 w-full rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/30 bg-white px-12 text-center font-mono text-xl tracking-[0.35em] font-bold outline-none focus-visible:border-[var(--mq-emerald,#22C55E)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald,#22C55E)]/35"
                     placeholder="000000"
                     value={otp}
                     onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
@@ -247,16 +247,18 @@ export default function SuperAdminLogin() {
                   البريد الإلكتروني
                 </label>
                 <div className="relative">
-                  <Mail className="absolute end-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--mq-muted,#5D796F)]" />
+                  <Mail className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--mq-muted,#5D796F)]" />
                   <input
                     id="email"
                     type="email"
+                    inputMode="email"
+                    dir="ltr"
                     autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="ops@muqtaren.com"
-                    className="h-11 w-full rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/30 bg-white pe-12 ps-4 outline-none focus-visible:border-[var(--mq-emerald,#22C55E)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald,#22C55E)]/35"
+                    className="h-11 w-full rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/30 bg-white pl-12 pr-4 text-base outline-none focus-visible:border-[var(--mq-emerald,#22C55E)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald,#22C55E)]/35"
                   />
                 </div>
               </div>
@@ -266,7 +268,7 @@ export default function SuperAdminLogin() {
                   كلمة المرور
                 </label>
                 <div className="relative">
-                  <Lock className="absolute end-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--mq-muted,#5D796F)]" />
+                  <Lock className="pointer-events-none absolute end-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--mq-muted,#5D796F)]" />
                   <input
                     id="password"
                     type="password"
@@ -275,7 +277,7 @@ export default function SuperAdminLogin() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="h-11 w-full rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/30 bg-white pe-12 ps-4 outline-none focus-visible:border-[var(--mq-emerald,#22C55E)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald,#22C55E)]/35"
+                    className="h-11 w-full rounded-[var(--mq-radius,8px)] border border-[var(--mq-pine,#0F4C3A)]/30 bg-white pe-12 ps-4 text-base outline-none focus-visible:border-[var(--mq-emerald,#22C55E)] focus-visible:ring-2 focus-visible:ring-[var(--mq-emerald,#22C55E)]/35"
                   />
                 </div>
               </div>

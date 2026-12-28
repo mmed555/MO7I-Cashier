@@ -234,9 +234,9 @@ export default function CheckoutPage() {
         <div className="container mx-auto px-4 flex flex-col lg:flex-row gap-8">
           <div className="w-full lg:w-2/3">
             {/* Stepper */}
-            <div className="flex items-center justify-between mb-8 px-4 relative">
-              <div className="absolute top-1/2 left-0 right-0 h-1 bg-gray-200 -z-10 -translate-y-1/2 mx-8" />
-              <div className="flex flex-col items-center gap-2 bg-[#f9fafb] px-2">
+            <div className="flex items-start justify-between mb-6 sm:mb-8 px-4 relative z-0">
+              <div className="absolute top-5 left-12 right-12 h-0.5 bg-gray-200 z-0" />
+              <div className="relative z-10 flex flex-col items-center gap-2 bg-[#f9fafb] px-2">
                 <div
                   className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm ${
                     step >= 1 ? "bg-[#0F4C3A] text-white" : "bg-gray-200 text-gray-500"
@@ -244,9 +244,9 @@ export default function CheckoutPage() {
                 >
                   1
                 </div>
-                <span className="text-sm font-bold text-[#0F4C3A]">بيانات التوصيل</span>
+                <span className="text-xs sm:text-sm font-bold text-[#0F4C3A]">بيانات التوصيل</span>
               </div>
-              <div className="flex flex-col items-center gap-2 bg-[#f9fafb] px-2">
+              <div className="relative z-10 flex flex-col items-center gap-2 bg-[#f9fafb] px-2">
                 <div
                   className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm ${
                     step >= 2 ? "bg-[#0F4C3A] text-white" : "bg-gray-200 text-gray-500"
@@ -255,7 +255,7 @@ export default function CheckoutPage() {
                   2
                 </div>
                 <span
-                  className={`text-sm font-bold ${
+                  className={`text-xs sm:text-sm font-bold ${
                     step >= 2 ? "text-[#0F4C3A]" : "text-gray-500"
                   }`}
                 >
@@ -264,7 +264,7 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6">
               {errorMsg && (
                 <div className="mb-5 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm font-bold text-red-700">
                   {errorMsg}
@@ -273,8 +273,8 @@ export default function CheckoutPage() {
 
               {step === 1 && (
                 <div>
-                  <h3 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-                    <MapPin className="text-[#0F4C3A]" />
+                  <h3 className="text-lg sm:text-xl font-bold text-gray-900 mb-5 sm:mb-6 flex items-center gap-2">
+                    <MapPin className="text-[#0F4C3A] shrink-0" />
                     <span>معلومات المستلم والتوصيل</span>
                   </h3>
 
@@ -318,7 +318,7 @@ export default function CheckoutPage() {
                           value={customerName}
                           onChange={(e) => setCustomerName(e.target.value)}
                           placeholder="أدخل اسمك الكامل"
-                          className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-sm"
+                          className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-base sm:text-sm"
                         />
                       </div>
                       <div>
@@ -327,11 +327,12 @@ export default function CheckoutPage() {
                         </label>
                         <input
                           type="tel"
+                          inputMode="tel"
                           dir="ltr"
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(e.target.value)}
                           placeholder="05xxxxxxxx"
-                          className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-sm text-left"
+                          className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-base sm:text-sm text-left"
                         />
                       </div>
                     </div>
@@ -345,7 +346,7 @@ export default function CheckoutPage() {
                         value={customerAddress}
                         onChange={(e) => setCustomerAddress(e.target.value)}
                         placeholder="المدينة، الحي، الشارع، رقم المبنى..."
-                        className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-sm resize-none"
+                        className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-base sm:text-sm resize-none"
                       />
                     </div>
 
@@ -358,7 +359,7 @@ export default function CheckoutPage() {
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
                         placeholder="أي تعليمات خاصة للتوصيل أو التجهيز..."
-                        className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-sm"
+                        className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-base sm:text-sm"
                       />
                     </div>
                   </div>
@@ -367,8 +368,8 @@ export default function CheckoutPage() {
 
               {step === 2 && (
                 <div>
-                  <h3 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-                    <CreditCard className="text-[#0F4C3A]" />
+                  <h3 className="text-lg sm:text-xl font-bold text-gray-900 mb-5 sm:mb-6 flex items-center gap-2">
+                    <CreditCard className="text-[#0F4C3A] shrink-0" />
                     <span>اختر طريقة الدفع</span>
                   </h3>
 
@@ -387,8 +388,8 @@ export default function CheckoutPage() {
                         onChange={() => setPaymentMethod("cod")}
                         className="accent-[#0F4C3A]"
                       />
-                      <Banknote className={paymentMethod === "cod" ? "text-[#0F4C3A]" : "text-gray-400"} />
-                      <div className="flex-1">
+                      <Banknote className={`shrink-0 ${paymentMethod === "cod" ? "text-[#0F4C3A]" : "text-gray-400"}`} />
+                      <div className="flex-1 min-w-0">
                         <h4 className="font-bold text-gray-900">الدفع عند الاستلام</h4>
                         <p className="text-xs text-gray-500">ادفع نقداً أو بالبطاقة عند استلام الطلب</p>
                       </div>
@@ -408,8 +409,8 @@ export default function CheckoutPage() {
                         onChange={() => setPaymentMethod("card")}
                         className="accent-[#0F4C3A]"
                       />
-                      <CreditCard className={paymentMethod === "card" ? "text-[#0F4C3A]" : "text-gray-400"} />
-                      <div className="flex-1">
+                      <CreditCard className={`shrink-0 ${paymentMethod === "card" ? "text-[#0F4C3A]" : "text-gray-400"}`} />
+                      <div className="flex-1 min-w-0">
                         <h4 className="font-bold text-gray-900">بطاقة ائتمانية / مدى</h4>
                         <p className="text-xs text-gray-500">تسوية إلكترونية عند تأكيد المتجر</p>
                       </div>
@@ -430,9 +431,9 @@ export default function CheckoutPage() {
                         className="accent-[#0F4C3A]"
                       />
                       <Building2
-                        className={paymentMethod === "bank_transfer" ? "text-[#0F4C3A]" : "text-gray-400"}
+                        className={`shrink-0 ${paymentMethod === "bank_transfer" ? "text-[#0F4C3A]" : "text-gray-400"}`}
                       />
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <h4 className="font-bold text-gray-900">تحويل بنكي</h4>
                         <p className="text-xs text-gray-500">تأكيد الطلب عبر التحويل المباشر لحساب المتجر</p>
                       </div>
@@ -441,24 +442,24 @@ export default function CheckoutPage() {
                 </div>
               )}
 
-              <div className="flex justify-between border-t border-gray-100 pt-6 mt-6">
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-3 border-t border-gray-100 pt-6 mt-6">
                 {step > 1 ? (
                   <button
                     type="button"
                     onClick={() => setStep(1)}
-                    className="px-6 py-3 border border-gray-200 rounded-xl font-bold text-gray-600 hover:bg-gray-50 transition-colors"
+                    className="w-full sm:w-auto px-6 py-3 border border-gray-200 rounded-xl font-bold text-gray-600 hover:bg-gray-50 transition-colors"
                   >
                     السابق
                   </button>
                 ) : (
-                  <div />
+                  <div className="hidden sm:block" />
                 )}
 
                 {step === 1 ? (
                   <button
                     type="button"
                     onClick={handleContinueToPayment}
-                    className="bg-[#0F4C3A] text-white px-8 py-3 rounded-xl font-bold hover:bg-[#0D3F31] transition-colors shadow-sm"
+                    className="w-full sm:w-auto bg-[#0F4C3A] text-white px-8 py-3.5 sm:py-3 rounded-xl font-bold hover:bg-[#0D3F31] transition-colors shadow-sm"
                   >
                     متابعة للدفع
                   </button>
@@ -467,7 +468,7 @@ export default function CheckoutPage() {
                     type="button"
                     disabled={submitting}
                     onClick={handleSubmitOrder}
-                    className="bg-[#0F4C3A] text-white px-8 py-3 rounded-xl font-bold hover:bg-[#0D3F31] disabled:opacity-60 transition-colors shadow-sm"
+                    className="w-full sm:w-auto bg-[#0F4C3A] text-white px-8 py-3.5 sm:py-3 rounded-xl font-bold hover:bg-[#0D3F31] disabled:opacity-60 transition-colors shadow-sm"
                   >
                     {submitting ? "جاري تأكيد الطلب..." : "تأكيد وإرسال الطلب"}
                   </button>

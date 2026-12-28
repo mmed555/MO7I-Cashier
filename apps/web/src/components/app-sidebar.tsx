@@ -380,8 +380,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { state, isMobile, setOpen, setOpenMobile } = useSidebar();
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedBranch, setSelectedBranch] = React.useState("الفرع الرئيسي");
-  const isCollapsed = state === "collapsed";
+  const isCollapsed = !isMobile && state === "collapsed";
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  }, [pathname, isMobile, setOpenMobile]);
   const [currentUser, setCurrentUser] = React.useState<{
     name?: string;
     user_type?: string;
@@ -573,8 +579,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               ref={searchInputRef}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="بحث سريع (Ctrl+K)..."
-              className="h-8.5 bg-slate-100/80 border-slate-200 text-xs font-bold text-slate-900 placeholder:text-slate-400 pr-8 pl-7 rounded-xl focus-visible:ring-primary focus-visible:bg-white"
+              placeholder={isMobile ? "بحث في القوائم..." : "بحث سريع (Ctrl+K)..."}
+              className="h-10 sm:h-8.5 bg-slate-100/80 border-slate-200 text-base sm:text-xs font-bold text-slate-900 placeholder:text-slate-400 pr-8 pl-7 rounded-xl focus-visible:ring-primary focus-visible:bg-white"
             />
             {searchQuery && (
               <button

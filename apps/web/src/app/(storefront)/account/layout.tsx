@@ -55,7 +55,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <div className="bg-[#f9fafb] min-h-screen pb-16">
       {/* Breadcrumb */}
-      <div className="bg-white border-b border-gray-100 py-4 mb-8">
+      <div className="bg-white border-b border-gray-100 py-3.5 sm:py-4 mb-5 sm:mb-8">
         <div className="container mx-auto px-4 flex items-center gap-2 text-sm text-gray-500">
           <Link href={storeHref("/")} className="hover:text-[#0F4C3A]">
             الرئيسية
@@ -67,18 +67,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       {!storageReady || loading ? (
         <div className="container mx-auto px-4 py-12">
-          <div className="max-w-md mx-auto bg-white rounded-3xl shadow-sm border border-gray-100 p-10 text-center">
+          <div className="max-w-md mx-auto bg-white rounded-3xl shadow-sm border border-gray-100 p-8 sm:p-10 text-center">
             <div className="w-8 h-8 border-2 border-[#0F4C3A] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
             <p className="text-sm font-bold text-gray-600">جاري تحميل حساب العميل...</p>
           </div>
         </div>
       ) : !customer ? (
-        <div className="container mx-auto px-4 py-6">
-          <div className="max-w-md mx-auto bg-white rounded-3xl shadow-sm border border-gray-100 p-8">
+        <div className="container mx-auto px-4 py-4 sm:py-6">
+          <div className="max-w-md mx-auto bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-8">
             <div className="w-14 h-14 bg-[#ECFDF5] text-[#0F4C3A] rounded-2xl flex items-center justify-center mx-auto mb-5">
               <LogIn size={26} />
             </div>
-            <h1 className="text-2xl font-black text-gray-900 text-center mb-2">
+            <h1 className="text-xl sm:text-2xl font-black text-gray-900 text-center mb-2">
               تسجيل الدخول لحساب العميل
             </h1>
             <p className="text-sm text-gray-500 text-center mb-6">
@@ -101,7 +101,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="أدخل اسمك"
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-sm"
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-base sm:text-sm"
                 />
               </div>
 
@@ -111,11 +111,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </label>
                 <input
                   type="tel"
+                  inputMode="tel"
                   dir="ltr"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="05xxxxxxxx"
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-sm text-left"
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-base sm:text-sm text-left"
                 />
               </div>
 
@@ -125,11 +126,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </label>
                 <input
                   type="email"
+                  inputMode="email"
                   dir="ltr"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@example.com"
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-sm text-left"
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#0F4C3A] text-base sm:text-sm text-left"
                 />
               </div>
 
@@ -153,29 +155,42 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </div>
       ) : (
-        <div className="container mx-auto px-4 flex flex-col lg:flex-row gap-8">
-          {/* Sidebar */}
-          <aside className="w-full lg:w-1/4">
+        <div className="container mx-auto px-4 flex flex-col lg:flex-row gap-5 lg:gap-8">
+          {/* Sidebar / Mobile Horizontal Pills */}
+          <aside className="w-full lg:w-1/4 shrink-0">
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="p-6 border-b border-gray-100 flex items-center gap-4">
-                <div className="w-14 h-14 bg-[#ECFDF5] rounded-full flex items-center justify-center text-[#0F4C3A] shrink-0">
-                  <User size={28} />
+              <div className="p-4 sm:p-6 border-b border-gray-100 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                  <div className="w-11 h-11 sm:w-14 sm:h-14 bg-[#ECFDF5] rounded-full flex items-center justify-center text-[#0F4C3A] shrink-0">
+                    <User size={24} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-gray-900 truncate">{customer.name}</h3>
+                    <p className="text-xs text-gray-500 truncate" dir="ltr">
+                      {customer.email || customer.phone}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <h3 className="font-bold text-gray-900 truncate">{customer.name}</h3>
-                  <p className="text-xs text-gray-500 truncate" dir="ltr">
-                    {customer.email || customer.phone}
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  onClick={logoutCustomer}
+                  aria-label="تسجيل الخروج"
+                  className="lg:hidden size-10 rounded-xl text-red-600 hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors"
+                >
+                  <LogOut size={18} />
+                </button>
               </div>
-              <nav className="p-4 flex flex-col gap-2">
+              <nav className="p-3 lg:p-4 flex lg:flex-col gap-2 overflow-x-auto hide-scrollbar">
                 {navItems.map((item) => {
-                  const isActive = pathname === item.href;
+                  const isActive =
+                    item.href === "/account"
+                      ? pathname === item.href
+                      : pathname === item.href || pathname.startsWith(`${item.href}/`);
                   return (
                     <Link
                       key={item.name}
                       href={storeHref(item.href)}
-                      className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${
+                      className={`flex items-center gap-2.5 lg:gap-3 px-3.5 lg:px-4 py-2.5 lg:py-3 rounded-xl transition-colors whitespace-nowrap shrink-0 text-sm ${
                         isActive
                           ? "bg-[#0F4C3A] text-white font-bold"
                           : "text-gray-600 hover:bg-gray-50 hover:text-[#0F4C3A]"
@@ -189,7 +204,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <button
                   type="button"
                   onClick={logoutCustomer}
-                  className="flex items-center gap-3 px-4 py-3 rounded-xl text-red-500 hover:bg-red-50 transition-colors text-right w-full mt-4 border-t border-gray-100"
+                  className="hidden lg:flex items-center gap-3 px-4 py-3 rounded-xl text-red-500 hover:bg-red-50 transition-colors text-right w-full mt-4 border-t border-gray-100"
                 >
                   <LogOut size={20} />
                   <span>تسجيل الخروج</span>
@@ -199,7 +214,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </aside>
 
           {/* Main Content Area */}
-          <main className="w-full lg:w-3/4">{children}</main>
+          <div className="w-full lg:w-3/4 min-w-0">{children}</div>
         </div>
       )}
     </div>

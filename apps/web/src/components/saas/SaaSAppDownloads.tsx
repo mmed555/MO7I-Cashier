@@ -61,11 +61,11 @@ export default function SaaSAppDownloads() {
               حمّل تطبيقات نقطة البيع الآن
             </h2>
             <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-              روابط مباشرة لإصدارات أندرويد وويندوز من قناة التحديث على{" "}
+              روابط مباشرة وآمنة لأحدث إصدارات أندرويد وويندوز عبر قناة التحديث الرسمية{" "}
               <span dir="ltr" className="font-semibold text-slate-800">
                 releases.muqtaren.com
               </span>
-              . يمكن تجاوز الروابط عبر متغيرات البيئة عند الحاجة.
+              .
             </p>
           </div>
         </MotionReveal>

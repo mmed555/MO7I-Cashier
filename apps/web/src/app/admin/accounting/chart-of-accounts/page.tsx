@@ -781,7 +781,8 @@ export default function ChartOfAccountsPage() {
                   لا توجد قيود مسجلة على هذا الحساب حتى الآن.
                 </div>
               ) : (
-                <table className="w-full text-right text-xs">
+                <div className="overflow-x-auto">
+                <table className="w-full min-w-[600px] text-right text-xs">
                   <thead className="bg-gray-50 text-text-muted font-bold border-b border-border">
                     <tr>
                       <th className="p-2.5">رقم القيد</th>
@@ -811,6 +812,7 @@ export default function ChartOfAccountsPage() {
                     ))}
                   </tbody>
                 </table>
+                </div>
               )}
             </div>
           </div>

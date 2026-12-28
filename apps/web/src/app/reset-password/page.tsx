@@ -122,6 +122,7 @@ function ResetPasswordForm() {
             <Input
               id="reset-email"
               type="email"
+              inputMode="email"
               required
               dir="ltr"
               value={email}
@@ -135,7 +136,7 @@ function ResetPasswordForm() {
           <div>
             <FieldLabel htmlFor="reset-token">رمز الاستعادة</FieldLabel>
             <div className="relative">
-              <KeyRound className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 size-4 text-slate-400" />
+              <KeyRound className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-400" />
               <Input
                 id="reset-token"
                 type="text"
@@ -144,7 +145,7 @@ function ResetPasswordForm() {
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder="الرمز المرسل إلى بريدك الإلكتروني"
-                className="h-11 rounded-lg bg-white pr-10 font-mono text-xs"
+                className="h-11 rounded-lg bg-white pl-10 font-mono text-base sm:text-xs"
               />
             </div>
           </div>

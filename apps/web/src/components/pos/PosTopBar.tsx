@@ -7,6 +7,7 @@ import {
   Barcode,
   Coins,
   HelpCircle,
+  LockOpen,
   Pause,
   ShieldAlert,
   Zap,
@@ -46,20 +47,21 @@ export function PosTopBar({
                 : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
             }`}
           >
-            <Coins className="w-3.5 h-3.5" />
-            <span className="font-mono">
+            <Coins className="w-3.5 h-3.5 shrink-0" />
+            <span className="font-mono text-[11px] sm:text-xs">
               نقدية الدرج: {Number(drawerStatus.current_balance).toFixed(2)} {currencySymbol}
             </span>
           </div>
         ) : (
-          <span className="text-[11px] font-bold text-slate-500">اختصارات الكاشير عبر لوحة المفاتيح</span>
+          <span className="hidden sm:inline text-[11px] font-bold text-slate-500">اختصارات الكاشير عبر لوحة المفاتيح</span>
         )}
 
         <div className="flex items-center gap-1 flex-wrap">
           <Link
             href="/admin/sales/price-checker"
             target="_blank"
-            className="min-h-[36px] min-w-[36px] px-2 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-[8px] font-bold flex items-center gap-1.5"
+            aria-label="شاشة فحص الأسعار"
+            className="min-h-10 min-w-10 sm:min-h-[36px] sm:min-w-[36px] px-2 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-[8px] font-bold flex items-center justify-center gap-1.5"
             title="شاشة فحص الأسعار"
           >
             <Barcode className="w-4 h-4 text-[#0F4C3A] dark:text-[#22C55E]" />
@@ -68,7 +70,8 @@ export function PosTopBar({
           <Link
             href="/admin/digital-services"
             target="_blank"
-            className="min-h-[36px] min-w-[36px] px-2 py-1.5 bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200 rounded-[8px] font-bold flex items-center gap-1.5"
+            aria-label="إدارة المحافظ والخدمات الرقمية"
+            className="min-h-10 min-w-10 sm:min-h-[36px] sm:min-w-[36px] px-2 py-1.5 bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200 rounded-[8px] font-bold flex items-center justify-center gap-1.5"
             title="إدارة المحافظ"
           >
             <Zap className="w-4 h-4" />
@@ -77,7 +80,8 @@ export function PosTopBar({
           <button
             type="button"
             onClick={onOpenChangeRequest}
-            className="relative min-h-[36px] min-w-[36px] px-2 py-1.5 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 text-purple-800 dark:text-purple-200 rounded-[8px] font-bold flex items-center gap-1.5"
+            aria-label="طلب فكة"
+            className="relative min-h-10 min-w-10 sm:min-h-[36px] sm:min-w-[36px] px-2 py-1.5 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 text-purple-800 dark:text-purple-200 rounded-[8px] font-bold flex items-center justify-center gap-1.5"
             title="طلب فكة"
           >
             <Coins className="w-4 h-4" />
@@ -91,7 +95,8 @@ export function PosTopBar({
           <button
             type="button"
             onClick={onOpenSafeDrop}
-            className={`min-h-[36px] min-w-[36px] px-2 py-1.5 rounded-[8px] font-bold flex items-center gap-1.5 ${
+            aria-label="إخلاء الدرج"
+            className={`min-h-10 min-w-10 sm:min-h-[36px] sm:min-w-[36px] px-2 py-1.5 rounded-[8px] font-bold flex items-center justify-center gap-1.5 ${
               drawerStatus?.is_limit_exceeded
                 ? "bg-rose-600 text-white"
                 : "bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
@@ -104,7 +109,8 @@ export function PosTopBar({
           <button
             type="button"
             onClick={onOpenHeldInvoices}
-            className="relative min-h-[36px] min-w-[36px] px-2 py-1.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 rounded-[8px] font-bold flex items-center gap-1.5"
+            aria-label="الفواتير المعلقة (F9)"
+            className="relative min-h-10 min-w-10 sm:min-h-[36px] sm:min-w-[36px] px-2 py-1.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 rounded-[8px] font-bold flex items-center justify-center gap-1.5"
             title="الفواتير المعلقة (F9)"
           >
             <Pause className="w-4 h-4" />
@@ -118,16 +124,18 @@ export function PosTopBar({
           <button
             type="button"
             onClick={onOpenCashDrawer}
-            className="min-h-[36px] min-w-[36px] px-2 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] font-bold flex items-center gap-1.5"
+            aria-label="فتح الخزينة (F10)"
+            className="min-h-10 min-w-10 sm:min-h-[36px] sm:min-w-[36px] px-2 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] font-bold flex items-center justify-center gap-1.5"
             title="فتح الخزينة (F10)"
           >
-            <Coins className="w-4 h-4" />
+            <LockOpen className="w-4 h-4" />
             <span className="hidden lg:inline">الدرج</span>
           </button>
           <button
             type="button"
             onClick={onOpenShortcuts}
-            className="min-h-[36px] min-w-[36px] px-2 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] font-bold flex items-center gap-1.5"
+            aria-label="دليل الاختصارات (F1)"
+            className="min-h-10 min-w-10 sm:min-h-[36px] sm:min-w-[36px] px-2 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] font-bold flex items-center justify-center gap-1.5"
             title="دليل الاختصارات (F1)"
           >
             <HelpCircle className="w-4 h-4 text-blue-600 dark:text-blue-400" />
