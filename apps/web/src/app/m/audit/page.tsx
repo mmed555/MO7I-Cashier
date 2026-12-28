@@ -45,6 +45,14 @@ type PreviewData = {
   expires_at: string;
 };
 
+type AuditUnitOption = {
+  unit_id: number | null;
+  name: string;
+  factor: number;
+  barcode?: string | null;
+  is_base: boolean;
+};
+
 type MobileAuditItem = {
   id: number;
   product_id: number;
@@ -54,6 +62,7 @@ type MobileAuditItem = {
     barcode?: string | null;
     unit?: string | null;
     category?: string | null;
+    units?: AuditUnitOption[];
   } | null;
   location_bin?: string | null;
   system_quantity: number | null;
@@ -81,8 +90,10 @@ type ActiveProductCard = {
   barcode?: string | null;
   unit: string;
   unit_name?: string;
+  matched_unit_id?: number | null;
   conversion_factor: number;
   is_secondary: boolean;
+  units?: AuditUnitOption[];
   location_bin?: string | null;
   previous_count: number | null;
   system_quantity: number | null;
@@ -153,6 +164,7 @@ function MobileAuditContent() {
       name: string;
       barcode?: string | null;
       unit?: string | null;
+      units?: AuditUnitOption[];
       counted_quantity: number | null;
       system_quantity: number | null;
     }>
@@ -161,7 +173,9 @@ function MobileAuditContent() {
 
   // Quantity card modal
   const [activeCard, setActiveCard] = useState<ActiveProductCard | null>(null);
+  const [selectedUnit, setSelectedUnit] = useState<AuditUnitOption | null>(null);
   const [qtyInput, setQtyInput] = useState("");
+  const [qtyDirty, setQtyDirty] = useState(false);
   const [countMode, setCountMode] = useState<"set" | "add">("set");
   const [itemNotes, setItemNotes] = useState("");
   const [savingItem, setSavingItem] = useState(false);
@@ -488,12 +502,63 @@ function MobileAuditContent() {
 
   // Open quantity card from resolved barcode data
   const openQuantityCard = useCallback((card: ActiveProductCard) => {
-    setActiveCard(card);
-    setCountMode("set");
-    setQtyInput(card.previous_count !== null ? String(card.previous_count) : "");
+    const unitList: AuditUnitOption[] =
+      card.units && card.units.length > 0
+        ? card.units
+        : [
+            {
+              unit_id: null,
+              name: card.unit || "قطعة",
+              factor: 1,
+              barcode: card.barcode || null,
+              is_base: true,
+            },
+          ];
+
+    const matched =
+      (card.matched_unit_id != null
+        ? unitList.find((u) => u.unit_id === card.matched_unit_id)
+        : undefined) ||
+      (card.is_secondary && card.conversion_factor > 1
+        ? unitList.find((u) => Math.abs(u.factor - card.conversion_factor) < 0.0001)
+        : undefined) ||
+      unitList.find((u) => u.is_base) ||
+      unitList[0];
+
+    setActiveCard({ ...card, units: unitList });
+    setSelectedUnit(matched);
+    setQtyDirty(false);
+
+    // If a secondary barcode (e.g. carton) is scanned on an already-counted item,
+    // default to "add" mode with empty input so it doesn't accidentally overwrite the previous count.
+    if (card.previous_count !== null && matched.factor > 1 && card.is_secondary) {
+      setCountMode("add");
+      setQtyInput("");
+    } else {
+      setCountMode("set");
+      setQtyInput(card.previous_count !== null ? String(card.previous_count) : "");
+    }
+
     setItemNotes(card.notes || "");
     window.setTimeout(() => qtyRef.current?.focus(), 120);
   }, []);
+
+  const handleSelectUnit = useCallback(
+    (nextUnit: AuditUnitOption) => {
+      setSelectedUnit(nextUnit);
+      if (
+        activeCard &&
+        countMode === "set" &&
+        !qtyDirty &&
+        activeCard.previous_count !== null &&
+        nextUnit.factor > 0
+      ) {
+        const converted = Math.round((activeCard.previous_count / nextUnit.factor) * 10000) / 10000;
+        setQtyInput(String(converted));
+      }
+    },
+    [activeCard, countMode, qtyDirty],
+  );
 
   // Resolve scanned barcode (supports primary & secondary barcodes!)
   const handleBarcodeScanned = useCallback(
@@ -527,8 +592,10 @@ function MobileAuditContent() {
             barcode: d.matched_barcode || d.product.barcode,
             unit: d.product.unit || "قطعة",
             unit_name: d.unit_name,
+            matched_unit_id: d.matched_unit_id ?? null,
             conversion_factor: Number(d.conversion_factor || 1),
             is_secondary: Boolean(d.is_secondary),
+            units: Array.isArray(d.units) ? d.units : undefined,
             location_bin: d.location_bin,
             previous_count: d.counted_quantity === null ? null : Number(d.counted_quantity),
             system_quantity: d.system_quantity === null ? null : Number(d.system_quantity),
@@ -570,8 +637,10 @@ function MobileAuditContent() {
             barcode: d.matched_barcode || it.product?.barcode,
             unit: it.product?.unit || "قطعة",
             unit_name: d.unit_name,
+            matched_unit_id: d.matched_unit_id ?? null,
             conversion_factor: Number(d.conversion_factor || 1),
             is_secondary: Boolean(d.is_secondary),
+            units: Array.isArray(d.units) ? d.units : it.product?.units,
             location_bin: it.location_bin,
             previous_count: it.counted_quantity === null ? null : Number(it.counted_quantity),
             system_quantity: it.system_quantity === null ? null : Number(it.system_quantity),
@@ -654,8 +723,10 @@ function MobileAuditContent() {
               barcode: d.matched_barcode || d.product.barcode,
               unit: d.product.unit || "قطعة",
               unit_name: d.unit_name,
+              matched_unit_id: d.matched_unit_id ?? null,
               conversion_factor: Number(d.conversion_factor || 1),
               is_secondary: Boolean(d.is_secondary),
+              units: Array.isArray(d.units) ? d.units : undefined,
               location_bin: d.location_bin,
               previous_count: d.counted_quantity === null ? null : Number(d.counted_quantity),
               system_quantity: d.system_quantity === null ? null : Number(d.system_quantity),
@@ -692,6 +763,7 @@ function MobileAuditContent() {
               name: it.product?.name || "صنف",
               barcode: it.product?.barcode,
               unit: it.product?.unit,
+              units: it.product?.units,
               counted_quantity: it.counted_quantity,
               system_quantity: it.system_quantity,
             }));
@@ -706,7 +778,7 @@ function MobileAuditContent() {
     }
   };
 
-  // Save quantity from active card
+  // Save quantity from active card (converts selected unit to base unit automatically)
   const handleSaveCard = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeCard) return;
@@ -717,10 +789,17 @@ function MobileAuditContent() {
       return;
     }
 
+    const activeFactor = selectedUnit && selectedUnit.factor > 0 ? selectedUnit.factor : 1;
+    const baseQty = Math.round(num * activeFactor * 100) / 100;
+    const usingSecondaryUnit = selectedUnit && !selectedUnit.is_base && Math.abs(activeFactor - 1) > 0.0001;
+    const unitSummary = usingSecondaryUnit
+      ? `${formatArNumber(num)} ${selectedUnit.name} (= ${formatArNumber(baseQty)} ${activeCard.unit})`
+      : `${formatArNumber(baseQty)} ${activeCard.unit}`;
+
     const mutation: PendingMutation = {
       client_mutation_id: makeMutationId(),
       product_id: activeCard.product_id,
-      counted_quantity: num,
+      counted_quantity: baseQty,
       mode: countMode,
       notes: itemNotes.trim() || undefined,
       product_name: activeCard.name,
@@ -731,17 +810,17 @@ function MobileAuditContent() {
     try {
       if (!isOnline) {
         persistQueue([...pendingQueue, mutation]);
-        showToast("ok", `تم حفظ "${activeCard.name}" محلياً — سيتزامن عند عودة الإنترنت`);
+        showToast("ok", `تم حفظ ${unitSummary} محلياً — سيتزامن عند عودة الإنترنت`);
       } else {
         await sendMutations([mutation]);
-        showToast("ok", `تم حفظ عدّ "${activeCard.name}" بنجاح`);
+        showToast("ok", `تم حفظ ${unitSummary} من "${activeCard.name}"`);
       }
       setActiveCard(null);
       setSearchResults([]);
       setManualQuery("");
     } catch {
       persistQueue([...pendingQueue, mutation]);
-      showToast("ok", `انقطع الاتصال مؤقتاً — حُفظ "${activeCard.name}" محلياً للمزامنة`);
+      showToast("ok", `انقطع الاتصال مؤقتاً — حُفظ ${unitSummary} محلياً للمزامنة`);
       setActiveCard(null);
     } finally {
       setSavingItem(false);
@@ -795,6 +874,21 @@ function MobileAuditContent() {
   const countedList = useMemo(() => {
     return (audit?.items || []).filter((i) => i.counted_quantity !== null);
   }, [audit]);
+
+  const activeCardUnits = activeCard?.units ?? [];
+  const activeUnitFactor = selectedUnit && selectedUnit.factor > 0 ? selectedUnit.factor : 1;
+  const activeUnitName = selectedUnit?.name || activeCard?.unit || "قطعة";
+  const isSecondaryUnitSelected = Boolean(
+    selectedUnit && !selectedUnit.is_base && Math.abs(activeUnitFactor - 1) > 0.0001,
+  );
+  const enteredNum = qtyInput.trim() !== "" && Number.isFinite(Number(qtyInput)) ? Number(qtyInput) : null;
+  const convertedBaseQty = enteredNum !== null ? Math.round(enteredNum * activeUnitFactor * 100) / 100 : null;
+  const projectedTotalQty =
+    convertedBaseQty !== null
+      ? countMode === "add" && activeCard?.previous_count !== null
+        ? Math.round(((activeCard?.previous_count ?? 0) + convertedBaseQty) * 100) / 100
+        : convertedBaseQty
+      : null;
 
   if (loading) {
     return (
@@ -1112,6 +1206,7 @@ function MobileAuditContent() {
                     unit: p.unit || "قطعة",
                     conversion_factor: 1,
                     is_secondary: false,
+                    units: p.units,
                     previous_count: p.counted_quantity,
                     system_quantity: p.system_quantity,
                   })
@@ -1166,6 +1261,7 @@ function MobileAuditContent() {
                       unit: it.product?.unit || "قطعة",
                       conversion_factor: 1,
                       is_secondary: false,
+                      units: it.product?.units,
                       location_bin: it.location_bin,
                       previous_count: it.counted_quantity,
                       system_quantity: it.system_quantity,
@@ -1288,6 +1384,40 @@ function MobileAuditContent() {
               </div>
             )}
 
+            {/* Unit selector pills (when product has multiple units, e.g. قطعة / علبة / كرتونة) */}
+            {activeCardUnits.length > 1 && (
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-bold text-text-muted">وحدة العدّ:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeCardUnits.map((u) => {
+                    const isActive =
+                      selectedUnit?.unit_id === u.unit_id &&
+                      selectedUnit?.name === u.name &&
+                      Math.abs((selectedUnit?.factor ?? 1) - u.factor) < 0.0001;
+                    return (
+                      <button
+                        key={`${u.unit_id ?? "base"}-${u.name}-${u.factor}`}
+                        type="button"
+                        onClick={() => handleSelectUnit(u)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 whitespace-nowrap ${
+                          isActive
+                            ? "bg-[#0F4C3A] text-white border-[#0F4C3A] shadow-sm"
+                            : "bg-gray-50 text-foreground border-border hover:bg-gray-100"
+                        }`}
+                      >
+                        <span>{u.name}</span>
+                        {!u.is_base && Math.abs(u.factor - 1) > 0.0001 && (
+                          <span className={`mr-1 text-[10px] font-semibold ${isActive ? "text-emerald-100" : "text-text-muted"}`}>
+                            (×{formatArNumber(u.factor)})
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Replace vs Add toggle when already counted */}
             {activeCard.previous_count !== null && (
               <div className="grid grid-cols-2 gap-1.5 bg-gray-100 p-1 rounded-xl text-xs font-bold">
@@ -1295,7 +1425,11 @@ function MobileAuditContent() {
                   type="button"
                   onClick={() => {
                     setCountMode("set");
-                    setQtyInput(String(activeCard.previous_count ?? 0));
+                    setQtyDirty(false);
+                    const prev = activeCard.previous_count ?? 0;
+                    const converted =
+                      activeUnitFactor > 0 ? Math.round((prev / activeUnitFactor) * 10000) / 10000 : prev;
+                    setQtyInput(String(converted));
                   }}
                   className={`py-2 px-2 rounded-lg transition-all whitespace-nowrap ${
                     countMode === "set" ? "bg-white text-primary shadow-sm" : "text-text-muted"
@@ -1307,6 +1441,7 @@ function MobileAuditContent() {
                   type="button"
                   onClick={() => {
                     setCountMode("add");
+                    setQtyDirty(false);
                     setQtyInput("");
                   }}
                   className={`py-2 px-2 rounded-lg transition-all whitespace-nowrap ${
@@ -1321,13 +1456,15 @@ function MobileAuditContent() {
             {/* Big numeric stepper — min-w-0 prevents input from pushing + button off-screen */}
             <div className="space-y-2.5">
               <label className="block text-xs font-bold text-foreground">
-                {countMode === "add" ? "الكمية الإضافية في اليد:" : "الكمية الموجودة في اليد الآن:"}
+                {countMode === "add" ? "الكمية الإضافية" : "الكمية الموجودة في اليد الآن"}
+                {activeCardUnits.length > 1 ? ` (${activeUnitName})` : ""}:
               </label>
               <div dir="ltr" className="flex items-center gap-2 w-full">
                 <button
                   type="button"
                   onClick={() => {
                     const cur = Number(qtyInput || 0);
+                    setQtyDirty(true);
                     setQtyInput(String(Math.max(0, cur - 1)));
                   }}
                   className="w-12 h-12 shrink-0 rounded-2xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-foreground active:scale-95 transition-transform"
@@ -1345,7 +1482,10 @@ function MobileAuditContent() {
                   step="any"
                   required
                   value={qtyInput}
-                  onChange={(e) => setQtyInput(e.target.value)}
+                  onChange={(e) => {
+                    setQtyDirty(true);
+                    setQtyInput(e.target.value);
+                  }}
                   placeholder="0"
                   className="w-full min-w-0 flex-1 h-12 text-center text-2xl sm:text-3xl font-black bg-gray-50 border-2 border-primary/40 focus:border-primary rounded-2xl focus:outline-none tabular-nums"
                 />
@@ -1354,6 +1494,7 @@ function MobileAuditContent() {
                   type="button"
                   onClick={() => {
                     const cur = Number(qtyInput || 0);
+                    setQtyDirty(true);
                     setQtyInput(String(cur + 1));
                   }}
                   className="w-12 h-12 shrink-0 rounded-2xl bg-[#ECFDF5] hover:bg-emerald-100 border border-[#BBF7D0] flex items-center justify-center text-primary active:scale-95 transition-transform"
@@ -1363,13 +1504,29 @@ function MobileAuditContent() {
                 </button>
               </div>
 
+              {/* Live conversion / new total preview */}
+              {convertedBaseQty !== null && (isSecondaryUnitSelected || (countMode === "add" && activeCard.previous_count !== null)) && (
+                <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 px-3 py-2 text-xs font-bold text-[#0F4C3A] flex items-center justify-between gap-2 flex-wrap">
+                  <span>
+                    {countMode === "add" ? "+" : "= "}
+                    {formatArNumber(convertedBaseQty)} {activeCard.unit}
+                  </span>
+                  {countMode === "add" && activeCard.previous_count !== null && projectedTotalQty !== null && (
+                    <span className="text-[11px] font-black text-emerald-700">
+                      الإجمالي الجديد: {formatArNumber(projectedTotalQty)} {activeCard.unit}
+                    </span>
+                  )}
+                </div>
+              )}
+
               <div dir="ltr" className="flex items-center justify-center gap-2 flex-wrap">
-                {[5, 10, 12, 24].map((stepVal) => (
+                {(isSecondaryUnitSelected ? [2, 5, 10, 20] : [5, 10, 12, 24]).map((stepVal) => (
                   <button
                     key={stepVal}
                     type="button"
                     onClick={() => {
                       const cur = Number(qtyInput || 0);
+                      setQtyDirty(true);
                       setQtyInput(String(cur + stepVal));
                     }}
                     className="px-3.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-foreground active:scale-95 transition-transform tabular-nums"
@@ -1395,7 +1552,11 @@ function MobileAuditContent() {
                 className="flex-1 min-w-0 py-3.5 rounded-2xl bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white text-sm font-black flex items-center justify-center gap-2 shadow-md disabled:opacity-60 active:scale-[0.99] transition-all"
               >
                 {savingItem ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-5 h-5" />}
-                <span>حفظ والمتابعة</span>
+                <span>
+                  {isSecondaryUnitSelected && convertedBaseQty !== null
+                    ? `حفظ (${formatArNumber(convertedBaseQty)} ${activeCard.unit})`
+                    : "حفظ والمتابعة"}
+                </span>
               </button>
               <button
                 type="button"
