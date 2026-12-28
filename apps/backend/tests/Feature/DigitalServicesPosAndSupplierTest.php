@@ -1205,7 +1205,7 @@ class DigitalServicesPosAndSupplierTest extends TestCase
 
         DigitalServiceTransaction::create([
             'tenant_id' => $this->tenant->id,
-            'reference_number' => 'TX-LOCK-1',
+            'transaction_ref' => 'TX-LOCK-1',
             'service_id' => $service->id,
             'wallet_id' => $walletEmpty->id,
             'direction' => 'out',

@@ -21,6 +21,7 @@ import {
   FileSpreadsheet,
   Check
 } from "lucide-react";
+import { printReportPdf } from "@/lib/pdf-print";
 import {
   Select,
   SelectContent,
@@ -183,7 +184,7 @@ export default function ShiftClosingPage() {
   };
 
   const handlePrintZReport = () => {
-    if (!reconcileResult || typeof document === "undefined") return;
+    if (!reconcileResult || typeof window === "undefined") return;
 
     const shiftLabel = activeShift
       ? `#${activeShift.tenant_shift_number || activeShift.shift_number || activeShift.id}`
@@ -192,105 +193,33 @@ export default function ShiftClosingPage() {
     const branchName = String(activeShift?.branch_name || "الفرع الرئيسي");
     const statusLabel = resolveZReportStatusLabel(reconcileResult.status);
 
-    const escapeHtml = (value: string) =>
-      value
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-
-    const html = `<!doctype html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="utf-8" />
-  <title>تقرير إغلاق الوردية ${escapeHtml(shiftLabel)}</title>
-  <style>
-    body { font-family: Tahoma, Arial, sans-serif; margin: 24px; color: #0f172a; direction: rtl; }
-    .card { max-width: 520px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; }
-    h1 { font-size: 18px; margin: 0 0 6px; }
-    p.sub { font-size: 12px; color: #475569; margin: 0 0 16px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 8px 6px; border-bottom: 1px solid #e2e8f0; text-align: right; }
-    td.num { text-align: left; font-family: monospace; font-weight: bold; }
-    .total { font-weight: bold; background: #f8fafc; }
-    @media print { body { margin: 0; } .card { border: none; } }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>تقرير إغلاق وتسوية الوردية (Z-Report)</h1>
-    <p class="sub">${escapeHtml(branchName)} — ${escapeHtml(formatArDate(new Date().toISOString(), true))}</p>
-    <table>
-      <tr><th>رقم الوردية</th><td class="num">${escapeHtml(shiftLabel)}</td></tr>
-      <tr><th>الكاشير</th><td>${escapeHtml(cashierName)}</td></tr>
-      <tr><th>الحالة</th><td>${escapeHtml(statusLabel)}</td></tr>
-      <tr><th>الرصيد الفعلي المعدود</th><td class="num">${escapeHtml(formatCurrency(reconcileResult.actual_cash, currencyCode))}</td></tr>
-      <tr><th>الرصيد الدفتري المتوقع</th><td class="num">${escapeHtml(formatCurrency(reconcileResult.expected_cash, currencyCode))}</td></tr>
-      <tr class="total"><th>الفارق المالي</th><td class="num">${escapeHtml(formatCurrency(reconcileResult.variance, currencyCode))}</td></tr>
-    </table>
-  </div>
-</body>
-</html>`;
-
-    // R8-2: a 0x0 / visibility:hidden iframe is never laid out, so browsers print a blank page (or nothing).
-    // Keep it at real A4 size, just parked off-screen, and print only after the document has loaded.
-    const iframe = document.createElement("iframe");
-    iframe.setAttribute("aria-hidden", "true");
-    iframe.setAttribute("title", "z-report-print-frame");
-    iframe.style.position = "fixed";
-    iframe.style.top = "0";
-    iframe.style.left = "-10000px";
-    iframe.style.width = "794px";
-    iframe.style.height = "1123px";
-    iframe.style.border = "0";
-    iframe.style.opacity = "0";
-    iframe.style.pointerEvents = "none";
-
-    let cleaned = false;
-    const cleanup = () => {
-      if (cleaned) return;
-      cleaned = true;
-      setTimeout(() => {
-        if (iframe.parentNode) {
-          iframe.parentNode.removeChild(iframe);
-        }
-      }, 200);
-    };
-
-    let printed = false;
-    const runPrint = () => {
-      if (printed) return;
-      printed = true;
-      const frameWindow = iframe.contentWindow;
-      if (!frameWindow) {
-        cleanup();
-        showToast("error", "تعذّر تجهيز نافذة الطباعة. حاول مرة أخرى.");
-        return;
-      }
-      frameWindow.addEventListener("afterprint", cleanup, { once: true });
-      try {
-        frameWindow.focus();
-        frameWindow.print();
-      } catch (err) {
-        console.error("Z-report print failed:", err);
-        showToast("error", "تعذّرت الطباعة. تأكد من السماح بنافذة الطباعة في المتصفح.");
-        cleanup();
-        return;
-      }
-      // afterprint is not fired by every browser, so never leave the frame behind.
-      setTimeout(cleanup, 60_000);
-    };
-
-    iframe.onload = () => {
-      requestAnimationFrame(() => setTimeout(runPrint, 150));
-    };
-    // Safety net for engines that do not dispatch load for srcdoc frames.
-    setTimeout(() => {
-      if (iframe.contentDocument?.readyState === "complete") runPrint();
-    }, 1000);
-
-    iframe.srcdoc = html;
-    document.body.appendChild(iframe);
+    void printReportPdf({
+      document_type: "z_report",
+      title: `تقرير إغلاق وتسوية الوردية (Z-Report) ${shiftLabel}`,
+      report_number: shiftLabel,
+      branch: branchName,
+      shift_number: shiftLabel,
+      period: formatArDate(new Date().toISOString(), true),
+      kpis: [
+        { label: "الرصيد الفعلي المعدود", value: formatCurrency(reconcileResult.actual_cash, currencyCode) },
+        { label: "الرصيد الدفتري المتوقع", value: formatCurrency(reconcileResult.expected_cash, currencyCode) },
+        { label: "الفارق المالي", value: formatCurrency(reconcileResult.variance, currencyCode) },
+        { label: "الحالة", value: statusLabel },
+      ],
+      columns: ["البند", "القيمة"],
+      rows: [
+        ["رقم الوردية", shiftLabel],
+        ["الفرع", branchName],
+        ["الكاشير", cashierName],
+        ["الحالة", statusLabel],
+        ["الرصيد الفعلي المعدود", formatCurrency(reconcileResult.actual_cash, currencyCode)],
+        ["الرصيد الدفتري المتوقع", formatCurrency(reconcileResult.expected_cash, currencyCode)],
+        ["الفارق المالي", formatCurrency(reconcileResult.variance, currencyCode)],
+      ],
+    }).catch((err) => {
+      console.error("Z-report PDF print failed:", err);
+      showToast("error", err instanceof Error ? err.message : "تعذّر إنشاء أو طباعة تقرير الوردية PDF.");
+    });
   };
 
   const posDrawers = safes.filter((s) => s.type === "pos_drawer");

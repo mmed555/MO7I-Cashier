@@ -57,6 +57,7 @@ import {
 import { PosConfirmModal, PosToastBanner } from "@/components/pos/PosToastBanner";
 import { PosTopBar } from "@/components/pos/PosTopBar";
 import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
+import { printPdfDocument } from "@/lib/pdf-print";
 import {
   API_BASE,
   AUTH_TENANT_ID_KEY,
@@ -565,6 +566,16 @@ function PosPageContent() {
   const triggerPrintReceipt = useCallback((snapshot: CompletedReceiptSnapshot) => {
     setCompletedReceipt(snapshot);
     if (typeof window === "undefined") return;
+    if (snapshot.invoice_id && snapshot.invoice_id > 0) {
+      void printPdfDocument("pos_receipt", snapshot.invoice_id).catch(() => {
+        window.requestAnimationFrame(() => {
+          window.setTimeout(() => {
+            window.print();
+          }, 80);
+        });
+      });
+      return;
+    }
     window.requestAnimationFrame(() => {
       window.setTimeout(() => {
         window.print();
@@ -2053,6 +2064,7 @@ function PosPageContent() {
       const finalRemainingAmount = Number(createdInvoice?.remaining_amount ?? remainingAmount);
 
       const snapshot: CompletedReceiptSnapshot = {
+        invoice_id: Number(createdInvoice?.id ?? 0) || null,
         invoice_number: invoiceNumber,
         invoice_type: invoiceType,
         payment_method: method,
@@ -2286,7 +2298,7 @@ function PosPageContent() {
           variant: "success",
           title: `تم حفظ الفاتورة ${invoiceNumber}`,
           description: toastSummaryParts.join(" • "),
-          actionLabel: autoPrintEnabled ? undefined : "طباعة 80mm",
+          actionLabel: autoPrintEnabled ? undefined : "طباعة PDF",
           onAction: autoPrintEnabled ? undefined : () => triggerPrintReceipt(snapshot),
         },
         6000,

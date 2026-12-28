@@ -20,9 +20,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { useStoreCurrency, formatCurrency, formatArDate, formatArNumber } from "@/lib/store-currency";
 import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
+import { PdfPrintModal } from "@/components/printing/PdfPrintModal";
 
 export default function SalesReturnsListPage() {
   const { currencyCode } = useStoreCurrency();
+  const [pdfOpen, setPdfOpen] = useState(false);
   const money = (v: number) => formatCurrency(v, currencyCode);
 
   const [returns, setReturns] = useState<any[]>([]);
@@ -468,11 +470,11 @@ export default function SalesReturnsListPage() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => window.print()}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                onClick={() => setPdfOpen(true)}
+                className="bg-primary hover:bg-primary/90 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
-                طباعة
+                طباعة / PDF
               </button>
               <button
                 type="button"
@@ -498,6 +500,17 @@ export default function SalesReturnsListPage() {
         }
         onSuccess={handleAuthorizedVoid}
       />
+
+      {selectedReturn && (
+        <PdfPrintModal
+          open={pdfOpen}
+          onClose={() => setPdfOpen(false)}
+          documentType="sales_return"
+          documentId={selectedReturn.id}
+          title={`مرتجع مبيعات ${selectedReturn.return_no || selectedReturn.return_number || selectedReturn.id}`}
+          filename={`sales-return-${selectedReturn.return_no || selectedReturn.return_number || selectedReturn.id}.pdf`}
+        />
+      )}
     </div>
   );
 }

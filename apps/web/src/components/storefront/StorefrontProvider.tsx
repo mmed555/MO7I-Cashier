@@ -14,10 +14,18 @@ import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import { buildInitialCatalogKey, type InitialStorefrontCatalog } from "@/lib/storefront-server";
 import { buildTenantHref } from "@/lib/round7-helpers";
 import { calcTax, currencySymbol, formatCurrency, type VatMode } from "@/lib/store-currency";
+import type {
+  StoreContact,
+  StoreLogos,
+  StorePolicies,
+} from "@/lib/store-settings-types";
 
 export interface StorefrontStoreInfo {
   id: number;
   name: string;
+  store_name_en?: string | null;
+  tagline?: string | null;
+  about_us?: string | null;
   slug: string;
   subdomain?: string | null;
   business_type?: string | null;
@@ -29,6 +37,10 @@ export interface StorefrontStoreInfo {
   vat_rate: number;
   vat_mode: VatMode;
   primary_color?: string | null;
+  secondary_color?: string | null;
+  logos?: Partial<StoreLogos> | null;
+  contact?: Partial<StoreContact> | null;
+  policies?: Partial<StorePolicies> | null;
 }
 
 export interface StorefrontCategory {
@@ -700,6 +712,43 @@ export function StorefrontProvider({
     isTenantContext && fetchState.key === requestKey ? fetchState.promotions : EMPTY_PROMOTIONS;
   const storeUnavailable =
     isTenantContext && fetchState.key === requestKey ? fetchState.unavailable : false;
+
+  // Apply tenant brand identity (title, favicon, primary color) on storefront pages
+  useEffect(() => {
+    if (!isTenantContext || !store || typeof document === "undefined") return;
+
+    const previousTitle = document.title;
+    const subtitle = store.tagline?.trim() || store.store_name_en?.trim() || "";
+    document.title = subtitle ? `${store.name} | ${subtitle}` : store.name;
+
+    const rawIcon = store.logos?.favicon || store.logos?.logo_primary || store.logo_url || null;
+    const resolvedIcon = rawIcon ? resolveMediaPreviewUrl(rawIcon) || rawIcon : null;
+    let createdIconLink: HTMLLinkElement | null = null;
+
+    if (resolvedIcon) {
+      let iconLink = document.querySelector<HTMLLinkElement>('link[data-tenant-favicon="true"]');
+      if (!iconLink) {
+        iconLink = document.createElement("link");
+        iconLink.rel = "icon";
+        iconLink.setAttribute("data-tenant-favicon", "true");
+        document.head.appendChild(iconLink);
+        createdIconLink = iconLink;
+      }
+      iconLink.href = resolvedIcon;
+    }
+
+    if (store.primary_color && /^#[0-9a-fA-F]{3,8}$/.test(store.primary_color)) {
+      document.documentElement.style.setProperty("--mq-store-primary", store.primary_color);
+    }
+
+    return () => {
+      document.documentElement.style.removeProperty("--mq-store-primary");
+      if (createdIconLink && createdIconLink.parentNode) {
+        createdIconLink.parentNode.removeChild(createdIconLink);
+      }
+      document.title = previousTitle;
+    };
+  }, [isTenantContext, store]);
 
   const currencyCode = (store?.currency || "SAR").toUpperCase();
   const currencyLabel = currencySymbol(currencyCode);

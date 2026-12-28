@@ -227,7 +227,8 @@ class DigitalWalletPlansTest extends TestCase
             $prevTxn = DigitalServiceTransaction::create([
                 'tenant_id' => $this->tenant->id,
                 'wallet_id' => $walletShortfall->id,
-                'reference_number' => 'TXN-PREV-1',
+                'transaction_ref' => 'TXN-PREV-1',
+                'customer_identifier' => '01000000001',
                 'direction' => 'out',
                 'service_amount' => 600.00,
                 'customer_fee' => 0,
@@ -241,8 +242,9 @@ class DigitalWalletPlansTest extends TestCase
             $curOut = DigitalServiceTransaction::create([
                 'tenant_id' => $this->tenant->id,
                 'wallet_id' => $walletShortfall->id,
-                'reference_number' => 'TXN-CUR-OUT',
-                'direction' => null,
+                'transaction_ref' => 'TXN-CUR-OUT',
+                'customer_identifier' => '01000000002',
+                'direction' => 'out',
                 'service_amount' => 350.00,
                 'customer_fee' => 0,
                 'customer_charged' => 350.00,
@@ -254,7 +256,8 @@ class DigitalWalletPlansTest extends TestCase
             $curIn = DigitalServiceTransaction::create([
                 'tenant_id' => $this->tenant->id,
                 'wallet_id' => $walletShortfall->id,
-                'reference_number' => 'TXN-CUR-IN',
+                'transaction_ref' => 'TXN-CUR-IN',
+                'customer_identifier' => '01000000003',
                 'direction' => 'in',
                 'service_amount' => 200.00,
                 'customer_fee' => 0,

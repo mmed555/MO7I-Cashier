@@ -23,6 +23,7 @@ import {
   X
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PdfPrintModal } from "@/components/printing/PdfPrintModal";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { PriceQuotation, PriceQuotationStatus, PriceQuotationItem } from "@mo7i/shared-types";
 import { authFetch } from "@/lib/api";
@@ -39,6 +40,7 @@ export default function QuotationsPage() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [selectedQuotation, setSelectedQuotation] = useState<PriceQuotation | null>(null);
+  const [pdfOpen, setPdfOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [convertingId, setConvertingId] = useState<number | null>(null);
 
@@ -848,11 +850,12 @@ export default function QuotationsPage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-bold"
+                  type="button"
+                  onClick={() => setPdfOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-bold cursor-pointer"
                 >
                   <Printer className="size-3.5" />
-                  <span>طباعة</span>
+                  <span>طباعة / PDF</span>
                 </button>
                 <button
                   onClick={() => setIsDetailModalOpen(false)}
@@ -947,6 +950,17 @@ export default function QuotationsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {selectedQuotation && (
+        <PdfPrintModal
+          open={pdfOpen}
+          onClose={() => setPdfOpen(false)}
+          documentType="quotation"
+          documentId={selectedQuotation.id}
+          title={`عرض سعر ${selectedQuotation.quote_number || selectedQuotation.id}`}
+          filename={`quotation-${selectedQuotation.quote_number || selectedQuotation.id}.pdf`}
+        />
       )}
     </div>
   );

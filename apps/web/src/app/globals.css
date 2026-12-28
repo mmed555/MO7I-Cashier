@@ -324,8 +324,8 @@
 
 @media print {
   @page {
-    size: 80mm auto;
-    margin: 4mm;
+    size: auto;
+    margin: 8mm;
   }
 
   html,

@@ -5,12 +5,43 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use App\Traits\BelongsToTenant;
+use Illuminate\Support\Str;
 
 class SalesInvoice extends Model
 {
     use HasFactory, BelongsToTenant;
 
     protected $guarded = [];
+
+    protected static function booted(): void
+    {
+        static::creating(function (SalesInvoice $invoice): void {
+            if (empty($invoice->public_token)) {
+                $invoice->public_token = self::generateUniquePublicToken();
+            }
+        });
+    }
+
+    public function ensurePublicToken(): string
+    {
+        if (!empty($this->public_token)) {
+            return (string) $this->public_token;
+        }
+
+        $this->public_token = self::generateUniquePublicToken();
+        $this->saveQuietly();
+
+        return (string) $this->public_token;
+    }
+
+    private static function generateUniquePublicToken(): string
+    {
+        do {
+            $token = Str::random(48);
+        } while (static::withoutGlobalScopes()->where('public_token', $token)->exists());
+
+        return $token;
+    }
 
     public function items()
     {

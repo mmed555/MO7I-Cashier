@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { useStoreCurrency, formatCurrency, formatArDate, formatArNumber } from "@/lib/store-currency";
+import { PdfPrintModal } from "@/components/printing/PdfPrintModal";
+import { printPdfDocument, printReportPdf } from "@/lib/pdf-print";
 import {
   Clock,
   Search,
@@ -48,6 +50,7 @@ type ShiftRow = {
 };
 
 type ShiftInvoiceRow = {
+  rawId: number;
   id: string;
   time: string;
   date: string;
@@ -67,6 +70,7 @@ function mapInvoiceRow(row: Record<string, unknown>): ShiftInvoiceRow {
   const itemsRaw = Array.isArray(row.items) ? row.items : [];
 
   return {
+    rawId: Number(row.id ?? 0),
     id: String(row.invoice_no ?? row.id ?? ""),
     time,
     date,
@@ -256,11 +260,24 @@ export default function ShiftSalesInvoicesViewerPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => {
+              void printReportPdf({
+                document_type: "z_report",
+                title: "تقرير X-Report للوردية الحالية",
+                shift_number: shift?.shift_number ?? undefined,
+                kpis: [
+                  { label: "عدد الفواتير", value: formatArNumber(summary.invoices_count) },
+                  { label: "إجمالي المبيعات", value: formatCurrency(summary.total_sales, currencyCode) },
+                  { label: "النقدي بالدرج", value: formatCurrency(summary.current_drawer_cash, currencyCode) },
+                ],
+                columns: ["رقم الفاتورة", "الوقت", "العميل", "الدفع", "الإجمالي"],
+                rows: invoices.map((inv) => [inv.id, inv.time, inv.customer, inv.payment, inv.total.toFixed(2)]),
+              }).catch(() => {});
+            }}
             className="flex items-center gap-1.5 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-foreground rounded-xl text-xs font-bold transition-all cursor-pointer"
           >
             <Printer className="w-4 h-4" />
-            <span>طباعة تقرير X-Report</span>
+            <span>طباعة تقرير X-Report (PDF)</span>
           </button>
           <button
             type="button"
@@ -409,8 +426,12 @@ export default function ShiftSalesInvoicesViewerPage() {
                       <div className="flex items-center justify-center gap-1">
                         <button
                           type="button"
-                          title="طباعة"
-                          onClick={() => window.print()}
+                          title="طباعة PDF"
+                          onClick={() => {
+                            if (inv.rawId > 0) {
+                              void printPdfDocument("pos_receipt", inv.rawId).catch(() => {});
+                            }
+                          }}
                           className="p-1.5 text-text-muted hover:text-primary hover:bg-[#ECFDF5] rounded-lg cursor-pointer"
                         >
                           <Printer className="w-4 h-4" />

@@ -16,6 +16,7 @@ use App\Services\Catalog\ProductFamilyService;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
 use App\Models\Tenant;
+use App\Models\TenantStoreProfile;
 use App\Models\Warehouse;
 use App\Services\Inventory\InventoryLedgerService;
 use App\Services\StorefrontThemes\ThemeMarketplaceService;
@@ -276,23 +277,34 @@ class PublicStorefrontController extends Controller
             ->limit(10)
             ->get(['id', 'name', 'type', 'rules_payload', 'start_date', 'end_date', 'description']);
 
+        $tenant->loadMissing('storeProfile');
+        $storeProfile = TenantStoreProfile::formatPayload($tenant->storeProfile, $tenant);
+        $publicLogos = array_diff_key($storeProfile['logos'], array_flip(['official_stamp', 'signature_image']));
+
         return response()->json([
             'status' => 'success',
             'data' => [
                 'store' => [
                     'id' => $tenant->id,
                     'name' => $tenant->name,
+                    'store_name_en' => $storeProfile['store_name_en'],
+                    'tagline' => $storeProfile['tagline'],
+                    'about_us' => $storeProfile['about_us'],
                     'slug' => $tenant->slug,
                     'subdomain' => $tenant->subdomain,
                     'business_type' => $tenant->business_type,
                     'phone' => $tenant->phone,
                     'address' => $theme['address'] ?? null,
-                    'logo_url' => $tenant->logo ?? ($theme['logo_url'] ?? null),
+                    'logo_url' => $storeProfile['logos']['logo_primary'] ?? $tenant->logo ?? ($theme['logo_url'] ?? null),
                     'currency' => $currency,
                     'currency_symbol' => $currencySymbol,
                     'vat_rate' => $vatRate,
                     'vat_mode' => $vatMode,
-                    'primary_color' => $theme['primary_color'] ?? '#2563EB',
+                    'primary_color' => $tenant->storeProfile?->primary_color ?: ($theme['primary_color'] ?? '#2563EB'),
+                    'secondary_color' => $storeProfile['secondary_color'],
+                    'logos' => $publicLogos,
+                    'contact' => $storeProfile['contact'],
+                    'policies' => $storeProfile['policies'],
                 ],
                 'categories' => $categories,
                 'brands' => $brands,

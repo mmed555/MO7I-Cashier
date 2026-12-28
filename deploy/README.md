@@ -64,3 +64,21 @@ ssh root@187.126.11.41 'bash /www/wwwroot/cashier.mo7i.cloud/deploy/deploy.sh'
 | Super Admin | `admin@casher.app` | `admin123456` |
 | Store Manager | `manager@casher.app` | `manager123456` |
 | Cashier | `cashier@casher.app` | `cashier123456` |
+
+## PDF Printing Engine (Gotenberg + TCPDF Fallback)
+
+Start Gotenberg on localhost (bound to `127.0.0.1:3001` only):
+
+```bash
+docker compose -f /www/wwwroot/cashier.mo7i.cloud/deploy/gotenberg-compose.yml up -d
+```
+
+Set in `apps/backend/.env` (optional — `auto` automatically falls back to TCPDF 6.11 when Gotenberg is unreachable):
+
+```env
+PDF_DRIVER=auto
+PDF_FALLBACK_ENABLED=true
+GOTENBERG_URL=http://127.0.0.1:3001
+GOTENBERG_TIMEOUT=15
+```
+

@@ -6,9 +6,11 @@ import {
   getPaymentMethodLabelAr,
   type PosInvoiceType,
 } from "@/lib/pos-helpers";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import { formatArDate } from "@/lib/store-currency";
 
 export interface CompletedReceiptSnapshot {
+  invoice_id?: number | null;
   invoice_number: string;
   invoice_type: PosInvoiceType;
   payment_method: string;
@@ -45,6 +47,11 @@ interface PosThermalReceiptProps {
   storeName: string;
   storeTaxNumber?: string | null;
   currencySymbol: string;
+  receiptFooter?: string | null;
+  address?: string | null;
+  commercialRegister?: string | null;
+  phone?: string | null;
+  logoUrl?: string | null;
 }
 
 export function PosThermalReceipt({
@@ -52,8 +59,19 @@ export function PosThermalReceipt({
   storeName,
   storeTaxNumber,
   currencySymbol,
+  receiptFooter,
+  address,
+  commercialRegister,
+  phone,
+  logoUrl,
 }: PosThermalReceiptProps) {
   if (!receipt) return null;
+
+  const resolvedLogoUrl = resolveMediaPreviewUrl(logoUrl);
+  const footerLines = (receiptFooter || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
 
   return (
     <div
@@ -62,7 +80,25 @@ export function PosThermalReceipt({
     >
       {/* Store Header */}
       <div className="text-center border-b border-dashed border-black pb-2 mb-2 space-y-0.5">
+        {resolvedLogoUrl && (
+          <img
+            src={resolvedLogoUrl}
+            alt={storeName}
+            className="h-12 max-w-[160px] w-auto object-contain mx-auto mb-1"
+          />
+        )}
         <h2 className="text-sm font-black tracking-tight">{storeName}</h2>
+        {address && (
+          <p className="text-[9.5px] text-gray-800 leading-tight">{address}</p>
+        )}
+        {phone && (
+          <p className="text-[9.5px] font-mono" dir="ltr">
+            {phone}
+          </p>
+        )}
+        {commercialRegister && (
+          <p className="text-[10px] font-mono">س.ت: {commercialRegister}</p>
+        )}
         {storeTaxNumber && (
           <p className="text-[10px] font-mono">الرقم الضريبي: {storeTaxNumber}</p>
         )}
@@ -222,8 +258,15 @@ export function PosThermalReceipt({
 
       {/* Footer */}
       <div className="text-center text-[10px] space-y-0.5 pt-1">
-        <p className="font-bold">شكراً لتعاملكم معنا</p>
-        <p className="text-[9px] text-gray-600">MUQTAREN Cashier</p>
+        {footerLines.length > 0 ? (
+          footerLines.map((line, i) => (
+            <p key={i} className={i === 0 ? "font-bold" : "text-[9px] text-gray-700"}>
+              {line}
+            </p>
+          ))
+        ) : (
+          <p className="font-bold">شكراً لتعاملكم معنا</p>
+        )}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { printReportPdf } from "@/lib/pdf-print";
 import {
   BarChart3,
   TrendingUp,
@@ -187,7 +188,43 @@ export default function ReportsDashboard({
   };
 
   const handlePrint = () => {
-    window.print();
+    const activeData = {
+      pnl: pnlData,
+      sales: salesData,
+      purchases: purchasesData,
+      inventory: inventoryData,
+      treasury: treasuryData,
+      customers: customersData,
+      suppliers: suppliersData,
+      employees: employeesData,
+      couriers: couriersData,
+      promotions: promotionsData,
+    }[activeTab];
+
+    const summaryEntries =
+      activeData && typeof activeData === "object"
+        ? Object.entries(activeData as unknown as Record<string, unknown>)
+            .filter(([, v]) => typeof v === "number" || typeof v === "string")
+            .slice(0, 12)
+        : [];
+
+    void printReportPdf({
+      document_type: "financial_report",
+      title: `تقرير ${activeTab.toUpperCase()} — التحليلات الشاملة`,
+      period: `${fromDate} إلى ${toDate}`,
+      branch: branchFilter === "all" ? "كل الفروع" : branchFilter,
+      kpis: summaryEntries.slice(0, 6).map(([k, v]) => ({
+        label: k,
+        value: typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(v),
+      })),
+      columns: ["المؤشر", "القيمة"],
+      rows: summaryEntries.map(([k, v]) => [
+        k,
+        typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(v),
+      ]),
+    }).catch((err) => {
+      console.error("Report PDF print failed:", err);
+    });
   };
 
   return (

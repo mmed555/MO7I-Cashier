@@ -4,10 +4,16 @@ import Link from "next/link";
 import { Target, ShieldCheck, Truck, Clock, Store, Layers } from "lucide-react";
 import PageGuard from "@/components/PageGuard";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 
 export default function AboutPage() {
   const { isTenantContext, store, storeHref } = useStorefront();
   const brandName = isTenantContext ? store?.name || "المتجر" : "مقترن كاشير";
+  const tagline = isTenantContext ? store?.tagline?.trim() || "" : "";
+  const customAboutUs = isTenantContext ? store?.about_us?.trim() || "" : "";
+  const coverUrl = isTenantContext
+    ? resolveMediaPreviewUrl(store?.logos?.storefront_cover)
+    : null;
 
   const features = isTenantContext
     ? [
@@ -66,18 +72,42 @@ export default function AboutPage() {
   return (
     <PageGuard pageKey="storefront_about">
       <div className="bg-[#f9fafb] min-h-screen">
-        <div className="bg-[#0F4C3A] text-white py-20">
-          <div className="container mx-auto px-4 text-center">
+        <div
+          className="relative bg-[#0F4C3A] text-white py-20 overflow-hidden"
+          style={
+            coverUrl
+              ? {
+                  backgroundImage: `linear-gradient(rgba(15, 76, 58, 0.82), rgba(15, 76, 58, 0.88)), url(${coverUrl})`,
+                  backgroundSize: "cover",
+                  backgroundPosition: "center",
+                }
+              : undefined
+          }
+        >
+          <div className="container mx-auto px-4 text-center relative z-10">
             <h1 className="text-3xl sm:text-5xl font-black mb-4">من نحن</h1>
             <p className="text-base sm:text-lg text-white/85 max-w-2xl mx-auto leading-relaxed">
-              {isTenantContext
-                ? `${brandName} يقدم تجربة تسوق إلكترونية مباشرة ومرتبطة لحظياً بالمخزون ونظام نقاط البيع.`
-                : "مقترن كاشير منصة عربية سحابية متكاملة لإدارة نقاط البيع والمخزون والمحاسبة والمتاجر الإلكترونية."}
+              {tagline
+                ? tagline
+                : isTenantContext
+                  ? `${brandName} يقدم تجربة تسوق إلكترونية مباشرة ومرتبطة لحظياً بالمخزون ونظام نقاط البيع.`
+                  : "مقترن كاشير منصة عربية سحابية متكاملة لإدارة نقاط البيع والمخزون والمحاسبة والمتاجر الإلكترونية."}
             </p>
           </div>
         </div>
 
         <div className="container mx-auto px-4 py-14 max-w-6xl">
+          {customAboutUs && (
+            <div className="bg-white rounded-3xl p-8 sm:p-10 shadow-sm border border-gray-100 mb-10">
+              <h2 className="text-2xl font-bold text-gray-900 mb-4">
+                {`نبذة عن ${brandName}`}
+              </h2>
+              <p className="text-gray-700 text-sm sm:text-base leading-8 whitespace-pre-line break-words">
+                {customAboutUs}
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-14">
             <div className="bg-white rounded-3xl p-8 sm:p-10 shadow-sm border border-gray-100">
               <Store size={36} className="text-[#0F4C3A] mb-5" />
