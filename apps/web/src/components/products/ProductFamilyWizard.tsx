@@ -26,6 +26,7 @@ import {
   PowerOff,
   RotateCcw,
   ScanBarcode,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Tags,
@@ -525,6 +526,16 @@ export default function ProductFamilyWizard({
   const [creatingAxis, setCreatingAxis] = useState(false);
   const [newValueByAxis, setNewValueByAxis] = useState<Record<number, string>>({});
   const [creatingValueAxisId, setCreatingValueAxisId] = useState<number | null>(null);
+  const [valueSearchByAxis, setValueSearchByAxis] = useState<Record<number, string>>({});
+  const [showAllValuesByAxis, setShowAllValuesByAxis] = useState<Record<number, boolean>>({});
+  const [usedExactMode, setUsedExactMode] = useState(isEdit);
+  const [showStep4ExactAdder, setShowStep4ExactAdder] = useState(false);
+  const [exactAdderPairs, setExactAdderPairs] = useState<Record<number, number>>({});
+  const [exactAdderSearch, setExactAdderSearch] = useState<Record<number, string>>({});
+  const [exactAdderOpenAxisId, setExactAdderOpenAxisId] = useState<number | null>(null);
+  const [exactAdderNotice, setExactAdderNotice] = useState("");
+  const [exactAdderError, setExactAdderError] = useState("");
+  const [exactAdderCreatingAxisId, setExactAdderCreatingAxisId] = useState<number | null>(null);
 
   // Step 3: Pricing rules & dynamic multi-unit templates
   const [unitTemplates, setUnitTemplates] = useState<UnitTemplate[]>(INITIAL_UNIT_TEMPLATES);
@@ -1118,6 +1129,63 @@ export default function ProductFamilyWizard({
     return `${activeComboAxes.map((a) => formatArNumber(a.values.length)).join(" × ")} = ${formatArNumber(comboCount)} أصناف`;
   }, [activeComboAxes, comboCount]);
 
+  // Selected axes appear first in Step 2 so families don't get buried under unused global axes.
+  const sortedAttributes = useMemo(() => {
+    const selectedSet = new Set(selectedAxisIds);
+    return [...attributes].sort((a, b) => {
+      const aSelected = selectedSet.has(a.id) ? 0 : 1;
+      const bSelected = selectedSet.has(b.id) ? 0 : 1;
+      if (aSelected !== bSelected) return aSelected - bSelected;
+      return 0;
+    });
+  }, [attributes, selectedAxisIds]);
+
+  // Axes shown inside the exact-variant picker: currently selected axes (even if empty),
+  // falling back to all axes present in existing matrixRows.
+  const exactAdderAxes = useMemo(() => {
+    const idSet = new Set<number>(selectedAxisIds);
+    if (idSet.size === 0) {
+      for (const row of matrixRows) {
+        for (const pair of row.pairs) idSet.add(pair.attributeId);
+      }
+    }
+    return attributes.filter((attr) => idSet.has(attr.id));
+  }, [attributes, matrixRows, selectedAxisIds]);
+
+  // Number of Cartesian combos not currently present in matrixRows (capped check to avoid
+  // expensive enumeration when someone selects huge value sets).
+  const missingCartesianCount = useMemo(() => {
+    if (activeComboAxes.length === 0) return 0;
+    if (comboCount > 500) {
+      return Math.max(0, comboCount - matrixRows.length);
+    }
+    const existingKeys = new Set(matrixRows.map((r) => r.key));
+    let missing = 0;
+    let combos: MatrixPair[][] = [[]];
+    for (const { attr, values } of activeComboAxes) {
+      const nextCombos: MatrixPair[][] = [];
+      for (const prefix of combos) {
+        for (const val of values) {
+          nextCombos.push([
+            ...prefix,
+            {
+              attributeId: attr.id,
+              attributeName: attr.name,
+              valueId: val.id,
+              valueLabel: val.value,
+            },
+          ]);
+        }
+      }
+      combos = nextCombos;
+    }
+    for (const pairs of combos) {
+      const key = buildSignatureKey(pairs);
+      if (!existingKeys.has(key)) missing += 1;
+    }
+    return missing;
+  }, [activeComboAxes, comboCount, matrixRows]);
+
   // Default grouping axis to the second axis (Size/Price) when available.
   useEffect(() => {
     if (activeComboAxes.length === 0) {
@@ -1324,11 +1392,43 @@ export default function ProductFamilyWizard({
     }
   };
 
-  const handleCreateValue = async (axisId: number) => {
-    const trimmed = (newValueByAxis[axisId] ?? "").trim();
-    if (!trimmed) return;
+  const handleCreateValue = async (
+    axisId: number,
+    overrideValue?: string,
+    opts?: { autoSelect?: boolean; fromExactAdder?: boolean },
+  ): Promise<AttributeValue | null> => {
+    const trimmed = (overrideValue ?? newValueByAxis[axisId] ?? "").trim();
+    if (!trimmed) return null;
+
+    // Reuse existing matching value instead of failing with a unique-constraint error
+    const targetAxis = attributes.find((a) => a.id === axisId);
+    const existingMatch = targetAxis?.values.find(
+      (v) => v.value.trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (existingMatch) {
+      if (opts?.autoSelect !== false) {
+        setSelectedAxisIds((prev) => (prev.includes(axisId) ? prev : [...prev, axisId]));
+        setSelectedValuesByAxis((prev) => {
+          const current = prev[axisId] ?? [];
+          return {
+            ...prev,
+            [axisId]: current.includes(existingMatch.id) ? current : [...current, existingMatch.id],
+          };
+        });
+      }
+      if (overrideValue === undefined) {
+        setNewValueByAxis((prev) => ({ ...prev, [axisId]: "" }));
+      }
+      return existingMatch;
+    }
+
     setErrorMsg("");
-    setCreatingValueAxisId(axisId);
+    if (opts?.fromExactAdder) {
+      setExactAdderError("");
+      setExactAdderCreatingAxisId(axisId);
+    } else {
+      setCreatingValueAxisId(axisId);
+    }
     try {
       const res = await authFetch(`/api/product-attributes/${axisId}/values`, {
         method: "POST",
@@ -1348,21 +1448,126 @@ export default function ProductFamilyWizard({
           a.id === axisId ? { ...a, values: [...a.values, createdVal] } : a,
         ),
       );
-      setSelectedAxisIds((prev) => (prev.includes(axisId) ? prev : [...prev, axisId]));
-      setSelectedValuesByAxis((prev) => {
-        const current = prev[axisId] ?? [];
-        return {
-          ...prev,
-          [axisId]: current.includes(createdVal.id) ? current : [...current, createdVal.id],
-        };
-      });
-      setNewValueByAxis((prev) => ({ ...prev, [axisId]: "" }));
+      if (opts?.autoSelect !== false) {
+        setSelectedAxisIds((prev) => (prev.includes(axisId) ? prev : [...prev, axisId]));
+        setSelectedValuesByAxis((prev) => {
+          const current = prev[axisId] ?? [];
+          return {
+            ...prev,
+            [axisId]: current.includes(createdVal.id) ? current : [...current, createdVal.id],
+          };
+        });
+      }
+      if (overrideValue === undefined) {
+        setNewValueByAxis((prev) => ({ ...prev, [axisId]: "" }));
+      }
+      return createdVal;
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "تعذر إضافة القيمة.");
+      const msg = err instanceof Error ? err.message : "تعذر إضافة القيمة.";
+      if (opts?.fromExactAdder) {
+        setExactAdderError(msg);
+      } else {
+        setErrorMsg(msg);
+      }
+      return null;
     } finally {
-      setCreatingValueAxisId(null);
+      if (opts?.fromExactAdder) {
+        setExactAdderCreatingAxisId(null);
+      } else {
+        setCreatingValueAxisId(null);
+      }
     }
   };
+
+  const buildMatrixRowFromPairs = useCallback(
+    (pairs: MatrixPair[], existing: MatrixRow | undefined, preserveAllPrices: boolean): MatrixRow => {
+      const key = buildSignatureKey(pairs);
+      const matchedRulePair = groupingAxis
+        ? pairs.find((p) => p.attributeId === groupingAxis.attr.id)
+        : pairs[0];
+      const rule = matchedRulePair
+        ? rulesByValueId[matchedRulePair.valueId] ??
+          defaultRule(matchedRulePair.valueId, matchedRulePair.valueLabel, unitTemplates)
+        : defaultRule(0, "", unitTemplates);
+
+      const label = pairs.map((p) => p.valueLabel).join(" / ");
+
+      const nextUnits: MatrixUnitCell[] = unitTemplates.map((tpl) => {
+        const ruleUnit = rule.unitsById[tpl.id] ?? createGroupUnitRule(tpl);
+        const existingUnit = existing?.units.find(
+          (u) =>
+            u.unitId === tpl.id ||
+            (tpl.name.trim() !== "" && u.unitName.trim() === tpl.name.trim()),
+        );
+
+        if (existingUnit && preserveAllPrices) {
+          return {
+            ...existingUnit,
+            unitId: tpl.id,
+            unitName: tpl.name,
+            unitType: tpl.unitType,
+          };
+        }
+
+        return {
+          dbUnitId: existingUnit?.dbUnitId ?? null,
+          unitId: tpl.id,
+          unitName: tpl.name,
+          unitType: tpl.unitType,
+          enabled: tpl.unitType === "base" ? true : ruleUnit.enabled,
+          factor:
+            tpl.unitType === "base"
+              ? 1
+              : Math.max(0.0001, Number(ruleUnit.factor) || tpl.defaultFactor || 1),
+          purchasePrice: ruleUnit.purchasePrice,
+          sellingPrice: ruleUnit.sellingPrice,
+          halfWholesalePrice: ruleUnit.halfWholesalePrice,
+          wholesalePrice: ruleUnit.wholesalePrice,
+          minPrice: ruleUnit.minPrice,
+          barcode: existingUnit?.barcode ?? "",
+          barcodes: existingUnit?.barcodes ?? [],
+          check: existingUnit?.check ?? { status: "idle" },
+        };
+      });
+
+      const baseCell = nextUnits.find((u) => u.unitType === "base");
+      const largeSource = nextUnits.find(
+        (u) =>
+          u.unitType === "large" &&
+          u.enabled &&
+          (u.purchasePrice > 0 || u.sellingPrice > 0),
+      );
+      if (
+        baseCell &&
+        largeSource &&
+        baseCell.purchasePrice <= 0 &&
+        baseCell.sellingPrice <= 0
+      ) {
+        const patch = computeBasePricesFromLarge(
+          largeSource,
+          largeSource.factor,
+          roundBaseSellingPrice,
+        );
+        Object.assign(baseCell, patch);
+      }
+
+      return {
+        key,
+        label,
+        productId: existing?.productId ?? null,
+        skuCode: existing?.skuCode,
+        isExisting: existing?.isExisting ?? false,
+        isActive: existing?.isActive ?? true,
+        pairs,
+        units: nextUnits,
+        openingStock: existing?.openingStock ?? 0,
+        minStockLevel: existing?.minStockLevel ?? null,
+        customImageUrl: existing?.customImageUrl ?? "",
+        initialCustomImageUrl: existing?.initialCustomImageUrl,
+      };
+    },
+    [groupingAxis, roundBaseSellingPrice, rulesByValueId, unitTemplates],
+  );
 
   const generateMatrix = useCallback(
     (preserveAllPrices = false) => {
@@ -1393,105 +1598,155 @@ export default function ProductFamilyWizard({
 
       setMatrixRows((prevRows) => {
         const existingMap = new Map(prevRows.map((r) => [r.key, r]));
-        const nextRows = combos
+        return combos
           .filter((pairs) => {
             if (!isEdit) return true;
             const key = buildSignatureKey(pairs);
             return !trashedRowKeysRef.current.has(key);
           })
           .map((pairs) => {
-          const key = buildSignatureKey(pairs);
-          const existing = existingMap.get(key) ?? knownExistingRowsRef.current.get(key);
-          const matchedRulePair = groupingAxis
-            ? pairs.find((p) => p.attributeId === groupingAxis.attr.id)
-            : pairs[0];
-          const rule = matchedRulePair
-            ? rulesByValueId[matchedRulePair.valueId] ??
-              defaultRule(matchedRulePair.valueId, matchedRulePair.valueLabel, unitTemplates)
-            : defaultRule(0, "", unitTemplates);
-
-          const label = pairs.map((p) => p.valueLabel).join(" / ");
-
-          const nextUnits: MatrixUnitCell[] = unitTemplates.map((tpl) => {
-            const ruleUnit = rule.unitsById[tpl.id] ?? createGroupUnitRule(tpl);
-            const existingUnit = existing?.units.find(
-              (u) => u.unitId === tpl.id || (tpl.name.trim() !== "" && u.unitName.trim() === tpl.name.trim()),
-            );
-
-            if (existingUnit && preserveAllPrices) {
-              return {
-                ...existingUnit,
-                unitId: tpl.id,
-                unitName: tpl.name,
-                unitType: tpl.unitType,
-              };
-            }
-
-            return {
-              dbUnitId: existingUnit?.dbUnitId ?? null,
-              unitId: tpl.id,
-              unitName: tpl.name,
-              unitType: tpl.unitType,
-              enabled: tpl.unitType === "base" ? true : ruleUnit.enabled,
-              factor:
-                tpl.unitType === "base"
-                  ? 1
-                  : Math.max(0.0001, Number(ruleUnit.factor) || tpl.defaultFactor || 1),
-              purchasePrice: ruleUnit.purchasePrice,
-              sellingPrice: ruleUnit.sellingPrice,
-              halfWholesalePrice: ruleUnit.halfWholesalePrice,
-              wholesalePrice: ruleUnit.wholesalePrice,
-              minPrice: ruleUnit.minPrice,
-              barcode: existingUnit?.barcode ?? "",
-              barcodes: existingUnit?.barcodes ?? [],
-              check: existingUnit?.check ?? { status: "idle" },
-            };
+            const key = buildSignatureKey(pairs);
+            const existing = existingMap.get(key) ?? knownExistingRowsRef.current.get(key);
+            return buildMatrixRowFromPairs(pairs, existing, preserveAllPrices);
           });
-
-          const baseCell = nextUnits.find((u) => u.unitType === "base");
-          const largeSource = nextUnits.find(
-            (u) =>
-              u.unitType === "large" &&
-              u.enabled &&
-              (u.purchasePrice > 0 || u.sellingPrice > 0),
-          );
-          if (
-            baseCell &&
-            largeSource &&
-            baseCell.purchasePrice <= 0 &&
-            baseCell.sellingPrice <= 0
-          ) {
-            const patch = computeBasePricesFromLarge(
-              largeSource,
-              largeSource.factor,
-              roundBaseSellingPrice,
-            );
-            Object.assign(baseCell, patch);
-          }
-
-          return {
-            key,
-            label,
-            productId: existing?.productId ?? null,
-            skuCode: existing?.skuCode,
-            isExisting: existing?.isExisting ?? false,
-            isActive: existing?.isActive ?? true,
-            pairs,
-            units: nextUnits,
-            openingStock: existing?.openingStock ?? 0,
-            minStockLevel: existing?.minStockLevel ?? null,
-            customImageUrl: existing?.customImageUrl ?? "",
-            initialCustomImageUrl: existing?.initialCustomImageUrl,
-          };
-        });
-        return nextRows;
       });
     },
-    [activeComboAxes, groupingAxis, isEdit, roundBaseSellingPrice, rulesByValueId, unitTemplates],
+    [activeComboAxes, buildMatrixRowFromPairs, isEdit],
   );
+
+  const handleGenerateMissingCombos = () => {
+    if (activeComboAxes.length === 0) {
+      setErrorMsg("اختر محور واحد وقيمة واحدة على الأقل أولاً.");
+      return;
+    }
+    setErrorMsg("");
+    setUsedExactMode(false);
+    // Preserve every existing row (even sparse ones whose values aren't currently checked)
+    // and only append Cartesian combinations not yet present in matrixRows.
+    let combos: MatrixPair[][] = [[]];
+    for (const { attr, values } of activeComboAxes) {
+      const nextCombos: MatrixPair[][] = [];
+      for (const prefix of combos) {
+        for (const val of values) {
+          nextCombos.push([
+            ...prefix,
+            {
+              attributeId: attr.id,
+              attributeName: attr.name,
+              valueId: val.id,
+              valueLabel: val.value,
+            },
+          ]);
+        }
+      }
+      combos = nextCombos;
+    }
+
+    let addedCount = 0;
+    setMatrixRows((prevRows) => {
+      const existingKeys = new Set(prevRows.map((r) => r.key));
+      const additions: MatrixRow[] = [];
+      for (const pairs of combos) {
+        const key = buildSignatureKey(pairs);
+        if (existingKeys.has(key)) continue;
+        trashedRowKeysRef.current.delete(key);
+        const restored = knownExistingRowsRef.current.get(key);
+        additions.push(buildMatrixRowFromPairs(pairs, restored, Boolean(restored)));
+      }
+      addedCount = additions.length;
+      return additions.length > 0 ? [...prevRows, ...additions] : prevRows;
+    });
+
+    setExactAdderNotice(
+      addedCount > 0
+        ? `تم توليد ${formatArNumber(addedCount)} تركيبة جديدة مع الاحتفاظ بكل الأصناف الحالية.`
+        : "جميع التركيبات المختارة موجودة بالفعل في المصفوفة.",
+    );
+    setTimeout(() => setExactAdderNotice(""), 4500);
+  };
+
+  const handleAddExactVariant = () => {
+    setExactAdderError("");
+    setExactAdderNotice("");
+    if (exactAdderAxes.length === 0) {
+      setExactAdderError("اختر محوراً واحداً على الأقل أولاً من الأسفل.");
+      return;
+    }
+
+    const pairs: MatrixPair[] = [];
+    for (const axis of exactAdderAxes) {
+      const valueId = exactAdderPairs[axis.id];
+      const val = axis.values.find((v) => v.id === valueId);
+      if (!val) {
+        setExactAdderError(`اختر قيمة لمحور «${axis.name}» أولاً.`);
+        return;
+      }
+      pairs.push({
+        attributeId: axis.id,
+        attributeName: axis.name,
+        valueId: val.id,
+        valueLabel: val.value,
+      });
+    }
+
+    const key = buildSignatureKey(pairs);
+    const label = pairs.map((p) => p.valueLabel).join(" / ");
+    if (matrixRows.some((r) => r.key === key)) {
+      setExactAdderError(`التركيبة «${label}» موجودة بالفعل في المصفوفة.`);
+      return;
+    }
+
+    trashedRowKeysRef.current.delete(key);
+    setUsedExactMode(true);
+
+    // Ensure the chosen axes & values are reflected in Step 2 selection
+    setSelectedAxisIds((prev) => {
+      const next = [...prev];
+      for (const pair of pairs) {
+        if (!next.includes(pair.attributeId)) next.push(pair.attributeId);
+      }
+      return next;
+    });
+    setSelectedValuesByAxis((prev) => {
+      const next = { ...prev };
+      for (const pair of pairs) {
+        const cur = next[pair.attributeId] ?? [];
+        if (!cur.includes(pair.valueId)) {
+          next[pair.attributeId] = [...cur, pair.valueId];
+        }
+      }
+      return next;
+    });
+
+    const knownExisting = knownExistingRowsRef.current.get(key);
+    const newRow = buildMatrixRowFromPairs(pairs, knownExisting, Boolean(knownExisting));
+    setMatrixRows((prev) => [...prev, newRow]);
+    setExactAdderPairs({});
+    setExactAdderSearch({});
+    setExactAdderOpenAxisId(null);
+    setExactAdderNotice(
+      knownExisting
+        ? `تمت استعادة الصنف الموجود «${label}» بنفس المخزون والبيانات.`
+        : `تمت إضافة الصنف المحدد «${label}» فقط إلى المصفوفة (بدون توليد تركيبات إضافية).`,
+    );
+    setTimeout(() => setExactAdderNotice(""), 4500);
+  };
 
   const handleApplyRules = () => {
     setErrorMsg("");
+    const preserveSparseRows = isEdit || usedExactMode;
+    if (preserveSparseRows && matrixRows.length > 0) {
+      setMatrixRows((prevRows) =>
+        prevRows.map((row) => buildMatrixRowFromPairs(row.pairs, row, false)),
+      );
+      setRulesDirty(false);
+      setRulesAppliedNotice(
+        `تم تطبيق قواعد التسعير والوحدات على ${formatArNumber(matrixRows.length)} أصناف حالية فقط مع الحفاظ على الباركود والرصيد المدخل مسبقاً.`,
+      );
+      setTimeout(() => setRulesAppliedNotice(""), 4000);
+      return;
+    }
+
     generateMatrix(false);
     setRulesDirty(false);
     setRulesAppliedNotice(
@@ -2002,13 +2257,18 @@ export default function ProductFamilyWizard({
       setStep(1);
       return;
     }
-    if (target >= 3 && comboCount === 0 && !(isEdit && matrixRows.length > 0)) {
+    if (target >= 3 && comboCount === 0 && !(matrixRows.length > 0)) {
       setErrorMsg("يرجى اختيار محور واحد وقيمة واحدة على الأقل لتوليد الأصناف.");
       setStep(2);
       return;
     }
     if (target === 4) {
-      if (comboCount > 0) {
+      if (isEdit || usedExactMode) {
+        if (matrixRows.length === 0 && comboCount > 0) {
+          generateMatrix(false);
+          setRulesDirty(false);
+        }
+      } else if (comboCount > 0) {
         if (matrixRows.length === 0) {
           generateMatrix(false);
           setRulesDirty(false);
@@ -2090,7 +2350,13 @@ export default function ProductFamilyWizard({
       default_min_stock_level: Math.max(0, Number(defaultMinStockLevel) || 0),
       reorder_quantity: Math.max(0, Number(reorderQuantity) || 0),
       is_active: isActive,
-      attribute_ids: activeComboAxes.map((a) => a.attr.id),
+      attribute_ids: (() => {
+        const ids = new Set<number>();
+        for (const row of flagged) {
+          for (const pair of row.pairs) ids.add(pair.attributeId);
+        }
+        return ids.size > 0 ? Array.from(ids) : activeComboAxes.map((a) => a.attr.id);
+      })(),
       skus: flagged.map((row) => {
         const enabledUnits = row.units.filter((u) => u.enabled);
         const baseUnit =
@@ -2312,6 +2578,298 @@ export default function ProductFamilyWizard({
       </div>
     );
   }
+
+  const renderExactVariantAdder = (compact = false) => {
+    const previewParts = exactAdderAxes.map((axis) => {
+      const val = axis.values.find((v) => v.id === exactAdderPairs[axis.id]);
+      return val ? val.value : null;
+    });
+    const allChosen =
+      exactAdderAxes.length > 0 && previewParts.every((p) => p !== null);
+    const previewLabel = previewParts.filter(Boolean).join(" / ");
+    const addedDraftRows = matrixRows.filter((r) => !r.isExisting);
+
+    return (
+      <div
+        className={`rounded-xl border border-[#0F4C3A]/30 bg-white shadow-xs dark:border-[#22C55E]/40 dark:bg-[#0e261d] ${
+          compact ? "p-4" : "p-5"
+        }`}
+      >
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0F4C3A] text-white dark:bg-[#22C55E] dark:text-[#081b14]">
+              <Plus className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-[#0F4C3A] dark:text-slate-100">
+                إضافة متغير محدد (بدون توليد تركيبات إضافية)
+              </h3>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                اختر قيمة محددة لكل محور (مثل: <span className="font-bold">10 ج</span> +{" "}
+                <span className="font-bold">كيك بار</span>) لإضافة هذا الصنف فقط دون ضرب جميع القيم في بعضها.
+              </p>
+            </div>
+          </div>
+
+          {compact && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowStep4ExactAdder(false);
+                setExactAdderOpenAxisId(null);
+              }}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-[#133327]"
+              aria-label="إغلاق"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {exactAdderAxes.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-xs font-bold text-slate-600 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-300">
+            اختر محوراً واحداً على الأقل من البطاقات أدناه (مثل «الفئة السعرية» و«الطعم / النكهة») ثم أضف متغيراً محدداً مباشرة.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {exactAdderAxes.map((axis) => {
+                const selectedValId = exactAdderPairs[axis.id];
+                const selectedVal = axis.values.find((v) => v.id === selectedValId);
+                const query = exactAdderSearch[axis.id] ?? "";
+                const trimmedQuery = query.trim();
+                const lowerQuery = trimmedQuery.toLowerCase();
+                const isOpen = exactAdderOpenAxisId === axis.id;
+                const filteredValues = lowerQuery
+                  ? axis.values.filter((v) => v.value.toLowerCase().includes(lowerQuery))
+                  : axis.values;
+                const visibleMatches = filteredValues.slice(0, 40);
+                const hasExactMatch =
+                  trimmedQuery !== "" &&
+                  axis.values.some((v) => v.value.trim().toLowerCase() === lowerQuery);
+                const isCreating = exactAdderCreatingAxisId === axis.id;
+
+                return (
+                  <div key={`exact-axis-${axis.id}`} className="relative space-y-1.5">
+                    <label className="flex items-center justify-between text-xs font-bold text-ink dark:text-slate-200">
+                      <span>
+                        {axis.name} <span className="text-red-500">*</span>
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                        {formatArNumber(axis.values.length)} قيمة
+                      </span>
+                    </label>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={isOpen ? query : (selectedVal?.value ?? query)}
+                        placeholder={`ابحث أو اكتب قيمة جديدة لـ ${axis.name}...`}
+                        onFocus={() => {
+                          setExactAdderOpenAxisId(axis.id);
+                          if (selectedVal && !query) {
+                            setExactAdderSearch((prev) => ({
+                              ...prev,
+                              [axis.id]: "",
+                            }));
+                          }
+                        }}
+                        onBlur={() => {
+                          setTimeout(() => {
+                            setExactAdderOpenAxisId((cur) => (cur === axis.id ? null : cur));
+                          }, 160);
+                        }}
+                        onChange={(e) => {
+                          const nextText = e.target.value;
+                          setExactAdderOpenAxisId(axis.id);
+                          setExactAdderSearch((prev) => ({ ...prev, [axis.id]: nextText }));
+                          if (selectedValId && nextText.trim() !== selectedVal?.value.trim()) {
+                            setExactAdderPairs((prev) => {
+                              const next = { ...prev };
+                              delete next[axis.id];
+                              return next;
+                            });
+                          }
+                        }}
+                        className={`h-10 w-full rounded-lg border ps-9 pe-8 text-xs font-bold outline-none transition-colors focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:text-slate-100 ${
+                          selectedVal
+                            ? "border-[#0F4C3A] bg-emerald-50/70 text-[#0F4C3A] dark:border-[#22C55E] dark:bg-[#133327]"
+                            : "border-slate-200 bg-slate-50 text-ink dark:border-emerald-900/60 dark:bg-[#081b14]"
+                        }`}
+                      />
+                      {(selectedVal || query) && (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setExactAdderPairs((prev) => {
+                              const next = { ...prev };
+                              delete next[axis.id];
+                              return next;
+                            });
+                            setExactAdderSearch((prev) => ({ ...prev, [axis.id]: "" }));
+                            setExactAdderOpenAxisId(axis.id);
+                          }}
+                          className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-[#133327]"
+                          aria-label="مسح الاختيار"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {isOpen && (
+                      <div className="absolute start-0 end-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg dark:border-emerald-800/80 dark:bg-[#0b1f18]">
+                        {trimmedQuery !== "" && !hasExactMatch && (
+                          <button
+                            type="button"
+                            disabled={isCreating}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={async () => {
+                              const created = await handleCreateValue(axis.id, trimmedQuery, {
+                                autoSelect: true,
+                                fromExactAdder: true,
+                              });
+                              if (created) {
+                                setExactAdderPairs((prev) => ({
+                                  ...prev,
+                                  [axis.id]: created.id,
+                                }));
+                                setExactAdderSearch((prev) => ({
+                                  ...prev,
+                                  [axis.id]: "",
+                                }));
+                                setExactAdderOpenAxisId(null);
+                              }
+                            }}
+                            className="mb-1 flex w-full items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 py-2 text-start text-xs font-bold text-[#0F4C3A] hover:bg-emerald-100 disabled:opacity-60 dark:bg-[#133327] dark:text-[#4ADE80]"
+                          >
+                            {isCreating ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Plus className="h-3.5 w-3.5" />
+                            )}
+                            <span>إضافة «{trimmedQuery}» كقيمة جديدة</span>
+                          </button>
+                        )}
+
+                        {visibleMatches.length === 0 ? (
+                          <p className="px-2.5 py-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                            لا توجد قيمة مطابقة — اضغط الزر أعلاه لإضافتها فوراً.
+                          </p>
+                        ) : (
+                          <>
+                            {visibleMatches.map((val) => {
+                              const active = val.id === selectedValId;
+                              return (
+                                <button
+                                  key={`exact-opt-${axis.id}-${val.id}`}
+                                  type="button"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => {
+                                    setExactAdderPairs((prev) => ({
+                                      ...prev,
+                                      [axis.id]: val.id,
+                                    }));
+                                    setExactAdderSearch((prev) => ({
+                                      ...prev,
+                                      [axis.id]: "",
+                                    }));
+                                    setExactAdderOpenAxisId(null);
+                                  }}
+                                  className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-start text-xs font-bold transition-colors ${
+                                    active
+                                      ? "bg-[#0F4C3A] text-white dark:bg-[#22C55E] dark:text-[#081b14]"
+                                      : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#133327]"
+                                  }`}
+                                >
+                                  <span>{val.value}</span>
+                                  {active && <Check className="h-3.5 w-3.5" />}
+                                </button>
+                              );
+                            })}
+                            {filteredValues.length > visibleMatches.length && (
+                              <p className="px-2.5 py-1.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                عرض أول {formatArNumber(visibleMatches.length)} من {formatArNumber(filteredValues.length)} — اكتب للبحث بدقة.
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-emerald-900/40">
+              <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                {previewLabel ? (
+                  <span>
+                    الصنف الذي سيُضاف:{" "}
+                    <span className="rounded bg-emerald-50 px-2 py-0.5 text-[#0F4C3A] dark:bg-[#133327] dark:text-[#4ADE80]">
+                      {name.trim() ? `${name.trim()} — ${previewLabel}` : previewLabel}
+                    </span>
+                  </span>
+                ) : (
+                  <span>اختر قيمة من كل محور ثم اضغط إضافة.</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleAddExactVariant}
+                disabled={!allChosen}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#0F4C3A] px-4 text-xs font-bold text-white transition-colors hover:bg-[#0c3f30] focus-visible:outline-2 focus-visible:outline-[#22C55E] disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                <span>إضافة هذا المتغير فقط</span>
+              </button>
+            </div>
+
+            {exactAdderError && (
+              <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{exactAdderError}</span>
+              </div>
+            )}
+
+            {exactAdderNotice && (
+              <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{exactAdderNotice}</span>
+              </div>
+            )}
+
+            {!compact && isEdit && addedDraftRows.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5 text-[11px] dark:border-emerald-900/40">
+                <span className="font-bold text-[#16A34A] dark:text-[#4ADE80]">
+                  أصناف جديدة جاهزة في الجدول ({formatArNumber(addedDraftRows.length)}):
+                </span>
+                {addedDraftRows.map((row) => (
+                  <span
+                    key={`draft-chip-${row.key}`}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-bold text-[#0F4C3A] dark:border-emerald-800 dark:bg-[#133327] dark:text-[#4ADE80]"
+                  >
+                    <span>{row.label}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMatrixRows((prev) => prev.filter((r) => r.key !== row.key))
+                      }
+                      className="rounded hover:bg-emerald-200/70 dark:hover:bg-emerald-900/60"
+                      aria-label={`إزالة ${row.label}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -2710,7 +3268,7 @@ export default function ProductFamilyWizard({
          =================================================== */}
       {step === 2 && (
         <div className="space-y-5">
-          {/* Combo count banner */}
+          {/* Combo / Actual count banner */}
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 dark:border-emerald-900/60 dark:bg-[#133327]">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#0F4C3A] text-white dark:bg-[#22C55E] dark:text-[#081b14]">
@@ -2718,29 +3276,53 @@ export default function ProductFamilyWizard({
               </div>
               <div>
                 <h3 className="text-sm font-bold text-[#0F4C3A] dark:text-slate-100">
-                  اختر المحاور والقيم لتوليد مصفوفة الأصناف تلقائياً
+                  {isEdit || usedExactMode
+                    ? "إدارة محاور العائلة وإضافة المتغيرات المطلوبة بدقة"
+                    : "اختر المحاور والقيم لتوليد مصفوفة الأصناف تلقائياً"}
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  مثال: اختر «الطعم» (جبنة متبلة، كباب) × «الحجم» (50جم، 100جم).
+                  {isEdit || usedExactMode
+                    ? "في هذا الوضع لا يتم توليد كل التركيبات عشوائياً — أضف كل صنف بتركيبته المحددة بالأسفل أو اضغط «توليد التركيبات الناقصة» يدوياً."
+                    : "مثال: اختر «الطعم» (جبنة متبلة، كباب) × «الحجم» (50جم، 100جم) — أو أضف أصنافاً محددة بالأسفل."}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 shadow-xs dark:bg-[#081b14]">
-              <Layers className="h-4 w-4 text-[#16A34A] dark:text-[#22C55E]" />
-              <span className="text-sm font-bold text-[#0F4C3A] dark:text-[#22C55E]">
-                {comboFormulaText}
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 shadow-xs dark:bg-[#081b14]">
+                <Layers className="h-4 w-4 text-[#16A34A] dark:text-[#22C55E]" />
+                <span className="text-sm font-bold text-[#0F4C3A] dark:text-[#22C55E]">
+                  {isEdit || usedExactMode
+                    ? `${formatArNumber(matrixRows.length)} أصناف فعلية`
+                    : comboFormulaText}
+                </span>
+              </div>
+              {(isEdit || usedExactMode) && missingCartesianCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleGenerateMissingCombos}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3.5 text-xs font-bold text-[#0F4C3A] transition-colors hover:bg-emerald-100 dark:border-emerald-700 dark:bg-[#081b14] dark:text-[#4ADE80]"
+                  title="يضيف جميع التركيبات غير الموجودة من القيم المحددة أدناه (ضرب ديكارتي)"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>
+                    توليد التركيبات الناقصة (+{formatArNumber(missingCartesianCount)})
+                  </span>
+                </button>
+              )}
             </div>
           </div>
 
-          {comboCount > 120 && (
+          {!isEdit && !usedExactMode && comboCount > 120 && (
             <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
-                عدد الأصناف المولّدة كبير ({formatArNumber(comboCount)} صنف). يُفضّل تقسيم العائلة أو تقليل القيم لسرعة الإدخال.
+                عدد الأصناف المولّدة كبير ({formatArNumber(comboCount)} صنف). يُفضّل استخدام «إضافة متغير محدد» بالأسفل لإضافة التركيبات المطلوبة فقط.
               </span>
             </div>
           )}
+
+          {/* Exact-Combination Variant Adder (no Cartesian explosion!) */}
+          {renderExactVariantAdder(false)}
 
           {/* Quick-create new axis */}
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
@@ -2777,13 +3359,13 @@ export default function ProductFamilyWizard({
             </div>
           </div>
 
-          {/* Axes Cards */}
+          {/* Axes Cards (sorted so selected axes appear first) */}
           {loadingAttrs ? (
             <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white p-12 text-xs font-bold text-slate-500 dark:border-emerald-900/40 dark:bg-[#0e261d] dark:text-slate-300">
               <Loader2 className="me-2 h-5 w-5 animate-spin text-[#0F4C3A] dark:text-[#22C55E]" />
               جاري تحميل المحاور...
             </div>
-          ) : attributes.length === 0 ? (
+          ) : sortedAttributes.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-emerald-900/60 dark:bg-[#0e261d]">
               <Tags className="mx-auto mb-2 h-8 w-8 text-slate-400" />
               <p className="text-sm font-bold text-ink dark:text-slate-100">
@@ -2794,58 +3376,179 @@ export default function ProductFamilyWizard({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {attributes.map((attr) => {
-                const isAxisSelected = selectedAxisIds.includes(attr.id);
-                const selectedIds = selectedValuesByAxis[attr.id] ?? [];
-                return (
-                  <div
-                    key={attr.id}
-                    className={`rounded-xl border p-5 transition-colors ${
-                      isAxisSelected
-                        ? "border-[#0F4C3A] bg-white shadow-xs dark:border-[#22C55E]/70 dark:bg-[#0e261d]"
-                        : "border-slate-200 bg-slate-50/70 dark:border-emerald-900/40 dark:bg-[#081b14]/50"
-                    }`}
-                  >
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <label className="flex cursor-pointer items-center gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked={isAxisSelected}
-                          onChange={() => handleToggleAxis(attr.id)}
-                          className="h-4 w-4 rounded accent-[#0F4C3A]"
-                        />
-                        <span className="text-sm font-bold text-ink dark:text-slate-100">
-                          {attr.name}
-                        </span>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 dark:bg-[#133327] dark:text-slate-300">
-                          {attr.code}
-                        </span>
-                      </label>
-                      <span className="text-[11px] font-bold text-[#16A34A] dark:text-[#22C55E]">
-                        {formatArNumber(selectedIds.length)} مختار
-                      </span>
-                    </div>
+            <div className="space-y-3">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                ملاحظة: قيم المحاور مشتركة على مستوى المتجر بالكامل (كل النكهات/الأحجام المسجلة لأي منتج) — لذلك تظهر القيم المختارة لهذه العائلة في الأعلى أولاً، ويمكنك البحث أو الإضافة الفورية داخل أي محور كبير.
+              </p>
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {sortedAttributes.map((attr) => {
+                  const isAxisSelected = selectedAxisIds.includes(attr.id);
+                  const selectedIds = selectedValuesByAxis[attr.id] ?? [];
+                  const selectedSet = new Set(selectedIds);
+                  const selectedValues = attr.values.filter((v) => selectedSet.has(v.id));
+                  const unselectedValues = attr.values.filter((v) => !selectedSet.has(v.id));
 
-                    {/* Existing values as toggleable chips */}
-                    <div className="mb-3 flex flex-wrap gap-2">
-                      {attr.values.length === 0 ? (
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                          لا توجد قيم بعد — أضف أول قيمة أدناه.
+                  const searchQuery = valueSearchByAxis[attr.id] ?? "";
+                  const trimmedSearch = searchQuery.trim();
+                  const lowerSearch = trimmedSearch.toLowerCase();
+                  const showSearch = attr.values.length > 16 || searchQuery !== "";
+                  const filteredUnselected = lowerSearch
+                    ? unselectedValues.filter((v) =>
+                        v.value.toLowerCase().includes(lowerSearch),
+                      )
+                    : unselectedValues;
+
+                  const isShowingAll = Boolean(showAllValuesByAxis[attr.id]);
+                  const capLimit = lowerSearch ? 60 : 24;
+                  const visibleUnselected = isShowingAll
+                    ? filteredUnselected
+                    : filteredUnselected.slice(0, capLimit);
+                  const hiddenCount = Math.max(
+                    0,
+                    filteredUnselected.length - visibleUnselected.length,
+                  );
+                  const hasExactMatch =
+                    trimmedSearch !== "" &&
+                    attr.values.some(
+                      (v) => v.value.trim().toLowerCase() === lowerSearch,
+                    );
+
+                  return (
+                    <div
+                      key={attr.id}
+                      className={`rounded-xl border p-5 transition-colors ${
+                        isAxisSelected
+                          ? "border-[#0F4C3A] bg-white shadow-xs dark:border-[#22C55E]/70 dark:bg-[#0e261d]"
+                          : "border-slate-200 bg-slate-50/70 dark:border-emerald-900/40 dark:bg-[#081b14]/50"
+                      }`}
+                    >
+                      <div className="mb-3 flex items-center justify-between gap-3">
+                        <label className="flex cursor-pointer items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={isAxisSelected}
+                            onChange={() => handleToggleAxis(attr.id)}
+                            className="h-4 w-4 rounded accent-[#0F4C3A]"
+                          />
+                          <span className="text-sm font-bold text-ink dark:text-slate-100">
+                            {attr.name}
+                          </span>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 dark:bg-[#133327] dark:text-slate-300">
+                            {attr.code}
+                          </span>
+                        </label>
+                        <span className="text-[11px] font-bold text-[#16A34A] dark:text-[#22C55E]">
+                          {formatArNumber(selectedIds.length)} مختار من{" "}
+                          {formatArNumber(attr.values.length)}
                         </span>
-                      ) : (
-                        attr.values.map((val) => {
-                          const active = selectedIds.includes(val.id);
-                          return (
+                      </div>
+
+                      {/* Selected values pinned at top */}
+                      {selectedValues.length > 0 && (
+                        <div className="mb-3 rounded-lg border border-emerald-200/80 bg-emerald-50/60 p-2.5 dark:border-emerald-900/60 dark:bg-[#133327]/60">
+                          <div className="mb-1.5 text-[10px] font-bold text-[#0F4C3A] dark:text-[#4ADE80]">
+                            المختار في هذه العائلة ({formatArNumber(selectedValues.length)})
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {selectedValues.map((val) => (
+                              <button
+                                key={`sel-${val.id}`}
+                                type="button"
+                                onClick={() => handleToggleValue(attr.id, val.id)}
+                                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#0F4C3A] bg-[#0F4C3A] px-2.5 text-xs font-bold text-white transition-colors hover:bg-[#0c3f30] focus-visible:outline-2 focus-visible:outline-[#22C55E] dark:border-[#22C55E] dark:bg-[#22C55E] dark:text-[#081b14]"
+                              >
+                                {val.color_hex && (
+                                  <span
+                                    className="h-3 w-3 rounded-full border border-black/15"
+                                    style={{ backgroundColor: val.color_hex }}
+                                  />
+                                )}
+                                <span>{val.value}</span>
+                                <X className="h-3.5 w-3.5 opacity-85" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Search box when axis has many values */}
+                      {showSearch && (
+                        <div className="relative mb-2.5">
+                          <Search className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                          <input
+                            type="text"
+                            placeholder={`ابحث داخل ${formatArNumber(attr.values.length)} قيمة في «${attr.name}»...`}
+                            value={searchQuery}
+                            onChange={(e) =>
+                              setValueSearchByAxis((prev) => ({
+                                ...prev,
+                                [attr.id]: e.target.value,
+                              }))
+                            }
+                            className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 ps-9 pe-8 text-xs font-semibold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                          />
+                          {searchQuery && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setValueSearchByAxis((prev) => ({
+                                  ...prev,
+                                  [attr.id]: "",
+                                }))
+                              }
+                              className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-[#133327]"
+                              aria-label="مسح البحث"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Quick-create from search if not found */}
+                      {trimmedSearch !== "" && !hasExactMatch && (
+                        <button
+                          type="button"
+                          disabled={creatingValueAxisId === attr.id}
+                          onClick={async () => {
+                            const created = await handleCreateValue(attr.id, trimmedSearch);
+                            if (created) {
+                              setValueSearchByAxis((prev) => ({
+                                ...prev,
+                                [attr.id]: "",
+                              }));
+                            }
+                          }}
+                          className="mb-2.5 inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-[#0F4C3A] hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-700 dark:bg-[#133327] dark:text-[#4ADE80]"
+                        >
+                          {creatingValueAxisId === attr.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Plus className="h-3.5 w-3.5" />
+                          )}
+                          <span>إضافة «{trimmedSearch}» إلى {attr.name}</span>
+                        </button>
+                      )}
+
+                      {/* Unselected values as capped toggleable chips */}
+                      <div className="mb-3 flex flex-wrap gap-2">
+                        {attr.values.length === 0 ? (
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                            لا توجد قيم بعد — أضف أول قيمة أدناه.
+                          </span>
+                        ) : visibleUnselected.length === 0 ? (
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {trimmedSearch
+                              ? "لا توجد قيم أخرى مطابقة للبحث."
+                              : "جميع قيم هذا المحور مختارة بالفعل."}
+                          </span>
+                        ) : (
+                          visibleUnselected.map((val) => (
                             <button
                               key={val.id}
                               type="button"
                               onClick={() => handleToggleValue(attr.id, val.id)}
-                              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
-                                active
-                                  ? "border-[#0F4C3A] bg-[#0F4C3A] text-white dark:border-[#22C55E] dark:bg-[#22C55E] dark:text-[#081b14]"
-                                  : "border-slate-200 bg-white text-slate-700 hover:border-[#0F4C3A]/50 dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200"
-                              }`}
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition-colors hover:border-[#0F4C3A]/50 focus-visible:outline-2 focus-visible:outline-[#22C55E] dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200"
                             >
                               {val.color_hex && (
                                 <span
@@ -2854,53 +3557,83 @@ export default function ProductFamilyWizard({
                                 />
                               )}
                               <span>{val.value}</span>
-                              {active && <X className="h-3.5 w-3.5 opacity-80" />}
                             </button>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    {/* Quick-add value inside axis */}
-                    <div className="flex gap-2 border-t border-slate-200 pt-3 dark:border-emerald-900/40">
-                      <input
-                        type="text"
-                        placeholder={`أضف قيمة لـ ${attr.name} (مثال: جبنة متبلة)...`}
-                        value={newValueByAxis[attr.id] ?? ""}
-                        onChange={(e) =>
-                          setNewValueByAxis((prev) => ({
-                            ...prev,
-                            [attr.id]: e.target.value,
-                          }))
-                        }
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            void handleCreateValue(attr.id);
-                          }
-                        }}
-                        className="h-11 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleCreateValue(attr.id)}
-                        disabled={
-                          creatingValueAxisId === attr.id ||
-                          !(newValueByAxis[attr.id] ?? "").trim()
-                        }
-                        className="inline-flex h-11 items-center gap-1 rounded-lg border border-[#0F4C3A]/30 bg-[#0F4C3A]/5 px-4 text-xs font-bold text-[#0F4C3A] hover:bg-[#0F4C3A]/10 focus-visible:outline-2 focus-visible:outline-[#22C55E] disabled:opacity-50 dark:border-[#22C55E]/40 dark:bg-[#22C55E]/10 dark:text-[#22C55E]"
-                      >
-                        {creatingValueAxisId === attr.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Plus className="h-4 w-4" />
+                          ))
                         )}
-                        <span>إضافة</span>
-                      </button>
+                      </div>
+
+                      {hiddenCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowAllValuesByAxis((prev) => ({
+                              ...prev,
+                              [attr.id]: true,
+                            }))
+                          }
+                          className="mb-3 inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-200"
+                        >
+                          <ChevronDown className="h-3.5 w-3.5" />
+                          <span>عرض كل القيم (+{formatArNumber(hiddenCount)})</span>
+                        </button>
+                      )}
+                      {isShowingAll && filteredUnselected.length > capLimit && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowAllValuesByAxis((prev) => ({
+                              ...prev,
+                              [attr.id]: false,
+                            }))
+                          }
+                          className="mb-3 inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-200"
+                        >
+                          <ChevronUp className="h-3.5 w-3.5" />
+                          <span>عرض أقل</span>
+                        </button>
+                      )}
+
+                      {/* Quick-add value inside axis */}
+                      <div className="flex gap-2 border-t border-slate-200 pt-3 dark:border-emerald-900/40">
+                        <input
+                          type="text"
+                          placeholder={`أضف قيمة لـ ${attr.name} (مثال: كيك بار)...`}
+                          value={newValueByAxis[attr.id] ?? ""}
+                          onChange={(e) =>
+                            setNewValueByAxis((prev) => ({
+                              ...prev,
+                              [attr.id]: e.target.value,
+                            }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleCreateValue(attr.id);
+                            }
+                          }}
+                          className="h-11 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleCreateValue(attr.id)}
+                          disabled={
+                            creatingValueAxisId === attr.id ||
+                            !(newValueByAxis[attr.id] ?? "").trim()
+                          }
+                          className="inline-flex h-11 items-center gap-1 rounded-lg border border-[#0F4C3A]/30 bg-[#0F4C3A]/5 px-4 text-xs font-bold text-[#0F4C3A] hover:bg-[#0F4C3A]/10 focus-visible:outline-2 focus-visible:outline-[#22C55E] disabled:opacity-50 dark:border-[#22C55E]/40 dark:bg-[#22C55E]/10 dark:text-[#22C55E]"
+                        >
+                          {creatingValueAxisId === attr.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Plus className="h-4 w-4" />
+                          )}
+                          <span>إضافة</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
@@ -3900,6 +4633,22 @@ export default function ProductFamilyWizard({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowStep4ExactAdder((prev) => !prev);
+                      setExactAdderError("");
+                    }}
+                    className={`inline-flex h-10 items-center gap-1.5 rounded-lg border px-3.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[#22C55E] ${
+                      showStep4ExactAdder
+                        ? "border-[#0F4C3A] bg-[#0F4C3A] text-white dark:border-[#22C55E] dark:bg-[#22C55E] dark:text-[#081b14]"
+                        : "border-[#0F4C3A]/30 bg-emerald-50/70 text-[#0F4C3A] hover:bg-emerald-100 dark:border-emerald-700 dark:bg-[#133327] dark:text-[#4ADE80]"
+                    }`}
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>إضافة متغير محدد</span>
+                  </button>
+
                   {missingBarcodeCount > 0 && (
                     <button
                       type="button"
@@ -3928,6 +4677,8 @@ export default function ProductFamilyWizard({
                 الأصناف بدون باركود (مثل اللبان أو حلويات بجنيه) يمكنك ترك باركودها فارغاً وبيعها بالضغط من شاشة الكاشير، أو الضغط على «توليد باركود داخلي» لطباعة ورقة باركود على الكاونتر.
               </p>
             </div>
+
+            {showStep4ExactAdder && renderExactVariantAdder(true)}
 
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
               <div className="overflow-x-auto">
