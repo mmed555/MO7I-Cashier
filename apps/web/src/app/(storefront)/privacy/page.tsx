@@ -8,6 +8,9 @@ import { useStorefront } from "@/components/storefront/StorefrontProvider";
 export default function PrivacyPolicyPage() {
   const { isTenantContext, store, storeHref } = useStorefront();
   const brandName = isTenantContext ? store?.name || "المتجر" : "مقترن كاشير";
+  const customPrivacyPolicy = isTenantContext
+    ? store?.policies?.privacy_policy?.trim() || ""
+    : "";
 
   const policies = [
     {
@@ -70,29 +73,40 @@ export default function PrivacyPolicyPage() {
         </div>
 
         <div className="container mx-auto px-4 py-14 max-w-6xl">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-7">
-            {policies.map((policy, index) => (
-              <div
-                key={index}
-                className="bg-white rounded-3xl p-7 shadow-sm border border-gray-100"
-              >
-                <div
-                  className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-5 ${policy.color}`}
-                >
-                  {policy.icon}
-                </div>
-                <h2 className="text-xl font-bold text-gray-900 mb-5">{policy.title}</h2>
-                <ul className="space-y-3.5">
-                  {policy.items.map((item, idx) => (
-                    <li key={idx} className="flex items-start gap-2.5 text-sm text-gray-600">
-                      <CheckCircle2 size={18} className="text-[#0F4C3A] shrink-0 mt-0.5" />
-                      <span className="leading-relaxed">{item}</span>
-                    </li>
-                  ))}
-                </ul>
+          {customPrivacyPolicy ? (
+            <div className="bg-white rounded-3xl p-7 sm:p-10 shadow-sm border border-gray-100 max-w-4xl mx-auto">
+              <h2 className="text-xl font-bold text-gray-900 mb-4 pb-3 border-b border-gray-100">
+                {`سياسة الخصوصية الخاصة بـ ${brandName}`}
+              </h2>
+              <div className="text-sm sm:text-base text-gray-700 leading-8 whitespace-pre-line break-words">
+                {customPrivacyPolicy}
               </div>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-7">
+              {policies.map((policy, index) => (
+                <div
+                  key={index}
+                  className="bg-white rounded-3xl p-7 shadow-sm border border-gray-100"
+                >
+                  <div
+                    className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-5 ${policy.color}`}
+                  >
+                    {policy.icon}
+                  </div>
+                  <h2 className="text-xl font-bold text-gray-900 mb-5">{policy.title}</h2>
+                  <ul className="space-y-3.5">
+                    {policy.items.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5 text-sm text-gray-600">
+                        <CheckCircle2 size={18} className="text-[#0F4C3A] shrink-0 mt-0.5" />
+                        <span className="leading-relaxed">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="mt-12 bg-blue-50 border border-blue-100 rounded-3xl p-8 text-center max-w-3xl mx-auto">
             <h3 className="text-xl font-bold text-blue-950 mb-3">هل لديك استفسار حول بياناتك؟</h3>

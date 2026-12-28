@@ -28,6 +28,14 @@ export default function TopBar() {
         </div>
 
         <div className="flex items-center gap-3 sm:gap-4 text-xs sm:text-sm">
+          {store?.contact?.working_hours && (
+            <>
+              <span className="hidden lg:inline text-white/85 whitespace-nowrap">
+                {store.contact.working_hours}
+              </span>
+              <span className="hidden lg:inline text-white/40">|</span>
+            </>
+          )}
           <span className="text-white/80 whitespace-nowrap">العربية</span>
           <span className="text-white/40">|</span>
           <span className="text-white/90 font-semibold whitespace-nowrap" title={store?.currency || "SAR"}>

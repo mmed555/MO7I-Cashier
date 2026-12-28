@@ -4,19 +4,26 @@ import Link from "next/link";
 import { ChevronRight, ChevronLeft, ShoppingCart, ChevronsDown, Store, Sparkles, PackageCheck } from "lucide-react";
 import { useState } from "react";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
+import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 
 export default function HeroSection() {
   const { store, products, categories, storeHref } = useStorefront();
   const [currentSlide, setCurrentSlide] = useState(0);
 
   const storeName = store?.name || "المتجر الإلكتروني";
+  const rawLogo = store?.logos?.logo_primary || store?.logo_url || null;
+  const heroLogoSrc = rawLogo ? resolveMediaPreviewUrl(rawLogo) || rawLogo : null;
+  const storeTagline = store?.tagline?.trim() || "";
+  const storeLocation = [store?.contact?.city, store?.address]
+    .filter((v): v is string => typeof v === "string" && v.trim() !== "")[0]
+    ?.trim() || "";
 
   const slides = [
     {
       id: 1,
-      badge: "تسوق مباشر من المتجر",
+      badge: storeLocation || "تسوق مباشر من المتجر",
       title: `مرحباً بك في ${storeName}`,
-      subtitle: "تصفح المنتجات المتوفرة وأضف طلبك للسلة بكل سهولة وبأسعار محدثة لحظياً.",
+      subtitle: storeTagline || "تصفح المنتجات المتوفرة وأضف طلبك للسلة بكل سهولة وبأسعار محدثة لحظياً.",
       buttonText: "تصفح المنتجات",
       href: storeHref("/shop"),
       gradient: "from-[#dff0d8] via-[#eaf6e6] to-[#d4ebd0]",
@@ -128,11 +135,11 @@ export default function HeroSection() {
           {/* Visual Card (hidden on phones so products stay above the fold) */}
           <div className="hidden md:flex z-20 w-full md:w-2/5 items-center justify-center">
             <div className="w-64 h-64 rounded-3xl bg-white/90 backdrop-blur-sm border border-white shadow-xl flex flex-col items-center justify-center p-6 text-center">
-              {store?.logo_url ? (
+              {heroLogoSrc ? (
                 <img
-                  src={store.logo_url}
+                  src={heroLogoSrc}
                   alt={storeName}
-                  className="w-24 h-24 rounded-2xl object-cover mb-4 border border-gray-100"
+                  className="w-24 h-24 rounded-2xl object-contain bg-white p-1.5 mb-4 border border-gray-100"
                 />
               ) : (
                 <div className="w-20 h-20 rounded-2xl bg-[#ECFDF5] text-[#0F4C3A] flex items-center justify-center mb-4">
@@ -140,6 +147,11 @@ export default function HeroSection() {
                 </div>
               )}
               <div className="font-black text-gray-900 text-lg truncate max-w-full">{storeName}</div>
+              {store?.store_name_en && (
+                <div className="text-[11px] font-medium text-gray-500 truncate max-w-full" dir="ltr">
+                  {store.store_name_en}
+                </div>
+              )}
               <div className="text-xs text-gray-500 mt-1">
                 {products.length > 0
                   ? `${products.length} منتج جاهز للطلب`

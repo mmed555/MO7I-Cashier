@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Printer, X } from "lucide-react";
+import { FileText, Printer, X } from "lucide-react";
 import type { MaintenanceTicket } from "@mo7i/shared-types";
 import { API_BASE, getAuthHeaders, getStoredUser } from "@/lib/api";
 import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
+import { PdfPrintModal } from "@/components/printing/PdfPrintModal";
+import { printPdfDocument } from "@/lib/pdf-print";
 
 interface ThermalSlipProps {
   ticket: MaintenanceTicket;
@@ -48,8 +50,14 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
     };
   }, []);
 
-  const handlePrint = () => {
-    window.print();
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+
+  const handlePrint = async () => {
+    try {
+      await printPdfDocument("maintenance_receipt", ticket.id);
+    } catch {
+      setPdfModalOpen(true);
+    }
   };
 
   const trackingUrl =
@@ -276,14 +284,32 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
             إغلاق
           </button>
           <button
+            type="button"
+            onClick={() => setPdfModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm font-bold text-neutral-800 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+          >
+            <FileText className="h-4 w-4" />
+            معاينة / قالب PDF
+          </button>
+          <button
+            type="button"
             onClick={handlePrint}
             className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2 text-sm font-bold text-white shadow-sm hover:bg-[#0A3A2C] active:scale-95 transition-all"
           >
             <Printer className="h-4 w-4" />
-            طباعة الإيصال الحراري
+            طباعة PDF
           </button>
         </div>
       </div>
+
+      <PdfPrintModal
+        open={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        documentType="maintenance_receipt"
+        documentId={ticket.id}
+        title={`إيصال صيانة ${ticket.ticket_number}`}
+        filename={`maintenance-${ticket.ticket_number}.pdf`}
+      />
     </div>
   );
 }

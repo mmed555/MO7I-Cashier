@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Tenant extends Model
 {
@@ -82,5 +83,10 @@ class Tenant extends Model
     public function platformInvoices(): HasMany
     {
         return $this->hasMany(PlatformInvoice::class);
+    }
+
+    public function storeProfile(): HasOne
+    {
+        return $this->hasOne(TenantStoreProfile::class);
     }
 }

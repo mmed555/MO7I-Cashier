@@ -1,13 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { Undo2, Clock, AlertTriangle, CheckCircle2, ShieldAlert } from "lucide-react";
+import { Undo2, Clock, AlertTriangle, CheckCircle2, ShieldAlert, Truck, ShieldCheck } from "lucide-react";
 import PageGuard from "@/components/PageGuard";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
 
 export default function ReturnPolicyPage() {
   const { isTenantContext, store, storeHref } = useStorefront();
   const brandName = isTenantContext ? store?.name || "المتجر" : "مقترن كاشير";
+  const customReturnPolicy = isTenantContext
+    ? store?.policies?.return_policy?.trim() || ""
+    : "";
+  const customReturnSummary = isTenantContext
+    ? store?.policies?.return_policy_summary?.trim() || ""
+    : "";
+  const customShippingPolicy = isTenantContext
+    ? store?.policies?.shipping_policy?.trim() || ""
+    : "";
+  const customWarrantyPolicy = isTenantContext
+    ? store?.policies?.warranty_policy?.trim() || ""
+    : "";
 
   const policies = isTenantContext
     ? [
@@ -75,30 +87,73 @@ export default function ReturnPolicyPage() {
               سياسة الإرجاع والاستبدال
             </h1>
             <p className="text-gray-300 max-w-2xl text-sm sm:text-base">
-              {`نحرص في ${brandName} على وضوح سياسات الاسترجاع والاستبدال لحفظ حقوق جميع الأطراف.`}
+              {customReturnSummary ||
+                `نحرص في ${brandName} على وضوح سياسات الاسترجاع والاستبدال لحفظ حقوق جميع الأطراف.`}
             </p>
           </div>
         </div>
 
         <div className="container mx-auto px-4 py-14 max-w-5xl">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
-            {policies.map((policy, index) => (
-              <div
-                key={index}
-                className="bg-white rounded-3xl p-7 shadow-sm border border-gray-100"
-              >
-                <div
-                  className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-5 ${policy.color}`}
-                >
-                  {policy.icon}
-                </div>
-                <h2 className="text-xl font-bold text-gray-900 mb-3">{policy.title}</h2>
-                <p className="text-gray-600 leading-relaxed text-sm sm:text-base">
-                  {policy.desc}
-                </p>
+          {customReturnPolicy ? (
+            <div className="bg-white rounded-3xl p-7 sm:p-10 shadow-sm border border-gray-100">
+              <h2 className="text-xl font-bold text-gray-900 mb-4 pb-3 border-b border-gray-100">
+                {`سياسة الإرجاع والاستبدال الخاصة بـ ${brandName}`}
+              </h2>
+              <div className="text-gray-700 leading-8 text-sm sm:text-base whitespace-pre-line break-words">
+                {customReturnPolicy}
               </div>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
+              {policies.map((policy, index) => (
+                <div
+                  key={index}
+                  className="bg-white rounded-3xl p-7 shadow-sm border border-gray-100"
+                >
+                  <div
+                    className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-5 ${policy.color}`}
+                  >
+                    {policy.icon}
+                  </div>
+                  <h2 className="text-xl font-bold text-gray-900 mb-3">{policy.title}</h2>
+                  <p className="text-gray-600 leading-relaxed text-sm sm:text-base">
+                    {policy.desc}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(customShippingPolicy || customWarrantyPolicy) && (
+            <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-7">
+              {customShippingPolicy && (
+                <div className="bg-white rounded-3xl p-7 shadow-sm border border-gray-100">
+                  <div className="flex items-center gap-3 mb-4">
+                    <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                      <Truck size={24} />
+                    </div>
+                    <h2 className="text-xl font-bold text-gray-900">سياسة الشحن والتوصيل</h2>
+                  </div>
+                  <p className="text-gray-600 leading-relaxed text-sm sm:text-base whitespace-pre-line break-words">
+                    {customShippingPolicy}
+                  </p>
+                </div>
+              )}
+              {customWarrantyPolicy && (
+                <div className="bg-white rounded-3xl p-7 shadow-sm border border-gray-100">
+                  <div className="flex items-center gap-3 mb-4">
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-[#0F4C3A] flex items-center justify-center shrink-0">
+                      <ShieldCheck size={24} />
+                    </div>
+                    <h2 className="text-xl font-bold text-gray-900">سياسة الضمان</h2>
+                  </div>
+                  <p className="text-gray-600 leading-relaxed text-sm sm:text-base whitespace-pre-line break-words">
+                    {customWarrantyPolicy}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="mt-12 bg-red-50 border border-red-100 rounded-3xl p-8 text-center max-w-3xl mx-auto">
             <h3 className="text-xl font-bold text-red-950 mb-3">هل لديك طلب استرجاع أو استفسار؟</h3>

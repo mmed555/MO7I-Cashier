@@ -99,6 +99,10 @@ export default function Header() {
 
   const storeDisplayName = store?.name || (loading ? "" : "المتجر الإلكتروني");
   const businessTypeLabel = formatBusinessTypeAr(store?.business_type);
+  const storeLogoRaw = store?.logos?.logo_primary || store?.logo_url || null;
+  const storeLogoSrc = storeLogoRaw ? resolveMediaPreviewUrl(storeLogoRaw) || storeLogoRaw : null;
+  const storeSubtitle = store?.tagline?.trim() || businessTypeLabel || store?.store_name_en?.trim() || "";
+  const storeLocation = store?.contact?.city?.trim() || store?.address?.trim() || "";
 
   return (
     <>
@@ -117,11 +121,11 @@ export default function Header() {
           </button>
 
           <Link href={storeHref("/")} className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 md:flex-initial">
-            {store?.logo_url ? (
+            {storeLogoSrc ? (
               <img
-                src={resolveMediaPreviewUrl(store.logo_url) || store.logo_url}
+                src={storeLogoSrc}
                 alt={storeDisplayName || "شعار المتجر"}
-                className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl object-cover border border-gray-100 shrink-0"
+                className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl object-contain bg-white border border-gray-100 p-0.5 shrink-0"
               />
             ) : (
               <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-[#0F4C3A] text-white flex items-center justify-center shrink-0">
@@ -136,8 +140,8 @@ export default function Header() {
               ) : (
                 <span className="h-5 w-28 rounded-md bg-gray-100 animate-pulse" aria-hidden="true" />
               )}
-              {businessTypeLabel && (
-                <span className="text-[11px] text-gray-500 truncate">{businessTypeLabel}</span>
+              {storeSubtitle && (
+                <span className="text-[11px] text-gray-500 truncate">{storeSubtitle}</span>
               )}
             </div>
           </Link>
@@ -219,13 +223,13 @@ export default function Header() {
 
         {/* Location & Actions */}
         <div className="flex items-center gap-2 sm:gap-4 shrink-0 z-40">
-          {store?.address && (
-            <div className="hidden xl:flex items-center gap-2 text-gray-600">
+          {storeLocation && (
+            <div className="hidden xl:flex items-center gap-2 text-gray-600" title={store?.address || storeLocation}>
               <MapPin size={18} className="text-gray-400 shrink-0" />
               <div className="flex flex-col">
                 <span className="text-[11px] text-gray-500">موقع المتجر</span>
                 <span className="text-xs font-medium text-gray-800 max-w-[150px] truncate">
-                  {store.address}
+                  {storeLocation}
                 </span>
               </div>
             </div>
@@ -375,13 +379,21 @@ export default function Header() {
         <aside className="relative z-10 w-[18.5rem] max-w-[85vw] h-dvh bg-white shadow-2xl flex flex-col overflow-hidden">
           <div className="p-4 bg-[#0F4C3A] text-white flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="size-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                <Store size={18} />
-              </div>
+              {storeLogoSrc ? (
+                <img
+                  src={storeLogoSrc}
+                  alt={storeDisplayName || "شعار المتجر"}
+                  className="size-9 rounded-xl object-contain bg-white p-0.5 shrink-0"
+                />
+              ) : (
+                <div className="size-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <Store size={18} />
+                </div>
+              )}
               <div className="min-w-0">
                 <p className="font-black text-sm truncate">{storeDisplayName || "المتجر الإلكتروني"}</p>
-                {businessTypeLabel && (
-                  <p className="text-[11px] text-white/75 truncate">{businessTypeLabel}</p>
+                {storeSubtitle && (
+                  <p className="text-[11px] text-white/75 truncate">{storeSubtitle}</p>
                 )}
               </div>
             </div>

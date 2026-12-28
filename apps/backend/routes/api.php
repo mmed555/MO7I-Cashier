@@ -104,6 +104,28 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('storefront-themes'
 Route::get('public/plans', [\App\Http\Controllers\Api\PublicPlansController::class, 'index']);
 Route::get('public/storefront', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'show']);
 Route::post('public/storefront/orders', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'storeOrder']);
+Route::get('public/invoices/{token}.pdf', [\App\Http\Controllers\Api\PrintController::class, 'publicInvoicePdf'])
+    ->middleware('throttle:60,1');
+
+// Invoice & Receipt Print Templates + Server-side PDF Rendering Engine
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('invoice-templates', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'index']);
+    Route::post('invoice-templates/preview-html', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'previewHtml']);
+    Route::post('invoice-templates/preview-pdf', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'previewPdf']);
+    Route::get('invoice-templates/{id}', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'show'])->whereNumber('id');
+
+    Route::get('print/{documentType}/{id}/pdf', [\App\Http\Controllers\Api\PrintController::class, 'documentPdf'])->whereNumber('id');
+    Route::post('print/report/pdf', [\App\Http\Controllers\Api\PrintController::class, 'reportPdf']);
+
+    Route::middleware('store_manager')->group(function () {
+        Route::post('invoice-templates', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'store']);
+        Route::patch('invoice-templates/{id}', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'update'])->whereNumber('id');
+        Route::put('invoice-templates/{id}', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'update'])->whereNumber('id');
+        Route::post('invoice-templates/{id}/clone', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'clone'])->whereNumber('id');
+        Route::post('invoice-templates/{id}/set-default', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'setDefault'])->whereNumber('id');
+        Route::delete('invoice-templates/{id}', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'destroy'])->whereNumber('id');
+    });
+});
 
 // Public Theme & PageGuard Read-Only APIs
 Route::get('theme/active', [\App\Http\Controllers\ThemeController::class, 'active']);

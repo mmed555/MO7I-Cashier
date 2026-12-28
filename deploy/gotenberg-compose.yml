@@ -1,0 +1,23 @@
+services:
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: mo7i-gotenberg
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3000"
+    command:
+      - "gotenberg"
+      - "--chromium-auto-start=true"
+      - "--chromium-max-queue-size=25"
+      - "--chromium-restart-after=100"
+      - "--api-timeout=30s"
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

@@ -17,11 +17,13 @@ import {
   Printer,
 } from "lucide-react";
 import type { PurchaseInvoice, PurchasePaymentStatus, Warehouse } from "@/lib/domain-types";
+import { PdfPrintModal } from "@/components/printing/PdfPrintModal";
 
 export default function PurchaseInvoicesListPage() {
   const { symbol: currencySymbol } = useStoreCurrency();
   const [invoices, setInvoices] = useState<PurchaseInvoice[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [pdfOpen, setPdfOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -296,10 +298,13 @@ export default function PurchaseInvoicesListPage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => window.print()}
-                  className="p-2 text-text-muted hover:text-foreground hover:bg-accent rounded-lg transition-all"
+                  type="button"
+                  onClick={() => setPdfOpen(true)}
+                  title="طباعة / تحميل PDF"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-lg transition-all cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
+                  <span>PDF</span>
                 </button>
                 <button
                   onClick={() => setSelectedInvoice(null)}
@@ -461,6 +466,17 @@ export default function PurchaseInvoicesListPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {selectedInvoice && (
+        <PdfPrintModal
+          open={pdfOpen}
+          onClose={() => setPdfOpen(false)}
+          documentType="purchase_invoice"
+          documentId={selectedInvoice.id}
+          title={`فاتورة مشتريات ${selectedInvoice.invoice_number || selectedInvoice.id}`}
+          filename={`purchase-${selectedInvoice.invoice_number || selectedInvoice.id}.pdf`}
+        />
       )}
     </div>
   );

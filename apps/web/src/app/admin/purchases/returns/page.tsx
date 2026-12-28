@@ -18,6 +18,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import type { PurchaseReturn, PurchaseReturnRefundMethod, Supplier, Warehouse } from "@/lib/domain-types";
+import { PdfPrintModal } from "@/components/printing/PdfPrintModal";
 
 interface ProductOption {
   id: number;
@@ -52,6 +53,7 @@ export default function PurchaseReturnsPage() {
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<string>("all");
   const [selectedReturn, setSelectedReturn] = useState<PurchaseReturn | null>(null);
+  const [pdfOpen, setPdfOpen] = useState(false);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
 
@@ -628,10 +630,13 @@ export default function PurchaseReturnsPage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => window.print()}
-                  className="p-2 text-text-muted hover:text-foreground hover:bg-accent rounded-lg"
+                  type="button"
+                  onClick={() => setPdfOpen(true)}
+                  title="طباعة / تحميل PDF"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-lg cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
+                  <span>PDF</span>
                 </button>
                 <button
                   onClick={() => setSelectedReturn(null)}
@@ -691,6 +696,17 @@ export default function PurchaseReturnsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {selectedReturn && (
+        <PdfPrintModal
+          open={pdfOpen}
+          onClose={() => setPdfOpen(false)}
+          documentType="purchase_return"
+          documentId={selectedReturn.id}
+          title={`مرتجع مشتريات ${selectedReturn.return_number || selectedReturn.id}`}
+          filename={`purchase-return-${selectedReturn.return_number || selectedReturn.id}.pdf`}
+        />
       )}
     </div>
   );

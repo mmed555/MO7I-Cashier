@@ -21,7 +21,7 @@ class MediaController extends Controller
         private readonly RemoteUrlSecurityGuard $urlGuard,
     ) {}
 
-    private const ALLOWED_FOLDERS = ['products', 'categories', 'logos', 'general'];
+    private const ALLOWED_FOLDERS = ['products', 'categories', 'logos', 'stamps', 'general'];
     private const ALLOWED_MIME_TYPES = [
         'image/jpeg',
         'image/png',

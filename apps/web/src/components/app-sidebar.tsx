@@ -367,6 +367,11 @@ const NAVIGATION_ITEMS: NavSection[] = [
         icon: CreditCard,
       },
       {
+        title: "قوالب الفواتير والـ PDF",
+        url: "/admin/settings/invoice-templates",
+        icon: Printer,
+      },
+      {
         title: "إعدادات النظام والفرع",
         url: "/admin/settings",
         icon: Settings,

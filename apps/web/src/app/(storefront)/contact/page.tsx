@@ -1,9 +1,34 @@
 "use client";
 
-import { MapPin, Phone, Mail, Send, MessageSquare } from "lucide-react";
+import {
+  MapPin,
+  Phone,
+  Mail,
+  Send,
+  MessageSquare,
+  MessageCircle,
+  Clock,
+  ExternalLink,
+  Share2,
+} from "lucide-react";
 import { useState } from "react";
 import PageGuard from "@/components/PageGuard";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
+
+function safeExternalUrl(raw?: string | null): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+    return trimmed;
+  }
+  return null;
+}
+
+function buildWhatsAppUrl(raw?: string | null): string | null {
+  const digits = raw?.replace(/\D+/g, "") || "";
+  if (!digits) return null;
+  return `https://wa.me/${digits}`;
+}
 
 export default function ContactPage() {
   const { isTenantContext, store } = useStorefront();
@@ -15,10 +40,34 @@ export default function ContactPage() {
   });
   const [isSubmitted, setIsSubmitted] = useState(false);
 
+  const contact = store?.contact;
+  const social = contact?.social;
+
   const supportEmail =
-    process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "support@muqtaren.com";
+    contact?.support_email?.trim() ||
+    process.env.NEXT_PUBLIC_SUPPORT_EMAIL ||
+    "support@muqtaren.com";
   const supportPhone =
-    store?.phone || (!isTenantContext ? process.env.NEXT_PUBLIC_SUPPORT_PHONE || "" : "");
+    store?.phone?.trim() ||
+    (!isTenantContext ? process.env.NEXT_PUBLIC_SUPPORT_PHONE || "" : "");
+  const secondaryPhone = contact?.secondary_phone?.trim() || "";
+  const whatsappNumber = contact?.whatsapp_number?.trim() || "";
+  const whatsappUrl = buildWhatsAppUrl(whatsappNumber);
+  const workingHours = contact?.working_hours?.trim() || "";
+  const mapUrl = safeExternalUrl(contact?.map_url);
+  const fullAddress = [store?.address, contact?.city, contact?.postal_code]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" — ");
+
+  const socialItems = [
+    { key: "instagram", label: "إنستغرام", url: safeExternalUrl(social?.instagram) },
+    { key: "tiktok", label: "تيك توك", url: safeExternalUrl(social?.tiktok) },
+    { key: "x", label: "إكس (تويتر)", url: safeExternalUrl(social?.x) },
+    { key: "facebook", label: "فيسبوك", url: safeExternalUrl(social?.facebook) },
+    { key: "snapchat", label: "سناب شات", url: safeExternalUrl(social?.snapchat) },
+    { key: "youtube", label: "يوتيوب", url: safeExternalUrl(social?.youtube) },
+  ].filter((item): item is { key: string; label: string; url: string } => Boolean(item.url));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,18 +96,53 @@ export default function ContactPage() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Contact Info Cards */}
             <div className="space-y-5">
-              {supportPhone && (
+              {(supportPhone || secondaryPhone) && (
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                   <div className="w-12 h-12 bg-emerald-50 text-[#0F4C3A] rounded-xl flex items-center justify-center mb-4">
                     <Phone size={22} />
                   </div>
-                  <h3 className="text-lg font-bold text-gray-900 mb-1">الدعم الهاتفي</h3>
+                  <h3 className="text-lg font-bold text-gray-900 mb-2">الدعم الهاتفي</h3>
+                  <div className="flex flex-col items-start gap-1">
+                    {supportPhone && (
+                      <a
+                        href={`tel:${supportPhone}`}
+                        dir="ltr"
+                        className="text-lg font-bold text-[#0F4C3A] hover:underline"
+                      >
+                        {supportPhone}
+                      </a>
+                    )}
+                    {secondaryPhone && (
+                      <a
+                        href={`tel:${secondaryPhone}`}
+                        dir="ltr"
+                        className="text-sm font-semibold text-gray-600 hover:text-[#0F4C3A] hover:underline"
+                      >
+                        {secondaryPhone}
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {whatsappUrl && (
+                <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                  <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center mb-4">
+                    <MessageCircle size={22} />
+                  </div>
+                  <h3 className="text-lg font-bold text-gray-900 mb-1">واتساب</h3>
+                  <p className="text-xs text-gray-500 mb-2">
+                    تواصل معنا مباشرة عبر تطبيق واتساب.
+                  </p>
                   <a
-                    href={`tel:${supportPhone}`}
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     dir="ltr"
-                    className="text-lg font-bold text-[#0F4C3A] hover:underline"
+                    className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700 hover:underline"
                   >
-                    {supportPhone}
+                    <span>{whatsappNumber}</span>
+                    <ExternalLink size={14} />
                   </a>
                 </div>
               )}
@@ -80,13 +164,63 @@ export default function ContactPage() {
                 </a>
               </div>
 
-              {store?.address && (
+              {(fullAddress || mapUrl) && (
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                   <div className="w-12 h-12 bg-orange-50 text-orange-600 rounded-xl flex items-center justify-center mb-4">
                     <MapPin size={22} />
                   </div>
                   <h3 className="text-lg font-bold text-gray-900 mb-1">عنوان المتجر</h3>
-                  <p className="text-sm text-gray-600">{store.address}</p>
+                  {fullAddress && (
+                    <p className="text-sm text-gray-600 leading-relaxed break-words">
+                      {fullAddress}
+                    </p>
+                  )}
+                  {mapUrl && (
+                    <a
+                      href={mapUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#0F4C3A] hover:underline"
+                    >
+                      <span>عرض الموقع على الخريطة</span>
+                      <ExternalLink size={13} />
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {workingHours && (
+                <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                  <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center mb-4">
+                    <Clock size={22} />
+                  </div>
+                  <h3 className="text-lg font-bold text-gray-900 mb-1">ساعات العمل</h3>
+                  <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-line break-words">
+                    {workingHours}
+                  </p>
+                </div>
+              )}
+
+              {socialItems.length > 0 && (
+                <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                  <div className="w-12 h-12 bg-gray-100 text-gray-700 rounded-xl flex items-center justify-center mb-4">
+                    <Share2 size={22} />
+                  </div>
+                  <h3 className="text-lg font-bold text-gray-900 mb-3">تابعنا على</h3>
+                  <div className="flex flex-wrap gap-2">
+                    {socialItems.map((item) => (
+                      <a
+                        key={item.key}
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-800 hover:border-[#0F4C3A] hover:text-[#0F4C3A] transition-colors"
+                      >
+                        <span>{item.label}</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

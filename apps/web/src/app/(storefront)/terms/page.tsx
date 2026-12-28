@@ -8,6 +8,9 @@ import { useStorefront } from "@/components/storefront/StorefrontProvider";
 export default function TermsPage() {
   const { isTenantContext, store, storeHref } = useStorefront();
   const brandName = isTenantContext ? store?.name || "المتجر" : "مقترن كاشير";
+  const customTerms = isTenantContext
+    ? store?.policies?.terms_conditions?.trim() || ""
+    : "";
 
   const terms = [
     {
@@ -54,22 +57,33 @@ export default function TermsPage() {
         </div>
 
         <div className="container mx-auto px-4 py-14 max-w-6xl">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
-            {terms.map((term, index) => (
-              <div
-                key={index}
-                className="min-w-0 h-auto overflow-visible bg-white p-7 sm:p-8 rounded-3xl border border-gray-100 shadow-sm"
-              >
-                <div className="flex items-center gap-4 mb-4">
-                  <div className="w-12 h-12 bg-gray-50 rounded-2xl flex items-center justify-center text-[#0F4C3A]">
-                    {term.icon}
-                  </div>
-                  <h2 className="text-xl font-bold text-gray-900">{term.title}</h2>
-                </div>
-                <p className="min-w-0 whitespace-normal break-words text-gray-600 text-sm sm:text-base leading-relaxed">{term.desc}</p>
+          {customTerms ? (
+            <div className="min-w-0 h-auto overflow-visible bg-white p-7 sm:p-10 rounded-3xl border border-gray-100 shadow-sm max-w-4xl mx-auto">
+              <h2 className="text-xl font-bold text-gray-900 mb-4 pb-3 border-b border-gray-100">
+                {`الشروط والأحكام الخاصة بـ ${brandName}`}
+              </h2>
+              <div className="min-w-0 whitespace-pre-line break-words text-gray-700 text-sm sm:text-base leading-8">
+                {customTerms}
               </div>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
+              {terms.map((term, index) => (
+                <div
+                  key={index}
+                  className="min-w-0 h-auto overflow-visible bg-white p-7 sm:p-8 rounded-3xl border border-gray-100 shadow-sm"
+                >
+                  <div className="flex items-center gap-4 mb-4">
+                    <div className="w-12 h-12 bg-gray-50 rounded-2xl flex items-center justify-center text-[#0F4C3A]">
+                      {term.icon}
+                    </div>
+                    <h2 className="text-xl font-bold text-gray-900">{term.title}</h2>
+                  </div>
+                  <p className="min-w-0 whitespace-normal break-words text-gray-600 text-sm sm:text-base leading-relaxed">{term.desc}</p>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="mt-12 bg-[#0F4C3A] text-white rounded-3xl p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
             <div>

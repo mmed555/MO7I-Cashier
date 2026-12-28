@@ -353,15 +353,18 @@ class WhatsAppController extends Controller
         }
 
         $sym = \App\Support\CurrencyHelper::symbol($invoice->tenant_id);
+        $token = $invoice->ensurePublicToken();
+        $baseUrl = rtrim((string) config('app.url'), '/');
+        $pdfUrl = "{$baseUrl}/api/public/invoices/{$token}.pdf";
 
         // Render template or default format
         $body = "مرحباً {$invoice->client_name}، شكراً لتعاملك معنا!\n"
               . "تم إصدار فاتورة مبيعات برقم: #{$invoice->invoice_no}\n"
               . "إجمالي القيمة: {$invoice->total_net} {$sym}\n"
               . "تاريخ العملية: " . Carbon::parse($invoice->created_at)->format('Y-m-d H:i') . "\n"
-              . "رابط الفاتورة الإلكترونية: https://cashier.muqtaren.com/invoices/{$invoice->invoice_no}";
+              . "رابط الفاتورة الإلكترونية (PDF): {$pdfUrl}";
 
-        $mediaUrl = "https://cashier.muqtaren.com/invoices/{$invoice->invoice_no}.pdf";
+        $mediaUrl = $pdfUrl;
 
         try {
             $dispatch = $this->providers->forSession($session)->sendText(

@@ -248,5 +248,8 @@ class DatabaseSeeder extends Seeder
 
         // Default Arabic spotlight guided tours
         $this->call(GuidedToursSeeder::class);
+
+        // Default system invoice & receipt print templates
+        $this->call(InvoiceTemplatePresetSeeder::class);
     }
 }

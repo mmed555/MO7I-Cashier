@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SubscriptionPlan;
 use App\Models\SystemSetting;
 use App\Models\Tenant;
+use App\Models\TenantStoreProfile;
 use App\Services\MediaSearch\ImageSearchPlanGate;
 use App\Services\MediaSearch\MediaSearchSettingsService;
 use App\Services\Nova\NovaTenantSettingsService;
@@ -27,6 +28,7 @@ class StoreSettingsController extends Controller
 
     private const ALLOWED_CURRENCIES = ['SAR', 'EGP', 'USD', 'AED', 'KWD', 'BHD', 'OMR', 'QAR'];
     private const ALLOWED_VAT_MODES = ['inclusive', 'exclusive'];
+    private const ALLOWED_QR_MODES = ['auto', 'zatca_tlv', 'public_url', 'none'];
 
     public function show(Request $request): JsonResponse
     {
@@ -38,7 +40,7 @@ class StoreSettingsController extends Controller
             ], 403);
         }
 
-        $tenant = Tenant::with('plan')->find($user->tenant_id);
+        $tenant = Tenant::with(['plan', 'storeProfile'])->find($user->tenant_id);
 
         return response()->json([
             'status' => 'success',
@@ -57,7 +59,7 @@ class StoreSettingsController extends Controller
         }
 
         $validated = $request->validate([
-            'currency' => ['required', 'string', 'max:10', Rule::in(self::ALLOWED_CURRENCIES)],
+            'currency' => ['nullable', 'string', 'max:10', Rule::in(self::ALLOWED_CURRENCIES)],
             'vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'vat_mode' => ['nullable', 'string', Rule::in(self::ALLOWED_VAT_MODES)],
             'store_name' => ['nullable', 'string', 'max:255'],
@@ -73,10 +75,55 @@ class StoreSettingsController extends Controller
             'clear_nova_provider' => ['nullable', 'boolean'],
             'serper_api_key' => ['nullable', 'string', 'max:500'],
             'clear_serper_key' => ['nullable', 'boolean'],
+            'store_profile' => ['nullable', 'array'],
+            'store_profile.store_name_en' => ['nullable', 'string', 'max:255'],
+            'store_profile.tagline' => ['nullable', 'string', 'max:255'],
+            'store_profile.about_us' => ['nullable', 'string', 'max:20000'],
+            'store_profile.primary_color' => ['nullable', 'string', 'max:20', 'regex:/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/'],
+            'store_profile.secondary_color' => ['nullable', 'string', 'max:20', 'regex:/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/'],
+            'store_profile.logos' => ['nullable', 'array'],
+            'store_profile.logos.logo_primary' => ['nullable', 'string', 'max:2048'],
+            'store_profile.logos.logo_dark' => ['nullable', 'string', 'max:2048'],
+            'store_profile.logos.logo_thermal' => ['nullable', 'string', 'max:2048'],
+            'store_profile.logos.favicon' => ['nullable', 'string', 'max:2048'],
+            'store_profile.logos.official_stamp' => ['nullable', 'string', 'max:2048'],
+            'store_profile.logos.signature_image' => ['nullable', 'string', 'max:2048'],
+            'store_profile.logos.storefront_cover' => ['nullable', 'string', 'max:2048'],
+            'store_profile.contact' => ['nullable', 'array'],
+            'store_profile.contact.support_email' => ['nullable', 'email', 'max:255'],
+            'store_profile.contact.whatsapp_number' => ['nullable', 'string', 'max:50'],
+            'store_profile.contact.secondary_phone' => ['nullable', 'string', 'max:50'],
+            'store_profile.contact.city' => ['nullable', 'string', 'max:120'],
+            'store_profile.contact.postal_code' => ['nullable', 'string', 'max:32'],
+            'store_profile.contact.map_url' => ['nullable', 'string', 'max:2048'],
+            'store_profile.contact.working_hours' => ['nullable', 'string', 'max:1000'],
+            'store_profile.contact.social' => ['nullable', 'array'],
+            'store_profile.contact.social.instagram' => ['nullable', 'string', 'max:500'],
+            'store_profile.contact.social.tiktok' => ['nullable', 'string', 'max:500'],
+            'store_profile.contact.social.x' => ['nullable', 'string', 'max:500'],
+            'store_profile.contact.social.facebook' => ['nullable', 'string', 'max:500'],
+            'store_profile.contact.social.snapchat' => ['nullable', 'string', 'max:500'],
+            'store_profile.contact.social.youtube' => ['nullable', 'string', 'max:500'],
+            'store_profile.policies' => ['nullable', 'array'],
+            'store_profile.policies.privacy_policy' => ['nullable', 'string', 'max:50000'],
+            'store_profile.policies.terms_conditions' => ['nullable', 'string', 'max:50000'],
+            'store_profile.policies.return_policy' => ['nullable', 'string', 'max:50000'],
+            'store_profile.policies.return_policy_summary' => ['nullable', 'string', 'max:2000'],
+            'store_profile.policies.shipping_policy' => ['nullable', 'string', 'max:50000'],
+            'store_profile.policies.warranty_policy' => ['nullable', 'string', 'max:50000'],
+            'store_profile.invoice_prefs' => ['nullable', 'array'],
+            'store_profile.invoice_prefs.invoice_prefix' => ['nullable', 'string', 'max:20'],
+            'store_profile.invoice_prefs.quotation_prefix' => ['nullable', 'string', 'max:20'],
+            'store_profile.invoice_prefs.return_prefix' => ['nullable', 'string', 'max:20'],
+            'store_profile.invoice_prefs.default_qr_mode' => ['nullable', 'string', Rule::in(self::ALLOWED_QR_MODES)],
+            'store_profile.invoice_prefs.auto_open_pdf_after_pos_sale' => ['nullable', 'boolean'],
+            'store_profile.invoice_prefs.default_copies' => ['nullable', 'integer', 'min:1', 'max:10'],
         ]);
 
-        $tenant = Tenant::with('plan')->findOrFail($user->tenant_id);
-        $currency = strtoupper($validated['currency']);
+        $tenant = Tenant::with(['plan', 'storeProfile'])->findOrFail($user->tenant_id);
+        $currency = !empty($validated['currency'])
+            ? strtoupper((string) $validated['currency'])
+            : strtoupper((string) ($tenant->currency ?: 'SAR'));
         $defaults = VatCalculator::defaultsForCurrency($currency);
 
         $tenant->currency = $currency;
@@ -103,6 +150,49 @@ class StoreSettingsController extends Controller
                 $theme[$profileKey] = $validated[$profileKey];
             }
         }
+
+        if (array_key_exists('store_profile', $validated) && is_array($validated['store_profile'])) {
+            $profileInput = $validated['store_profile'];
+            $existingProfile = $tenant->storeProfile;
+            $profileData = [];
+
+            foreach (['store_name_en', 'tagline', 'about_us'] as $textKey) {
+                if (array_key_exists($textKey, $profileInput)) {
+                    $profileData[$textKey] = $profileInput[$textKey];
+                }
+            }
+            if (array_key_exists('primary_color', $profileInput) && filled($profileInput['primary_color'])) {
+                $profileData['primary_color'] = (string) $profileInput['primary_color'];
+                $theme['primary_color'] = (string) $profileInput['primary_color'];
+            }
+            if (array_key_exists('secondary_color', $profileInput) && filled($profileInput['secondary_color'])) {
+                $profileData['secondary_color'] = (string) $profileInput['secondary_color'];
+            }
+            if (array_key_exists('logos', $profileInput) && is_array($profileInput['logos'])) {
+                $mergedLogos = TenantStoreProfile::mergeLogos($existingProfile?->logos_json, $profileInput['logos']);
+                $profileData['logos_json'] = $mergedLogos;
+                if (array_key_exists('logo_primary', $profileInput['logos'])) {
+                    $theme['logo_url'] = $mergedLogos['logo_primary'];
+                }
+            }
+            if (array_key_exists('contact', $profileInput) && is_array($profileInput['contact'])) {
+                $profileData['contact_json'] = TenantStoreProfile::mergeContact($existingProfile?->contact_json, $profileInput['contact']);
+            }
+            if (array_key_exists('policies', $profileInput) && is_array($profileInput['policies'])) {
+                $profileData['policies_json'] = TenantStoreProfile::mergePolicies($existingProfile?->policies_json, $profileInput['policies']);
+            }
+            if (array_key_exists('invoice_prefs', $profileInput) && is_array($profileInput['invoice_prefs'])) {
+                $profileData['invoice_prefs_json'] = TenantStoreProfile::mergeInvoicePrefs($existingProfile?->invoice_prefs_json, $profileInput['invoice_prefs']);
+            }
+
+            if ($profileData !== []) {
+                TenantStoreProfile::updateOrCreate(
+                    ['tenant_id' => $tenant->id],
+                    $profileData,
+                );
+            }
+        }
+
         $tenant->theme_settings = $theme;
 
         $novaInput = array_filter([
@@ -138,7 +228,7 @@ class StoreSettingsController extends Controller
         }
 
         $tenant->save();
-        $tenant->load('plan');
+        $tenant->load(['plan', 'storeProfile']);
 
         return response()->json([
             'status' => 'success',
@@ -189,7 +279,7 @@ class StoreSettingsController extends Controller
         $tenant->plan_id = $plan->id;
         $tenant->subscription_plan = $plan->slug ?: $plan->name;
         $tenant->save();
-        $tenant->load('plan');
+        $tenant->load(['plan', 'storeProfile']);
 
         return response()->json([
             'status' => 'success',
@@ -256,6 +346,7 @@ class StoreSettingsController extends Controller
             'tax_number' => $theme['tax_number'] ?? null,
             'commercial_register' => $theme['commercial_register'] ?? null,
             'receipt_footer' => $theme['receipt_footer'] ?? null,
+            'store_profile' => TenantStoreProfile::formatPayload($tenant?->storeProfile, $tenant),
             'is_demo' => (bool) ($tenant?->is_demo ?? false),
             'plan_id' => $tenant?->plan_id,
             'plan_name' => $plan?->name ?? $tenant?->subscription_plan,

@@ -5,6 +5,8 @@ import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { useStoreCurrency, formatCurrency, formatArNumber } from "@/lib/store-currency";
 import Link from "next/link";
 import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
+import { PdfPrintModal } from "@/components/printing/PdfPrintModal";
+import { printReportPdf } from "@/lib/pdf-print";
 import {
   ReceiptText,
   Search,
@@ -135,6 +137,7 @@ export default function SalesDirectoryPage() {
 
   const [selectedInvoice, setSelectedInvoice] = useState<SalesInvoiceRecord | null>(null);
   const [viewModalOpen, setViewModalOpen] = useState(false);
+  const [pdfOpen, setPdfOpen] = useState(false);
 
   const [voidTarget, setVoidTarget] = useState<SalesInvoiceRecord | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -469,11 +472,18 @@ export default function SalesDirectoryPage() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                void printReportPdf({
+                  document_type: "financial_report",
+                  title: "قائمة فواتير المبيعات",
+                  columns: ["رقم الفاتورة", "التاريخ", "العميل", "طريقة الدفع", "الإجمالي", "الحالة"],
+                  rows: invoices.map((inv) => [inv.id, inv.date, inv.customer, inv.paymentMethod, inv.total.toFixed(2), inv.status]),
+                }).catch((err) => setStatusBanner({ type: "error", text: err instanceof Error ? err.message : "تعذرت طباعة التقرير" }));
+              }}
               className="flex items-center gap-1 px-3 py-1.5 bg-white border border-border rounded-xl text-xs font-bold text-text-muted hover:text-foreground cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>طباعة القائمة</span>
+              <span>طباعة PDF</span>
             </button>
             <button
               type="button"
@@ -749,11 +759,11 @@ export default function SalesDirectoryPage() {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => setPdfOpen(true)}
                   className="flex items-center gap-1 px-4 py-2 bg-primary text-white text-xs font-bold rounded-xl shadow-md cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>طباعة الإيصال</span>
+                  <span>طباعة / تحميل PDF</span>
                 </button>
                 <button
                   type="button"
@@ -780,6 +790,17 @@ export default function SalesDirectoryPage() {
         }
         onSuccess={handleAuthorizedVoid}
       />
+
+      {selectedInvoice && (
+        <PdfPrintModal
+          open={pdfOpen}
+          onClose={() => setPdfOpen(false)}
+          documentType="sales_invoice"
+          documentId={selectedInvoice.rawId}
+          title={`فاتورة مبيعات ${selectedInvoice.id}`}
+          filename={`invoice-${selectedInvoice.id}.pdf`}
+        />
+      )}
     </div>
   );
 }
