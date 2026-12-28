@@ -704,4 +704,66 @@ class StockAuditMobileQrTest extends TestCase
         $this->assertGreaterThan(now()->addMinutes(230), $shortSession->session_expires_at);
         $this->assertLessThan(now()->addMinutes(250), $shortSession->session_expires_at);
     }
+
+    public function test_mobile_lookup_and_session_return_sorted_product_units(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
+        ProductUnit::create([
+            'tenant_id' => $this->tenant1->id,
+            'product_id' => $this->prodA->id,
+            'name' => 'كرتون',
+            'unit_type' => 'carton',
+            'factor' => 24,
+            'barcode' => 'WATER-CTN-24',
+        ]);
+
+        ProductUnit::create([
+            'tenant_id' => $this->tenant1->id,
+            'product_id' => $this->prodA->id,
+            'name' => 'باكت',
+            'unit_type' => 'pack',
+            'factor' => 6,
+            'barcode' => 'WATER-PK-6',
+        ]);
+
+        $auditId = $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson('/api/inventory/audits', ['warehouse_id' => $this->wh1->id, 'type' => 'blind'])
+            ->json('data.id');
+
+        $qr = $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson("/api/inventory/audits/{$auditId}/mobile-sessions", ['ttl_minutes' => 60]);
+        $rawToken = $this->extractTokenFromUrl($qr->json('data.url'));
+        $workingToken = (string) $this->postJson('/api/mobile-audit/claim', ['token' => $rawToken])
+            ->json('data.session_token');
+
+        // Exact lookup by carton barcode returns matched_unit_id and sorted units [base, pack x6, carton x24]
+        $exactRes = $this->withHeaders(['X-Audit-Session' => $workingToken])
+            ->getJson('/api/mobile-audit/lookup?code=WATER-CTN-24')
+            ->assertStatus(200);
+
+        $units = $exactRes->json('data.units');
+        $this->assertCount(3, $units);
+        $this->assertTrue($units[0]['is_base']);
+        $this->assertSame('حبة', $units[0]['name']);
+        $this->assertSame('باكت', $units[1]['name']);
+        $this->assertEquals(6.0, (float) $units[1]['factor']);
+        $this->assertSame('كرتون', $units[2]['name']);
+        $this->assertEquals(24.0, (float) $units[2]['factor']);
+        $this->assertSame($units[2]['unit_id'], $exactRes->json('data.matched_unit_id'));
+
+        // Search lookup also includes units
+        $searchRes = $this->withHeaders(['X-Audit-Session' => $workingToken])
+            ->getJson('/api/mobile-audit/lookup?q=Water')
+            ->assertStatus(200);
+        $this->assertCount(3, $searchRes->json('data.0.units'));
+
+        // Session items payload includes units so already-counted items can be edited by carton/pack
+        $sessionRes = $this->withHeaders(['X-Audit-Session' => $workingToken])
+            ->getJson('/api/mobile-audit/session')
+            ->assertStatus(200);
+        $itemA = collect($sessionRes->json('data.audit.items'))->firstWhere('product_id', $this->prodA->id);
+        $this->assertNotNull($itemA);
+        $this->assertCount(3, $itemA['product']['units']);
+    }
 }

@@ -443,9 +443,11 @@ class MobileStockAuditController extends Controller
                         'category' => $product->category,
                     ],
                     'matched_barcode' => $match['matched_barcode'],
+                    'matched_unit_id' => $match['unit']?->id,
                     'is_secondary' => $match['is_secondary'],
                     'unit_name' => $match['unit']?->name ?? ($product->unit ?? 'قطعة'),
                     'conversion_factor' => $match['factor'],
+                    'units' => $this->barcodeService->getProductUnitOptions($product),
                     'location_bin' => $auditItem?->location_bin ?? $inv?->location_bin,
                     'in_audit' => $auditItem !== null,
                     'counted_quantity' => $auditItem?->counted_quantity === null ? null : (float) $auditItem->counted_quantity,
@@ -457,22 +459,36 @@ class MobileStockAuditController extends Controller
 
         if ($search !== '') {
             $products = $this->barcodeService->searchProducts($tenantId, $search, 15);
+            $productIds = $products->pluck('id');
             $auditItemsByProduct = StockAuditItem::withoutGlobalScopes()
                 ->where('stock_audit_id', $audit->id)
-                ->whereIn('product_id', $products->pluck('id'))
+                ->whereIn('product_id', $productIds)
                 ->get()
                 ->keyBy('product_id');
 
+            $unitsByProduct = collect();
+            if ($productIds->isNotEmpty() && \Illuminate\Support\Facades\Schema::hasTable('product_units')) {
+                $unitsByProduct = \App\Models\ProductUnit::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)
+                    ->whereIn('product_id', $productIds)
+                    ->orderBy('sort_order')
+                    ->orderBy('id')
+                    ->get()
+                    ->groupBy('product_id');
+            }
+
             return response()->json([
                 'status' => 'success',
-                'data' => $products->map(function ($product) use ($auditItemsByProduct, $isBlind) {
+                'data' => $products->map(function ($product) use ($auditItemsByProduct, $unitsByProduct, $isBlind) {
                     $item = $auditItemsByProduct->get($product->id);
+                    $unitRows = $unitsByProduct->get($product->id, collect());
                     return [
                         'id' => $product->id,
                         'name' => $product->name,
                         'barcode' => $product->barcode,
                         'unit' => $product->unit ?? 'قطعة',
                         'category' => $product->category,
+                        'units' => $this->barcodeService->getProductUnitOptions($product, $unitRows),
                         'counted_quantity' => $item?->counted_quantity === null ? null : (float) $item->counted_quantity,
                         'system_quantity' => $isBlind ? null : ($item ? (float) $item->system_quantity : null),
                     ];
@@ -754,7 +770,7 @@ class MobileStockAuditController extends Controller
         $isBlind = $audit->type === 'blind';
         $itemsQuery = StockAuditItem::withoutGlobalScopes()
             ->where('stock_audit_id', $audit->id)
-            ->with('product:id,name,barcode,unit,category');
+            ->with('product:id,tenant_id,name,barcode,unit,category');
 
         $allItems = $includeItems ? $itemsQuery->get() : null;
         $totalItems = $allItems ? $allItems->count() : StockAuditItem::withoutGlobalScopes()->where('stock_audit_id', $audit->id)->count();
@@ -773,17 +789,29 @@ class MobileStockAuditController extends Controller
         ];
 
         if ($includeItems && $allItems) {
+            $productIds = $allItems->pluck('product_id')->filter()->unique()->values();
+            $unitsByProduct = collect();
+            if ($productIds->isNotEmpty() && \Illuminate\Support\Facades\Schema::hasTable('product_units')) {
+                $unitsByProduct = \App\Models\ProductUnit::withoutGlobalScopes()
+                    ->where('tenant_id', $audit->tenant_id)
+                    ->whereIn('product_id', $productIds)
+                    ->orderBy('sort_order')
+                    ->orderBy('id')
+                    ->get()
+                    ->groupBy('product_id');
+            }
+
             $payload['items'] = $allItems
                 ->sortByDesc(fn ($i) => $i->counted_at?->timestamp ?? 0)
                 ->values()
-                ->map(fn ($i) => $this->serializeMobileItem($i, $i->product, $isBlind))
+                ->map(fn ($i) => $this->serializeMobileItem($i, $i->product, $isBlind, $unitsByProduct->get($i->product_id, collect())))
                 ->all();
         }
 
         return $payload;
     }
 
-    private function serializeMobileItem(StockAuditItem $item, $product, bool $isBlind): array
+    private function serializeMobileItem(StockAuditItem $item, $product, bool $isBlind, $preloadedUnits = null): array
     {
         return [
             'id' => $item->id,
@@ -794,6 +822,7 @@ class MobileStockAuditController extends Controller
                 'barcode' => $product->barcode,
                 'unit' => $product->unit ?? 'قطعة',
                 'category' => $product->category,
+                'units' => $this->barcodeService->getProductUnitOptions($product, $preloadedUnits),
             ] : null,
             'location_bin' => $item->location_bin,
             'system_quantity' => $isBlind ? null : (float) $item->system_quantity,

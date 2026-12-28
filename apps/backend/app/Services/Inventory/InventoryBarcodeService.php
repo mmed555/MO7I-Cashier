@@ -152,4 +152,72 @@ final class InventoryBarcodeService
             ->limit($safeLimit)
             ->get();
     }
+
+    /**
+     * Build deduplicated, sorted unit options (base unit + product_units) for counting/display.
+     *
+     * @param \Illuminate\Support\Collection<int, ProductUnit>|null $preloadedUnits
+     * @return array<int, array{unit_id: ?int, name: string, factor: float, barcode: ?string, is_base: bool}>
+     */
+    public function getProductUnitOptions(Product $product, $preloadedUnits = null): array
+    {
+        $baseName = trim((string) ($product->unit ?? '')) ?: 'قطعة';
+        $options = [];
+        $hasBaseUnitRow = false;
+
+        $units = $preloadedUnits;
+        if ($units === null && Schema::hasTable('product_units')) {
+            if ($product->relationLoaded('units')) {
+                $units = $product->getRelation('units');
+            } else {
+                $units = ProductUnit::withoutGlobalScopes()
+                    ->where('tenant_id', $product->tenant_id)
+                    ->where('product_id', $product->id)
+                    ->orderBy('sort_order')
+                    ->orderBy('id')
+                    ->get();
+            }
+        }
+
+        if ($units !== null) {
+            foreach ($units as $unit) {
+                $name = trim((string) ($unit->name ?? ''));
+                if ($name === '') {
+                    continue;
+                }
+                $factor = round(max(InventoryLedgerService::MIN_CONVERSION_FACTOR, (float) ($unit->factor ?? 1.0)), 4);
+                $isBase = abs($factor - 1.0) < 0.0001;
+                if ($isBase) {
+                    $hasBaseUnitRow = true;
+                }
+                $options[] = [
+                    'unit_id' => (int) $unit->id,
+                    'name' => $name,
+                    'factor' => $factor,
+                    'barcode' => $unit->barcode ?: null,
+                    'is_base' => $isBase,
+                ];
+            }
+        }
+
+        if (!$hasBaseUnitRow) {
+            array_unshift($options, [
+                'unit_id' => null,
+                'name' => $baseName,
+                'factor' => 1.0,
+                'barcode' => $product->barcode ?: null,
+                'is_base' => true,
+            ]);
+        }
+
+        // Sort base unit first, then ascending conversion factor
+        usort($options, function (array $a, array $b): int {
+            if ($a['is_base'] !== $b['is_base']) {
+                return $a['is_base'] ? -1 : 1;
+            }
+            return $a['factor'] <=> $b['factor'];
+        });
+
+        return array_values($options);
+    }
 }

@@ -427,9 +427,11 @@ class StockAuditController extends Controller
                 'data' => [
                     'was_added' => $wasAdded,
                     'matched_barcode' => $resolved['matched_barcode'],
+                    'matched_unit_id' => $resolved['unit']?->id,
                     'is_secondary' => $resolved['is_secondary'],
                     'unit_name' => $resolved['unit']?->name ?? $product->unit,
                     'conversion_factor' => $factor,
+                    'units' => $this->barcodeService->getProductUnitOptions($product),
                     'item' => $this->formatAuditItem($auditItem, $maskBlind, false),
                     'audit' => $this->formatAuditPayload($audit, $maskBlind),
                 ],
@@ -971,6 +973,20 @@ class StockAuditController extends Controller
         }
 
         $items = $audit->items ?? collect();
+        $unitsByProduct = collect();
+        if ($items->isNotEmpty() && Schema::hasTable('product_units')) {
+            $productIds = $items->pluck('product_id')->filter()->unique()->values();
+            if ($productIds->isNotEmpty()) {
+                $unitsByProduct = \App\Models\ProductUnit::withoutGlobalScopes()
+                    ->where('tenant_id', $audit->tenant_id)
+                    ->whereIn('product_id', $productIds)
+                    ->orderBy('sort_order')
+                    ->orderBy('id')
+                    ->get()
+                    ->groupBy('product_id');
+            }
+        }
+
         $formattedItems = [];
         $movementWarnings = 0;
 
@@ -986,7 +1002,13 @@ class StockAuditController extends Controller
             if ($hasMovement) {
                 $movementWarnings++;
             }
-            $formattedItems[] = $this->formatAuditItem($item, $maskBlind, $hasMovement, $liveQty);
+            $formattedItems[] = $this->formatAuditItem(
+                $item,
+                $maskBlind,
+                $hasMovement,
+                $liveQty,
+                $unitsByProduct->get($item->product_id, collect()),
+            );
         }
 
         $totalItems = count($formattedItems);
@@ -1034,7 +1056,14 @@ class StockAuditController extends Controller
         bool $maskBlind,
         bool $hasMovement = false,
         ?float $liveSystemQty = null,
+        $preloadedUnits = null,
     ): array {
+        $productPayload = null;
+        if ($item->product) {
+            $productPayload = $item->product->toArray();
+            $productPayload['units'] = $this->barcodeService->getProductUnitOptions($item->product, $preloadedUnits);
+        }
+
         return [
             'id' => $item->id,
             'stock_audit_id' => $item->stock_audit_id,
@@ -1054,7 +1083,7 @@ class StockAuditController extends Controller
             'counted_via' => $item->counted_via ?? 'web',
             'mobile_session_id' => $item->mobile_session_id,
             'notes' => $item->notes,
-            'product' => $item->product,
+            'product' => $productPayload,
             'created_at' => optional($item->created_at)->toISOString(),
             'updated_at' => optional($item->updated_at)->toISOString(),
         ];
