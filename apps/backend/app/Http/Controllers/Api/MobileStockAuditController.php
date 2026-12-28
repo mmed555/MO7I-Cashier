@@ -439,6 +439,7 @@ class MobileStockAuditController extends Controller
                         'id' => $product->id,
                         'name' => $product->name,
                         'barcode' => $product->barcode,
+                        'sku' => $product->sku ?? null,
                         'unit' => $product->unit ?? 'قطعة',
                         'category' => $product->category,
                     ],
@@ -458,7 +459,7 @@ class MobileStockAuditController extends Controller
         }
 
         if ($search !== '') {
-            $products = $this->barcodeService->searchProducts($tenantId, $search, 15);
+            $products = $this->barcodeService->searchProducts($tenantId, $search, 50);
             $productIds = $products->pluck('id');
             $auditItemsByProduct = StockAuditItem::withoutGlobalScopes()
                 ->where('stock_audit_id', $audit->id)
@@ -486,6 +487,7 @@ class MobileStockAuditController extends Controller
                         'id' => $product->id,
                         'name' => $product->name,
                         'barcode' => $product->barcode,
+                        'sku' => $product->sku ?? null,
                         'unit' => $product->unit ?? 'قطعة',
                         'category' => $product->category,
                         'units' => $this->barcodeService->getProductUnitOptions($product, $unitRows),

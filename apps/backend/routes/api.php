@@ -279,6 +279,7 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group
     Route::post('audits', [\App\Http\Controllers\Api\StockAuditController::class, 'store']);
     Route::get('audits/{id}', [\App\Http\Controllers\Api\StockAuditController::class, 'show']);
     Route::post('audits/{id}/items', [\App\Http\Controllers\Api\StockAuditController::class, 'updateItems']);
+    Route::get('audits/{id}/lookup', [\App\Http\Controllers\Api\StockAuditController::class, 'lookup']);
     Route::post('audits/{id}/scan', [\App\Http\Controllers\Api\StockAuditController::class, 'scanBarcode']);
     Route::post('audits/{id}/match-remaining', [\App\Http\Controllers\Api\StockAuditController::class, 'matchRemaining']);
     Route::patch('audits/{id}/items/{itemId}/product', [\App\Http\Controllers\Api\StockAuditController::class, 'quickUpdateProduct']);

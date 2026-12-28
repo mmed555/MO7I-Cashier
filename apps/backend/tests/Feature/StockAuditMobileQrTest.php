@@ -766,4 +766,106 @@ class StockAuditMobileQrTest extends TestCase
         $this->assertNotNull($itemA);
         $this->assertCount(3, $itemA['product']['units']);
     }
+
+    public function test_lookup_returns_products_without_barcode_by_arabic_sku_and_unit_barcode(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
+        // Product without any barcode and WITHOUT a warehouse_inventory row (not in audit.items)
+        $noBarcodeProduct = Product::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'عبور لاند - جبنة فيتا أحمر 500 جم',
+            'barcode' => null,
+            'sku' => 'NOBAR-FETA-01',
+            'price' => 45.00,
+            'purchase_price' => 35.00,
+            'stock_quantity' => 0.00,
+            'unit' => 'علبة',
+            'min_stock_level' => 2.00,
+        ]);
+
+        // Product whose barcode lives ONLY on product_units.barcode (no primary barcode, no product_barcodes row)
+        $unitOnlyBarcodeProduct = Product::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'زيت طبخ نقي',
+            'barcode' => null,
+            'sku' => 'OIL-UNIT-99',
+            'price' => 70.00,
+            'purchase_price' => 55.00,
+            'stock_quantity' => 10.00,
+            'unit' => 'زجاجة',
+            'min_stock_level' => 2.00,
+        ]);
+
+        ProductUnit::create([
+            'tenant_id' => $this->tenant1->id,
+            'product_id' => $unitOnlyBarcodeProduct->id,
+            'name' => 'كرتون 6',
+            'unit_type' => 'carton',
+            'factor' => 6,
+            'barcode' => 'UNIT-ONLY-OIL-6',
+        ]);
+
+        // Tenant 2 product with matching Arabic name (must never leak)
+        Product::create([
+            'tenant_id' => $this->tenant2->id,
+            'name' => 'جبنة فيتا تجريبية',
+            'barcode' => null,
+            'sku' => 'T2-FETA-01',
+            'price' => 50.00,
+            'purchase_price' => 40.00,
+            'stock_quantity' => 5.00,
+            'unit' => 'علبة',
+            'min_stock_level' => 1.00,
+        ]);
+
+        $auditId = $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson('/api/inventory/audits', ['warehouse_id' => $this->wh1->id, 'type' => 'blind'])
+            ->json('data.id');
+
+        $qr = $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson("/api/inventory/audits/{$auditId}/mobile-sessions", ['ttl_minutes' => 60]);
+        $rawToken = $this->extractTokenFromUrl($qr->json('data.url'));
+        $workingToken = (string) $this->postJson('/api/mobile-audit/claim', ['token' => $rawToken])
+            ->json('data.session_token');
+
+        // 1. Arabic variant + multi-token search in QR session mode finds barcode-less product & isolates tenant
+        $qrArabic = $this->withHeaders(['X-Audit-Session' => $workingToken])
+            ->getJson('/api/mobile-audit/lookup?q=' . urlencode('جبنه احمر'))
+            ->assertStatus(200);
+
+        $qrIds = collect($qrArabic->json('data'))->pluck('id')->all();
+        $this->assertSame([$noBarcodeProduct->id], $qrIds);
+        $this->assertNull($qrArabic->json('data.0.barcode'));
+        $this->assertSame('NOBAR-FETA-01', $qrArabic->json('data.0.sku'));
+        $this->assertNull($qrArabic->json('data.0.system_quantity'));
+
+        // 2. SKU search in QR session mode (case-insensitive)
+        $qrSku = $this->withHeaders(['X-Audit-Session' => $workingToken])
+            ->getJson('/api/mobile-audit/lookup?q=nobar-feta-01')
+            ->assertStatus(200);
+        $this->assertSame([$noBarcodeProduct->id], collect($qrSku->json('data'))->pluck('id')->all());
+
+        // 3. product_units.barcode search in QR session mode
+        $qrUnitCode = $this->withHeaders(['X-Audit-Session' => $workingToken])
+            ->getJson('/api/mobile-audit/lookup?q=unit-only-oil-6')
+            ->assertStatus(200);
+        $this->assertSame([$unitOnlyBarcodeProduct->id], collect($qrUnitCode->json('data'))->pluck('id')->all());
+
+        // 4. Staff login mode lookup endpoint finds barcode-less & not-yet-in-audit products and keeps blind masking
+        $staffArabic = $this->asManager($this->manager1, $this->tenant1->id)
+            ->getJson("/api/inventory/audits/{$auditId}/lookup?q=" . urlencode('جبنه فيتا'))
+            ->assertStatus(200);
+
+        $staffIds = collect($staffArabic->json('data'))->pluck('id')->all();
+        $this->assertSame([$noBarcodeProduct->id], $staffIds);
+        $this->assertNull($staffArabic->json('data.0.system_quantity'));
+
+        // 5. Staff login exact barcode lookup respects blind masking for existing item
+        $staffExact = $this->asManager($this->manager1, $this->tenant1->id)
+            ->getJson("/api/inventory/audits/{$auditId}/lookup?code=WATER-001")
+            ->assertStatus(200);
+        $this->assertSame($this->prodA->id, $staffExact->json('data.product.id'));
+        $this->assertNull($staffExact->json('data.system_quantity'));
+    }
 }
