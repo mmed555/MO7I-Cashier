@@ -17,6 +17,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import type { Supplier, SupplierPayment, SupplierPaymentMethod } from "@/lib/domain-types";
+import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/searchable-select";
 
 interface SafeOption {
   id: number;
@@ -262,6 +263,22 @@ export default function SupplierPaymentsPage() {
   const selectedSupplier = useMemo(
     () => suppliersList.find((s) => String(s.id) === formSupplierId) ?? null,
     [suppliersList, formSupplierId]
+  );
+  const supplierOptions = useMemo<SearchableSelectOption[]>(
+    () =>
+      suppliersList.map((sup) => {
+        const balance = Number(sup.current_balance ?? 0);
+        const subtitleParts = [sup.code, sup.phone].filter(Boolean);
+        return {
+          value: String(sup.id),
+          label: sup.name,
+          subtitle: subtitleParts.length > 0 ? subtitleParts.join(" • ") : undefined,
+          meta: `${formatArNumber(balance)} ${currencySymbol}`,
+          metaTone: balance > 0 ? "danger" : "primary",
+          searchText: [sup.code, sup.phone, sup.address].filter(Boolean).join(" "),
+        };
+      }),
+    [suppliersList, currencySymbol]
   );
   const selectedSafe = useMemo(
     () => safesList.find((s) => String(s.id) === formSafeId) ?? null,
@@ -626,25 +643,19 @@ export default function SupplierPaymentsPage() {
                     </span>
                   )}
                 </div>
-                <select
+                <SearchableSelect
                   value={formSupplierId}
-                  onChange={(e) => {
-                    setFormSupplierId(e.target.value);
+                  options={supplierOptions}
+                  onChange={(nextId) => {
+                    setFormSupplierId(nextId);
                     setSubmitError(null);
                   }}
-                  required
-                  className="w-full bg-accent/40 border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
-                >
-                  {suppliersList.length === 0 ? (
-                    <option value="">لا يوجد موردون مسجلون</option>
-                  ) : (
-                    suppliersList.map((sup) => (
-                      <option key={sup.id} value={String(sup.id)}>
-                        {sup.name} (الرصيد: {formatArNumber(Number(sup.current_balance))} {currencySymbol})
-                      </option>
-                    ))
-                  )}
-                </select>
+                  ariaLabel="المورد المصروف له"
+                  placeholder="-- اختر المورد --"
+                  searchPlaceholder="ابحث باسم المورد أو الكود أو الهاتف..."
+                  emptyLabel="لا يوجد موردون مسجلون"
+                  buttonClassName="bg-accent/40"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
