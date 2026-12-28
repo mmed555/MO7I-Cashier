@@ -30,6 +30,7 @@ import {
 import { authFetch } from "@/lib/api";
 import { useStoreCurrency, formatArNumber } from "@/lib/store-currency";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/searchable-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   CameraBarcodeScannerModal,
@@ -261,6 +262,16 @@ function resolveUnitPurchasePrice(product: ProductOption, unit: ProductUnitOptio
   return 0;
 }
 
+function parseBooleanFlag(value: unknown): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value === 1;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    return normalized === "1" || normalized === "true";
+  }
+  return false;
+}
+
 function mapRawProduct(p: Record<string, unknown>): ProductOption {
   const baseUnitName = String(p.unit || p.base_unit || "قطعة");
   const baseBarcode = String(p.barcode || "");
@@ -286,11 +297,11 @@ function mapRawProduct(p: Record<string, unknown>): ProductOption {
             id: Number(bc.id ?? 0),
             barcode: String(bc.barcode || ""),
             type: bc.type ? String(bc.type) : undefined,
-            is_primary: Boolean(bc.is_primary),
+            is_primary: parseBooleanFlag(bc.is_primary),
           };
         }),
-        is_default_purchase: Boolean(u.is_default_purchase),
-        is_default_sale: Boolean(u.is_default_sale),
+        is_default_purchase: parseBooleanFlag(u.is_default_purchase),
+        is_default_sale: parseBooleanFlag(u.is_default_sale),
         purchase_price: Number(u.purchase_price ?? 0),
         selling_price: Number(u.selling_price ?? 0),
         wholesale_price: u.wholesale_price != null ? Number(u.wholesale_price) : null,
@@ -664,6 +675,22 @@ export default function NewPurchaseInvoicePage() {
   const selectedSupplier = useMemo(
     () => suppliers.find((s) => String(s.id) === supplierId) ?? null,
     [suppliers, supplierId]
+  );
+  const supplierOptions = useMemo<SearchableSelectOption[]>(
+    () =>
+      suppliers.map((sup) => {
+        const balance = Number(sup.current_balance ?? 0);
+        const subtitleParts = [sup.code, sup.phone].filter(Boolean);
+        return {
+          value: String(sup.id),
+          label: sup.name,
+          subtitle: subtitleParts.length > 0 ? subtitleParts.join(" • ") : undefined,
+          meta: formatMoneyLtr(balance, currencySymbol),
+          metaTone: balance > 0 ? "danger" : "primary",
+          searchText: [sup.code, sup.phone, sup.address].filter(Boolean).join(" "),
+        };
+      }),
+    [suppliers, currencySymbol]
   );
   const selectedSafe = useMemo(
     () => safes.find((s) => String(s.id) === safeId) ?? null,
@@ -1457,19 +1484,15 @@ export default function NewPurchaseInvoicePage() {
               <label className="font-bold text-foreground dark:text-slate-200 block">
                 المورد والشركة <span className="text-rose-500">*</span>
               </label>
-              <select
+              <SearchableSelect
                 value={supplierId}
-                onChange={(e) => setSupplierId(e.target.value)}
-                required
-                className="w-full h-10 bg-slate-50 dark:bg-slate-800 border border-border dark:border-slate-700 rounded-xl px-3 text-xs font-medium text-foreground dark:text-slate-100 focus:outline-none focus:border-primary"
-              >
-                <option value="">-- اختر المورد --</option>
-                {suppliers.map((sup) => (
-                  <option key={sup.id} value={sup.id}>
-                    {sup.name}
-                  </option>
-                ))}
-              </select>
+                options={supplierOptions}
+                onChange={setSupplierId}
+                ariaLabel="المورد والشركة"
+                placeholder="-- اختر المورد --"
+                searchPlaceholder="ابحث باسم المورد أو الكود أو الهاتف..."
+                emptyLabel="لا يوجد موردون مسجلون"
+              />
               {selectedSupplier ? (
                 <div className="flex items-center justify-between text-[11px] px-1 text-text-muted dark:text-slate-400">
                   <span>الرصيد الحالي:</span>
