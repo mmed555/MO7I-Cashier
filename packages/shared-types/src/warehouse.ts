@@ -119,21 +119,40 @@ export interface WarehouseTransfer {
 
 export type StockAuditType = 'blind' | 'guided';
 export type StockAuditStatus = 'draft' | 'in_progress' | 'completed' | 'cancelled';
+export type StockAuditScope = 'all' | 'category' | 'location_bin' | 'manual' | 'custom';
+export type StockAuditUncountedPolicy = 'skip' | 'match_system' | 'zero';
+export type StockAuditCountedVia = 'web' | 'mobile_qr' | 'mobile_app';
+export type StockAuditMobileSessionStatus = 'active' | 'claimed' | 'submitted' | 'expired' | 'revoked';
 
 export interface StockAuditItem {
   id: number;
   tenant_id?: number;
   stock_audit_id: number;
   product_id: number;
-  system_quantity: number;
-  counted_quantity: number;
-  variance: number;
+  system_quantity: number | null;
+  live_system_quantity?: number | null;
+  system_quantity_at_count?: number | null;
+  counted_quantity: number | null;
+  variance: number | null;
+  unit_cost?: number | null;
+  variance_value?: number | null;
+  location_bin?: string | null;
+  has_movement_since_start?: boolean;
+  counted_at?: string | null;
+  counted_by?: number | null;
+  counted_by_name?: string | null;
+  counted_via?: StockAuditCountedVia;
+  mobile_session_id?: number | null;
   notes?: string | null;
   product?: {
     id: number;
     name: string;
     barcode: string;
     price?: number;
+    purchase_price?: number;
+    wholesale_price?: number;
+    min_stock_level?: number;
+    category?: string | null;
     unit?: string;
   };
   created_at?: string;
@@ -146,17 +165,56 @@ export interface StockAudit {
   audit_number: string;
   warehouse_id: number;
   type: StockAuditType;
+  scope?: StockAuditScope;
+  scope_value?: string | null;
   status: StockAuditStatus;
+  blind_masked?: boolean;
+  total_items?: number;
   counted_items: number;
-  total_variance: number;
+  uncounted_items?: number;
+  movement_warning_count?: number;
+  active_mobile_sessions_count?: number;
+  variance_items_count?: number;
+  total_variance: number | null;
+  total_shortage_value?: number | null;
+  total_surplus_value?: number | null;
+  net_variance_value?: number | null;
+  uncounted_policy?: StockAuditUncountedPolicy;
+  auto_create_waste?: boolean;
+  journal_entry_id?: number | null;
   notes?: string | null;
   auditor_id?: number | null;
+  approved_by?: number | null;
+  cancelled_by?: number | null;
+  cancel_reason?: string | null;
   completed_at?: string | null;
+  cancelled_at?: string | null;
   warehouse?: Warehouse;
   auditor?: { id: number; name: string } | null;
+  approver?: { id: number; name: string } | null;
   items?: StockAuditItem[];
   created_at?: string;
   updated_at?: string;
+}
+
+export interface StockAuditMobileSession {
+  id: number;
+  stock_audit_id: number;
+  label?: string | null;
+  counter_name?: string | null;
+  status: StockAuditMobileSessionStatus;
+  requires_pin: boolean;
+  expires_at: string;
+  session_expires_at?: string | null;
+  consumed_at?: string | null;
+  submitted_at?: string | null;
+  revoked_at?: string | null;
+  last_activity_at?: string | null;
+  counted_updates_count: number;
+  creator?: { id: number; name: string } | null;
+  revoker?: { id: number; name: string } | null;
+  claimed_by_user?: { id: number; name: string } | null;
+  created_at?: string;
 }
 
 export type DamagedGoodsReason = 'damaged' | 'expired' | 'lost' | 'other';
@@ -248,13 +306,17 @@ export interface CreateWarehouseTransferDto {
 export interface CreateStockAuditDto {
   warehouse_id: number;
   type?: StockAuditType;
+  scope?: StockAuditScope;
+  scope_value?: string;
+  auto_create_waste?: boolean;
   notes?: string;
   product_ids?: number[];
 }
 
 export interface CountedAuditItemInput {
   product_id: number;
-  counted_quantity: number;
+  counted_quantity: number | null;
+  mode?: 'set' | 'add';
   notes?: string;
 }
 

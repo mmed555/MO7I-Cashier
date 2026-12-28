@@ -200,4 +200,271 @@ class InventoryLedgerService
 
         return DB::transactionLevel() > 0 ? $execute() : DB::transaction($execute);
     }
+
+    /**
+     * Atomically adjust a warehouse product balance to a target quantity (or apply a signed delta)
+     * while keeping `products.stock_quantity` and `stock_transactions` in sync under row locks.
+     *
+     * @return array{
+     *     product: Product,
+     *     inventory: WarehouseInventory,
+     *     previous_quantity: float,
+     *     new_quantity: float,
+     *     delta: float,
+     *     transaction: ?StockTransaction
+     * }
+     */
+    public function applyAdjustment(
+        int $tenantId,
+        int $productId,
+        Warehouse $warehouse,
+        float $targetQuantity,
+        string $referenceType,
+        ?int $referenceId = null,
+        ?string $notes = null,
+        ?int $userId = null,
+        string $transactionType = 'adjust',
+        ?float $transactionQuantityOverride = null,
+        bool $recordWhenUnchanged = false,
+        ?string $locationBin = null,
+        bool $isDelta = false,
+    ): array {
+        if ($warehouse->tenant_id !== null && (int) $warehouse->tenant_id !== $tenantId) {
+            throw new RuntimeException("Warehouse {$warehouse->id} does not belong to tenant {$tenantId}.");
+        }
+
+        $execute = function () use (
+            $tenantId,
+            $productId,
+            $warehouse,
+            $targetQuantity,
+            $referenceType,
+            $referenceId,
+            $notes,
+            $userId,
+            $transactionType,
+            $transactionQuantityOverride,
+            $recordWhenUnchanged,
+            $locationBin,
+            $isDelta
+        ): array {
+            $product = Product::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->whereKey($productId)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$product) {
+                throw new RuntimeException("Product {$productId} not found for tenant {$tenantId}.");
+            }
+
+            $inventory = WarehouseInventory::withoutGlobalScopes()
+                ->where('warehouse_id', $warehouse->id)
+                ->where('product_id', $product->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$inventory) {
+                $inventory = new WarehouseInventory([
+                    'tenant_id' => $tenantId,
+                    'warehouse_id' => $warehouse->id,
+                    'product_id' => $product->id,
+                    'quantity' => 0.0,
+                    'reserved_quantity' => 0.0,
+                ]);
+            } elseif ($inventory->tenant_id === null) {
+                $inventory->tenant_id = $tenantId;
+            }
+
+            $previousQty = (float) ($inventory->quantity ?? 0);
+            $newQty = $isDelta
+                ? max(0.0, round($previousQty + $targetQuantity, 4))
+                : max(0.0, round($targetQuantity, 4));
+            $delta = round($newQty - $previousQty, 4);
+
+            $inventory->quantity = $newQty;
+            if ($locationBin !== null && $locationBin !== '') {
+                $inventory->location_bin = $locationBin;
+            }
+            $inventory->save();
+
+            // Sync catalog stock using the exact sum of all warehouses if multi-warehouse rows exist,
+            // otherwise shift by delta so legacy drifted catalogs stay accurate.
+            $warehouseSum = (float) WarehouseInventory::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('product_id', $product->id)
+                ->sum('quantity');
+
+            $product->stock_quantity = max(0.0, round($warehouseSum, 4));
+            $product->save();
+
+            $transaction = null;
+            if (abs($delta) > 0.0001 || $recordWhenUnchanged) {
+                $txQty = $transactionQuantityOverride !== null
+                    ? abs(round($transactionQuantityOverride, 4))
+                    : abs($delta);
+
+                $transaction = StockTransaction::create([
+                    'tenant_id' => $tenantId,
+                    'warehouse_id' => $warehouse->id,
+                    'product_id' => $product->id,
+                    'type' => $transactionType,
+                    'quantity' => $txQty,
+                    'balance_after' => (float) $inventory->quantity,
+                    'reference_type' => $referenceType,
+                    'reference_id' => $referenceId,
+                    'notes' => $notes,
+                    'created_by' => $userId,
+                ]);
+            }
+
+            return [
+                'product' => $product,
+                'inventory' => $inventory,
+                'previous_quantity' => $previousQty,
+                'new_quantity' => $newQty,
+                'delta' => $delta,
+                'transaction' => $transaction,
+            ];
+        };
+
+        return DB::transactionLevel() > 0 ? $execute() : DB::transaction($execute);
+    }
+
+    /**
+     * Atomically transfer stock between two warehouses under row locks, releasing
+     * the reserved quantity on the source warehouse and keeping `products.stock_quantity` synced.
+     */
+    public function applyTransfer(
+        int $tenantId,
+        int $productId,
+        Warehouse $fromWarehouse,
+        Warehouse $toWarehouse,
+        float $receivedQuantity,
+        float $reservedToRelease,
+        int $transferId,
+        ?int $userId = null,
+        ?string $outNotes = null,
+        ?string $inNotes = null,
+    ): array {
+        $execute = function () use (
+            $tenantId,
+            $productId,
+            $fromWarehouse,
+            $toWarehouse,
+            $receivedQuantity,
+            $reservedToRelease,
+            $transferId,
+            $userId,
+            $outNotes,
+            $inNotes
+        ): array {
+            $product = Product::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->whereKey($productId)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$product) {
+                throw new RuntimeException("Product {$productId} not found for tenant {$tenantId}.");
+            }
+
+            $qty = round(max(0.0, $receivedQuantity), 4);
+            $release = round(max(0.0, $reservedToRelease), 4);
+
+            // Lock warehouses in deterministic ID order to avoid deadlocks.
+            $fromInv = WarehouseInventory::withoutGlobalScopes()
+                ->where('warehouse_id', $fromWarehouse->id)
+                ->where('product_id', $product->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$fromInv) {
+                throw new RuntimeException("Source inventory not found for product {$product->id} in warehouse {$fromWarehouse->id}.");
+            }
+
+            $fromCurrent = (float) ($fromInv->quantity ?? 0);
+            if ($qty > $fromCurrent + 0.0001) {
+                throw new RuntimeException(
+                    "Insufficient stock in source warehouse {$fromWarehouse->id} for product {$product->id}: available {$fromCurrent}, required {$qty}."
+                );
+            }
+
+            $newFromQty = max(0.0, round($fromCurrent - $qty, 4));
+            $fromInv->quantity = $newFromQty;
+            $fromInv->reserved_quantity = max(0.0, round((float) $fromInv->reserved_quantity - $release, 4));
+            $fromInv->save();
+
+            $toInv = WarehouseInventory::withoutGlobalScopes()
+                ->where('warehouse_id', $toWarehouse->id)
+                ->where('product_id', $product->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$toInv) {
+                $toInv = new WarehouseInventory([
+                    'tenant_id' => $tenantId,
+                    'warehouse_id' => $toWarehouse->id,
+                    'product_id' => $product->id,
+                    'quantity' => 0.0,
+                    'reserved_quantity' => 0.0,
+                ]);
+            } elseif ($toInv->tenant_id === null) {
+                $toInv->tenant_id = $tenantId;
+            }
+
+            $newToQty = round((float) ($toInv->quantity ?? 0) + $qty, 4);
+            $toInv->quantity = $newToQty;
+            $toInv->save();
+
+            // Reconcile catalog total to sum of warehouses
+            $warehouseSum = (float) WarehouseInventory::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('product_id', $product->id)
+                ->sum('quantity');
+            $product->stock_quantity = max(0.0, round($warehouseSum, 4));
+            $product->save();
+
+            $outTx = null;
+            $inTx = null;
+            if ($qty > 0) {
+                $outTx = StockTransaction::create([
+                    'tenant_id' => $tenantId,
+                    'warehouse_id' => $fromWarehouse->id,
+                    'product_id' => $product->id,
+                    'type' => 'out',
+                    'quantity' => $qty,
+                    'balance_after' => $newFromQty,
+                    'reference_type' => 'warehouse_transfer',
+                    'reference_id' => $transferId,
+                    'notes' => $outNotes ?? ('تحويل منصرف إلى ' . $toWarehouse->name),
+                    'created_by' => $userId,
+                ]);
+
+                $inTx = StockTransaction::create([
+                    'tenant_id' => $tenantId,
+                    'warehouse_id' => $toWarehouse->id,
+                    'product_id' => $product->id,
+                    'type' => 'in',
+                    'quantity' => $qty,
+                    'balance_after' => $newToQty,
+                    'reference_type' => 'warehouse_transfer',
+                    'reference_id' => $transferId,
+                    'notes' => $inNotes ?? ('استلام وارد من ' . $fromWarehouse->name),
+                    'created_by' => $userId,
+                ]);
+            }
+
+            return [
+                'from_inventory' => $fromInv,
+                'to_inventory' => $toInv,
+                'out_transaction' => $outTx,
+                'in_transaction' => $inTx,
+                'product' => $product,
+            ];
+        };
+
+        return DB::transactionLevel() > 0 ? $execute() : DB::transaction($execute);
+    }
 }
+

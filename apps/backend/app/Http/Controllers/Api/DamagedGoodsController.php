@@ -5,15 +5,22 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\DamagedGoods;
 use App\Models\Product;
-use App\Models\StockTransaction;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
+use App\Services\Inventory\DocumentSequenceService;
+use App\Services\Inventory\InventoryLedgerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class DamagedGoodsController extends Controller
 {
+    public function __construct(
+        private readonly InventoryLedgerService $inventoryLedger,
+        private readonly DocumentSequenceService $documentSequence,
+    ) {
+    }
+
     /**
      * List all damaged & expired goods records.
      */
@@ -37,6 +44,10 @@ class DamagedGoodsController extends Controller
             $query->where('disposal_status', $request->disposal_status);
         }
 
+        if ($request->filled('source_audit_id')) {
+            $query->where('source_audit_id', $request->source_audit_id);
+        }
+
         $items = $query->latest('id')->get();
 
         return response()->json([
@@ -46,7 +57,7 @@ class DamagedGoodsController extends Controller
     }
 
     /**
-     * Record a damaged or expired goods entry with automatic stock decrement.
+     * Record a damaged or expired goods entry with atomic stock decrement via InventoryLedgerService.
      */
     public function store(Request $request): JsonResponse
     {
@@ -64,34 +75,29 @@ class DamagedGoodsController extends Controller
         return DB::transaction(function () use ($validated, $request) {
             $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
             $product = Product::findOrFail($validated['product_id']);
+            $tenantId = (int) ($warehouse->tenant_id ?? $request->user()?->tenant_id ?? app('current_tenant_id'));
 
             $qty = (float) $validated['quantity'];
 
-            // Find current warehouse inventory
             $inv = WarehouseInventory::where('warehouse_id', $warehouse->id)
                 ->where('product_id', $product->id)
+                ->lockForUpdate()
                 ->first();
 
             $currentQty = $inv ? (float) $inv->quantity : 0.00;
-            if ($currentQty < $qty) {
+            if ($currentQty + 0.0001 < $qty) {
                 return response()->json([
                     'status' => 'error',
                     'message' => "الرصيد المتاح بالمخزن للصنف ({$product->name}) غير كافٍ. المتاح: {$currentQty}، المطلوب إتلافه: {$qty}",
                 ], 422);
             }
 
-            // Determine unit cost
             $unitCost = isset($validated['cost_value']) && $validated['cost_value'] > 0
                 ? (float) $validated['cost_value']
                 : (float) ($product->purchase_price ?? $product->price ?? 0);
 
             $totalCost = round($qty * $unitCost, 2);
-
-            // Generate tracking number
-            $today = date('Ymd');
-            $count = DamagedGoods::whereDate('created_at', today())->count() + 1;
-            $trackingNumber = 'DMG-' . $today . '-' . str_pad((string) $count, 4, '0', STR_PAD_LEFT);
-
+            $trackingNumber = $this->documentSequence->nextNumber($tenantId ?: null, 'DMG');
             $disposalStatus = $validated['disposal_status'] ?? 'disposed';
 
             $damagedGood = DamagedGoods::create([
@@ -109,23 +115,19 @@ class DamagedGoodsController extends Controller
                 'disposed_at' => $disposalStatus === 'disposed' ? now() : null,
             ]);
 
-            // Deduct stock from warehouse inventory
-            $newQty = max(0, $currentQty - $qty);
-            $inv->quantity = $newQty;
-            $inv->save();
-
-            // Record stock transaction
-            StockTransaction::create([
-                'warehouse_id' => $warehouse->id,
-                'product_id' => $product->id,
-                'type' => 'out',
-                'quantity' => $qty,
-                'balance_after' => $newQty,
-                'reference_type' => 'damaged_goods',
-                'reference_id' => $damagedGood->id,
-                'notes' => "إثبات بضاعة تالفة/هالكة ({$validated['reason']}): {$trackingNumber}",
-                'created_by' => $request->user()?->id,
-            ]);
+            $this->inventoryLedger->applyAdjustment(
+                tenantId: $tenantId,
+                productId: (int) $product->id,
+                warehouse: $warehouse,
+                targetQuantity: -$qty,
+                referenceType: 'damaged_goods',
+                referenceId: (int) $damagedGood->id,
+                notes: "إثبات بضاعة تالفة/هالكة ({$validated['reason']}): {$trackingNumber}",
+                userId: $request->user()?->id,
+                transactionType: 'out',
+                transactionQuantityOverride: $qty,
+                isDelta: true,
+            );
 
             return response()->json([
                 'status' => 'success',

@@ -279,7 +279,17 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group
     Route::post('audits', [\App\Http\Controllers\Api\StockAuditController::class, 'store']);
     Route::get('audits/{id}', [\App\Http\Controllers\Api\StockAuditController::class, 'show']);
     Route::post('audits/{id}/items', [\App\Http\Controllers\Api\StockAuditController::class, 'updateItems']);
+    Route::post('audits/{id}/scan', [\App\Http\Controllers\Api\StockAuditController::class, 'scanBarcode']);
+    Route::post('audits/{id}/match-remaining', [\App\Http\Controllers\Api\StockAuditController::class, 'matchRemaining']);
+    Route::patch('audits/{id}/items/{itemId}/product', [\App\Http\Controllers\Api\StockAuditController::class, 'quickUpdateProduct']);
     Route::post('audits/{id}/complete', [\App\Http\Controllers\Api\StockAuditController::class, 'complete']);
+    Route::post('audits/{id}/cancel', [\App\Http\Controllers\Api\StockAuditController::class, 'cancel']);
+    Route::get('audits/{id}/export', [\App\Http\Controllers\Api\StockAuditController::class, 'export']);
+
+    // Mobile QR Stock Audit Sessions (Manager Controls)
+    Route::get('audits/{id}/mobile-sessions', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'listSessions']);
+    Route::post('audits/{id}/mobile-sessions', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'createSession']);
+    Route::post('audits/{id}/mobile-sessions/{sessionId}/revoke', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'revokeSession']);
 
     // Damaged & Expired Goods (Waste)
     Route::get('waste/stats', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'stats']);
@@ -287,6 +297,17 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group
     Route::post('waste', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'store']);
     Route::get('waste/{id}', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'show']);
     Route::put('waste/{id}/status', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'updateStatus']);
+});
+
+// Temporary Single-Use Encrypted QR Mobile Stock Audit API (Scoped & Rate-Limited)
+Route::prefix('mobile-audit')->middleware('throttle:60,1')->group(function () {
+    Route::get('preview', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'preview']);
+    Route::post('claim', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'claim'])
+        ->middleware('throttle:15,1');
+    Route::get('session', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'getSession']);
+    Route::get('lookup', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'lookup']);
+    Route::post('items', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'saveItems']);
+    Route::post('submit', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'submit']);
 });
 
 // Ticket 12: Promotions, Discounts, Quotations & Customer Loyalty APIs
