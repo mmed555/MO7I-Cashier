@@ -60,14 +60,25 @@ export function PosToastBanner({ toasts, onDismiss }: PosToastBannerProps) {
                   {toast.description}
                 </p>
               )}
-              {toast.actionHref && toast.actionLabel && (
+              {toast.actionLabel && toast.onAction ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.onAction?.();
+                    onDismiss(toast.id);
+                  }}
+                  className="inline-flex items-center mt-1.5 px-2.5 py-1 rounded-[8px] bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  {toast.actionLabel}
+                </button>
+              ) : toast.actionHref && toast.actionLabel ? (
                 <Link
                   href={toast.actionHref}
                   className="inline-flex items-center mt-1.5 px-2.5 py-1 rounded-[8px] bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white text-[11px] font-bold transition-colors"
                 >
                   {toast.actionLabel}
                 </Link>
-              )}
+              ) : null}
             </div>
             <button
               type="button"

@@ -17,6 +17,10 @@ export interface CompletedReceiptSnapshot {
   created_at?: string;
   subtotal: number;
   discount_amount: number;
+  delivery_fee?: number;
+  delivery_agent_name?: string;
+  delivery_phone?: string;
+  delivery_address?: string;
   tax_amount: number;
   vat_rate: number;
   vat_mode: "inclusive" | "exclusive";
@@ -88,6 +92,26 @@ export function PosThermalReceipt({
           <span>العميل:</span>
           <span className="font-bold">{receipt.customer_name}</span>
         </div>
+        {receipt.delivery_phone && (
+          <div className="flex justify-between">
+            <span>هاتف التوصيل:</span>
+            <span className="font-mono" dir="ltr">
+              {receipt.delivery_phone}
+            </span>
+          </div>
+        )}
+        {receipt.delivery_agent_name && (
+          <div className="flex justify-between">
+            <span>مندوب التوصيل:</span>
+            <span className="font-bold">{receipt.delivery_agent_name}</span>
+          </div>
+        )}
+        {receipt.delivery_address && (
+          <div className="text-[9.5px] pt-0.5">
+            <span className="font-bold">العنوان: </span>
+            <span>{receipt.delivery_address}</span>
+          </div>
+        )}
         {receipt.cashier_name && (
           <div className="flex justify-between">
             <span>الكاشير:</span>
@@ -139,6 +163,14 @@ export function PosThermalReceipt({
             <span>الخصم:</span>
             <span className="font-mono">
               -{receipt.discount_amount.toFixed(2)} {currencySymbol}
+            </span>
+          </div>
+        )}
+        {(receipt.delivery_fee ?? 0) > 0 && (
+          <div className="flex justify-between font-bold">
+            <span>رسوم التوصيل:</span>
+            <span className="font-mono">
+              +{(receipt.delivery_fee ?? 0).toFixed(2)} {currencySymbol}
             </span>
           </div>
         )}

@@ -32,6 +32,7 @@ class CustomerController extends Controller
                     'code',
                     'name',
                     'phone_1',
+                    'address',
                     'current_balance',
                     'credit_limit',
                     'loyalty_points',

@@ -43,7 +43,9 @@ interface PosPaymentModalProps {
   customerId: number | null;
   customerName: string;
   customersList: PosCustomer[];
-  onSelectCustomer: (customerId: number | null, customerName: string) => void;
+  onSelectCustomer: (customerId: number | null, customerName: string, customer?: PosCustomer | null) => void;
+  onQuickAddCustomer?: (initialQuery?: string) => void;
+  autoPrintEnabled?: boolean;
   isSubmitting: boolean;
   onClose: () => void;
   onSubmit: (payload: PaymentSubmitPayload) => void;
@@ -73,6 +75,8 @@ export function PosPaymentModal({
   customerName,
   customersList,
   onSelectCustomer,
+  onQuickAddCustomer,
+  autoPrintEnabled = false,
   isSubmitting,
   onClose,
   onSubmit,
@@ -313,6 +317,7 @@ export function PosPaymentModal({
                     customerName={customerName}
                     customersList={customersList}
                     onSelectCustomer={onSelectCustomer}
+                    onQuickAddCustomer={onQuickAddCustomer}
                     placeholder="ابحث عن عميل البيع الآجل"
                   />
                 </div>
@@ -402,7 +407,11 @@ export function PosPaymentModal({
           ) : (
             <>
               <CheckCircle2 className="w-4 h-4" />
-              <span>إتمام البيع وطباعة الإيصال (Enter)</span>
+              <span>
+                {autoPrintEnabled
+                  ? "إتمام البيع والطباعة تلقائياً (Enter)"
+                  : "إتمام وحفظ الفاتورة (Enter)"}
+              </span>
             </>
           )}
         </button>

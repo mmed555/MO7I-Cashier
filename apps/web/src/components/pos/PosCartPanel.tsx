@@ -6,13 +6,16 @@ import {
   Coins,
   CreditCard,
   Layers,
+  MapPin,
   Pause,
   Percent,
+  Phone,
   RefreshCw,
   ShoppingCart,
   Tag,
   Ticket,
   Trash2,
+  Truck,
   X,
 } from "lucide-react";
 import { PosCartItemRow } from "@/components/pos/PosCartItemRow";
@@ -22,6 +25,8 @@ import type {
   PosAppliedPromotion,
   PosCartItem,
   PosCustomer,
+  PosDeliveryAgent,
+  PosDeliveryDetails,
   PosInvoiceType,
   PosPaymentMethod,
   PosProduct,
@@ -41,7 +46,12 @@ interface PosCartPanelProps {
   customerId: number | null;
   customerName: string;
   customersList: PosCustomer[];
-  onSelectCustomer: (customerId: number | null, customerName: string) => void;
+  onSelectCustomer: (customerId: number | null, customerName: string, customer?: PosCustomer | null) => void;
+  onQuickAddCustomer?: (initialQuery?: string) => void;
+  deliveryAgents: PosDeliveryAgent[];
+  deliveryDetails: PosDeliveryDetails;
+  onChangeDeliveryDetails: (patch: Partial<PosDeliveryDetails>) => void;
+  deliveryFee: number;
   onChangeItemPrice: (cartKey: string, price: number) => void;
   onToggleLineWholesale: (cartKey: string) => void;
   customerLoyalty: { points: number; discountValue: number } | null;
@@ -96,6 +106,11 @@ export function PosCartPanel({
   customerName,
   customersList,
   onSelectCustomer,
+  onQuickAddCustomer,
+  deliveryAgents,
+  deliveryDetails,
+  onChangeDeliveryDetails,
+  deliveryFee,
   onChangeItemPrice,
   onToggleLineWholesale,
   customerLoyalty,
@@ -193,27 +208,127 @@ export function PosCartPanel({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onChangeInvoiceType(t.id)}
-                className={`min-h-[32px] py-1 rounded-[6px] text-[11px] font-bold transition-colors cursor-pointer ${
+                className={`min-h-[32px] py-1 rounded-[6px] text-[11px] font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
                   active
                     ? "bg-[#0F4C3A] text-white shadow-xs"
                     : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                 }`}
               >
-                {t.label}
+                {t.id === "delivery" && <Truck className="w-3.5 h-3.5 shrink-0" />}
+                <span>{t.label}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Customer Selection & Loyalty Points Bar */}
+      {/* Customer Selection, Delivery Settings & Loyalty Points Bar */}
       <div className="p-2.5 bg-slate-50/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800 space-y-2">
         <PosCustomerPicker
           customerId={customerId}
           customerName={customerName}
           customersList={customersList}
           onSelectCustomer={onSelectCustomer}
+          onQuickAddCustomer={onQuickAddCustomer}
         />
+
+        {/* Delivery Settings Panel when invoiceType === 'delivery' */}
+        {invoiceType === "delivery" && (
+          <div className="rounded-[10px] bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200/90 dark:border-sky-800/80 p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-sky-900 dark:text-sky-200 font-bold text-[11px]">
+                <Truck className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                <span>إعدادات التوصيل</span>
+              </div>
+              {deliveryFee > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-sky-600/15 dark:bg-sky-500/20 text-sky-800 dark:text-sky-200 text-[10px] font-mono font-bold">
+                  الشحن: +{deliveryFee.toFixed(2)} {currencySymbol}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {/* Courier Selector */}
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-bold text-sky-900/80 dark:text-sky-300 block">
+                  مندوب التوصيل
+                </label>
+                <select
+                  aria-label="اختيار مندوب التوصيل"
+                  value={deliveryDetails.agentId ? String(deliveryDetails.agentId) : ""}
+                  onChange={(e) =>
+                    onChangeDeliveryDetails({
+                      agentId: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                  className="w-full min-h-[34px] bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-800 rounded-[7px] px-2 text-[11px] font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-sky-500 cursor-pointer"
+                >
+                  <option value="">تعيين لاحقاً / بدون مندوب</option>
+                  {deliveryAgents.map((agent) => (
+                    <option key={agent.id} value={String(agent.id)}>
+                      {agent.name}
+                      {agent.status === "available"
+                        ? " (متاح)"
+                        : agent.status === "on_delivery"
+                          ? " (بالطريق)"
+                          : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Delivery Shipping Fee */}
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-bold text-sky-900/80 dark:text-sky-300 block">
+                  سعر الشحن / رسوم التوصيل ({currencySymbol})
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="1"
+                  aria-label="سعر الشحن"
+                  value={deliveryDetails.fee > 0 ? deliveryDetails.fee : ""}
+                  onChange={(e) => {
+                    const parsed = Number.parseFloat(e.target.value);
+                    onChangeDeliveryDetails({
+                      fee: Number.isFinite(parsed) && parsed > 0 ? parsed : 0,
+                    });
+                  }}
+                  placeholder="0.00"
+                  className="w-full min-h-[34px] bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-800 rounded-[7px] px-2.5 text-xs font-mono font-black text-slate-900 dark:text-white text-left focus:outline-hidden focus:border-sky-500"
+                />
+              </div>
+
+              {/* Delivery Phone */}
+              <div className="relative">
+                <Phone className="w-3.5 h-3.5 text-sky-600/70 dark:text-sky-400 absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="tel"
+                  dir="ltr"
+                  aria-label="رقم هاتف التوصيل"
+                  value={deliveryDetails.phone}
+                  onChange={(e) => onChangeDeliveryDetails({ phone: e.target.value })}
+                  placeholder="رقم هاتف التواصل"
+                  className="w-full min-h-[34px] bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-800 rounded-[7px] ps-7 pe-2 text-[11px] font-mono font-bold text-slate-800 dark:text-slate-100 text-left focus:outline-hidden focus:border-sky-500"
+                />
+              </div>
+
+              {/* Delivery Address */}
+              <div className="relative">
+                <MapPin className="w-3.5 h-3.5 text-sky-600/70 dark:text-sky-400 absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  aria-label="عنوان التوصيل"
+                  value={deliveryDetails.address}
+                  onChange={(e) => onChangeDeliveryDetails({ address: e.target.value })}
+                  placeholder="عنوان التوصيل بالتفصيل..."
+                  className="w-full min-h-[34px] bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-800 rounded-[7px] ps-7 pe-2 text-[11px] font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-sky-500"
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Loyalty Points Status & Redeem Button */}
         {customerLoyalty && customerLoyalty.points > 0 && (
@@ -400,6 +515,12 @@ export function PosCartPanel({
             <div className="flex justify-between text-[#16A34A] dark:text-[#4ADE80] font-bold">
               <span>إجمالي الخصومات والكوبونات:</span>
               <span className="font-mono">{`-${totalDiscount.toFixed(2)} ${currencySymbol}`}</span>
+            </div>
+          )}
+          {!isRestoringSuspended && deliveryFee > 0 && (
+            <div className="flex justify-between text-sky-700 dark:text-sky-300 font-bold">
+              <span>رسوم التوصيل والشحن:</span>
+              <span className="font-mono">{`+${deliveryFee.toFixed(2)} ${currencySymbol}`}</span>
             </div>
           )}
           <div className="flex justify-between text-slate-500 dark:text-slate-400">

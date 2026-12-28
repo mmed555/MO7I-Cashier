@@ -22,6 +22,7 @@ import type {
 import type { PosProductFamily, PosProductUnit } from "@/components/pos/FamilyVariantPickerDrawer";
 import { PosFamilyCard } from "@/components/pos/PosFamilyCard";
 import { PosProductCard } from "@/components/pos/PosProductCard";
+import { PosSearchableSelect } from "@/components/pos/PosSearchableSelect";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   looksLikeBarcodeQuery,
@@ -204,42 +205,36 @@ export function PosCatalogPanel({
             );
           })}
 
-          <label className="min-w-[8.5rem] flex-1">
-            <span className="sr-only">التصنيف</span>
-            <select
-              aria-label="تصفية حسب التصنيف"
-              value={PINNED_CATEGORIES.includes(activeCategory) ? "" : activeCategory}
-              onChange={(e) => {
-                if (e.target.value) onSelectCategory(e.target.value);
-              }}
-              className="w-full min-h-[36px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-2 text-[11px] font-bold text-slate-700 dark:text-slate-200"
-            >
-              <option value="">باقي التصنيفات</option>
-              {extraCategories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </label>
+          <PosSearchableSelect
+            ariaLabel="تصفية حسب التصنيف"
+            value={PINNED_CATEGORIES.includes(activeCategory) ? "" : activeCategory}
+            defaultValue=""
+            defaultLabel="باقي التصنيفات"
+            searchPlaceholder="ابحث في التصنيفات..."
+            emptyLabel="لا يوجد تصنيف مطابق"
+            options={extraCategories.map((cat) => ({ value: cat, label: cat }))}
+            onChange={(nextCat) => {
+              onSelectCategory(nextCat || "الكل");
+            }}
+          />
 
           {brandFilterOptions.length > 0 && activeCategory !== DIGITAL_SERVICES_CATEGORY && (
-            <label data-tour="pos-brand-chips" className="min-w-[8.5rem] flex-1">
-              <span className="sr-only">الشركة</span>
-              <select
-                aria-label="تصفية حسب الشركة أو العلامة التجارية"
+            <div data-tour="pos-brand-chips" className="min-w-[165px] flex-1">
+              <PosSearchableSelect
+                className="w-full"
+                ariaLabel="تصفية حسب الشركة أو العلامة التجارية"
                 value={selectedBrand}
-                onChange={(e) => onSelectBrand(e.target.value)}
-                className="w-full min-h-[36px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-2 text-[11px] font-bold text-slate-700 dark:text-slate-200"
-              >
-                <option value="all">كل الشركات</option>
-                {brandFilterOptions.map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                defaultValue="all"
+                defaultLabel="كل الشركات"
+                searchPlaceholder="ابحث باسم الشركة..."
+                emptyLabel="لا توجد شركة مطابقة"
+                options={brandFilterOptions.map((opt) => ({
+                  value: opt.key,
+                  label: opt.label,
+                }))}
+                onChange={onSelectBrand}
+              />
+            </div>
           )}
         </div>
       </div>
