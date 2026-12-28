@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   Users,
@@ -26,7 +26,9 @@ import {
   X,
   FileText,
   Clock,
-  Sparkles
+  Sparkles,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -45,11 +47,23 @@ export default function CustomersDirectoryPage() {
   });
   const [isLoading, setIsLoading] = useState(true);
 
-  // Filters
+  // Filters, Sorting & Pagination
   const [searchQuery, setSearchQuery] = useState("");
   const [balanceFilter, setBalanceFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [paymentDayFilter, setPaymentDayFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("highest_debt");
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(50);
+  const [pagination, setPagination] = useState({
+    current_page: 1,
+    last_page: 1,
+    per_page: 50,
+    total: 0,
+    from: 0,
+    to: 0,
+  });
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Collection (تنزيل من الحساب / تحصيل) Modal
   const [collectTarget, setCollectTarget] = useState<any | null>(null);
@@ -60,30 +74,64 @@ export default function CustomersDirectoryPage() {
   const [collectSuccessMsg, setCollectSuccessMsg] = useState("");
   const [collectErrorMsg, setCollectErrorMsg] = useState("");
 
-  const fetchCustomers = async () => {
+  const fetchCustomers = useCallback(async () => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setIsLoading(true);
     try {
-      let url = `${API_BASE}/customers?search=${encodeURIComponent(searchQuery)}`;
-      if (balanceFilter !== "all") url += `&balance_type=${balanceFilter}`;
-      if (statusFilter !== "all") url += `&credit_status=${statusFilter}`;
-      if (paymentDayFilter !== "all") url += `&payment_day=${paymentDayFilter}`;
+      const params = new URLSearchParams({
+        page: String(page),
+        per_page: String(perPage),
+        sort: sortBy,
+      });
+      if (searchQuery.trim()) params.set("search", searchQuery.trim());
+      if (balanceFilter !== "all") params.set("balance_type", balanceFilter);
+      if (statusFilter !== "all") params.set("credit_status", statusFilter);
+      if (paymentDayFilter !== "all") params.set("payment_day", paymentDayFilter);
 
-      const res = await fetch(url, { headers: getAuthHeaders() });
+      const res = await fetch(`${API_BASE}/customers?${params.toString()}`, {
+        headers: getAuthHeaders(),
+        signal: controller.signal,
+      });
       const data = await res.json();
       if (data.status === "success") {
-        setCustomers(data.data.data || []);
+        const paginated = data.data || {};
+        const rows = Array.isArray(paginated.data) ? paginated.data : [];
+        const currentPage = Number(paginated.current_page) || page;
+        const lastPage = Number(paginated.last_page) || 1;
+        const total = Number(paginated.total) || rows.length;
+        const resolvedPerPage = Number(paginated.per_page) || perPage;
+
+        setCustomers(rows);
+        setPagination({
+          current_page: currentPage,
+          last_page: lastPage,
+          per_page: resolvedPerPage,
+          total,
+          from: Number(paginated.from) || (rows.length > 0 ? (currentPage - 1) * resolvedPerPage + 1 : 0),
+          to: Number(paginated.to) || (rows.length > 0 ? (currentPage - 1) * resolvedPerPage + rows.length : 0),
+        });
         if (data.kpis) setKpis(data.kpis);
       }
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.error(err);
+      }
     } finally {
-      setIsLoading(false);
+      if (abortControllerRef.current === controller) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, [searchQuery, balanceFilter, statusFilter, paymentDayFilter, sortBy, page, perPage]);
 
   useEffect(() => {
     fetchCustomers();
-  }, [searchQuery, balanceFilter, statusFilter, paymentDayFilter]);
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, [fetchCustomers]);
 
   // Handle Collection Submit
   const handleConfirmCollect = async (e: React.FormEvent) => {
@@ -248,7 +296,10 @@ export default function CustomersDirectoryPage() {
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder={
                 currencyCode === "EGP"
                   ? "ابحث بالاسم، رقم الهاتف، الكود، أو الرقم القومي..."
@@ -260,10 +311,30 @@ export default function CustomersDirectoryPage() {
 
           {/* Filter Dropdowns */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            {/* Sort Filter */}
+            <select
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value);
+                setPage(1);
+              }}
+              aria-label="ترتيب العملاء"
+              className="bg-white border border-border rounded-xl px-3 py-2 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-primary"
+            >
+              <option value="highest_debt">الترتيب: الأعلى مديونية</option>
+              <option value="newest">الترتيب: الأحدث إضافة</option>
+              <option value="oldest">الترتيب: الأقدم إضافة</option>
+              <option value="lowest_balance">الترتيب: الأقل رصيداً</option>
+              <option value="name_asc">الترتيب: الاسم (أ - ي)</option>
+            </select>
+
             {/* Balance Filter */}
             <select
               value={balanceFilter}
-              onChange={(e) => setBalanceFilter(e.target.value)}
+              onChange={(e) => {
+                setBalanceFilter(e.target.value);
+                setPage(1);
+              }}
               className="bg-white border border-border rounded-xl px-3 py-2 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-primary"
             >
               <option value="all">جميع الأرصدة</option>
@@ -275,7 +346,10 @@ export default function CustomersDirectoryPage() {
             {/* Credit Status Filter */}
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
               className="bg-white border border-border rounded-xl px-3 py-2 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-primary"
             >
               <option value="all">جميع الحالات</option>
@@ -287,7 +361,10 @@ export default function CustomersDirectoryPage() {
             {/* Payment Day Filter */}
             <select
               value={paymentDayFilter}
-              onChange={(e) => setPaymentDayFilter(e.target.value)}
+              onChange={(e) => {
+                setPaymentDayFilter(e.target.value);
+                setPage(1);
+              }}
               className="bg-white border border-border rounded-xl px-3 py-2 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-primary"
             >
               <option value="all">كل أيام السداد</option>
@@ -526,6 +603,69 @@ export default function CustomersDirectoryPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Footer */}
+        {pagination.total > 0 && (
+          <div className="px-4 py-3 border-t border-border bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-slate-600">
+              <span className="font-medium">
+                عرض{" "}
+                <strong className="text-slate-800 font-mono">
+                  {formatArNumber(pagination.from)}–{formatArNumber(pagination.to)}
+                </strong>{" "}
+                من أصل{" "}
+                <strong className="text-slate-800 font-mono">
+                  {formatArNumber(pagination.total)}
+                </strong>{" "}
+                عميل
+              </span>
+
+              <label className="flex items-center gap-1.5 text-slate-500">
+                <span>لكل صفحة:</span>
+                <select
+                  value={perPage}
+                  onChange={(e) => {
+                    setPerPage(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  aria-label="عدد العملاء في الصفحة"
+                  className="bg-white border border-border rounded-lg px-2 py-1 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-primary"
+                >
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={200}>200</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isLoading || pagination.current_page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-white border border-border rounded-lg font-bold text-slate-700 flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ChevronRight className="w-4 h-4" />
+                <span>السابق</span>
+              </button>
+
+              <span className="px-2 font-bold text-slate-600 font-mono whitespace-nowrap">
+                صفحة {formatArNumber(pagination.current_page)} من {formatArNumber(pagination.last_page)}
+              </span>
+
+              <button
+                type="button"
+                disabled={isLoading || pagination.current_page >= pagination.last_page}
+                onClick={() => setPage((p) => Math.min(pagination.last_page, p + 1))}
+                className="px-3 py-1.5 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-white border border-border rounded-lg font-bold text-slate-700 flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              >
+                <span>التالي</span>
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Collection / Settlement Modal (تنزيل من الحساب) */}
