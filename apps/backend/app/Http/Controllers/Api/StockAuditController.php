@@ -320,6 +320,113 @@ class StockAuditController extends Controller
     }
 
     /**
+     * Full-catalog product lookup/search for authenticated stock audit sessions
+     * (includes products without barcodes and products not yet in `stock_audit_items`).
+     */
+    public function lookup(Request $request, $id): JsonResponse
+    {
+        $audit = StockAudit::findOrFail($id);
+        $tenantId = (int) ($audit->tenant_id ?? $request->user()?->tenant_id ?? app('current_tenant_id'));
+        $isBlindInProgress = $audit->type === 'blind' && !in_array($audit->status, ['completed', 'cancelled'], true);
+        $maskBlind = $isBlindInProgress && !$request->boolean('reveal_blind');
+
+        $code = trim((string) $request->query('code', ''));
+        $search = trim((string) $request->query('q', ''));
+
+        if ($code !== '') {
+            $match = $this->barcodeService->resolveByBarcode($tenantId, $code);
+            if (!$match) {
+                return response()->json([
+                    'status' => 'error',
+                    'code' => 'PRODUCT_NOT_FOUND',
+                    'message' => 'لم يتم العثور على منتج بهذا الباركود.',
+                ], 404);
+            }
+
+            $product = $match['product'];
+            $auditItem = StockAuditItem::withoutGlobalScopes()
+                ->where('stock_audit_id', $audit->id)
+                ->where('product_id', $product->id)
+                ->first();
+
+            $inv = WarehouseInventory::withoutGlobalScopes()
+                ->where('warehouse_id', $audit->warehouse_id)
+                ->where('product_id', $product->id)
+                ->first();
+
+            return response()->json([
+                'status' => 'success',
+                'data' => [
+                    'product' => [
+                        'id' => $product->id,
+                        'name' => $product->name,
+                        'barcode' => $product->barcode,
+                        'sku' => $product->sku ?? null,
+                        'unit' => $product->unit ?? 'قطعة',
+                        'category' => $product->category,
+                    ],
+                    'matched_barcode' => $match['matched_barcode'],
+                    'matched_unit_id' => $match['unit']?->id,
+                    'is_secondary' => $match['is_secondary'],
+                    'unit_name' => $match['unit']?->name ?? ($product->unit ?? 'قطعة'),
+                    'conversion_factor' => $match['factor'],
+                    'units' => $this->barcodeService->getProductUnitOptions($product),
+                    'location_bin' => $auditItem?->location_bin ?? $inv?->location_bin,
+                    'in_audit' => $auditItem !== null,
+                    'counted_quantity' => $auditItem?->counted_quantity === null ? null : (float) $auditItem->counted_quantity,
+                    'notes' => $auditItem?->notes,
+                    'system_quantity' => $maskBlind ? null : (float) ($auditItem?->system_quantity ?? $inv?->quantity ?? 0),
+                ],
+            ]);
+        }
+
+        if ($search !== '') {
+            $products = $this->barcodeService->searchProducts($tenantId, $search, 50);
+            $productIds = $products->pluck('id');
+            $auditItemsByProduct = StockAuditItem::withoutGlobalScopes()
+                ->where('stock_audit_id', $audit->id)
+                ->whereIn('product_id', $productIds)
+                ->get()
+                ->keyBy('product_id');
+
+            $unitsByProduct = collect();
+            if ($productIds->isNotEmpty() && Schema::hasTable('product_units')) {
+                $unitsByProduct = \App\Models\ProductUnit::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)
+                    ->whereIn('product_id', $productIds)
+                    ->orderBy('sort_order')
+                    ->orderBy('id')
+                    ->get()
+                    ->groupBy('product_id');
+            }
+
+            return response()->json([
+                'status' => 'success',
+                'data' => $products->map(function ($product) use ($auditItemsByProduct, $unitsByProduct, $maskBlind) {
+                    $item = $auditItemsByProduct->get($product->id);
+                    $unitRows = $unitsByProduct->get($product->id, collect());
+                    return [
+                        'id' => $product->id,
+                        'name' => $product->name,
+                        'barcode' => $product->barcode,
+                        'sku' => $product->sku ?? null,
+                        'unit' => $product->unit ?? 'قطعة',
+                        'category' => $product->category,
+                        'units' => $this->barcodeService->getProductUnitOptions($product, $unitRows),
+                        'counted_quantity' => $item?->counted_quantity === null ? null : (float) $item->counted_quantity,
+                        'system_quantity' => $maskBlind ? null : ($item ? (float) $item->system_quantity : null),
+                    ];
+                })->values(),
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'error',
+            'message' => 'يرجى تمرير الباركود أو كلمة البحث.',
+        ], 422);
+    }
+
+    /**
      * Smart barcode scan inside desktop audit session (primary + secondary barcodes).
      */
     public function scanBarcode(Request $request, $id): JsonResponse

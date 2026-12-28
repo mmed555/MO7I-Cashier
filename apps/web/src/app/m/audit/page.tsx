@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useSearchParams } from "next/navigation";
 import { API_BASE, getAuthHeaders, getStoredToken } from "@/lib/api";
 import { formatArNumber } from "@/lib/store-currency";
+import { looksLikeBarcodeQuery } from "@/lib/pos-helpers";
 import {
   CameraBarcodeScannerModal,
   type CameraScanFeedback,
@@ -163,6 +164,7 @@ function MobileAuditContent() {
       id: number;
       name: string;
       barcode?: string | null;
+      sku?: string | null;
       unit?: string | null;
       units?: AuditUnitOption[];
       counted_quantity: number | null;
@@ -700,40 +702,43 @@ function MobileAuditContent() {
     [audit, mode, sessionToken, scanBehavior, sendMutations, persistQueue, pendingQueue, openQuantityCard],
   );
 
-  // Manual search (name or barcode)
+  // Manual search (name, SKU, or barcode)
   const handleManualSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = manualQuery.trim();
     if (!q || !audit) return;
 
+    const isBarcodeLike = looksLikeBarcodeQuery(q);
     setSearching(true);
     setSearchResults([]);
     try {
       if (mode === "qr_session" && sessionToken) {
-        const exactRes = await fetch(`${API_BASE}/mobile-audit/lookup?code=${encodeURIComponent(q)}`, {
-          headers: { Accept: "application/json", "X-Audit-Session": sessionToken },
-        });
-        if (exactRes.ok) {
-          const exactJson = await exactRes.json().catch(() => null);
-          if (exactJson?.data?.product) {
-            const d = exactJson.data;
-            openQuantityCard({
-              product_id: d.product.id,
-              name: d.product.name,
-              barcode: d.matched_barcode || d.product.barcode,
-              unit: d.product.unit || "قطعة",
-              unit_name: d.unit_name,
-              matched_unit_id: d.matched_unit_id ?? null,
-              conversion_factor: Number(d.conversion_factor || 1),
-              is_secondary: Boolean(d.is_secondary),
-              units: Array.isArray(d.units) ? d.units : undefined,
-              location_bin: d.location_bin,
-              previous_count: d.counted_quantity === null ? null : Number(d.counted_quantity),
-              system_quantity: d.system_quantity === null ? null : Number(d.system_quantity),
-              notes: d.notes,
-            });
-            setManualQuery("");
-            return;
+        if (isBarcodeLike) {
+          const exactRes = await fetch(`${API_BASE}/mobile-audit/lookup?code=${encodeURIComponent(q)}`, {
+            headers: { Accept: "application/json", "X-Audit-Session": sessionToken },
+          });
+          if (exactRes.ok) {
+            const exactJson = await exactRes.json().catch(() => null);
+            if (exactJson?.data?.product) {
+              const d = exactJson.data;
+              openQuantityCard({
+                product_id: d.product.id,
+                name: d.product.name,
+                barcode: d.matched_barcode || d.product.barcode,
+                unit: d.product.unit || "قطعة",
+                unit_name: d.unit_name,
+                matched_unit_id: d.matched_unit_id ?? null,
+                conversion_factor: Number(d.conversion_factor || 1),
+                is_secondary: Boolean(d.is_secondary),
+                units: Array.isArray(d.units) ? d.units : undefined,
+                location_bin: d.location_bin,
+                previous_count: d.counted_quantity === null ? null : Number(d.counted_quantity),
+                system_quantity: d.system_quantity === null ? null : Number(d.system_quantity),
+                notes: d.notes,
+              });
+              setManualQuery("");
+              return;
+            }
           }
         }
 
@@ -746,31 +751,56 @@ function MobileAuditContent() {
           if (listJson.data.length === 0) {
             showToast("err", "لم يتم العثور على نتائج مطابقة");
           }
+        } else {
+          showToast("err", listJson?.message || "تعذر تنفيذ البحث");
         }
       } else {
-        // Staff login mode: filter loaded audit items or hit scan
-        const feedback = await handleBarcodeScanned(q);
-        if (feedback?.type === "error") {
-          const localMatches = (audit.items || [])
-            .filter(
-              (it) =>
-                (it.product?.name || "").toLowerCase().includes(q.toLowerCase()) ||
-                (it.product?.barcode || "").toLowerCase().includes(q.toLowerCase()),
-            )
-            .slice(0, 15)
-            .map((it) => ({
-              id: it.product_id,
-              name: it.product?.name || "صنف",
-              barcode: it.product?.barcode,
-              unit: it.product?.unit,
-              units: it.product?.units,
-              counted_quantity: it.counted_quantity,
-              system_quantity: it.system_quantity,
-            }));
-          setSearchResults(localMatches);
-          if (localMatches.length === 0) showToast("err", feedback.message);
-        } else {
-          setManualQuery("");
+        // Staff login mode: try exact barcode scan only when input looks like a barcode
+        if (isBarcodeLike) {
+          const feedback = await handleBarcodeScanned(q);
+          if (feedback?.type !== "error") {
+            setManualQuery("");
+            return;
+          }
+        }
+
+        // Full-catalog server lookup (includes products without barcodes and items not yet in audit)
+        try {
+          const listRes = await fetch(
+            `${API_BASE}/inventory/audits/${audit.id}/lookup?q=${encodeURIComponent(q)}`,
+            { headers: getAuthHeaders() },
+          );
+          const listJson = await listRes.json().catch(() => null);
+          if (listRes.ok && Array.isArray(listJson?.data)) {
+            setSearchResults(listJson.data);
+            if (listJson.data.length === 0) {
+              showToast("err", "لم يتم العثور على نتائج مطابقة");
+            }
+            return;
+          }
+        } catch {
+          // Network fallback below
+        }
+
+        const localMatches = (audit.items || [])
+          .filter(
+            (it) =>
+              (it.product?.name || "").toLowerCase().includes(q.toLowerCase()) ||
+              (it.product?.barcode || "").toLowerCase().includes(q.toLowerCase()),
+          )
+          .slice(0, 50)
+          .map((it) => ({
+            id: it.product_id,
+            name: it.product?.name || "صنف",
+            barcode: it.product?.barcode,
+            unit: it.product?.unit,
+            units: it.product?.units,
+            counted_quantity: it.counted_quantity,
+            system_quantity: it.system_quantity,
+          }));
+        setSearchResults(localMatches);
+        if (localMatches.length === 0) {
+          showToast("err", "لم يتم العثور على نتائج مطابقة");
         }
       }
     } finally {
@@ -1177,8 +1207,14 @@ function MobileAuditContent() {
             <input
               type="text"
               value={manualQuery}
-              onChange={(e) => setManualQuery(e.target.value)}
-              placeholder="اكتب الباركود أو اسم الصنف..."
+              onChange={(e) => {
+                const value = e.target.value;
+                setManualQuery(value);
+                if (!value.trim() && searchResults.length > 0) {
+                  setSearchResults([]);
+                }
+              }}
+              placeholder="اكتب الباركود أو SKU أو اسم الصنف..."
               className="w-full pr-9 pl-3 py-3 text-sm bg-white border border-border rounded-2xl focus:outline-none focus:border-primary"
             />
           </div>
@@ -1194,6 +1230,19 @@ function MobileAuditContent() {
         {/* Manual Search Results */}
         {searchResults.length > 0 && (
           <div className="bg-white rounded-2xl border border-border divide-y divide-border overflow-hidden">
+            <div className="px-4 py-2 bg-gray-50 flex items-center justify-between gap-2 text-[11px] font-bold text-text-muted">
+              <span>نتائج البحث ({formatArNumber(searchResults.length)})</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchResults([]);
+                  setManualQuery("");
+                }}
+                className="text-primary hover:underline"
+              >
+                مسح
+              </button>
+            </div>
             {searchResults.map((p) => (
               <button
                 key={p.id}
@@ -1217,7 +1266,7 @@ function MobileAuditContent() {
                   <p className="text-xs font-bold text-foreground truncate">{p.name}</p>
                   <p className="text-[11px] font-mono text-text-muted">
                     <span dir="ltr" className="inline-block">
-                      {p.barcode || "بدون باركود"}
+                      {p.barcode || (p.sku ? `SKU: ${p.sku}` : "بدون باركود")}
                     </span>
                   </p>
                 </div>

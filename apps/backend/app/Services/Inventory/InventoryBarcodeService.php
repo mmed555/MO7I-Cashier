@@ -108,49 +108,124 @@ final class InventoryBarcodeService
     }
 
     /**
-     * Search products by name, barcode, or secondary barcode within a tenant.
+     * Search products by name, English name, SKU, primary barcode, unit barcode,
+     * or secondary barcode within a tenant. Includes products without barcodes.
      *
      * @return \Illuminate\Support\Collection<int, Product>
      */
-    public function searchProducts(int $tenantId, string $query, int $limit = 15)
+    public function searchProducts(int $tenantId, string $query, int $limit = 50)
     {
         $term = trim($query);
         if ($term === '') {
             return collect();
         }
 
-        $safeLimit = max(1, min(50, $limit));
+        $safeLimit = max(1, min(100, $limit));
+        $lowerTerm = mb_strtolower($term, 'UTF-8');
+        $normalizedTerm = \App\Services\MediaSearch\ProductImageSearchService::normalizeSearchText($term);
+        $tokens = $normalizedTerm !== ''
+            ? array_values(array_filter(explode(' ', $normalizedTerm), fn (string $token): bool => $token !== ''))
+            : [];
+
         $secondaryProductIds = [];
 
-        if (Schema::hasTable('product_barcodes') && Schema::hasTable('product_units')) {
-            $unitIds = ProductBarcode::withoutGlobalScopes()
+        if (Schema::hasTable('product_units')) {
+            $unitProductIds = ProductUnit::withoutGlobalScopes()
                 ->where('tenant_id', $tenantId)
-                ->where('barcode', 'like', "%{$term}%")
+                ->whereRaw("LOWER(COALESCE(barcode, '')) LIKE ?", ["%{$lowerTerm}%"])
                 ->limit($safeLimit)
-                ->pluck('product_unit_id');
+                ->pluck('product_id')
+                ->all();
 
-            if ($unitIds->isNotEmpty()) {
-                $secondaryProductIds = ProductUnit::withoutGlobalScopes()
+            $secondaryProductIds = array_merge($secondaryProductIds, $unitProductIds);
+
+            if (Schema::hasTable('product_barcodes')) {
+                $unitIds = ProductBarcode::withoutGlobalScopes()
                     ->where('tenant_id', $tenantId)
-                    ->whereIn('id', $unitIds)
-                    ->pluck('product_id')
-                    ->all();
+                    ->whereRaw("LOWER(COALESCE(barcode, '')) LIKE ?", ["%{$lowerTerm}%"])
+                    ->limit($safeLimit)
+                    ->pluck('product_unit_id');
+
+                if ($unitIds->isNotEmpty()) {
+                    $barcodeProductIds = ProductUnit::withoutGlobalScopes()
+                        ->where('tenant_id', $tenantId)
+                        ->whereIn('id', $unitIds)
+                        ->pluck('product_id')
+                        ->all();
+
+                    $secondaryProductIds = array_merge($secondaryProductIds, $barcodeProductIds);
+                }
             }
+
+            $secondaryProductIds = array_values(array_unique($secondaryProductIds));
         }
 
-        return Product::withoutGlobalScopes()
+        $hasSku = Schema::hasColumn('products', 'sku');
+        $hasNameEn = Schema::hasColumn('products', 'name_en');
+        $normalizedNameExpr = $this->arabicNormalizedSql('name');
+        $normalizedNameEnExpr = $hasNameEn ? $this->arabicNormalizedSql('name_en') : null;
+
+        $productsQuery = Product::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
-            ->where(function ($q) use ($term, $secondaryProductIds) {
-                $q->where('name', 'like', "%{$term}%")
-                    ->orWhere('barcode', 'like', "%{$term}%");
+            ->where(function ($q) use ($lowerTerm, $normalizedTerm, $tokens, $secondaryProductIds, $hasSku, $hasNameEn, $normalizedNameExpr, $normalizedNameEnExpr) {
+                $q->whereRaw("LOWER(COALESCE(name, '')) LIKE ?", ["%{$lowerTerm}%"])
+                    ->orWhereRaw("LOWER(COALESCE(barcode, '')) LIKE ?", ["%{$lowerTerm}%"]);
+
+                if ($hasSku) {
+                    $q->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ?", ["%{$lowerTerm}%"]);
+                }
+
+                if ($hasNameEn) {
+                    $q->orWhereRaw("LOWER(COALESCE(name_en, '')) LIKE ?", ["%{$lowerTerm}%"]);
+                }
+
+                if ($normalizedTerm !== '') {
+                    $q->orWhereRaw("{$normalizedNameExpr} LIKE ?", ["%{$normalizedTerm}%"]);
+
+                    if ($normalizedNameEnExpr !== null) {
+                        $q->orWhereRaw("{$normalizedNameEnExpr} LIKE ?", ["%{$normalizedTerm}%"]);
+                    }
+
+                    if (count($tokens) > 1) {
+                        $q->orWhere(function ($tokenQuery) use ($tokens, $normalizedNameExpr, $normalizedNameEnExpr) {
+                            foreach ($tokens as $token) {
+                                $tokenQuery->where(function ($singleTokenQuery) use ($token, $normalizedNameExpr, $normalizedNameEnExpr) {
+                                    $singleTokenQuery->whereRaw("{$normalizedNameExpr} LIKE ?", ["%{$token}%"]);
+                                    if ($normalizedNameEnExpr !== null) {
+                                        $singleTokenQuery->orWhereRaw("{$normalizedNameEnExpr} LIKE ?", ["%{$token}%"]);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                }
 
                 if ($secondaryProductIds !== []) {
                     $q->orWhereIn('id', $secondaryProductIds);
                 }
-            })
-            ->orderByRaw('CASE WHEN barcode = ? THEN 0 ELSE 1 END', [$term])
+            });
+
+        $orderSql = $hasSku
+            ? "CASE WHEN barcode = ? THEN 0 WHEN LOWER(COALESCE(sku, '')) = ? THEN 1 WHEN LOWER(COALESCE(name, '')) LIKE ? THEN 2 ELSE 3 END"
+            : "CASE WHEN barcode = ? THEN 0 WHEN LOWER(COALESCE(name, '')) LIKE ? THEN 1 ELSE 2 END";
+        $orderBindings = $hasSku
+            ? [$term, $lowerTerm, "{$lowerTerm}%"]
+            : [$term, "{$lowerTerm}%"];
+
+        return $productsQuery
+            ->orderByRaw($orderSql, $orderBindings)
+            ->orderBy('name')
+            ->orderBy('id')
             ->limit($safeLimit)
             ->get();
+    }
+
+    /**
+     * Build a SQLite/MySQL-compatible expression normalizing common Arabic variants.
+     */
+    private function arabicNormalizedSql(string $column): string
+    {
+        return "LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE({$column}, ''), 'أ', 'ا'), 'إ', 'ا'), 'آ', 'ا'), 'ٱ', 'ا'), 'ة', 'ه'), 'ى', 'ي'), 'ـ', ''))";
     }
 
     /**
