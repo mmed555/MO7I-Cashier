@@ -1370,6 +1370,13 @@ export default function ProductsDirectoryPage() {
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-2">
+                                  <Link
+                                    href={`/admin/products/families/${family.id}/edit`}
+                                    className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3.5 text-xs font-bold text-[#0F4C3A] transition-colors hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-[#22C55E] dark:border-emerald-700 dark:bg-[#081b14] dark:text-[#22C55E] dark:hover:bg-emerald-950/60"
+                                  >
+                                    <SlidersHorizontal className="h-4 w-4" />
+                                    <span>تعديل العائلة والمتغيرات</span>
+                                  </Link>
                                   <button
                                     type="button"
                                     onClick={() => setBulkPriceFamily(family)}
