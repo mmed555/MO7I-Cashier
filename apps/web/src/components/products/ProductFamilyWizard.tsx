@@ -23,11 +23,14 @@ import {
   Loader2,
   Package,
   Plus,
+  PowerOff,
+  RotateCcw,
   ScanBarcode,
   SlidersHorizontal,
   Sparkles,
   Tags,
   Trash2,
+  Unlink,
   UploadCloud,
   X,
 } from "lucide-react";
@@ -115,6 +118,7 @@ interface MatrixPair {
 }
 
 interface MatrixUnitCell extends UnitPriceSet {
+  dbUnitId?: number | null;
   unitId: string;
   unitName: string;
   unitType: "base" | "large";
@@ -128,16 +132,129 @@ interface MatrixUnitCell extends UnitPriceSet {
 interface MatrixRow {
   key: string;
   label: string;
+  productId?: number | null;
+  skuCode?: string;
+  isExisting?: boolean;
+  isActive?: boolean;
   pairs: MatrixPair[];
   units: MatrixUnitCell[];
   openingStock: number;
   minStockLevel: number | null;
   customImageUrl: string;
+  initialCustomImageUrl?: string;
+}
+
+interface ApiFamilyImage {
+  disk?: string | null;
+  path?: string | null;
+  thumbnail_path?: string | null;
+  url: string;
+  thumbnail_url?: string | null;
+  alt_text?: string | null;
+  mime_type?: string | null;
+  size_bytes?: number | null;
+  is_primary?: boolean;
+  sort_order?: number;
+}
+
+interface ApiFamilyBarcode {
+  id?: number | null;
+  barcode: string;
+  type?: string;
+  is_primary?: boolean;
+}
+
+interface ApiFamilyUnit {
+  id: number;
+  name: string;
+  unit_type?: "base" | "large" | string;
+  parent_unit_name?: string | null;
+  factor?: number;
+  barcode?: string | null;
+  barcodes?: ApiFamilyBarcode[];
+  is_default_sale?: boolean;
+  is_default_purchase?: boolean;
+  show_in_store?: boolean;
+  purchase_price?: number;
+  selling_price?: number;
+  half_wholesale_price?: number | null;
+  wholesale_price?: number | null;
+  min_price?: number | null;
+}
+
+interface ApiFamilyAttrAssignment {
+  attribute_id: number;
+  attribute_name?: string;
+  attribute_code?: string;
+  attribute_value_id: number;
+  value?: string;
+  color_hex?: string | null;
+}
+
+interface ApiFamilyMember {
+  id: number;
+  name: string;
+  sku?: string | null;
+  barcode?: string | null;
+  unit?: string | null;
+  selling_price?: number;
+  purchase_price?: number;
+  half_wholesale_price?: number | null;
+  wholesale_price?: number | null;
+  min_price?: number | null;
+  stock_quantity?: number;
+  min_stock_level?: number;
+  is_active?: boolean;
+  image?: string | null;
+  image_url?: string | null;
+  images?: ApiFamilyImage[];
+  attribute_values?: ApiFamilyAttrAssignment[];
+  units?: ApiFamilyUnit[];
+}
+
+interface ApiFamilyAxis {
+  id: number;
+  name: string;
+  code: string;
+  sort_order?: number;
+  values?: Array<{
+    id: number;
+    attribute_id?: number;
+    value: string;
+    color_hex?: string | null;
+    sort_order?: number;
+  }>;
+}
+
+interface ApiProductFamily {
+  id: number;
+  name: string;
+  name_en?: string | null;
+  slug?: string | null;
+  description?: string | null;
+  category_id?: number | null;
+  brand_id?: number | null;
+  brand?: { id: number; name: string } | null;
+  primary_image_url?: string | null;
+  images?: ApiFamilyImage[];
+  is_taxable?: boolean;
+  show_in_store?: boolean;
+  allow_online_order?: boolean;
+  product_type?: "standard" | "weighted" | "expiry" | "weighted_expiry" | "service" | string;
+  expiry_date?: string | null;
+  default_min_stock_level?: number;
+  reorder_quantity?: number;
+  is_active?: boolean;
+  axes?: ApiFamilyAxis[];
+  members?: ApiFamilyMember[];
 }
 
 interface ProductFamilyWizardProps {
+  mode?: "create" | "edit";
+  familyId?: string | number;
   categories?: ApiCategory[];
   onCreated?: (family: unknown) => void;
+  onUpdated?: (family: unknown) => void;
   onCancel?: () => void;
 }
 
@@ -331,11 +448,29 @@ function computeLargePricesFromBase(
   return patch;
 }
 
+function normalizeBarcodeType(
+  raw: string | undefined,
+  unitType: "base" | "large",
+): UnitBarcodeItem["type"] {
+  if (raw === "manufacturer" || raw === "carton" || raw === "internal" || raw === "alias") {
+    return raw;
+  }
+  return unitType === "large" ? "carton" : "manufacturer";
+}
+
+function normalizeUnitNameKey(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
 export default function ProductFamilyWizard({
+  mode = "create",
+  familyId,
   categories: categoriesProp,
   onCreated,
+  onUpdated,
   onCancel,
 }: ProductFamilyWizardProps) {
+  const isEdit = mode === "edit" && Boolean(familyId);
   const router = useRouter();
   const { symbol } = useStoreCurrency();
 
@@ -343,6 +478,17 @@ export default function ProductFamilyWizard({
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Edit mode lifecycle state
+  const [loadingFamily, setLoadingFamily] = useState(isEdit);
+  const [familyLoadError, setFamilyLoadError] = useState("");
+  const [familyReloadKey, setFamilyReloadKey] = useState(0);
+  const [initialExistingRows, setInitialExistingRows] = useState<MatrixRow[]>([]);
+  const knownExistingRowsRef = useRef<Map<string, MatrixRow>>(new Map());
+  const trashedRowKeysRef = useRef<Set<string>>(new Set());
+  const [deactivateOpen, setDeactivateOpen] = useState(false);
+  const [deactivateUnlink, setDeactivateUnlink] = useState(true);
+  const [deactivating, setDeactivating] = useState(false);
 
   // Step 1: Family metadata
   const [categories, setCategories] = useState<ApiCategory[]>(categoriesProp ?? []);
@@ -443,8 +589,502 @@ export default function ProductFamilyWizard({
   }, []);
 
   useEffect(() => {
-    fetchAttributes();
-  }, [fetchAttributes]);
+    if (isEdit) return;
+    void fetchAttributes();
+  }, [isEdit, fetchAttributes]);
+
+  // Edit mode: load attributes + family in parallel and hydrate all 4 wizard steps
+  useEffect(() => {
+    if (!isEdit || !familyId) return;
+    let active = true;
+    trashedRowKeysRef.current.clear();
+
+    Promise.all([
+      authFetch(`/api/product-attributes`).then((r) => r.json().catch(() => null)),
+      authFetch(`/api/product-families/${encodeURIComponent(String(familyId))}`).then(async (r) => {
+        const json = await r.json().catch(() => null);
+        if (!r.ok || json?.status === "error" || !json?.data) {
+          throw new Error(json?.message || "تعذر تحميل بيانات عائلة المنتجات.");
+        }
+        return json.data as ApiProductFamily;
+      }),
+    ])
+      .then(([attrsJson, family]) => {
+        if (!active) return;
+
+        const apiAttrs: ProductAttribute[] = Array.isArray(attrsJson?.data)
+          ? (attrsJson.data as ProductAttribute[])
+          : [];
+        const mergedAttrsMap = new Map<number, ProductAttribute>();
+        for (const a of apiAttrs) {
+          mergedAttrsMap.set(a.id, { ...a, values: [...(a.values ?? [])] });
+        }
+
+        const familyAxes = [...(family.axes ?? [])].sort(
+          (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id,
+        );
+        const members = Array.isArray(family.members) ? family.members : [];
+
+        // Ensure all axes/values referenced by the family exist in mergedAttrsMap
+        for (const ax of familyAxes) {
+          let target = mergedAttrsMap.get(ax.id);
+          if (!target) {
+            target = {
+              id: ax.id,
+              name: ax.name,
+              code: ax.code,
+              sort_order: ax.sort_order,
+              values: [],
+            };
+            mergedAttrsMap.set(ax.id, target);
+          }
+          const existingValIds = new Set(target.values.map((v) => v.id));
+          for (const v of ax.values ?? []) {
+            if (!existingValIds.has(v.id)) {
+              target.values.push({
+                id: v.id,
+                attribute_id: ax.id,
+                value: v.value,
+                color_hex: v.color_hex ?? null,
+                sort_order: v.sort_order,
+              });
+              existingValIds.add(v.id);
+            }
+          }
+        }
+        for (const m of members) {
+          for (const av of m.attribute_values ?? []) {
+            let target = mergedAttrsMap.get(av.attribute_id);
+            if (!target) {
+              target = {
+                id: av.attribute_id,
+                name: av.attribute_name || `محور ${av.attribute_id}`,
+                code: av.attribute_code || `attr_${av.attribute_id}`,
+                values: [],
+              };
+              mergedAttrsMap.set(av.attribute_id, target);
+            }
+            if (!target.values.some((v) => v.id === av.attribute_value_id)) {
+              target.values.push({
+                id: av.attribute_value_id,
+                attribute_id: av.attribute_id,
+                value: av.value || String(av.attribute_value_id),
+                color_hex: av.color_hex ?? null,
+              });
+            }
+          }
+        }
+
+        const mergedAttrs = Array.from(mergedAttrsMap.values());
+
+        // Step 1 metadata
+        const validProductType =
+          family.product_type === "weighted" ||
+          family.product_type === "expiry" ||
+          family.product_type === "weighted_expiry" ||
+          family.product_type === "service"
+            ? family.product_type
+            : "standard";
+
+        const rawImages = Array.isArray(family.images) ? family.images : [];
+        const hydratedGallery: UploadedGalleryImage[] =
+          rawImages.length > 0
+            ? rawImages
+                .filter((img) => Boolean(img?.url))
+                .map((img, idx) => ({
+                  disk: img.disk ?? "public",
+                  path: img.path ?? null,
+                  thumbnail_path: img.thumbnail_path ?? null,
+                  url: img.url,
+                  thumbnail_url: img.thumbnail_url || img.url,
+                  alt_text: img.alt_text ?? family.name,
+                  mime_type: img.mime_type ?? null,
+                  size_bytes: img.size_bytes ?? null,
+                  is_primary: Boolean(img.is_primary ?? idx === 0),
+                  sort_order: typeof img.sort_order === "number" ? img.sort_order : idx,
+                }))
+            : family.primary_image_url
+              ? [
+                  {
+                    disk: "public",
+                    path: null,
+                    thumbnail_path: null,
+                    url: family.primary_image_url,
+                    thumbnail_url: family.primary_image_url,
+                    alt_text: family.name,
+                    mime_type: null,
+                    size_bytes: null,
+                    is_primary: true,
+                    sort_order: 0,
+                  },
+                ]
+              : [];
+
+        const familyPrimaryImgUrl = (
+          hydratedGallery.find((img) => img.is_primary)?.url ||
+          hydratedGallery[0]?.url ||
+          family.primary_image_url ||
+          ""
+        ).trim();
+
+        // Step 2 axes & values
+        const nextAxisIds: number[] = [];
+        const nextValsByAxis: Record<number, number[]> = {};
+        for (const ax of familyAxes) {
+          if (!nextAxisIds.includes(ax.id)) nextAxisIds.push(ax.id);
+          const list = nextValsByAxis[ax.id] ?? [];
+          for (const v of ax.values ?? []) {
+            if (!list.includes(v.id)) list.push(v.id);
+          }
+          nextValsByAxis[ax.id] = list;
+        }
+        for (const m of members) {
+          for (const av of m.attribute_values ?? []) {
+            if (!nextAxisIds.includes(av.attribute_id)) nextAxisIds.push(av.attribute_id);
+            const list = nextValsByAxis[av.attribute_id] ?? [];
+            if (!list.includes(av.attribute_value_id)) list.push(av.attribute_value_id);
+            nextValsByAxis[av.attribute_id] = list;
+          }
+        }
+
+        // Step 3 unit templates derived from union of all members' units
+        let baseTpl: UnitTemplate | null = null;
+        const largeTplMap = new Map<string, UnitTemplate>();
+        let hasDefaultSale = false;
+        let hasDefaultPurchase = false;
+
+        for (const m of members) {
+          for (const u of m.units ?? []) {
+            const uType: "base" | "large" = u.unit_type === "large" ? "large" : "base";
+            const uName = (u.name || "").trim() || (uType === "base" ? (m.unit || "قطعة") : "كرتونة");
+            if (uType === "base") {
+              if (!baseTpl) {
+                baseTpl = {
+                  id: "base",
+                  name: uName,
+                  unitType: "base",
+                  defaultFactor: 1,
+                  isDefaultSale: Boolean(u.is_default_sale),
+                  isDefaultPurchase: Boolean(u.is_default_purchase),
+                  showInStore: u.show_in_store !== false,
+                };
+              } else {
+                if (u.is_default_sale) baseTpl.isDefaultSale = true;
+                if (u.is_default_purchase) baseTpl.isDefaultPurchase = true;
+              }
+              if (u.is_default_sale) hasDefaultSale = true;
+              if (u.is_default_purchase) hasDefaultPurchase = true;
+            } else {
+              const key = normalizeUnitNameKey(uName);
+              const existing = largeTplMap.get(key);
+              if (!existing) {
+                largeTplMap.set(key, {
+                  id: `large_${largeTplMap.size + 1}_${key.replace(/[^a-z0-9\u0600-\u06ff]+/gi, "_")}`,
+                  name: uName,
+                  unitType: "large",
+                  defaultFactor: Math.max(0.0001, Number(u.factor) || 12),
+                  isDefaultSale: Boolean(u.is_default_sale),
+                  isDefaultPurchase: Boolean(u.is_default_purchase),
+                  showInStore: u.show_in_store !== false,
+                });
+              } else {
+                if (u.is_default_sale) existing.isDefaultSale = true;
+                if (u.is_default_purchase) existing.isDefaultPurchase = true;
+              }
+              if (u.is_default_sale) hasDefaultSale = true;
+              if (u.is_default_purchase) hasDefaultPurchase = true;
+            }
+          }
+        }
+
+        if (!baseTpl) {
+          const fallbackBaseName =
+            (members[0]?.unit || "").trim() || INITIAL_UNIT_TEMPLATES[0].name;
+          baseTpl = {
+            id: "base",
+            name: fallbackBaseName,
+            unitType: "base",
+            defaultFactor: 1,
+            isDefaultSale: true,
+            isDefaultPurchase: true,
+            showInStore: true,
+          };
+        }
+        if (!hasDefaultSale) baseTpl.isDefaultSale = true;
+        if (!hasDefaultPurchase) baseTpl.isDefaultPurchase = true;
+
+        const hydratedTemplates: UnitTemplate[] = [
+          baseTpl,
+          ...Array.from(largeTplMap.values()),
+        ];
+
+        // Normalize default flags so at most one sale and one purchase default is checked
+        let saleAssigned = false;
+        let purchaseAssigned = false;
+        for (const tpl of hydratedTemplates) {
+          if (tpl.isDefaultSale && !saleAssigned) {
+            saleAssigned = true;
+          } else {
+            tpl.isDefaultSale = false;
+          }
+          if (tpl.isDefaultPurchase && !purchaseAssigned) {
+            purchaseAssigned = true;
+          } else {
+            tpl.isDefaultPurchase = false;
+          }
+        }
+        if (!saleAssigned) hydratedTemplates[0].isDefaultSale = true;
+        if (!purchaseAssigned) hydratedTemplates[0].isDefaultPurchase = true;
+
+        // Build MatrixRows from existing members
+        const familyDefaultMinStock = Number(family.default_min_stock_level ?? 0);
+        const hydratedRows: MatrixRow[] = members.map((m) => {
+          const pairs: MatrixPair[] = (m.attribute_values ?? []).map((av) => {
+            const attrObj = mergedAttrsMap.get(av.attribute_id);
+            const valObj = attrObj?.values.find((v) => v.id === av.attribute_value_id);
+            return {
+              attributeId: av.attribute_id,
+              attributeName: av.attribute_name || attrObj?.name || "",
+              valueId: av.attribute_value_id,
+              valueLabel: av.value || valObj?.value || "",
+            };
+          });
+          pairs.sort(
+            (a, b) => nextAxisIds.indexOf(a.attributeId) - nextAxisIds.indexOf(b.attributeId),
+          );
+
+          const rowKey = pairs.length > 0 ? buildSignatureKey(pairs) : `sku_${m.id}`;
+          const rowLabel =
+            pairs.length > 0 ? pairs.map((p) => p.valueLabel).join(" / ") : m.name;
+
+          const memberUnits = Array.isArray(m.units) ? m.units : [];
+          const rowUnits: MatrixUnitCell[] = hydratedTemplates.map((tpl) => {
+            const matched =
+              tpl.unitType === "base"
+                ? memberUnits.find((u) => (u.unit_type || "base") === "base")
+                : memberUnits.find(
+                    (u) =>
+                      u.unit_type === "large" &&
+                      normalizeUnitNameKey(u.name || "") === normalizeUnitNameKey(tpl.name),
+                  );
+
+            if (!matched) {
+              return {
+                dbUnitId: null,
+                unitId: tpl.id,
+                unitName: tpl.name,
+                unitType: tpl.unitType,
+                enabled: tpl.unitType === "base",
+                factor: tpl.unitType === "base" ? 1 : tpl.defaultFactor,
+                purchasePrice: tpl.unitType === "base" ? Number(m.purchase_price ?? 0) : 0,
+                sellingPrice: tpl.unitType === "base" ? Number(m.selling_price ?? 0) : 0,
+                halfWholesalePrice:
+                  tpl.unitType === "base" ? Number(m.half_wholesale_price ?? 0) : 0,
+                wholesalePrice:
+                  tpl.unitType === "base" ? Number(m.wholesale_price ?? 0) : 0,
+                minPrice: tpl.unitType === "base" ? Number(m.min_price ?? 0) : 0,
+                barcode: tpl.unitType === "base" ? (m.barcode ?? "") : "",
+                barcodes:
+                  tpl.unitType === "base" && m.barcode
+                    ? [{ barcode: m.barcode, type: "manufacturer", is_primary: true }]
+                    : [],
+                check: { status: "idle" },
+              };
+            }
+
+            const rawBarcodes = Array.isArray(matched.barcodes) ? matched.barcodes : [];
+            const mappedBarcodes: UnitBarcodeItem[] = rawBarcodes
+              .filter((b) => Boolean(b?.barcode && b.barcode.trim()))
+              .map((b) => ({
+                id: b.id ?? undefined,
+                barcode: b.barcode.trim(),
+                type: normalizeBarcodeType(b.type, tpl.unitType),
+                is_primary: Boolean(b.is_primary),
+              }));
+            const primaryBarcode = (
+              matched.barcode ||
+              mappedBarcodes.find((b) => b.is_primary)?.barcode ||
+              mappedBarcodes[0]?.barcode ||
+              ""
+            ).trim();
+            if (primaryBarcode && !mappedBarcodes.some((b) => b.barcode === primaryBarcode)) {
+              mappedBarcodes.unshift({
+                barcode: primaryBarcode,
+                type: normalizeBarcodeType(undefined, tpl.unitType),
+                is_primary: true,
+              });
+            }
+
+            return {
+              dbUnitId: matched.id,
+              unitId: tpl.id,
+              unitName: tpl.name,
+              unitType: tpl.unitType,
+              enabled: true,
+              factor:
+                tpl.unitType === "base"
+                  ? 1
+                  : Math.max(0.0001, Number(matched.factor) || tpl.defaultFactor || 1),
+              purchasePrice: Number(matched.purchase_price ?? 0),
+              sellingPrice: Number(matched.selling_price ?? 0),
+              halfWholesalePrice: Number(matched.half_wholesale_price ?? 0),
+              wholesalePrice: Number(matched.wholesale_price ?? 0),
+              minPrice: Number(matched.min_price ?? 0),
+              barcode: primaryBarcode,
+              barcodes: mappedBarcodes,
+              check: { status: "idle" },
+            };
+          });
+
+          const memberImgUrl = (
+            m.images?.find((img) => img.is_primary)?.url ||
+            m.images?.[0]?.url ||
+            m.image_url ||
+            m.image ||
+            ""
+          ).trim();
+          const hasDistinctMemberImg =
+            memberImgUrl !== "" && memberImgUrl !== familyPrimaryImgUrl;
+          const customImageUrl = hasDistinctMemberImg ? memberImgUrl : "";
+
+          const mMinStock =
+            m.min_stock_level !== undefined && m.min_stock_level !== null
+              ? Number(m.min_stock_level)
+              : null;
+
+          return {
+            key: rowKey,
+            label: rowLabel,
+            productId: m.id,
+            skuCode: m.sku ?? "",
+            isExisting: true,
+            isActive: m.is_active !== false,
+            pairs,
+            units: rowUnits,
+            openingStock: Number(m.stock_quantity ?? 0),
+            minStockLevel:
+              mMinStock !== null && mMinStock !== familyDefaultMinStock ? mMinStock : null,
+            customImageUrl,
+            initialCustomImageUrl: customImageUrl,
+          };
+        });
+
+        // Preferred grouping axis (2nd axis if available, else 1st)
+        const activeAxesIds = nextAxisIds.filter(
+          (aid) => (nextValsByAxis[aid] ?? []).length > 0,
+        );
+        const preferredGroupingAxisId =
+          activeAxesIds.length >= 2 ? activeAxesIds[1] : (activeAxesIds[0] ?? null);
+
+        // Hydrate Step 3 rulesByValueId from real saved member unit prices
+        const hydratedRules: Record<number, GroupRule> = {};
+        if (preferredGroupingAxisId !== null) {
+          const valIds = nextValsByAxis[preferredGroupingAxisId] ?? [];
+          const attrObj = mergedAttrsMap.get(preferredGroupingAxisId);
+          for (const vid of valIds) {
+            const valLabel =
+              attrObj?.values.find((v) => v.id === vid)?.value ?? String(vid);
+            const rule = defaultRule(vid, valLabel, hydratedTemplates);
+            const sampleRow = hydratedRows.find((r) =>
+              r.pairs.some(
+                (p) =>
+                  p.attributeId === preferredGroupingAxisId && p.valueId === vid,
+              ),
+            );
+            if (sampleRow) {
+              for (const tpl of hydratedTemplates) {
+                const cell = sampleRow.units.find((u) => u.unitId === tpl.id);
+                if (cell) {
+                  rule.unitsById[tpl.id] = {
+                    unitId: tpl.id,
+                    enabled: tpl.unitType === "base" ? true : cell.enabled,
+                    factor: cell.factor,
+                    purchasePrice: cell.purchasePrice,
+                    sellingPrice: cell.sellingPrice,
+                    halfWholesalePrice: cell.halfWholesalePrice,
+                    wholesalePrice: cell.wholesalePrice,
+                    minPrice: cell.minPrice,
+                  };
+                }
+              }
+            }
+            hydratedRules[vid] = rule;
+          }
+        }
+
+        // Index existing rows so deselected/deleted rows restore with IDs intact
+        const existingMap = new Map<string, MatrixRow>();
+        for (const r of hydratedRows) {
+          existingMap.set(r.key, r);
+        }
+        knownExistingRowsRef.current = existingMap;
+
+        setAttributes(mergedAttrs);
+        setName(family.name || "");
+        setNameEn(family.name_en || "");
+        setSlug(family.slug || "");
+        setDescription(family.description || "");
+        setCategoryId(family.category_id ? String(family.category_id) : "");
+        setBrandId(family.brand_id ?? null);
+        setBrandName(family.brand?.name || "");
+        setGalleryImages(hydratedGallery);
+        setPrimaryImageUrl(familyPrimaryImgUrl);
+        setIsTaxable(family.is_taxable !== false);
+        setShowInStore(family.show_in_store !== false);
+        setAllowOnlineOrder(family.allow_online_order !== false);
+        setIsActive(family.is_active !== false);
+        setProductType(validProductType);
+        setExpiryDate(family.expiry_date || "");
+        setDefaultMinStockLevel(familyDefaultMinStock);
+        setReorderQuantity(Number(family.reorder_quantity ?? 0));
+
+        setSelectedAxisIds(nextAxisIds);
+        setSelectedValuesByAxis(nextValsByAxis);
+        setUnitTemplates(hydratedTemplates);
+        setGroupingAxisId(preferredGroupingAxisId);
+        setRulesByValueId(hydratedRules);
+        setMatrixRows(hydratedRows);
+        setInitialExistingRows(hydratedRows);
+        setRulesDirty(false);
+        setRoundBaseSellingPrice(false);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setFamilyLoadError(
+          err instanceof Error ? err.message : "تعذر تحميل بيانات عائلة المنتجات.",
+        );
+      })
+      .finally(() => {
+        if (active) setLoadingFamily(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isEdit, familyId, familyReloadKey]);
+
+  const handleDeactivateFamily = async () => {
+    if (!isEdit || !familyId) return;
+    setDeactivating(true);
+    setErrorMsg("");
+    try {
+      const res = await authFetch(
+        `/api/product-families/${encodeURIComponent(String(familyId))}?unlink=${deactivateUnlink ? 1 : 0}`,
+        { method: "DELETE" },
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error") {
+        throw new Error(json?.message || "تعذر تعطيل عائلة المنتجات.");
+      }
+      setDeactivateOpen(false);
+      router.push("/admin/products");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "تعذر تعطيل عائلة المنتجات.");
+      setDeactivateOpen(false);
+    } finally {
+      setDeactivating(false);
+    }
+  };
 
   const selectedAxesWithValues = useMemo(() => {
     return selectedAxisIds
@@ -753,9 +1393,15 @@ export default function ProductFamilyWizard({
 
       setMatrixRows((prevRows) => {
         const existingMap = new Map(prevRows.map((r) => [r.key, r]));
-        return combos.map((pairs) => {
+        const nextRows = combos
+          .filter((pairs) => {
+            if (!isEdit) return true;
+            const key = buildSignatureKey(pairs);
+            return !trashedRowKeysRef.current.has(key);
+          })
+          .map((pairs) => {
           const key = buildSignatureKey(pairs);
-          const existing = existingMap.get(key);
+          const existing = existingMap.get(key) ?? knownExistingRowsRef.current.get(key);
           const matchedRulePair = groupingAxis
             ? pairs.find((p) => p.attributeId === groupingAxis.attr.id)
             : pairs[0];
@@ -782,6 +1428,7 @@ export default function ProductFamilyWizard({
             }
 
             return {
+              dbUnitId: existingUnit?.dbUnitId ?? null,
               unitId: tpl.id,
               unitName: tpl.name,
               unitType: tpl.unitType,
@@ -825,16 +1472,22 @@ export default function ProductFamilyWizard({
           return {
             key,
             label,
+            productId: existing?.productId ?? null,
+            skuCode: existing?.skuCode,
+            isExisting: existing?.isExisting ?? false,
+            isActive: existing?.isActive ?? true,
             pairs,
             units: nextUnits,
             openingStock: existing?.openingStock ?? 0,
             minStockLevel: existing?.minStockLevel ?? null,
             customImageUrl: existing?.customImageUrl ?? "",
+            initialCustomImageUrl: existing?.initialCustomImageUrl,
           };
         });
+        return nextRows;
       });
     },
-    [activeComboAxes, groupingAxis, roundBaseSellingPrice, rulesByValueId, unitTemplates],
+    [activeComboAxes, groupingAxis, isEdit, roundBaseSellingPrice, rulesByValueId, unitTemplates],
   );
 
   const handleApplyRules = () => {
@@ -1008,8 +1661,11 @@ export default function ProductFamilyWizard({
       );
 
       try {
+        const ignoreParam = targetUnit.dbUnitId
+          ? `&ignore_unit_id=${encodeURIComponent(String(targetUnit.dbUnitId))}`
+          : "";
         const res = await authFetch(
-          `/api/barcodes/check?barcode=${encodeURIComponent(code)}`,
+          `/api/barcodes/check?barcode=${encodeURIComponent(code)}${ignoreParam}`,
         );
         const json = await res.json().catch(() => null);
         if (remoteCheckSeqRef.current[seqId] !== nextSeq) return;
@@ -1266,6 +1922,79 @@ export default function ProductFamilyWizard({
     [matrixRows],
   );
 
+  const removedExistingRows = useMemo(() => {
+    if (!isEdit || initialExistingRows.length === 0) return [];
+    const activeIds = new Set(
+      matrixRows
+        .map((r) => r.productId)
+        .filter((id): id is number => typeof id === "number" && id > 0),
+    );
+    return initialExistingRows.filter(
+      (r) => typeof r.productId === "number" && !activeIds.has(r.productId),
+    );
+  }, [isEdit, initialExistingRows, matrixRows]);
+
+  const keptExistingCount = useMemo(
+    () => matrixRows.filter((r) => r.isExisting).length,
+    [matrixRows],
+  );
+
+  const newRowsCount = useMemo(
+    () => matrixRows.filter((r) => !r.isExisting).length,
+    [matrixRows],
+  );
+
+  const ensurePairsSelected = useCallback((rowsToEnsure: MatrixRow[]) => {
+    if (rowsToEnsure.length === 0) return;
+    setSelectedAxisIds((prev) => {
+      const next = [...prev];
+      for (const r of rowsToEnsure) {
+        for (const p of r.pairs) {
+          if (!next.includes(p.attributeId)) next.push(p.attributeId);
+        }
+      }
+      return next.length === prev.length ? prev : next;
+    });
+    setSelectedValuesByAxis((prev) => {
+      let changed = false;
+      const next: Record<number, number[]> = { ...prev };
+      for (const r of rowsToEnsure) {
+        for (const p of r.pairs) {
+          const list = next[p.attributeId] ? [...next[p.attributeId]] : [];
+          if (!list.includes(p.valueId)) {
+            list.push(p.valueId);
+            next[p.attributeId] = list;
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const handleRestoreRemovedRow = (rowToRestore: MatrixRow) => {
+    trashedRowKeysRef.current.delete(rowToRestore.key);
+    ensurePairsSelected([rowToRestore]);
+    setMatrixRows((prev) => {
+      if (prev.some((r) => r.key === rowToRestore.key)) return prev;
+      return applyLocalDuplicateFlags([...prev, rowToRestore]);
+    });
+  };
+
+  const handleRestoreAllRemovedRows = () => {
+    if (removedExistingRows.length === 0) return;
+    for (const r of removedExistingRows) {
+      trashedRowKeysRef.current.delete(r.key);
+    }
+    ensurePairsSelected(removedExistingRows);
+    setMatrixRows((prev) => {
+      const existingKeys = new Set(prev.map((r) => r.key));
+      const additions = removedExistingRows.filter((r) => !existingKeys.has(r.key));
+      if (additions.length === 0) return prev;
+      return applyLocalDuplicateFlags([...prev, ...additions]);
+    });
+  };
+
   const goToStep = (target: 1 | 2 | 3 | 4) => {
     setErrorMsg("");
     if (target >= 2 && !name.trim()) {
@@ -1273,17 +2002,19 @@ export default function ProductFamilyWizard({
       setStep(1);
       return;
     }
-    if (target >= 3 && comboCount === 0) {
+    if (target >= 3 && comboCount === 0 && !(isEdit && matrixRows.length > 0)) {
       setErrorMsg("يرجى اختيار محور واحد وقيمة واحدة على الأقل لتوليد الأصناف.");
       setStep(2);
       return;
     }
     if (target === 4) {
-      if (matrixRows.length === 0) {
-        generateMatrix(false);
-        setRulesDirty(false);
-      } else {
-        generateMatrix(true);
+      if (comboCount > 0) {
+        if (matrixRows.length === 0) {
+          generateMatrix(false);
+          setRulesDirty(false);
+        } else {
+          generateMatrix(true);
+        }
       }
     }
     setStep(target);
@@ -1345,7 +2076,11 @@ export default function ProductFamilyWizard({
       category_id: categoryId ? Number(categoryId) : null,
       brand_id: brandId,
       primary_image_url: resolvedPrimaryImage,
-      images: galleryImages.length > 0 ? galleryImages : undefined,
+      images: isEdit
+        ? galleryImages
+        : galleryImages.length > 0
+          ? galleryImages
+          : undefined,
       is_taxable: isTaxable,
       show_in_store: showInStore,
       allow_online_order: allowOnlineOrder,
@@ -1391,6 +2126,7 @@ export default function ProductFamilyWizard({
           }
 
           return {
+            ...(unit.dbUnitId ? { id: unit.dbUnitId } : {}),
             name: unitLabel,
             unit_type: unit.unitType,
             parent_unit_name: unit.unitType === "base" ? null : resolvedBaseUnit,
@@ -1415,23 +2151,28 @@ export default function ProductFamilyWizard({
         });
 
         const customImg = row.customImageUrl.trim();
+        const customImgChanged =
+          !row.isExisting || customImg !== (row.initialCustomImageUrl ?? "").trim();
         const effectiveMinStock =
           row.minStockLevel !== null && Number.isFinite(row.minStockLevel)
             ? Math.max(0, Number(row.minStockLevel))
             : Math.max(0, Number(defaultMinStockLevel) || 0);
 
-        return {
-          name: `${trimmedName} - ${row.pairs.map((p) => p.valueLabel).join(" - ")}`,
+        const skuName =
+          row.pairs.length > 0
+            ? `${trimmedName} - ${row.pairs.map((p) => p.valueLabel).join(" - ")}`
+            : row.label || trimmedName;
+
+        const baseSkuPayload: Record<string, unknown> = {
+          ...(row.isExisting && row.productId ? { id: row.productId } : {}),
+          ...(row.isExisting && row.skuCode ? { sku: row.skuCode } : {}),
+          name: skuName,
           attribute_values: row.pairs.map((p) => ({
             attribute_id: p.attributeId,
             attribute_value_id: p.valueId,
           })),
           unit: resolvedBaseUnit,
           barcode: baseCode || null,
-          image: customImg || null,
-          images: customImg
-            ? [{ url: customImg, is_primary: true, sort_order: 0 }]
-            : undefined,
           purchase_price: Math.max(0, Number(baseUnit?.purchasePrice) || 0),
           selling_price: Math.max(0, Number(baseUnit?.sellingPrice) || 0),
           half_wholesale_price:
@@ -1443,7 +2184,10 @@ export default function ProductFamilyWizard({
               ? Number(baseUnit?.wholesalePrice)
               : null,
           min_price: Number(baseUnit?.minPrice) > 0 ? Number(baseUnit?.minPrice) : null,
-          stock_quantity: Math.max(0, Number(row.openingStock) || 0),
+          // Never overwrite live warehouse stock for existing SKUs on edit
+          ...(!row.isExisting
+            ? { stock_quantity: Math.max(0, Number(row.openingStock) || 0) }
+            : {}),
           min_stock_level: effectiveMinStock,
           reorder_quantity: Math.max(0, Number(reorderQuantity) || 0),
           product_type: productType,
@@ -1452,16 +2196,29 @@ export default function ProductFamilyWizard({
           is_taxable: isTaxable,
           show_in_store: showInStore,
           allow_online_order: allowOnlineOrder,
-          is_active: isActive,
+          is_active: row.isExisting ? isActive && row.isActive !== false : isActive,
           units: unitsPayload,
         };
+
+        // Preserve existing multi-image galleries on unchanged existing SKUs
+        if (customImgChanged) {
+          baseSkuPayload.image = customImg || null;
+          baseSkuPayload.images = customImg
+            ? [{ url: customImg, is_primary: true, sort_order: 0 }]
+            : [];
+        }
+
+        return baseSkuPayload;
       }),
     };
 
     setIsSubmitting(true);
     try {
-      const res = await authFetch("/api/product-families", {
-        method: "POST",
+      const endpoint = isEdit
+        ? `/api/product-families/${encodeURIComponent(String(familyId))}`
+        : "/api/product-families";
+      const res = await authFetch(endpoint, {
+        method: isEdit ? "PUT" : "POST",
         body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => null);
@@ -1471,19 +2228,35 @@ export default function ProductFamilyWizard({
             ? Object.values(json.errors as Record<string, string[]>).flat().join(" — ")
             : "";
         throw new Error(
-          validation || json?.message || "تعذر حفظ عائلة المنتجات. تحقق من البيانات وحاول مرة أخرى.",
+          validation ||
+            json?.message ||
+            "تعذر حفظ عائلة المنتجات. تحقق من البيانات وحاول مرة أخرى.",
         );
       }
 
-      setSuccessMsg(
-        `تم إنشاء عائلة "${trimmedName}" مع ${formatArNumber(flagged.length)} أصناف بنجاح!`,
-      );
-      if (onCreated) {
-        onCreated(json?.data);
+      if (isEdit) {
+        setSuccessMsg(
+          `تم تحديث عائلة "${trimmedName}" (${formatArNumber(flagged.length)} أصناف) بنجاح!`,
+        );
+        if (onUpdated) {
+          onUpdated(json?.data);
+        } else {
+          setFamilyReloadKey((k) => k + 1);
+          setTimeout(() => {
+            router.push("/admin/products");
+          }, 700);
+        }
       } else {
-        setTimeout(() => {
-          router.push("/admin/products");
-        }, 600);
+        setSuccessMsg(
+          `تم إنشاء عائلة "${trimmedName}" مع ${formatArNumber(flagged.length)} أصناف بنجاح!`,
+        );
+        if (onCreated) {
+          onCreated(json?.data);
+        } else {
+          setTimeout(() => {
+            router.push("/admin/products");
+          }, 600);
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "تعذر حفظ عائلة المنتجات.");
@@ -1498,8 +2271,92 @@ export default function ProductFamilyWizard({
     barcodeInputRefs.current[index] = el;
   };
 
+  if (isEdit && loadingFamily) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white p-14 text-sm font-bold text-slate-600 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d] dark:text-slate-300">
+        <Loader2 className="h-7 w-7 animate-spin text-[#0F4C3A] dark:text-[#22C55E]" />
+        <span>جاري تحميل بيانات عائلة المنتجات...</span>
+      </div>
+    );
+  }
+
+  if (isEdit && familyLoadError) {
+    return (
+      <div className="space-y-4 rounded-xl border border-red-200 bg-red-50 p-6 text-sm font-bold text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
+        <div className="flex items-center gap-2">
+          <AlertCircle className="h-5 w-5 shrink-0" />
+          <span>{familyLoadError}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setLoadingFamily(true);
+              setFamilyLoadError("");
+              setErrorMsg("");
+              setFamilyReloadKey((k) => k + 1);
+            }}
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#0F4C3A] px-4 text-xs font-bold text-white hover:bg-[#0c3f30]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>إعادة المحاولة</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => (onCancel ? onCancel() : router.push("/admin/products"))}
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-red-300 bg-white px-4 text-xs font-bold text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-[#081b14] dark:text-red-200"
+          >
+            <span>العودة للمنتجات</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
+      {/* Edit Mode Compact Status Bar */}
+      {isEdit && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                isActive
+                  ? "bg-emerald-50 text-[#0F4C3A] dark:bg-[#22C55E]/15 dark:text-[#4ADE80]"
+                  : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+              }`}
+            >
+              {isActive ? "عائلة نشطة" : "عائلة معطّلة"}
+            </span>
+            <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:bg-[#133327] dark:text-slate-200">
+              محفوظة: {formatArNumber(keptExistingCount)}
+            </span>
+            {newRowsCount > 0 && (
+              <span className="rounded-lg bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-[#0F4C3A] dark:bg-emerald-900/50 dark:text-[#4ADE80]">
+                +جديدة: {formatArNumber(newRowsCount)}
+              </span>
+            )}
+            {removedExistingRows.length > 0 && (
+              <span className="rounded-lg bg-red-100 px-2.5 py-1 text-[11px] font-bold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                −سيُزال/يُعطَّل: {formatArNumber(removedExistingRows.length)}
+              </span>
+            )}
+            <span className="hidden text-[11px] font-medium text-slate-500 sm:inline dark:text-slate-400">
+              • المخزون الحالي للأصناف الموجودة محمي ولا يتغير عند الحفظ
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setDeactivateOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 text-[11px] font-bold text-red-700 transition-colors hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70"
+          >
+            <PowerOff className="h-3.5 w-3.5" />
+            <span>تعطيل / فصل العائلة</span>
+          </button>
+        </div>
+      )}
+
       {/* 4-Step Progress Bar */}
       <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs dark:border-emerald-900/40 dark:bg-[#0e261d]">
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -2952,6 +3809,41 @@ export default function ProductFamilyWizard({
         );
         return (
           <div className="space-y-4">
+            {isEdit && removedExistingRows.length > 0 && (
+              <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    سيُزال أو يُعطَّل {formatArNumber(removedExistingRows.length)} صنف موجود عند حفظ التعديلات (الأصناف المرتبطة بفواتير تُعطَّل تلقائياً دون حذف).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRestoreAllRemovedRows}
+                    className="inline-flex h-8 items-center gap-1 rounded-md border border-red-300 bg-white px-3 text-[11px] font-bold text-red-700 hover:bg-red-100 dark:border-red-800 dark:bg-[#081b14] dark:text-red-300"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>استعادة الكل</span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {removedExistingRows.map((removed) => (
+                    <button
+                      key={`removed-${removed.productId ?? removed.key}`}
+                      type="button"
+                      onClick={() => handleRestoreRemovedRow(removed)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-white px-2.5 py-1 text-[11px] font-bold text-red-800 hover:bg-emerald-50 hover:text-[#0F4C3A] dark:border-red-900/60 dark:bg-[#0e261d] dark:text-red-200 dark:hover:text-[#4ADE80]"
+                    >
+                      <span>{removed.label}</span>
+                      {removed.skuCode && (
+                        <span className="font-mono text-[10px] opacity-70">{removed.skuCode}</span>
+                      )}
+                      <RotateCcw className="h-3 w-3" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {rulesDirty && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
                 <span className="flex items-center gap-2">
@@ -2994,7 +3886,8 @@ export default function ProductFamilyWizard({
 
                   <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-ink dark:bg-[#133327] dark:text-slate-200">
                     {formatArNumber(matrixRows.length)} أصناف •{" "}
-                    {formatArNumber(unitTemplates.length)} وحدات • الرصيد:{" "}
+                    {formatArNumber(unitTemplates.length)} وحدات •{" "}
+                    {isEdit ? "المخزون:" : "الرصيد:"}{" "}
                     {formatArNumber(totalOpeningStock)} {baseUnitName}
                   </span>
 
@@ -3066,7 +3959,9 @@ export default function ProductFamilyWizard({
                           </Fragment>
                         );
                       })}
-                      <th className="px-3 py-3 text-start font-bold">الرصيد الافتتاحي</th>
+                      <th className="px-3 py-3 text-start font-bold">
+                        {isEdit ? "المخزون الحالي" : "الرصيد الافتتاحي"}
+                      </th>
                       <th className="px-3 py-3 text-center font-bold">التفاصيل</th>
                       <th className="px-3 py-3 text-center font-bold">حذف</th>
                     </tr>
@@ -3089,12 +3984,33 @@ export default function ProductFamilyWizard({
                       return (
                         <Fragment key={row.key}>
                         <tr
-                          className="group align-top transition-colors hover:bg-slate-50/70 dark:hover:bg-[#133327]/40"
+                          className={`group align-top transition-colors hover:bg-slate-50/70 dark:hover:bg-[#133327]/40 ${
+                            isEdit && !row.isExisting
+                              ? "bg-emerald-50/25 dark:bg-emerald-950/20"
+                              : isEdit && row.isActive === false
+                                ? "opacity-75"
+                                : ""
+                          }`}
                         >
                           <td className="sticky start-0 z-10 min-w-[160px] border-e border-slate-200 bg-white px-3 py-3 group-hover:bg-slate-50 dark:border-emerald-900/50 dark:bg-[#0e261d] dark:group-hover:bg-[#133327]">
-                            <div className="font-bold text-ink dark:text-slate-100">
-                              {row.label}
+                            <div className="flex flex-wrap items-center gap-1.5 font-bold text-ink dark:text-slate-100">
+                              <span>{row.label}</span>
+                              {isEdit && !row.isExisting && (
+                                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-[#0F4C3A] dark:bg-[#22C55E]/20 dark:text-[#4ADE80]">
+                                  جديد
+                                </span>
+                              )}
+                              {isEdit && row.isExisting && row.isActive === false && (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                  غير نشط
+                                </span>
+                              )}
                             </div>
+                            {isEdit && row.skuCode && (
+                              <div className="mt-0.5 font-mono text-[10px] font-semibold text-slate-400">
+                                {row.skuCode}
+                              </div>
+                            )}
                             <div className="mt-1 flex flex-wrap gap-1">
                               {row.pairs.map((p) => (
                                 <span
@@ -3320,14 +4236,28 @@ export default function ProductFamilyWizard({
                             );
                           })}
 
-                          {/* Opening Stock */}
+                          {/* Opening / Current Stock */}
                           <td className="px-3 py-3">
-                            <DecimalInput
-                              value={row.openingStock}
-                              aria-label={`الرصيد الافتتاحي - ${row.label}`}
-                              onChange={(val) => updateRowOpeningStock(row.key, val)}
-                              className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
-                            />
+                            {isEdit && row.isExisting ? (
+                              <div
+                                className="flex h-11 w-24 flex-col justify-center rounded-lg border border-slate-200 bg-slate-100/80 px-2.5 text-center dark:border-emerald-900/40 dark:bg-[#081b14]/80"
+                                title="المخزون الحالي يُعدّل عبر الجرد أو المشتريات فقط"
+                              >
+                                <span className="text-xs font-bold text-ink tabular-nums dark:text-slate-100">
+                                  {formatArNumber(row.openingStock)}
+                                </span>
+                                <span className="text-[9px] font-semibold text-slate-400">
+                                  {baseUnitName} • محمي
+                                </span>
+                              </div>
+                            ) : (
+                              <DecimalInput
+                                value={row.openingStock}
+                                aria-label={`الرصيد الافتتاحي - ${row.label}`}
+                                onChange={(val) => updateRowOpeningStock(row.key, val)}
+                                className="h-11 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-ink outline-none focus-visible:border-[#0F4C3A] focus-visible:ring-2 focus-visible:ring-[#22C55E]/30 dark:border-emerald-900/60 dark:bg-[#081b14] dark:text-slate-100"
+                              />
+                            )}
                           </td>
 
                           {/* Expand all 5 prices button */}
@@ -3369,13 +4299,16 @@ export default function ProductFamilyWizard({
                           <td className="px-3 py-3 text-center">
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                if (isEdit) {
+                                  trashedRowKeysRef.current.add(row.key);
+                                }
                                 setMatrixRows((prev) =>
                                   applyLocalDuplicateFlags(
                                     prev.filter((r) => r.key !== row.key),
                                   ),
-                                )
-                              }
+                                );
+                              }}
                               disabled={matrixRows.length <= 1}
                               title="حذف هذا التركيب من المصفوفة"
                               className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-red-400 disabled:opacity-40 dark:hover:bg-red-950/40"
@@ -3730,6 +4663,7 @@ export default function ProductFamilyWizard({
                                               الباركود الأساسي والباركودات البديلة لـ {uLabel}
                                             </div>
                                             <UnitBarcodesControl
+                                              unitId={u.dbUnitId ?? null}
                                               primaryBarcode={u.barcode}
                                               onPrimaryChange={(val) =>
                                                 updateRowUnitField(
@@ -3817,6 +4751,21 @@ export default function ProductFamilyWizard({
               <span>تطبيق قواعد الأسعار</span>
             </button>
           )}
+          {isEdit && step < 4 && (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={isSubmitting || conflictCount > 0 || matrixRows.length === 0}
+              className="inline-flex h-12 items-center justify-center gap-2 rounded-lg border border-[#0F4C3A] bg-emerald-50 px-5 text-xs font-bold text-[#0F4C3A] transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E] disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#22C55E]/70 dark:bg-[#133327] dark:text-[#4ADE80] dark:hover:bg-[#184031]"
+            >
+              {isSubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              <span>{isSubmitting ? "جاري الحفظ..." : "حفظ التعديلات"}</span>
+            </button>
+          )}
           {step < 4 ? (
             <button
               type="button"
@@ -3842,13 +4791,123 @@ export default function ProductFamilyWizard({
               )}
               <span>
                 {isSubmitting
-                  ? "جاري إنشاء العائلة والأصناف..."
-                  : `حفظ العائلة (${formatArNumber(matrixRows.length)} أصناف)`}
+                  ? isEdit
+                    ? "جاري حفظ التعديلات..."
+                    : "جاري إنشاء العائلة والأصناف..."
+                  : isEdit
+                    ? `حفظ التعديلات (${formatArNumber(matrixRows.length)} أصناف)`
+                    : `حفظ العائلة (${formatArNumber(matrixRows.length)} أصناف)`}
               </span>
             </button>
           )}
         </div>
       </div>
+
+      {/* Edit Mode Deactivate / Unlink Modal */}
+      {isEdit && deactivateOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تعطيل أو فصل عائلة المنتجات"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-emerald-900/60 dark:bg-[#0e261d]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                  <PowerOff className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-ink dark:text-white">
+                    تعطيل أو فصل العائلة
+                  </h3>
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {name}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeactivateOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-[#133327] dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <label
+                className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs transition-colors ${
+                  deactivateUnlink
+                    ? "border-[#0F4C3A] bg-emerald-50/70 dark:border-[#22C55E]/70 dark:bg-[#133327]"
+                    : "border-slate-200 bg-slate-50 dark:border-emerald-900/40 dark:bg-[#081b14]"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="deactivate-mode"
+                  checked={deactivateUnlink}
+                  onChange={() => setDeactivateUnlink(true)}
+                  className="mt-0.5 h-4 w-4 accent-[#0F4C3A]"
+                />
+                <div>
+                  <div className="flex items-center gap-1.5 font-bold text-ink dark:text-white">
+                    <Unlink className="h-3.5 w-3.5 text-[#0F4C3A] dark:text-[#22C55E]" />
+                    <span>تعطيل العائلة وفصل الأصناف كمنتجات مستقلة</span>
+                  </div>
+                  <p className="mt-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    تبقى جميع الأصناف نشطة وقابلة للبيع بمفردها دون فقدان أي فواتير أو مخزون.
+                  </p>
+                </div>
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs transition-colors ${
+                  !deactivateUnlink
+                    ? "border-red-500 bg-red-50/70 dark:border-red-500/70 dark:bg-red-950/30"
+                    : "border-slate-200 bg-slate-50 dark:border-emerald-900/40 dark:bg-[#081b14]"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="deactivate-mode"
+                  checked={!deactivateUnlink}
+                  onChange={() => setDeactivateUnlink(false)}
+                  className="mt-0.5 h-4 w-4 accent-red-600"
+                />
+                <div>
+                  <div className="font-bold text-red-700 dark:text-red-300">
+                    تعطيل العائلة وجميع أصنافها معاً
+                  </div>
+                  <p className="mt-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    تُخفى العائلة وأصنافها من المتجر ونقطة البيع مع الاحتفاظ بتاريخ الفواتير.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeactivateOpen(false)}
+                disabled={deactivating}
+                className="h-10 rounded-lg border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-emerald-900/50 dark:bg-[#133327] dark:text-slate-200"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleDeactivateFamily}
+                disabled={deactivating}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-red-600 px-5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deactivating && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>تأكيد التنفيذ</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
