@@ -39,8 +39,7 @@ class CustomerController extends Controller
                     'discount_percentage',
                     'credit_status',
                 ])
-                ->orderBy('id', 'desc')
-            : Customer::with(['parent', 'subAccounts'])->orderBy('id', 'desc');
+            : Customer::with(['parent', 'subAccounts']);
 
         // Search Filter
         if ($request->filled('search')) {
@@ -74,6 +73,16 @@ class CustomerController extends Controller
         if ($request->filled('payment_day') && $request->payment_day !== 'all') {
             $query->where('monthly_payment_day', intval($request->payment_day));
         }
+
+        // Sorting (allowlisted, deterministic tie-breaker for stable pagination)
+        $sort = (string) $request->get('sort', 'newest');
+        match ($sort) {
+            'highest_debt', 'balance_desc' => $query->orderBy('current_balance', 'desc')->orderBy('id', 'desc'),
+            'lowest_balance', 'balance_asc' => $query->orderBy('current_balance', 'asc')->orderBy('id', 'desc'),
+            'name_asc' => $query->orderBy('name', 'asc')->orderBy('id', 'desc'),
+            'oldest' => $query->orderBy('id', 'asc'),
+            default => $query->orderBy('id', 'desc'),
+        };
 
         $perPage = min(max((int) $request->get('per_page', $isLight ? 100 : 15), 1), 200);
         $customers = $query->paginate($perPage);

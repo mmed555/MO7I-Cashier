@@ -197,6 +197,91 @@ class CustomerCreateTenantIsolationTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_customer_index_supports_pagination_and_sorting(): void
+    {
+        [$tenantA, $userA] = $this->makeTenantUser('customer-sort-a', 'مدير أ');
+        [$tenantB, $userB] = $this->makeTenantUser('customer-sort-b', 'مدير ب');
+
+        Sanctum::actingAs($userA);
+        $this->app->instance('current_tenant_id', $tenantA->id);
+
+        $c1 = $this->withHeader('X-Tenant-ID', (string) $tenantA->id)
+            ->postJson('/api/customers', [
+                'name' => 'جيم',
+                'phone_1' => '01000000001',
+                'opening_balance' => 0,
+                'balance_type' => 'debit',
+            ])->assertCreated()->json('data.id');
+
+        $c2 = $this->withHeader('X-Tenant-ID', (string) $tenantA->id)
+            ->postJson('/api/customers', [
+                'name' => 'ألف',
+                'phone_1' => '01000000002',
+                'opening_balance' => 1530,
+                'balance_type' => 'debit',
+            ])->assertCreated()->json('data.id');
+
+        $c3 = $this->withHeader('X-Tenant-ID', (string) $tenantA->id)
+            ->postJson('/api/customers', [
+                'name' => 'باء',
+                'phone_1' => '01000000003',
+                'opening_balance' => 525,
+                'balance_type' => 'debit',
+            ])->assertCreated()->json('data.id');
+
+        Sanctum::actingAs($userB);
+        $this->app->instance('current_tenant_id', $tenantB->id);
+        $this->withHeader('X-Tenant-ID', (string) $tenantB->id)
+            ->postJson('/api/customers', [
+                'name' => 'مستأجر آخر',
+                'phone_1' => '01099999999',
+                'opening_balance' => 9999,
+                'balance_type' => 'debit',
+            ])->assertCreated();
+
+        Sanctum::actingAs($userA);
+        $this->app->instance('current_tenant_id', $tenantA->id);
+
+        $highest = $this->withHeader('X-Tenant-ID', (string) $tenantA->id)
+            ->getJson('/api/customers?sort=highest_debt&per_page=50')
+            ->assertOk();
+        $this->assertSame([$c2, $c3, $c1], array_column($highest->json('data.data'), 'id'));
+
+        $lowest = $this->withHeader('X-Tenant-ID', (string) $tenantA->id)
+            ->getJson('/api/customers?sort=lowest_balance&per_page=50')
+            ->assertOk();
+        $this->assertSame([$c1, $c3, $c2], array_column($lowest->json('data.data'), 'id'));
+
+        $oldest = $this->withHeader('X-Tenant-ID', (string) $tenantA->id)
+            ->getJson('/api/customers?sort=oldest&per_page=50')
+            ->assertOk();
+        $this->assertSame([$c1, $c2, $c3], array_column($oldest->json('data.data'), 'id'));
+
+        $byName = $this->withHeader('X-Tenant-ID', (string) $tenantA->id)
+            ->getJson('/api/customers?sort=name_asc&per_page=50')
+            ->assertOk();
+        $this->assertSame([$c2, $c3, $c1], array_column($byName->json('data.data'), 'id'));
+
+        $fallback = $this->withHeader('X-Tenant-ID', (string) $tenantA->id)
+            ->getJson('/api/customers?sort=invalid_column&per_page=50')
+            ->assertOk();
+        $this->assertSame([$c3, $c2, $c1], array_column($fallback->json('data.data'), 'id'));
+
+        $page1 = $this->withHeader('X-Tenant-ID', (string) $tenantA->id)
+            ->getJson('/api/customers?sort=highest_debt&per_page=2&page=1')
+            ->assertOk()
+            ->assertJsonPath('data.current_page', 1)
+            ->assertJsonPath('data.last_page', 2)
+            ->assertJsonPath('data.total', 3);
+        $this->assertSame([$c2, $c3], array_column($page1->json('data.data'), 'id'));
+
+        $page2 = $this->withHeader('X-Tenant-ID', (string) $tenantA->id)
+            ->getJson('/api/customers?sort=highest_debt&per_page=2&page=2')
+            ->assertOk()
+            ->assertJsonPath('data.current_page', 2);
+        $this->assertSame([$c1], array_column($page2->json('data.data'), 'id'));
+    }
+
     /**
      * @return array{0: Tenant, 1: User}
      */
