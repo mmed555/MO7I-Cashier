@@ -70,6 +70,7 @@ import {
   buildBarcodeIndex,
   calculatePosDeliveryFee,
   clearPersistedPosState,
+  compareArabicAlphabetical,
   createEmptyDeliveryDetails,
   getDefaultUnit,
   getPosCartStorageKey,
@@ -816,25 +817,31 @@ function PosPageContent() {
     const rawSearch = catalogSearch.trim();
     if (activeCategory === DIGITAL_SERVICES_CATEGORY) {
       return [
-        ...filteredEWallets.map((wallet) => ({
-          kind: "digital_wallet" as const,
-          key: `ewallet-${wallet.id}`,
-          wallet,
-        })),
-        ...filteredDigitalServices.map((srv) => ({
-          kind: "digital_service" as const,
-          key: `digital-${srv.id}`,
-          service: srv,
-        })),
+        ...[...filteredEWallets]
+          .sort((a, b) => compareArabicAlphabetical(a.name, b.name))
+          .map((wallet) => ({
+            kind: "digital_wallet" as const,
+            key: `ewallet-${wallet.id}`,
+            wallet,
+          })),
+        ...[...filteredDigitalServices]
+          .sort((a, b) => compareArabicAlphabetical(a.name, b.name))
+          .map((srv) => ({
+            kind: "digital_service" as const,
+            key: `digital-${srv.id}`,
+            service: srv,
+          })),
       ];
     }
 
     if (!rawSearch && activeCategory === POS_QUICK_PICK_CATEGORY) {
-      return filteredProducts.map((product) => ({
-        kind: "product" as const,
-        key: `product-${product.id}`,
-        product,
-      }));
+      return [...filteredProducts]
+        .sort((a, b) => compareArabicAlphabetical(a.name, b.name))
+        .map((product) => ({
+          kind: "product" as const,
+          key: `product-${product.id}`,
+          product,
+        }));
     }
 
     const familyById = new Map<number, PosProductFamily>();
@@ -889,16 +896,23 @@ function PosPageContent() {
       }
     }
 
+    // Sort all displayed products & product families alphabetically (أ-ي / A-Z)
+    entries.sort((a, b) => {
+      const nameA = a.kind === "product" ? a.product.name : a.kind === "family" ? a.family.name : "";
+      const nameB = b.kind === "product" ? b.product.name : b.kind === "family" ? b.family.name : "";
+      return compareArabicAlphabetical(nameA, nameB);
+    });
+
     // Also surface matching e-wallets & digital services when searching in "الكل"
     if ((activeCategory === "الكل" || activeCategory === POS_QUICK_PICK_CATEGORY) && selectedBrand === "all" && q !== "") {
-      for (const wallet of filteredEWallets) {
+      for (const wallet of [...filteredEWallets].sort((a, b) => compareArabicAlphabetical(a.name, b.name))) {
         entries.push({
           kind: "digital_wallet",
           key: `ewallet-${wallet.id}`,
           wallet,
         });
       }
-      for (const srv of filteredDigitalServices) {
+      for (const srv of [...filteredDigitalServices].sort((a, b) => compareArabicAlphabetical(a.name, b.name))) {
         entries.push({
           kind: "digital_service",
           key: `digital-${srv.id}`,

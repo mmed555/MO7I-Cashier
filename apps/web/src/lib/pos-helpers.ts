@@ -963,3 +963,17 @@ export function normalizeHistoryInvoiceType(rawType?: string | null): PosInvoice
   return "retail";
 }
 
+const ARABIC_ALPHABETICAL_COLLATOR = new Intl.Collator("ar", {
+  sensitivity: "base",
+  numeric: true,
+});
+
+export function compareArabicAlphabetical(a: string, b: string): number {
+  const normA = normalizeArabicSearchText(a || "");
+  const normB = normalizeArabicSearchText(b || "");
+  const primary = ARABIC_ALPHABETICAL_COLLATOR.compare(normA, normB);
+  if (primary !== 0) return primary;
+  return ARABIC_ALPHABETICAL_COLLATOR.compare((a || "").trim(), (b || "").trim());
+}
+
+

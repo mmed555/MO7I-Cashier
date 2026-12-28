@@ -793,13 +793,20 @@ class ProductController extends Controller
             $query->whereNull('product_family_id');
         }
 
+        $sortByName = $isPosCompact || $request->query('sort') === 'name_asc';
+        if ($sortByName) {
+            $query->orderBy('name', 'asc')->orderBy('id', 'asc');
+        } else {
+            $query->orderBy('id', 'asc');
+        }
+
         $paginator = null;
         if ($isPosCompact && $request->filled('per_page')) {
             $perPage = min(max((int) $request->query('per_page', 120), 1), 500);
-            $paginator = $query->orderBy('id', 'asc')->paginate($perPage);
+            $paginator = $query->paginate($perPage);
             $productModels = collect($paginator->items());
         } else {
-            $productModels = $query->orderBy('id', 'asc')->get();
+            $productModels = $query->get();
         }
 
         $seqMap = $this->resolveTenantProductSequenceMap($tenantId, $productModels);

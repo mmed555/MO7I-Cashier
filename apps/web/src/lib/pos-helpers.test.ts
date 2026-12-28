@@ -9,6 +9,7 @@ import {
   calculatePosDeliveryFee,
   calculateSplitAmounts,
   clearPersistedPosState,
+  compareArabicAlphabetical,
   createEmptyDeliveryDetails,
   getPosCartStorageKey,
   isPosQuickPickProduct,
@@ -416,9 +417,14 @@ test("manual price override and per-line wholesale survive invoice-type reprice"
   assert.equal(wholesaleLine[1].unit_price, 41);
 });
 
-test("Arabic search normalization, delivery fee calculation, auto-print preference, and invoice type normalization", () => {
+test("Arabic search normalization, alphabetical sorting, delivery fee calculation, auto-print preference, and invoice type normalization", () => {
   assert.equal(normalizeArabicSearchText("أَلْبَان وإكسسوارات"), "البان واكسسوارات");
   assert.equal(normalizeArabicSearchText("شركة المراعى — القاهرة"), "شركه المراعي — القاهره");
+
+  const sortedArabic = ["لبان", "أرز بسمتي", "بيض أبيض", "جبن أبيض", "إندومي 10", "إندومي 2"].sort(
+    compareArabicAlphabetical,
+  );
+  assert.deepEqual(sortedArabic, ["أرز بسمتي", "إندومي 2", "إندومي 10", "بيض أبيض", "جبن أبيض", "لبان"]);
 
   const emptyDelivery = createEmptyDeliveryDetails();
   assert.equal(emptyDelivery.agentId, null);
