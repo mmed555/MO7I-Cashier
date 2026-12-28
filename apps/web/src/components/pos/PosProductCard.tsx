@@ -93,7 +93,7 @@ export const PosProductCard = React.memo(function PosProductCard({
           {product.name}
         </p>
       </div>
-      <div className="mt-1.5 flex items-center justify-between gap-1">
+      <div className="mt-2 flex items-center justify-between gap-1.5">
         <span
           className={`text-[10px] font-bold ${
             unitStock <= 0 ? "text-rose-700 dark:text-rose-400" : "text-slate-500 dark:text-slate-400"
@@ -101,8 +101,9 @@ export const PosProductCard = React.memo(function PosProductCard({
         >
           {unitStock <= 0 ? "نفد" : `متاح: ${formatArNumber(unitStock)}`}
         </span>
-        <span className="font-black text-xs text-[#0F4C3A] dark:text-[#4ADE80] font-mono shrink-0 whitespace-nowrap">
-          {price.toFixed(2)} {currencySymbol}
+        <span className="px-2 py-0.5 rounded-[6px] bg-[#ECFDF5] dark:bg-[#0F4C3A]/50 border border-[#BBF7D0]/80 dark:border-[#22C55E]/30 font-black text-[13px] text-[#0F4C3A] dark:text-[#4ADE80] font-mono shrink-0 whitespace-nowrap leading-tight">
+          {price.toFixed(2)}{" "}
+          <span className="text-[10px] font-bold opacity-85">{currencySymbol}</span>
         </span>
       </div>
 

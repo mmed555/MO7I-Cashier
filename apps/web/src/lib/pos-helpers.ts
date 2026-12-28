@@ -66,11 +66,68 @@ export interface PosCustomer {
   code?: string | null;
   name: string;
   phone_1?: string | null;
+  address?: string | null;
   current_balance?: number;
   credit_limit?: number;
   loyalty_points?: number;
   discount_percentage?: number;
   credit_status?: string | null;
+}
+
+export interface PosDeliveryAgent {
+  id: number;
+  name: string;
+  phone?: string | null;
+  vehicle_type?: string | null;
+  status?: string | null;
+  active_orders_count?: number;
+}
+
+export interface PosDeliveryDetails {
+  agentId: number | null;
+  fee: number;
+  phone: string;
+  address: string;
+  notes: string;
+}
+
+export interface PosHistoryInvoiceItem {
+  id?: number;
+  product_name?: string;
+  name?: string;
+  unit_name?: string;
+  unit?: string;
+  quantity: number;
+  unit_price: number;
+  total_price?: number;
+  subtotal?: number;
+  customer_identifier?: string | null;
+}
+
+export interface PosHistoryInvoice {
+  id?: number;
+  invoice_no?: string;
+  invoice_number?: string;
+  invoice_type?: string;
+  status?: string;
+  payment_method?: string;
+  client_name?: string;
+  customer_name?: string;
+  client_phone?: string | null;
+  cashier?: { id?: number; name?: string | null } | null;
+  cashier_name?: string | null;
+  created_at?: string;
+  subtotal?: number;
+  discount_amount?: number;
+  tax_amount?: number;
+  delivery_fee?: number;
+  total_net?: number;
+  total_amount?: number;
+  paid_amount?: number;
+  change_amount?: number;
+  remaining_amount?: number;
+  notes?: string | null;
+  items?: PosHistoryInvoiceItem[];
 }
 
 export interface PosToastItem {
@@ -80,6 +137,7 @@ export interface PosToastItem {
   description?: string;
   actionLabel?: string;
   actionHref?: string;
+  onAction?: () => void;
 }
 
 export interface PosBarcodeEntry {
@@ -841,7 +899,7 @@ export function getPaymentMethodLabelAr(method: string): string {
   }
 }
 
-export function getInvoiceTypeLabelAr(type: PosInvoiceType): string {
+export function getInvoiceTypeLabelAr(type: PosInvoiceType | string): string {
   switch (type) {
     case "wholesale":
       return "جملة";
@@ -852,3 +910,56 @@ export function getInvoiceTypeLabelAr(type: PosInvoiceType): string {
       return "قطاعي";
   }
 }
+
+export const POS_AUTO_PRINT_STORAGE_KEY = "mo7i_pos_auto_print_v1";
+
+export function readPosAutoPrintSetting(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(POS_AUTO_PRINT_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writePosAutoPrintSetting(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(POS_AUTO_PRINT_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function normalizeArabicSearchText(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي");
+}
+
+export function createEmptyDeliveryDetails(): PosDeliveryDetails {
+  return {
+    agentId: null,
+    fee: 0,
+    phone: "",
+    address: "",
+    notes: "",
+  };
+}
+
+export function calculatePosDeliveryFee(invoiceType: PosInvoiceType, rawFee: number): number {
+  if (invoiceType !== "delivery") return 0;
+  if (!Number.isFinite(rawFee) || rawFee <= 0) return 0;
+  return Number(rawFee.toFixed(2));
+}
+
+export function normalizeHistoryInvoiceType(rawType?: string | null): PosInvoiceType {
+  if (rawType === "wholesale") return "wholesale";
+  if (rawType === "delivery") return "delivery";
+  return "retail";
+}
+

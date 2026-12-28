@@ -6,17 +6,24 @@ import { fileURLToPath } from "node:url";
 import {
   applyCartItemUnitPrice,
   buildBarcodeIndex,
+  calculatePosDeliveryFee,
   calculateSplitAmounts,
   clearPersistedPosState,
+  createEmptyDeliveryDetails,
   getPosCartStorageKey,
   isPosQuickPickProduct,
   looksLikeBarcodeQuery,
   lookupBarcodeInIndex,
+  normalizeArabicSearchText,
+  normalizeHistoryInvoiceType,
+  POS_AUTO_PRINT_STORAGE_KEY,
   productHasRegisteredBarcode,
   readPersistedPosState,
+  readPosAutoPrintSetting,
   repriceCartItems,
   upsertCartItemFront,
   writePersistedPosState,
+  writePosAutoPrintSetting,
   type PosCartItem,
   type PosProduct,
 } from "./pos-helpers";
@@ -409,6 +416,67 @@ test("manual price override and per-line wholesale survive invoice-type reprice"
   assert.equal(wholesaleLine[1].unit_price, 41);
 });
 
+test("Arabic search normalization, delivery fee calculation, auto-print preference, and invoice type normalization", () => {
+  assert.equal(normalizeArabicSearchText("أَلْبَان وإكسسوارات"), "البان واكسسوارات");
+  assert.equal(normalizeArabicSearchText("شركة المراعى — القاهرة"), "شركه المراعي — القاهره");
+
+  const emptyDelivery = createEmptyDeliveryDetails();
+  assert.equal(emptyDelivery.agentId, null);
+  assert.equal(emptyDelivery.fee, 0);
+
+  assert.equal(calculatePosDeliveryFee("retail", 25), 0);
+  assert.equal(calculatePosDeliveryFee("wholesale", 25), 0);
+  assert.equal(calculatePosDeliveryFee("delivery", 25.556), 25.56);
+  assert.equal(calculatePosDeliveryFee("delivery", -10), 0);
+  assert.equal(calculatePosDeliveryFee("delivery", Number.NaN), 0);
+
+  assert.equal(normalizeHistoryInvoiceType("delivery"), "delivery");
+  assert.equal(normalizeHistoryInvoiceType("wholesale"), "wholesale");
+  assert.equal(normalizeHistoryInvoiceType("unknown"), "retail");
+
+  const store = new Map<string, string>();
+  type GlobalWithWindow = Omit<typeof globalThis, "window"> & {
+    window?: {
+      localStorage: Storage;
+    };
+  };
+  const globalObj = globalThis as unknown as GlobalWithWindow;
+  const prevWindow = globalObj.window;
+  globalObj.window = {
+    localStorage: {
+      get length() {
+        return store.size;
+      },
+      clear: () => store.clear(),
+      key: (index: number) => Array.from(store.keys())[index] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    },
+  };
+
+  try {
+    // Defaults to disabled when unset
+    assert.equal(readPosAutoPrintSetting(), false);
+    writePosAutoPrintSetting(true);
+    assert.equal(store.get(POS_AUTO_PRINT_STORAGE_KEY), "1");
+    assert.equal(readPosAutoPrintSetting(), true);
+    writePosAutoPrintSetting(false);
+    assert.equal(store.get(POS_AUTO_PRINT_STORAGE_KEY), "0");
+    assert.equal(readPosAutoPrintSetting(), false);
+  } finally {
+    if (prevWindow === undefined) {
+      Reflect.deleteProperty(globalObj, "window");
+    } else {
+      globalObj.window = prevWindow;
+    }
+  }
+});
+
 test("POS UI invariants: zero alert/confirm, all data-tour targets preserved, AdminLayout focus mode, 80mm receipt", () => {
   const posFiles = [
     "app/admin/pos/page.tsx",
@@ -424,6 +492,9 @@ test("POS UI invariants: zero alert/confirm, all data-tour targets preserved, Ad
     "components/pos/PosModals.tsx",
     "components/pos/PosToastBanner.tsx",
     "components/pos/PosCustomerPicker.tsx",
+    "components/pos/PosSearchableSelect.tsx",
+    "components/pos/PosQuickCustomerModal.tsx",
+    "components/pos/PosPreviousInvoicesModal.tsx",
   ];
 
   const combined = posFiles.map(readWebSrc).join("\n");
@@ -431,6 +502,10 @@ test("POS UI invariants: zero alert/confirm, all data-tour targets preserved, Ad
   // No blocking browser alert() or confirm()
   assert.doesNotMatch(combined, /\balert\s*\(/);
   assert.doesNotMatch(combined, /\b(?:window\.)?confirm\s*\(/);
+
+  // Blocking success modal is no longer rendered by the POS checkout page
+  const posPageSource = readWebSrc("app/admin/pos/page.tsx");
+  assert.doesNotMatch(posPageSource, /<PosReceiptModal\b/);
 
   // All 6 guided-tour targets remain intact
   for (const tourKey of [

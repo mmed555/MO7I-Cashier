@@ -168,54 +168,62 @@ export const PosCartItemRow = React.memo(function PosCartItemRow({
               <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="flex items-center gap-1.5 mt-1 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="0.01"
-              aria-label={`سعر ${item.name}`}
-              value={priceDraft}
-              onChange={(e) => setPriceDraft(e.target.value)}
-              onFocus={(e) => e.currentTarget.select()}
-              onBlur={commitPriceDraft}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  commitPriceDraft();
-                  e.currentTarget.blur();
-                }
-              }}
-              className="w-16 h-8 sm:h-7 text-center font-bold text-sm sm:text-[10px] font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[6px] text-slate-800 dark:text-slate-100"
-            />
-            <span>{currencySymbol}</span>
-            <span>/</span>
+          <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
+            <label className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-[7px] px-1.5 py-0.5 focus-within:border-[#0F4C3A] dark:focus-within:border-[#22C55E]">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                السعر:
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                aria-label={`سعر ${item.name}`}
+                value={priceDraft}
+                onChange={(e) => setPriceDraft(e.target.value)}
+                onFocus={(e) => e.currentTarget.select()}
+                onBlur={commitPriceDraft}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitPriceDraft();
+                    e.currentTarget.blur();
+                  }
+                }}
+                className="w-16 h-6 text-center font-black text-xs font-mono bg-transparent text-slate-900 dark:text-white focus:outline-hidden [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              />
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                {currencySymbol}
+              </span>
+            </label>
             {unitOptions.length > 1 ? (
               <select
                 aria-label={`تغيير وحدة ${item.name}`}
                 value={currentUnitKey}
                 onChange={(e) => onSwitchUnit(item.cart_key, e.target.value)}
-                className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[6px] px-1.5 py-1 sm:py-0.5 text-xs sm:text-[10px] font-bold text-[#0F4C3A] dark:text-[#4ADE80] focus:outline-hidden cursor-pointer"
+                className="min-h-[28px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] px-2 py-0.5 text-[11px] font-bold text-[#0F4C3A] dark:text-[#4ADE80] focus:outline-hidden cursor-pointer"
               >
                 {unitOptions.map((u) => (
                   <option key={getUnitKey(u)} value={getUnitKey(u)}>
-                    {u.name} ({Number(u.selling_price || 0).toFixed(2)})
+                    {u.name} — {Number(u.selling_price || 0).toFixed(2)} {currencySymbol}
                   </option>
                 ))}
               </select>
             ) : (
-              <span className="font-bold text-[#0F4C3A] dark:text-[#4ADE80]">{item.unit}</span>
+              <span className="px-1.5 py-0.5 rounded-[6px] bg-slate-100 dark:bg-slate-800 font-bold text-[11px] text-[#0F4C3A] dark:text-[#4ADE80]">
+                {item.unit}
+              </span>
             )}
             {item.is_scale && (
-              <span className="text-blue-600 dark:text-blue-400 font-bold">• ميزان</span>
+              <span className="text-blue-600 dark:text-blue-400 font-bold text-[10px]">• ميزان</span>
             )}
             <button
               type="button"
               onClick={() => onToggleWholesale(item.cart_key)}
-              className={`px-2 py-1 sm:px-1.5 sm:py-0.5 rounded-[6px] text-[10px] font-bold border ${
+              className={`px-2 py-1 sm:px-2 sm:py-0.5 rounded-[6px] text-[10px] font-bold border cursor-pointer transition-colors ${
                 isWholesaleLine
                   ? "bg-[#0F4C3A] text-white border-[#0F4C3A]"
-                  : "bg-white dark:bg-slate-900 text-[#0F4C3A] dark:text-[#4ADE80] border-slate-200 dark:border-slate-700"
+                  : "bg-white dark:bg-slate-900 text-[#0F4C3A] dark:text-[#4ADE80] border-slate-200 dark:border-slate-700 hover:bg-[#ECFDF5] dark:hover:bg-[#0F4C3A]/20"
               }`}
             >
               جملة
@@ -225,7 +233,7 @@ export const PosCartItemRow = React.memo(function PosCartItemRow({
       </div>
 
       {/* Row 2 on mobile: Quantity Controller + Total + Desktop Delete */}
-      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+      <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
         {/* Quantity Controller with Direct Numeric Input */}
         <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-[8px] shrink-0 relative z-10 border border-slate-200/70 dark:border-slate-700">
           <button
@@ -266,9 +274,13 @@ export const PosCartItemRow = React.memo(function PosCartItemRow({
         </div>
 
         {/* Total Item Price */}
-        <div className="text-left min-w-[4.5rem] shrink-0">
-          <span className="font-black text-sm sm:text-xs text-[#0F4C3A] dark:text-[#4ADE80] font-mono block">
-            {item.subtotal.toFixed(2)} {currencySymbol}
+        <div className="text-left min-w-[5.25rem] px-2 py-1 rounded-[8px] bg-[#ECFDF5]/70 dark:bg-[#0F4C3A]/30 border border-[#BBF7D0]/60 dark:border-[#22C55E]/20 shrink-0">
+          <span className="block text-[9px] font-bold text-slate-500 dark:text-emerald-200/70 leading-none mb-0.5">
+            الإجمالي
+          </span>
+          <span className="font-black text-sm text-[#0F4C3A] dark:text-[#4ADE80] font-mono block leading-tight whitespace-nowrap">
+            {item.subtotal.toFixed(2)}{" "}
+            <span className="text-[10px] font-bold opacity-85">{currencySymbol}</span>
           </span>
         </div>
 

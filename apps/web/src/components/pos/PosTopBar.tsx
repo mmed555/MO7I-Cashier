@@ -7,8 +7,10 @@ import {
   Barcode,
   Coins,
   HelpCircle,
+  History,
   LockOpen,
   Pause,
+  Printer,
   ShieldAlert,
   Zap,
 } from "lucide-react";
@@ -19,6 +21,9 @@ interface PosTopBarProps {
   drawerStatus: PosDrawerSummary | null;
   currencySymbol: string;
   heldInvoicesCount: number;
+  autoPrintEnabled: boolean;
+  onToggleAutoPrint: () => void;
+  onOpenPreviousInvoices: () => void;
   onOpenChangeRequest: () => void;
   onOpenSafeDrop: () => void;
   onOpenHeldInvoices: () => void;
@@ -30,6 +35,9 @@ export function PosTopBar({
   drawerStatus,
   currencySymbol,
   heldInvoicesCount,
+  autoPrintEnabled,
+  onToggleAutoPrint,
+  onOpenPreviousInvoices,
   onOpenChangeRequest,
   onOpenSafeDrop,
   onOpenHeldInvoices,
@@ -57,6 +65,46 @@ export function PosTopBar({
         )}
 
         <div className="flex items-center gap-1 flex-wrap">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoPrintEnabled}
+            onClick={onToggleAutoPrint}
+            aria-label={autoPrintEnabled ? "إيقاف الطباعة التلقائية" : "تشغيل الطباعة التلقائية"}
+            title={
+              autoPrintEnabled
+                ? "الطباعة التلقائية مفعّلة — اضغط للإيقاف"
+                : "الطباعة التلقائية متوقفة — اضغط للتشغيل"
+            }
+            className={`min-h-10 sm:min-h-[36px] px-2.5 py-1.5 rounded-[8px] border font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              autoPrintEnabled
+                ? "bg-[#ECFDF5] dark:bg-[#0F4C3A]/45 border-[#22C55E]/60 text-[#0F4C3A] dark:text-emerald-200"
+                : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            <Printer className="w-4 h-4 shrink-0" />
+            <span className="text-[11px] whitespace-nowrap">
+              {autoPrintEnabled ? "الطابعة: تلقائي" : "الطابعة: متوقفة"}
+            </span>
+            <span
+              aria-hidden="true"
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                autoPrintEnabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
+              }`}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenPreviousInvoices}
+            aria-label="الفواتير السابقة"
+            title="استعراض والتنقل في الفواتير السابقة"
+            className="min-h-10 min-w-10 sm:min-h-[36px] sm:min-w-[36px] px-2.5 py-1.5 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200 rounded-[8px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <History className="w-4 h-4 shrink-0" />
+            <span className="hidden lg:inline">الفواتير السابقة</span>
+          </button>
+
           <Link
             href="/admin/sales/price-checker"
             target="_blank"

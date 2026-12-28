@@ -48,7 +48,8 @@ import {
   PosPaymentModal,
   type PaymentSubmitPayload,
 } from "@/components/pos/PosPaymentModal";
-import { PosReceiptModal } from "@/components/pos/PosReceiptModal";
+import { PosPreviousInvoicesModal } from "@/components/pos/PosPreviousInvoicesModal";
+import { PosQuickCustomerModal } from "@/components/pos/PosQuickCustomerModal";
 import {
   PosThermalReceipt,
   type CompletedReceiptSnapshot,
@@ -67,7 +68,9 @@ import { playPosScanError } from "@/lib/pos-scan-feedback";
 import {
   applyCartItemUnitPrice,
   buildBarcodeIndex,
+  calculatePosDeliveryFee,
   clearPersistedPosState,
+  createEmptyDeliveryDetails,
   getDefaultUnit,
   getPosCartStorageKey,
   getUnitAvailableStock,
@@ -80,15 +83,19 @@ import {
   parseSuspendedItems,
   POS_QUICK_PICK_CATEGORY,
   readPersistedPosState,
+  readPosAutoPrintSetting,
   repriceCartItems,
   resolveCartLinePriceMode,
   resolveUnitImage,
   upsertCartItemFront,
   writePersistedPosState,
+  writePosAutoPrintSetting,
   type PosAppliedCoupon,
   type PosAppliedPromotion,
   type PosCartItem,
   type PosCustomer,
+  type PosDeliveryAgent,
+  type PosDeliveryDetails,
   type PosDrawerSummary,
   type PosHeldInvoice,
   type PosInvoiceType,
@@ -203,10 +210,18 @@ function PosPageContent() {
   // Shift & Modals State
   const [currentShift, setCurrentShift] = useState<PosShiftSummary | null>(null);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
-  const [receiptModalOpen, setReceiptModalOpen] = useState(false);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [heldInvoicesModalOpen, setHeldInvoicesModalOpen] = useState(false);
   const [heldInvoices, setHeldInvoices] = useState<PosHeldInvoice[]>([]);
+  const [previousInvoicesModalOpen, setPreviousInvoicesModalOpen] = useState(false);
+  const [sessionReceipts, setSessionReceipts] = useState<CompletedReceiptSnapshot[]>([]);
+  const [quickCustomerModalOpen, setQuickCustomerModalOpen] = useState(false);
+  const [quickCustomerSeedQuery, setQuickCustomerSeedQuery] = useState("");
+  const [autoPrintEnabled, setAutoPrintEnabled] = useState<boolean>(() => readPosAutoPrintSetting());
+  const [deliveryAgents, setDeliveryAgents] = useState<PosDeliveryAgent[]>([]);
+  const [deliveryDetails, setDeliveryDetails] = useState<PosDeliveryDetails>(() =>
+    createEmptyDeliveryDetails(),
+  );
 
   const [supervisorOverrideModalOpen, setSupervisorOverrideModalOpen] = useState(false);
   const [overrideActionInfo, setOverrideActionInfo] = useState({
@@ -527,6 +542,97 @@ function PosPageContent() {
     }
   }, []);
 
+  // Fetch Delivery Agents for POS Delivery Mode
+  const fetchDeliveryAgents = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/delivery/agents?per_page=100`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => null);
+      const list: PosDeliveryAgent[] = Array.isArray(json?.data?.data)
+        ? json.data.data
+        : Array.isArray(json?.data)
+          ? json.data
+          : [];
+      setDeliveryAgents(list);
+    } catch {
+      // ignore transient delivery agents fetch failure
+    }
+  }, []);
+
+  const triggerPrintReceipt = useCallback((snapshot: CompletedReceiptSnapshot) => {
+    setCompletedReceipt(snapshot);
+    if (typeof window === "undefined") return;
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        window.print();
+      }, 80);
+    });
+  }, []);
+
+  const handleToggleAutoPrint = useCallback(() => {
+    setAutoPrintEnabled((prev) => {
+      const next = !prev;
+      writePosAutoPrintSetting(next);
+      pushToast({
+        variant: next ? "success" : "info",
+        title: next ? "تم تشغيل الطباعة التلقائية" : "تم إيقاف الطباعة التلقائية",
+        description: next
+          ? "سيتم طباعة الإيصال تلقائياً فور حفظ كل فاتورة."
+          : "لن تُفتح نافذة الطباعة تلقائياً؛ يمكنك الطباعة يدوياً من الإشعار أو الفواتير السابقة.",
+      });
+      return next;
+    });
+  }, [pushToast]);
+
+  const handleSelectCustomer = useCallback(
+    (id: number | null, name: string, customerObj?: PosCustomer | null) => {
+      setCustomerId(id);
+      setCustomerName(name);
+      if (!id) {
+        setCustomerLoyalty(null);
+        setRedeemedPoints(0);
+        setLoyaltyDiscount(0);
+        return;
+      }
+      const resolved = customerObj ?? customersList.find((c) => c.id === id) ?? null;
+      if (resolved) {
+        setDeliveryDetails((prev) => ({
+          ...prev,
+          phone: resolved.phone_1 || prev.phone,
+          address: resolved.address || prev.address,
+        }));
+      }
+    },
+    [customersList],
+  );
+
+  const handleOpenQuickCustomer = useCallback((initialQuery = "") => {
+    setQuickCustomerSeedQuery(initialQuery);
+    setQuickCustomerModalOpen(true);
+  }, []);
+
+  const handleQuickCustomerCreated = useCallback(
+    (created: PosCustomer) => {
+      setCustomersList((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+      setCustomerId(created.id);
+      setCustomerName(created.name);
+      setDeliveryDetails((prev) => ({
+        ...prev,
+        phone: created.phone_1 || prev.phone,
+        address: created.address || prev.address,
+      }));
+      setQuickCustomerModalOpen(false);
+      pushToast({
+        variant: "success",
+        title: `تم إضافة العميل "${created.name}" بنجاح`,
+        description: "تم اختيار العميل تلقائياً في الفاتورة الحالية.",
+      });
+    },
+    [pushToast],
+  );
+
   useEffect(() => {
     void Promise.resolve().then(() => {
       void fetchProductsPage(1, false);
@@ -537,6 +643,7 @@ function PosPageContent() {
       void fetchHeldInvoices();
       void fetchDrawerStatus();
       void fetchCustomersList();
+      void fetchDeliveryAgents();
       focusBarcodeInput();
     });
 
@@ -553,6 +660,7 @@ function PosPageContent() {
     fetchHeldInvoices,
     fetchDrawerStatus,
     fetchCustomersList,
+    fetchDeliveryAgents,
     focusBarcodeInput,
   ]);
 
@@ -1166,8 +1274,13 @@ function PosPageContent() {
   const taxBreakdown = calcTax(taxableBase);
   const taxAmount = taxBreakdown.tax;
   const digitalNet = Math.max(0, Number((digitalSubtotal - remainingDiscount).toFixed(2)));
+  const effectiveDeliveryFee = calculatePosDeliveryFee(invoiceType, deliveryDetails.fee);
   const totalAmount = Number(
-    ((vatMode === "exclusive" ? taxBreakdown.gross : taxableBase) + digitalNet).toFixed(2),
+    (
+      (vatMode === "exclusive" ? taxBreakdown.gross : taxableBase) +
+      digitalNet +
+      effectiveDeliveryFee
+    ).toFixed(2),
   );
   const totalItemsCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -1350,8 +1463,23 @@ function PosPageContent() {
       setCart((prev) =>
         prev.length > 0 ? repriceCartItems(prev, nextType, barcodeIndex.productById) : prev,
       );
+      if (nextType === "delivery") {
+        if (deliveryAgents.length === 0) {
+          void fetchDeliveryAgents();
+        }
+        if (customerId) {
+          const selected = customersList.find((c) => c.id === customerId);
+          if (selected) {
+            setDeliveryDetails((prev) => ({
+              ...prev,
+              phone: prev.phone || selected.phone_1 || "",
+              address: prev.address || selected.address || "",
+            }));
+          }
+        }
+      }
     },
-    [barcodeIndex.productById],
+    [barcodeIndex.productById, customerId, customersList, deliveryAgents.length, fetchDeliveryAgents],
   );
 
   // Switch unit directly inside cart row
@@ -1819,19 +1947,41 @@ function PosPageContent() {
 
     const changeAmount = Math.max(0, Number((effectivePaid - totalAmount).toFixed(2)));
     const remainingAmount = Math.max(0, Number((totalAmount - effectivePaid).toFixed(2)));
+    const isDeliveryInvoice = invoiceType === "delivery";
+    const selectedAgent =
+      isDeliveryInvoice && deliveryDetails.agentId
+        ? deliveryAgents.find((a) => a.id === deliveryDetails.agentId) ?? null
+        : null;
+    const selectedCustomer = customerId
+      ? customersList.find((c) => c.id === customerId) ?? null
+      : null;
+    const resolvedDeliveryPhone =
+      deliveryDetails.phone.trim() || selectedCustomer?.phone_1 || "";
+    const resolvedDeliveryAddress =
+      deliveryDetails.address.trim() || selectedCustomer?.address || "";
+
+    const deliveryNotesParts: string[] = [];
+    if (isDeliveryInvoice) {
+      if (selectedAgent) deliveryNotesParts.push(`مندوب: ${selectedAgent.name}`);
+      if (resolvedDeliveryAddress) deliveryNotesParts.push(`العنوان: ${resolvedDeliveryAddress}`);
+      if (deliveryDetails.notes.trim()) deliveryNotesParts.push(deliveryDetails.notes.trim());
+    }
 
     try {
       const payload: Record<string, unknown> = {
         invoice_type: invoiceType,
         customer_id: customerId,
         customer_name: customerName,
+        client_phone: resolvedDeliveryPhone || undefined,
         payment_method: method,
         subtotal,
         discount_amount: totalDiscount,
+        delivery_fee: effectiveDeliveryFee,
         tax_amount: taxAmount,
         total_amount: totalAmount,
         paid_amount: effectivePaid,
         change_amount: changeAmount,
+        notes: deliveryNotesParts.length > 0 ? deliveryNotesParts.join(" | ") : undefined,
         items: cart.map((i) => ({
           item_type: i.item_type ?? "product",
           product_id: i.product_id,
@@ -1882,6 +2032,12 @@ function PosPageContent() {
         createdInvoice?.invoice_no ??
         `INV-${Date.now().toString().slice(-6)}`;
 
+      const finalTotalAmount = Number(
+        createdInvoice?.total_amount ?? createdInvoice?.total_net ?? totalAmount,
+      );
+      const finalChangeAmount = Number(createdInvoice?.change_amount ?? changeAmount);
+      const finalRemainingAmount = Number(createdInvoice?.remaining_amount ?? remainingAmount);
+
       const snapshot: CompletedReceiptSnapshot = {
         invoice_number: invoiceNumber,
         invoice_type: invoiceType,
@@ -1892,15 +2048,17 @@ function PosPageContent() {
         created_at: createdInvoice?.created_at ?? new Date().toISOString(),
         subtotal,
         discount_amount: totalDiscount,
+        delivery_fee: effectiveDeliveryFee,
+        delivery_agent_name: selectedAgent?.name,
+        delivery_phone: isDeliveryInvoice ? resolvedDeliveryPhone || undefined : undefined,
+        delivery_address: isDeliveryInvoice ? resolvedDeliveryAddress || undefined : undefined,
         tax_amount: taxAmount,
         vat_rate: vatRate,
         vat_mode: vatMode,
-        total_amount: Number(
-          createdInvoice?.total_amount ?? createdInvoice?.total_net ?? totalAmount,
-        ),
+        total_amount: finalTotalAmount,
         paid_amount: Number(createdInvoice?.paid_amount ?? effectivePaid),
-        change_amount: Number(createdInvoice?.change_amount ?? changeAmount),
-        remaining_amount: Number(createdInvoice?.remaining_amount ?? remainingAmount),
+        change_amount: finalChangeAmount,
+        remaining_amount: finalRemainingAmount,
         cash_amount: cashAmount,
         card_amount: cardAmount,
         items: cart.map((i) => ({
@@ -1912,6 +2070,52 @@ function PosPageContent() {
           customer_identifier: i.customer_identifier,
         })),
       };
+
+      // Dispatch Delivery Order automatically when invoice type is delivery
+      if (isDeliveryInvoice && createdInvoice?.id) {
+        const orderAmountWithoutShipping = Math.max(
+          0,
+          Number((finalTotalAmount - effectiveDeliveryFee).toFixed(2)),
+        );
+        const totalToCollect =
+          method === "card" && finalRemainingAmount <= 0 ? 0 : finalTotalAmount;
+
+        fetch(`${API_BASE}/delivery/orders`, {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            invoice_id: createdInvoice.id,
+            delivery_agent_id: deliveryDetails.agentId ?? undefined,
+            customer_name: customerName,
+            customer_phone: resolvedDeliveryPhone || undefined,
+            customer_address: resolvedDeliveryAddress || undefined,
+            delivery_fee: effectiveDeliveryFee,
+            order_amount: orderAmountWithoutShipping,
+            total_to_collect: totalToCollect,
+            notes: deliveryDetails.notes.trim() || undefined,
+          }),
+        })
+          .then(async (delRes) => {
+            if (!delRes.ok) {
+              const delJson = await delRes.json().catch(() => null);
+              pushToast({
+                variant: "warning",
+                title: "تم حفظ الفاتورة وتعذر تسجيل أمر التوصيل تلقائياً",
+                description:
+                  delJson?.message || "يمكنك إسنادها من شاشة إدارة التوصيل.",
+              });
+            } else {
+              void fetchDeliveryAgents();
+            }
+          })
+          .catch(() => {
+            pushToast({
+              variant: "warning",
+              title: "تم حفظ الفاتورة وتعذر تسجيل أمر التوصيل تلقائياً",
+              description: "يمكنك إسنادها من شاشة إدارة التوصيل.",
+            });
+          });
+      }
 
       // Post-sale coupon & loyalty hooks
       if (appliedCoupon?.code) {
@@ -2028,9 +2232,10 @@ function PosPageContent() {
 
       const hadDigitalServices = cart.some((item) => item.item_type === "digital_service");
 
+      // Record receipt in session history, clear cart, reset customer to daily walk-in, and reset delivery state
       setCompletedReceipt(snapshot);
+      setSessionReceipts((prev) => [snapshot, ...prev.slice(0, 29)]);
       setPaymentModalOpen(false);
-      setReceiptModalOpen(true);
       setCart([]);
       setPaidAmount("");
       setSplitCashAmount("");
@@ -2040,7 +2245,44 @@ function PosPageContent() {
       setCouponDiscount(0);
       setRedeemedPoints(0);
       setLoyaltyDiscount(0);
+      setCustomerId(null);
+      setCustomerName("عميل نقدي");
+      setCustomerLoyalty(null);
+      setInvoiceType("retail");
+      setDeliveryDetails(createEmptyDeliveryDetails());
       clearPersistedPosState(cartStorageKey);
+
+      const toastSummaryParts = [
+        `الإجمالي: ${finalTotalAmount.toFixed(2)} ${currencySymbol}`,
+      ];
+      if (finalChangeAmount > 0) {
+        toastSummaryParts.push(`الباقي للعميل: ${finalChangeAmount.toFixed(2)} ${currencySymbol}`);
+      }
+      if (isDeliveryInvoice) {
+        toastSummaryParts.push(
+          selectedAgent ? `توصيل (${selectedAgent.name})` : "أمر توصيل جاهز",
+        );
+      }
+      if (autoPrintEnabled) {
+        toastSummaryParts.push("جاري الطباعة تلقائياً...");
+      }
+
+      pushToast(
+        {
+          variant: "success",
+          title: `تم حفظ الفاتورة ${invoiceNumber}`,
+          description: toastSummaryParts.join(" • "),
+          actionLabel: autoPrintEnabled ? undefined : "طباعة 80mm",
+          onAction: autoPrintEnabled ? undefined : () => triggerPrintReceipt(snapshot),
+        },
+        6000,
+      );
+
+      if (autoPrintEnabled) {
+        triggerPrintReceipt(snapshot);
+      }
+
+      focusBarcodeInput();
       void fetchShift();
       void fetchDrawerStatus();
       if (hadDigitalServices) {
@@ -2257,7 +2499,8 @@ function PosPageContent() {
       toggleShortcuts: () => setShortcutsModalOpen((prev) => !prev),
       closeAllModals: () => {
         setPaymentModalOpen(false);
-        setReceiptModalOpen(false);
+        setPreviousInvoicesModalOpen(false);
+        setQuickCustomerModalOpen(false);
         setShortcutsModalOpen(false);
         setHeldInvoicesModalOpen(false);
         setDrawerOpenModalOpen(false);
@@ -2322,6 +2565,9 @@ function PosPageContent() {
           drawerStatus={drawerStatus}
           currencySymbol={currencySymbol}
           heldInvoicesCount={heldInvoices.length}
+          autoPrintEnabled={autoPrintEnabled}
+          onToggleAutoPrint={handleToggleAutoPrint}
+          onOpenPreviousInvoices={() => setPreviousInvoicesModalOpen(true)}
           onOpenChangeRequest={() => setChangeRequestModalOpen(true)}
           onOpenSafeDrop={() => {
             setSafeDropAmount(
@@ -2428,10 +2674,14 @@ function PosPageContent() {
             customerId={customerId}
             customerName={customerName}
             customersList={customersList}
-            onSelectCustomer={(id, name) => {
-              setCustomerId(id);
-              setCustomerName(name);
-            }}
+            onSelectCustomer={handleSelectCustomer}
+            onQuickAddCustomer={handleOpenQuickCustomer}
+            deliveryAgents={deliveryAgents}
+            deliveryDetails={deliveryDetails}
+            onChangeDeliveryDetails={(patch) =>
+              setDeliveryDetails((prev) => ({ ...prev, ...patch }))
+            }
+            deliveryFee={effectiveDeliveryFee}
             onChangeItemPrice={changeCartItemPrice}
             onToggleLineWholesale={toggleCartItemWholesale}
             customerLoyalty={customerLoyalty}
@@ -2538,10 +2788,9 @@ function PosPageContent() {
           customerId={customerId}
           customerName={customerName}
           customersList={customersList}
-          onSelectCustomer={(id, name) => {
-            setCustomerId(id);
-            setCustomerName(name);
-          }}
+          onSelectCustomer={handleSelectCustomer}
+          onQuickAddCustomer={handleOpenQuickCustomer}
+          autoPrintEnabled={autoPrintEnabled}
           isSubmitting={isSubmitting}
           onClose={() => {
             setPaymentModalOpen(false);
@@ -2550,13 +2799,27 @@ function PosPageContent() {
           onSubmit={handleCompleteSale}
         />
 
-        <PosReceiptModal
-          open={receiptModalOpen}
-          receipt={completedReceipt}
-          currencySymbol={currencySymbol}
-          onPrint={() => window.print()}
+        <PosQuickCustomerModal
+          open={quickCustomerModalOpen}
+          initialQuery={quickCustomerSeedQuery}
+          onCreated={handleQuickCustomerCreated}
           onClose={() => {
-            setReceiptModalOpen(false);
+            setQuickCustomerModalOpen(false);
+            setQuickCustomerSeedQuery("");
+            focusBarcodeInput();
+          }}
+        />
+
+        <PosPreviousInvoicesModal
+          open={previousInvoicesModalOpen}
+          shiftId={currentShift?.id || drawerStatus?.shift?.id || null}
+          sessionReceipts={sessionReceipts}
+          currencySymbol={currencySymbol}
+          vatRate={vatRate}
+          vatMode={vatMode}
+          onPrintReceipt={(receipt) => triggerPrintReceipt(receipt)}
+          onClose={() => {
+            setPreviousInvoicesModalOpen(false);
             focusBarcodeInput();
           }}
         />
