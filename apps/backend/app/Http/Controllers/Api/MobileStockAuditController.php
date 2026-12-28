@@ -32,6 +32,7 @@ class MobileStockAuditController extends Controller
 {
     private const MAX_PIN_ATTEMPTS = 5;
     private const WORKING_SESSION_HOURS = 4;
+    private const MAX_TTL_MINUTES = 10080; // 7 days
 
     public function __construct(
         private readonly InventoryBarcodeService $barcodeService,
@@ -73,7 +74,7 @@ class MobileStockAuditController extends Controller
         }
 
         $validated = $request->validate([
-            'ttl_minutes' => 'nullable|integer|min:5|max:240',
+            'ttl_minutes' => 'nullable|integer|min:5|max:' . self::MAX_TTL_MINUTES,
             'label' => 'nullable|string|max:120',
             'generate_pin' => 'nullable|boolean',
             'pin' => 'nullable|string|regex:/^\d{4,6}$/',
@@ -330,15 +331,20 @@ class MobileStockAuditController extends Controller
                 }
             }
 
-            // Issue working session token & burn one-time QR token atomically
+            // Issue working session token & burn one-time QR token atomically.
+            // Working session honors the duration chosen by the manager (minimum 4 hours).
             $workingToken = bin2hex(random_bytes(32));
             $counterName = trim((string) ($validated['counter_name'] ?? '')) ?: ($authUser?->name ?? $session->label ?? 'موظف الجرد');
+            $configuredMinutes = ($session->created_at && $session->expires_at)
+                ? (int) round($session->created_at->diffInMinutes($session->expires_at, false))
+                : 0;
+            $sessionMinutes = max(self::WORKING_SESSION_HOURS * 60, min(self::MAX_TTL_MINUTES, $configuredMinutes));
 
             $session->update([
                 'status' => 'claimed',
                 'consumed_at' => now(),
                 'session_token_hash' => hash('sha256', $workingToken),
-                'session_expires_at' => now()->addHours(self::WORKING_SESSION_HOURS),
+                'session_expires_at' => now()->addMinutes($sessionMinutes),
                 'last_activity_at' => now(),
                 'counter_name' => $counterName,
                 'claimed_by_user_id' => $authUser?->id,

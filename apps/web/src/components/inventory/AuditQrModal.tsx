@@ -44,6 +44,22 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   revoked: { label: "ملغى", cls: "bg-rose-50 text-rose-700 border-rose-200" },
 };
 
+function formatDurationAr(minutes: number): string {
+  if (minutes >= 1440 && minutes % 1440 === 0) {
+    const days = minutes / 1440;
+    if (days === 1) return "يوم كامل (24 ساعة)";
+    if (days === 2) return "يومان (48 ساعة)";
+    return days <= 10 ? `${formatArNumber(days)} أيام` : `${formatArNumber(days)} يوم`;
+  }
+  if (minutes >= 60 && minutes % 60 === 0) {
+    const hours = minutes / 60;
+    if (hours === 1) return "ساعة واحدة";
+    if (hours === 2) return "ساعتان";
+    return hours <= 10 ? `${formatArNumber(hours)} ساعات` : `${formatArNumber(hours)} ساعة`;
+  }
+  return `${formatArNumber(minutes)} دقيقة`;
+}
+
 export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQrModalProps) {
   const [sessions, setSessions] = useState<StockAuditMobileSession[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
@@ -254,7 +270,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
 
                 <div className="flex items-center gap-2 text-[11px] text-text-muted justify-center sm:justify-start">
                   <Clock className="w-3.5 h-3.5" />
-                  <span>ينتهي خلال {formatArNumber(createdQr.ttl_minutes)} دقيقة ({formatArDate(createdQr.expires_at, true)})</span>
+                  <span>ينتهي خلال {formatDurationAr(createdQr.ttl_minutes)} ({formatArDate(createdQr.expires_at, true)})</span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1 justify-center sm:justify-start">
@@ -299,7 +315,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">مدة صلاحية رابط QR</label>
+                  <label className="block text-xs font-bold text-foreground mb-1">مدة صلاحية الرابط والجلسة</label>
                   <select
                     value={ttlMinutes}
                     onChange={(e) => setTtlMinutes(Number(e.target.value))}
@@ -310,6 +326,12 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                     <option value={60}>ساعة واحدة</option>
                     <option value={120}>ساعتان</option>
                     <option value={240}>4 ساعات</option>
+                    <option value={480}>8 ساعات</option>
+                    <option value={720}>12 ساعة</option>
+                    <option value={1440}>يوم كامل (24 ساعة)</option>
+                    <option value={2880}>يومان (48 ساعة)</option>
+                    <option value={4320}>3 أيام</option>
+                    <option value={10080}>أسبوع (7 أيام)</option>
                   </select>
                 </div>
               </div>
@@ -412,7 +434,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                           تحديثات العد: <span className="font-bold text-foreground">{formatArNumber(s.counted_updates_count)}</span>
                           {" · "}
                           {s.consumed_at
-                            ? `فُتح في ${formatArDate(s.consumed_at, true)}`
+                            ? `فُتح في ${formatArDate(s.consumed_at, true)}${s.status === "claimed" && s.session_expires_at ? ` · ينتهي ${formatArDate(s.session_expires_at, true)}` : ""}`
                             : `ينتهي ${formatArDate(s.expires_at, true)}`}
                         </p>
                       </div>

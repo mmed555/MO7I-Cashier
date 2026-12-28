@@ -657,4 +657,51 @@ class StockAuditMobileQrTest extends TestCase
             ->getJson('/api/mobile-audit/session')
             ->assertStatus(401);
     }
+
+    public function test_longer_ttl_carries_over_to_claimed_working_session_and_enforces_max(): void
+    {
+        $auditId = $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson('/api/inventory/audits', ['warehouse_id' => $this->wh1->id, 'type' => 'guided'])
+            ->json('data.id');
+
+        // Exceeding 7 days (10080 minutes) fails validation
+        $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson("/api/inventory/audits/{$auditId}/mobile-sessions", [
+                'ttl_minutes' => 10081,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['ttl_minutes']);
+
+        // 7-day QR keeps the claimed mobile working session alive for ~7 days
+        $longQr = $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson("/api/inventory/audits/{$auditId}/mobile-sessions", [
+                'ttl_minutes' => 10080,
+                'label' => 'جرد أسبوعي',
+            ]);
+        $longQr->assertStatus(201);
+        $longToken = $this->extractTokenFromUrl($longQr->json('data.url'));
+
+        $this->postJson('/api/mobile-audit/claim', ['token' => $longToken])
+            ->assertStatus(200);
+
+        $longSession = StockAuditMobileSession::withoutGlobalScopes()->findOrFail($longQr->json('data.session.id'));
+        $this->assertNotNull($longSession->session_expires_at);
+        $this->assertGreaterThan(now()->addMinutes(10020), $longSession->session_expires_at);
+
+        // Short TTL (30 minutes) still receives minimum 4-hour working session
+        $shortQr = $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson("/api/inventory/audits/{$auditId}/mobile-sessions", [
+                'ttl_minutes' => 30,
+            ]);
+        $shortQr->assertStatus(201);
+        $shortToken = $this->extractTokenFromUrl($shortQr->json('data.url'));
+
+        $this->postJson('/api/mobile-audit/claim', ['token' => $shortToken])
+            ->assertStatus(200);
+
+        $shortSession = StockAuditMobileSession::withoutGlobalScopes()->findOrFail($shortQr->json('data.session.id'));
+        $this->assertNotNull($shortSession->session_expires_at);
+        $this->assertGreaterThan(now()->addMinutes(230), $shortSession->session_expires_at);
+        $this->assertLessThan(now()->addMinutes(250), $shortSession->session_expires_at);
+    }
 }

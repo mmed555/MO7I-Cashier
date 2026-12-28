@@ -111,8 +111,12 @@ function formatCountdown(isoDate: string | null): string {
   const diffMs = new Date(isoDate).getTime() - Date.now();
   if (diffMs <= 0) return "منتهية";
   const totalMin = Math.floor(diffMs / 60000);
-  const h = Math.floor(totalMin / 60);
+  const d = Math.floor(totalMin / 1440);
+  const h = Math.floor((totalMin % 1440) / 60);
   const m = totalMin % 60;
+  if (d > 0) {
+    return h > 0 ? `${d} ي ${h} س` : `${d} ي ${m} د`;
+  }
   return h > 0 ? `${h} س ${m} د` : `${m} د`;
 }
 
