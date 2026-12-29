@@ -152,6 +152,7 @@ export interface DigitalServiceTransaction {
   wallet_id: number;
   direction?: DigitalTransactionDirection;
   safe_id?: number | null;
+  customer_id?: number | null;
   shift_id?: number | null;
   cashier_id?: number | null;
   sales_invoice_id?: number | null;
@@ -162,6 +163,7 @@ export interface DigitalServiceTransaction {
   service_amount: number | string;
   customer_fee?: number | string;
   customer_charged: number | string;
+  customer_credit_amount?: number | string;
   commission_earned: number | string;
   status: 'completed' | 'pending' | 'failed' | 'refunded';
   external_ref?: string | null;
@@ -169,6 +171,14 @@ export interface DigitalServiceTransaction {
   service?: DigitalService | null;
   wallet?: DigitalWallet;
   safe?: { id: number; name_ar?: string; name?: string; type?: string } | null;
+  customer?: {
+    id: number;
+    name: string;
+    phone?: string | null;
+    phone_1?: string | null;
+    phone_2?: string | null;
+    current_balance: number | string;
+  } | null;
   cashier?: { id: number; name: string };
   sales_invoice?: { id: number; invoice_no: string } | null;
   created_at: string;

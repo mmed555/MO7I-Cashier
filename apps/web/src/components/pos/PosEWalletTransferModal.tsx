@@ -5,9 +5,15 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
+  Banknote,
+  ChevronDown,
+  ChevronUp,
   Loader2,
   RotateCcw,
+  Search,
   Smartphone,
+  UserCheck,
+  Users,
   Wallet,
   X,
 } from "lucide-react";
@@ -28,6 +34,54 @@ function computeWalletFee(
   return Number(numericRate.toFixed(2));
 }
 
+interface PickerCustomer {
+  id: number;
+  name: string;
+  code?: string | null;
+  phone?: string | null;
+  phone_1?: string | null;
+  phone_2?: string | null;
+  current_balance: number | string;
+}
+
+function parseCustomerList(payload: unknown): PickerCustomer[] {
+  if (Array.isArray(payload)) return payload as PickerCustomer[];
+  if (payload && typeof payload === "object" && "data" in payload) {
+    const nested = (payload as { data?: unknown }).data;
+    if (Array.isArray(nested)) return nested as PickerCustomer[];
+  }
+  return [];
+}
+
+function getCustomerPhone(customer: PickerCustomer): string {
+  return customer.phone_1 || customer.phone_2 || customer.phone || "";
+}
+
+function getBalanceBadgeMeta(balance: number, currencySymbol: string): {
+  label: string;
+  className: string;
+} {
+  if (balance > 0.005) {
+    return {
+      label: `مدين ${formatArNumber(balance)} ${currencySymbol}`,
+      className:
+        "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/80",
+    };
+  }
+  if (balance < -0.005) {
+    return {
+      label: `دائن ${formatArNumber(Math.abs(balance))} ${currencySymbol}`,
+      className:
+        "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/80",
+    };
+  }
+  return {
+    label: "متزن",
+    className:
+      "bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+  };
+}
+
 const QUICK_AMOUNTS = [100, 200, 500, 1000, 2000, 5000];
 
 export interface EWalletTransferSuccessPayload {
@@ -36,6 +90,9 @@ export interface EWalletTransferSuccessPayload {
   amount: number;
   fee: number;
   cashAmount: number;
+  customerCreditAmount?: number;
+  customerName?: string | null;
+  customerNewBalance?: number | null;
   transactionRef?: string;
   customerIdentifier: string;
 }
@@ -71,6 +128,15 @@ export function PosEWalletTransferModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Split cash + customer-account settlement (receive mode only)
+  const [splitSectionOpen, setSplitSectionOpen] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerResults, setCustomerResults] = useState<PickerCustomer[]>([]);
+  const [customerLoading, setCustomerLoading] = useState(false);
+  const [customerSearchError, setCustomerSearchError] = useState<string | null>(null);
+  const [selectedCustomer, setSelectedCustomer] = useState<PickerCustomer | null>(null);
+  const [cashOutInput, setCashOutInput] = useState("0");
+
   const sessionKey = open && wallet ? `${wallet.id}-${initialDirection}` : "closed";
   const [prevSessionKey, setPrevSessionKey] = useState<string>(sessionKey);
   if (prevSessionKey !== sessionKey) {
@@ -86,6 +152,13 @@ export function PosEWalletTransferModal({
       setShowOptionalDetails(false);
       setSubmitting(false);
       setError(null);
+      setSplitSectionOpen(false);
+      setCustomerSearch("");
+      setCustomerResults([]);
+      setCustomerLoading(false);
+      setCustomerSearchError(null);
+      setSelectedCustomer(null);
+      setCashOutInput("0");
     }
   }
 
@@ -104,6 +177,46 @@ export function PosEWalletTransferModal({
     };
   }, [open, wallet, submitting, onClose]);
 
+  useEffect(() => {
+    if (!open || !wallet || direction !== "in" || !splitSectionOpen || selectedCustomer) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const term = customerSearch.trim();
+    const timer = window.setTimeout(async () => {
+      setCustomerLoading(true);
+      setCustomerSearchError(null);
+      try {
+        const res = await fetch(
+          `${API_BASE}/customers?search=${encodeURIComponent(term)}&per_page=15`,
+          { headers: getAuthHeaders(), signal: controller.signal },
+        );
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+          setCustomerSearchError(json?.message || "تعذر تحميل قائمة العملاء.");
+          setCustomerResults([]);
+          return;
+        }
+        setCustomerResults(parseCustomerList(json?.data));
+      } catch (err) {
+        if ((err as { name?: string }).name !== "AbortError") {
+          setCustomerSearchError("تعذر الاتصال بالخادم للبحث عن العملاء.");
+          setCustomerResults([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setCustomerLoading(false);
+        }
+      }
+    }, term ? 220 : 0);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [open, wallet, direction, splitSectionOpen, selectedCustomer, customerSearch]);
+
   if (!open || !wallet) return null;
 
   const isReceive = direction === "in";
@@ -117,9 +230,25 @@ export function PosEWalletTransferModal({
   const effectiveFee = feeManuallyEdited
     ? Math.max(0, Number.parseFloat(feeInput) || 0)
     : autoFee;
-  const cashAmount = isReceive
+  const netAmount = isReceive
     ? Math.max(0, Number((parsedAmount - effectiveFee).toFixed(2)))
     : Number((parsedAmount + effectiveFee).toFixed(2));
+
+  const isCustomerLinked = isReceive && selectedCustomer !== null;
+  const rawCashOut = cashOutInput.trim() === "" ? 0 : Number.parseFloat(cashOutInput);
+  const safeCashOut = Number.isFinite(rawCashOut) ? Math.max(0, Number(rawCashOut.toFixed(2))) : 0;
+  const cashOutExceedsNet = isCustomerLinked && safeCashOut > netAmount + 0.0001;
+  const cashAmount = isCustomerLinked ? safeCashOut : netAmount;
+  const customerCreditAmount = isCustomerLinked
+    ? Math.max(0, Number((netAmount - cashAmount).toFixed(2)))
+    : 0;
+
+  const selectedCustomerBalance = selectedCustomer
+    ? Number(selectedCustomer.current_balance ?? 0)
+    : 0;
+  const projectedCustomerBalance = isCustomerLinked
+    ? Number((selectedCustomerBalance - customerCreditAmount).toFixed(2))
+    : 0;
   const projectedWalletBalance = isReceive
     ? Number((walletBalance + parsedAmount).toFixed(2))
     : Number((walletBalance - parsedAmount).toFixed(2));
@@ -131,7 +260,8 @@ export function PosEWalletTransferModal({
     wallet.is_active !== false &&
     parsedAmount >= 1 &&
     !feeExceedsAmount &&
-    !insufficientBalance;
+    !insufficientBalance &&
+    !cashOutExceedsNet;
 
   const handleDirectionChange = (next: DigitalTransactionDirection) => {
     setDirection(next);
@@ -152,6 +282,18 @@ export function PosEWalletTransferModal({
     }
   };
 
+  const handleSelectCustomer = (customer: PickerCustomer) => {
+    setSelectedCustomer(customer);
+    setCashOutInput("0");
+    setError(null);
+  };
+
+  const handleClearCustomer = () => {
+    setSelectedCustomer(null);
+    setCashOutInput("0");
+    setError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (parsedAmount < 1) {
@@ -160,6 +302,12 @@ export function PosEWalletTransferModal({
     }
     if (feeExceedsAmount) {
       setError("رسوم الاستقبال لا يمكن أن تتجاوز قيمة المبلغ المستلم.");
+      return;
+    }
+    if (cashOutExceedsNet) {
+      setError(
+        `المبلغ المصروف كاش (${formatArNumber(cashAmount)}) لا يمكن أن يتجاوز صافي العملية (${formatArNumber(netAmount)}).`,
+      );
       return;
     }
     if (insufficientBalance) {
@@ -173,21 +321,28 @@ export function PosEWalletTransferModal({
     setError(null);
     try {
       const cleanId = customerIdentifier.trim();
+      const bodyPayload: Record<string, unknown> = {
+        direction,
+        amount: parsedAmount,
+        customer_fee: effectiveFee,
+        customer_identifier: cleanId,
+        customer_name: customerName.trim() || null,
+        shift_id: shiftId ?? null,
+        notes: notes.trim() || null,
+      };
+
+      if (isCustomerLinked && selectedCustomer) {
+        bodyPayload.customer_id = selectedCustomer.id;
+        bodyPayload.cash_out_amount = cashAmount;
+      }
+
       const res = await fetch(`${API_BASE}/digital-wallets/${wallet.id}/transfer`, {
         method: "POST",
         headers: {
           ...getAuthHeaders(),
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          direction,
-          amount: parsedAmount,
-          customer_fee: effectiveFee,
-          customer_identifier: cleanId,
-          customer_name: customerName.trim() || null,
-          shift_id: shiftId ?? null,
-          notes: notes.trim() || null,
-        }),
+        body: JSON.stringify(bodyPayload),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
@@ -201,8 +356,16 @@ export function PosEWalletTransferModal({
         amount: parsedAmount,
         fee: effectiveFee,
         cashAmount,
+        customerCreditAmount: isCustomerLinked ? customerCreditAmount : 0,
+        customerName: json.customer?.name ?? (isCustomerLinked ? selectedCustomer?.name : null),
+        customerNewBalance:
+          typeof json.customer?.current_balance === "number"
+            ? json.customer.current_balance
+            : isCustomerLinked
+              ? projectedCustomerBalance
+              : null,
         transactionRef: json.data?.transaction_ref,
-        customerIdentifier: cleanId,
+        customerIdentifier: cleanId || json.data?.customer_identifier || "",
       });
     } catch {
       setError("حدث خطأ في الاتصال بالخادم.");
@@ -210,6 +373,31 @@ export function PosEWalletTransferModal({
       setSubmitting(false);
     }
   };
+
+  const selectedBalanceMeta = selectedCustomer
+    ? getBalanceBadgeMeta(selectedCustomerBalance, currencySymbol)
+    : null;
+  const projectedBalanceMeta = selectedCustomer
+    ? getBalanceBadgeMeta(projectedCustomerBalance, currencySymbol)
+    : null;
+
+  const submitLabel = (() => {
+    if (parsedAmount <= 0) {
+      return isReceive ? "تأكيد سحب / استقبال" : "تأكيد إيداع / تحويل";
+    }
+    if (!isReceive) {
+      return `تأكيد تحويل • تحصيل ${formatArNumber(cashAmount)} ${currencySymbol}`;
+    }
+    if (isCustomerLinked) {
+      if (customerCreditAmount > 0 && cashAmount > 0) {
+        return `تأكيد • كاش ${formatArNumber(cashAmount)} + لحسابه ${formatArNumber(customerCreditAmount)}`;
+      }
+      if (customerCreditAmount > 0) {
+        return `تأكيد • لحساب العميل ${formatArNumber(customerCreditAmount)} ${currencySymbol}`;
+      }
+    }
+    return `تأكيد سحب • صرف ${formatArNumber(cashAmount)} ${currencySymbol}`;
+  })();
 
   return (
     <div
@@ -220,10 +408,10 @@ export function PosEWalletTransferModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-auto"
+        className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
       >
         {/* Header */}
-        <div className="px-4 py-3.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700/80 flex items-start justify-between gap-2.5">
+        <div className="px-4 py-3.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700/80 flex items-start justify-between gap-2.5 shrink-0">
           <div className="flex items-start gap-2.5 min-w-0">
             <div
               className={`w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0 mt-0.5 ${
@@ -259,7 +447,7 @@ export function PosEWalletTransferModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 space-y-3">
+        <form onSubmit={handleSubmit} className="p-4 space-y-3 overflow-y-auto">
           {/* Two-way direction switch */}
           <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
             <button
@@ -378,41 +566,290 @@ export function PosEWalletTransferModal({
             </div>
           </div>
 
-          {/* Concise live cash & wallet impact strip */}
-          <div
-            className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 tabular-nums ${
-              feeExceedsAmount || insufficientBalance
-                ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300"
-                : isReceive
-                  ? "bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
-                  : "bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200"
-            }`}
-          >
-            {feeExceedsAmount ? (
-              <span className="font-bold">الرسوم لا يمكن أن تتجاوز المبلغ.</span>
-            ) : insufficientBalance ? (
-              <span className="font-bold">
-                الرصيد ({formatArNumber(walletBalance)}) غير كافٍ للتحويل.
-              </span>
-            ) : (
-              <>
+          {/* Optional customer-account split section (receive mode only) */}
+          {isReceive && (
+            <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/40 dark:bg-indigo-950/20 overflow-hidden">
+              <button
+                type="button"
+                aria-expanded={splitSectionOpen || isCustomerLinked}
+                onClick={() => setSplitSectionOpen((prev) => !prev)}
+                className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100/50 dark:hover:bg-indigo-900/30 cursor-pointer transition-colors"
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  {isCustomerLinked ? (
+                    <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  ) : (
+                    <Users className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {selectedCustomer
+                      ? `مرتبط بحساب: ${selectedCustomer.name}`
+                      : "إيداع في حساب عميل (تقسيم مع الكاش)"}
+                  </span>
+                </span>
+                {splitSectionOpen || isCustomerLinked ? (
+                  <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                )}
+              </button>
+
+              {(splitSectionOpen || isCustomerLinked) && (
+                <div className="px-3 pb-3 pt-1.5 space-y-2.5 border-t border-indigo-200/60 dark:border-indigo-800/50">
+                  {!selectedCustomer ? (
+                    <div className="space-y-1.5">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          placeholder="ابحث باسم العميل أو الهاتف أو الكود..."
+                          aria-label="البحث عن عميل"
+                          value={customerSearch}
+                          onChange={(e) => setCustomerSearch(e.target.value)}
+                          className="w-full min-h-[38px] bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl pr-9 pl-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:border-indigo-500"
+                        />
+                      </div>
+
+                      <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 divide-y divide-slate-100 dark:divide-slate-800">
+                        {customerLoading ? (
+                          <div className="py-3 flex items-center justify-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>جاري البحث...</span>
+                          </div>
+                        ) : customerSearchError ? (
+                          <div className="py-2.5 px-3 text-center text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                            {customerSearchError}
+                          </div>
+                        ) : customerResults.length === 0 ? (
+                          <div className="py-2.5 px-3 text-center text-[11px] text-slate-500 dark:text-slate-400">
+                            لا يوجد عملاء مطابقون
+                          </div>
+                        ) : (
+                          customerResults.map((c) => {
+                            const bal = Number(c.current_balance ?? 0);
+                            const phone = getCustomerPhone(c);
+                            const badge = getBalanceBadgeMeta(bal, currencySymbol);
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => handleSelectCustomer(c)}
+                                className="w-full px-3 py-2 flex items-center justify-between gap-2 text-start hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40 cursor-pointer transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                    {c.name}
+                                  </div>
+                                  {phone && (
+                                    <div dir="ltr" className="text-[10px] font-mono text-slate-500 dark:text-slate-400 text-end">
+                                      {phone}
+                                    </div>
+                                  )}
+                                </div>
+                                <span
+                                  className={`shrink-0 px-1.5 py-0.5 rounded-md border text-[10px] font-bold tabular-nums ${badge.className}`}
+                                >
+                                  {badge.label}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {/* Selected customer card */}
+                      <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700">
+                        <div className="min-w-0">
+                          <div className="flex items-center flex-wrap gap-1.5">
+                            <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                              {selectedCustomer.name}
+                            </span>
+                            {selectedBalanceMeta && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold tabular-nums ${selectedBalanceMeta.className}`}
+                              >
+                                {selectedBalanceMeta.label}
+                              </span>
+                            )}
+                          </div>
+                          {getCustomerPhone(selectedCustomer) && (
+                            <div dir="ltr" className="text-[10px] font-mono text-slate-500 dark:text-slate-400 text-end mt-0.5">
+                              {getCustomerPhone(selectedCustomer)}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleClearCustomer}
+                          aria-label="إزالة العميل المختار"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Cash out from drawer input + quick split chips */}
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1">
+                            <Banknote className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>المصروف كاش من الدرج ({currencySymbol})</span>
+                          </label>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            الصافي: {formatArNumber(netAmount)}
+                          </span>
+                        </div>
+                        <input
+                          type="number"
+                          dir="ltr"
+                          inputMode="decimal"
+                          min="0"
+                          step="0.01"
+                          value={cashOutInput}
+                          onChange={(e) => {
+                            setCashOutInput(e.target.value);
+                            if (error) setError(null);
+                          }}
+                          className={`w-full min-h-[40px] text-center tabular-nums rounded-xl px-2.5 py-1.5 text-sm font-mono font-black border focus:outline-hidden ${
+                            cashOutExceedsNet
+                              ? "bg-rose-50 dark:bg-rose-950/40 border-rose-400 dark:border-rose-700 text-rose-700 dark:text-rose-300"
+                              : "bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:border-emerald-500"
+                          }`}
+                        />
+                        <div className="grid grid-cols-3 gap-1.5 mt-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCashOutInput("0");
+                              if (error) setError(null);
+                            }}
+                            className={`min-h-[30px] rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                              cashAmount === 0
+                                ? "bg-indigo-600 text-white border-indigo-600"
+                                : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-400"
+                            }`}
+                          >
+                            الكل لحسابه
+                          </button>
+                          <button
+                            type="button"
+                            disabled={netAmount <= 0}
+                            onClick={() => {
+                              setCashOutInput(String(Number((netAmount / 2).toFixed(2))));
+                              if (error) setError(null);
+                            }}
+                            className="min-h-[30px] rounded-lg border text-[11px] font-bold cursor-pointer transition-colors bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-400 disabled:opacity-50"
+                          >
+                            نصف المبلغ
+                          </button>
+                          <button
+                            type="button"
+                            disabled={netAmount <= 0}
+                            onClick={() => {
+                              setCashOutInput(String(netAmount));
+                              if (error) setError(null);
+                            }}
+                            className={`min-h-[30px] rounded-lg border text-[11px] font-bold cursor-pointer transition-colors disabled:opacity-50 ${
+                              netAmount > 0 && Math.abs(cashAmount - netAmount) < 0.001
+                                ? "bg-emerald-600 text-white border-emerald-600"
+                                : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-400"
+                            }`}
+                          >
+                            الكل كاش
+                          </button>
+                        </div>
+                        {cashOutExceedsNet && (
+                          <p className="mt-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                            المصروف كاش لا يمكن أن يتجاوز الصافي ({formatArNumber(netAmount)} {currencySymbol}).
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Concise live cash, customer credit & wallet impact strip */}
+          {feeExceedsAmount || insufficientBalance || cashOutExceedsNet ? (
+            <div className="px-3 py-2 rounded-xl border text-xs font-bold bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300">
+              {feeExceedsAmount
+                ? "الرسوم لا يمكن أن تتجاوز المبلغ."
+                : cashOutExceedsNet
+                  ? `المبلغ المصروف كاش يتجاوز صافي العملية (${formatArNumber(netAmount)} ${currencySymbol}).`
+                  : `الرصيد (${formatArNumber(walletBalance)}) غير كافٍ للتحويل.`}
+            </div>
+          ) : isCustomerLinked ? (
+            <div className="p-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 space-y-1.5 text-xs tabular-nums">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-300">يدخل المحفظة:</span>
+                <span dir="ltr" className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                  +{formatArNumber(parsedAmount)} {currencySymbol}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-300">يُصرف كاش من الدرج:</span>
+                <span dir="ltr" className="font-mono font-black text-slate-900 dark:text-white">
+                  {formatArNumber(cashAmount)} {currencySymbol}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-indigo-700 dark:text-indigo-300">يُضاف لحساب العميل:</span>
+                <span dir="ltr" className="font-mono font-black text-indigo-700 dark:text-indigo-300">
+                  {formatArNumber(customerCreditAmount)} {currencySymbol}
+                </span>
+              </div>
+              {parsedAmount > 0 && (
+                <div className="pt-1.5 border-t border-slate-200/80 dark:border-slate-700 space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>رصيد المحفظة بعد العملية:</span>
+                    <span dir="ltr" className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                      {formatArNumber(projectedWalletBalance)} {currencySymbol}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>رصيد العميل بعد العملية:</span>
+                    {projectedBalanceMeta && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${projectedBalanceMeta.className}`}
+                      >
+                        {projectedBalanceMeta.label}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div
+                className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 tabular-nums ${
+                  isReceive
+                    ? "bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
+                    : "bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200"
+                }`}
+              >
                 <span className="font-bold">
                   {isReceive ? "يُصرف للعميل من الدرج:" : "يُحصّل من العميل للدرج:"}
                 </span>
                 <span dir="ltr" className="font-mono font-black text-sm shrink-0">
                   {formatArNumber(cashAmount)} {currencySymbol}
                 </span>
-              </>
-            )}
-          </div>
+              </div>
 
-          {parsedAmount > 0 && !feeExceedsAmount && !insufficientBalance && (
-            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-1 -mt-1 tabular-nums">
-              <span>رصيد المحفظة بعد العملية:</span>
-              <span dir="ltr" className="font-mono font-bold text-slate-700 dark:text-slate-200">
-                {formatArNumber(projectedWalletBalance)} {currencySymbol}
-              </span>
-            </div>
+              {parsedAmount > 0 && (
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-1 -mt-1 tabular-nums">
+                  <span>رصيد المحفظة بعد العملية:</span>
+                  <span dir="ltr" className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                    {formatArNumber(projectedWalletBalance)} {currencySymbol}
+                  </span>
+                </div>
+              )}
+            </>
           )}
 
           {/* Optional phone / note — NEVER required */}
@@ -490,15 +927,7 @@ export function PosEWalletTransferModal({
               ) : (
                 <ArrowUpRight className="w-4 h-4 shrink-0" />
               )}
-              <span>
-                {parsedAmount > 0
-                  ? isReceive
-                    ? `تأكيد سحب • صرف ${formatArNumber(cashAmount)} ${currencySymbol}`
-                    : `تأكيد تحويل • تحصيل ${formatArNumber(cashAmount)} ${currencySymbol}`
-                  : isReceive
-                    ? "تأكيد سحب / استقبال"
-                    : "تأكيد إيداع / تحويل"}
-              </span>
+              <span>{submitLabel}</span>
             </button>
           </div>
         </form>

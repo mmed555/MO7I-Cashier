@@ -24,7 +24,10 @@ class DigitalServiceAccountingService
      *   Dr Safe (amount + fee) / Cr 1125 Digital Wallets (amount) / Cr 4105 Commission Revenue (fee)
      *
      * Direction 'in' (e-wallet receive / cash-out for customer):
-     *   Dr 1125 Digital Wallets (amount) / Cr Safe (amount - fee) / Cr 4105 Commission Revenue (fee)
+     *   Dr 1125 Digital Wallets (amount)
+     *   Cr Safe (cashAmount, if > 0)
+     *   Cr 1130 Accounts Receivable (customerCreditAmount, if > 0)
+     *   Cr 4105 Commission Revenue (fee, if > 0)
      */
     public function postTransactionEntry(
         DigitalServiceTransaction $transaction,
@@ -36,26 +39,28 @@ class DigitalServiceAccountingService
         float $customerFee,
         float $cashAmount,
         ?int $userId = null,
+        float $customerCreditAmount = 0.0,
     ): void {
         try {
-            if (!$tenantId || !$safe || $serviceAmount <= 0) {
-                return;
-            }
-
-            $walletAccount = $this->resolveWalletAssetAccount($tenantId);
-            $safeAccount = $this->resolveSafeAccount($safe);
-            if (!$safeAccount) {
+            if (!$tenantId || $serviceAmount <= 0) {
                 return;
             }
 
             $serviceAmount = round($serviceAmount, 2);
             $customerFee = round(max(0.0, $customerFee), 2);
             $cashAmount = round(max(0.0, $cashAmount), 2);
+            $customerCreditAmount = round(max(0.0, $customerCreditAmount), 2);
+
+            $walletAccount = $this->resolveWalletAssetAccount($tenantId);
+            $safeAccount = $safe ? $this->resolveSafeAccount($safe) : null;
+            if ($cashAmount > 0 && !$safeAccount) {
+                return;
+            }
 
             $lines = [];
 
             if ($direction === 'in') {
-                // Customer sent money into wallet; shop hands out cash (amount - fee)
+                // Customer sent money into wallet; shop settles via cash-out and/or customer account credit
                 $lines[] = [
                     'account_id' => $walletAccount->id,
                     'debit' => $serviceAmount,
@@ -63,7 +68,7 @@ class DigitalServiceAccountingService
                     'description' => "استقبال رصيد داخل محفظة [{$wallet->name}] مرجع [{$transaction->transaction_ref}]",
                 ];
 
-                if ($cashAmount > 0) {
+                if ($cashAmount > 0 && $safeAccount) {
                     $lines[] = [
                         'account_id' => $safeAccount->id,
                         'debit' => 0,
@@ -71,9 +76,19 @@ class DigitalServiceAccountingService
                         'description' => "صرف نقدي لعميل مقابل استقبال محفظة [{$wallet->name}] من {$safe->name_ar}",
                     ];
                 }
+
+                if ($customerCreditAmount > 0) {
+                    $arAccount = $this->resolveAccountsReceivableAccount($tenantId);
+                    $lines[] = [
+                        'account_id' => $arAccount->id,
+                        'debit' => 0,
+                        'credit' => $customerCreditAmount,
+                        'description' => "إيداع في حساب عميل مقابل استقبال محفظة [{$wallet->name}] مرجع [{$transaction->transaction_ref}]",
+                    ];
+                }
             } else {
                 // Shop sent/paid from wallet; customer pays cash (amount + fee)
-                if ($cashAmount > 0) {
+                if ($cashAmount > 0 && $safeAccount) {
                     $lines[] = [
                         'account_id' => $safeAccount->id,
                         'debit' => $cashAmount,
@@ -158,6 +173,29 @@ class DigitalServiceAccountingService
                 'type' => 'revenue',
                 'nature' => 'credit',
                 'parent_id' => ChartOfAccount::where('code', '4000')->value('id'),
+                'level' => 2,
+                'is_leaf' => true,
+                'is_system' => true,
+                'current_balance' => 0,
+                'is_active' => true,
+            ]
+        );
+    }
+
+    /**
+     * Reuse existing Accounts Receivable code '1130' (matching SalesController)
+     * so it does not collide with '1120' (Banks & Wallets) from EnsureTenantDefaultsService.
+     */
+    protected function resolveAccountsReceivableAccount(int $tenantId): ChartOfAccount
+    {
+        return ChartOfAccount::firstOrCreate(
+            ['tenant_id' => $tenantId, 'code' => '1130'],
+            [
+                'name_ar' => 'ذمم العملاء',
+                'name_en' => 'Accounts Receivable',
+                'type' => 'asset',
+                'nature' => 'debit',
+                'parent_id' => ChartOfAccount::where('code', '1000')->value('id'),
                 'level' => 2,
                 'is_leaf' => true,
                 'is_system' => true,
