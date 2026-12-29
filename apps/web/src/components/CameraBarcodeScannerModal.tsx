@@ -15,9 +15,12 @@ import {
   RotateCcw,
   ScanLine,
   Search,
+  SlidersHorizontal,
+  Volume1,
   Volume2,
   VolumeX,
   X,
+  ZoomIn,
 } from "lucide-react";
 
 export type CameraScanFeedback = {
@@ -53,8 +56,24 @@ type NativeBarcodeDetectorCtor = {
   getSupportedFormats?: () => Promise<string[]>;
 };
 
-type TorchTrackCapabilities = MediaTrackCapabilities & { torch?: boolean };
-type TorchConstraintSet = MediaTrackConstraintSet & { torch?: boolean };
+type ZoomCapability = { min?: number; max?: number; step?: number };
+type ExtendedTrackCapabilities = MediaTrackCapabilities & {
+  torch?: boolean;
+  zoom?: ZoomCapability;
+};
+type ExtendedConstraintSet = MediaTrackConstraintSet & {
+  torch?: boolean;
+  zoom?: number;
+};
+
+type VolumeLevel = 0.4 | 0.7 | 1.0;
+
+const VOLUME_STORAGE_KEY = "mo7i_scanner_volume_level";
+const VOLUME_OPTIONS: Array<{ value: VolumeLevel; label: string }> = [
+  { value: 0.4, label: "منخفض" },
+  { value: 0.7, label: "متوسط" },
+  { value: 1.0, label: "عالي" },
+];
 
 const SUPPORTED_FORMATS = [
   "ean_13",
@@ -72,8 +91,24 @@ const SUPPORTED_FORMATS = [
 const DUPLICATE_COOLDOWN_MS = 1800;
 
 let sharedAudioCtx: AudioContext | null = null;
+let sharedCompressor: DynamicsCompressorNode | null = null;
 
-function getSharedAudioContext(): AudioContext | null {
+function readSavedVolume(): VolumeLevel {
+  try {
+    if (typeof window === "undefined") return 1.0;
+    const raw = window.localStorage.getItem(VOLUME_STORAGE_KEY);
+    if (raw === "0.4") return 0.4;
+    if (raw === "0.7") return 0.7;
+    return 1.0;
+  } catch {
+    return 1.0;
+  }
+}
+
+function getSharedAudioContext(): {
+  ctx: AudioContext;
+  destination: AudioNode;
+} | null {
   try {
     const AudioCtx =
       window.AudioContext ||
@@ -81,40 +116,73 @@ function getSharedAudioContext(): AudioContext | null {
     if (!AudioCtx) return null;
     if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
       sharedAudioCtx = new AudioCtx();
+      sharedCompressor = sharedAudioCtx.createDynamicsCompressor();
+      sharedCompressor.threshold.setValueAtTime(-12, sharedAudioCtx.currentTime);
+      sharedCompressor.knee.setValueAtTime(18, sharedAudioCtx.currentTime);
+      sharedCompressor.ratio.setValueAtTime(8, sharedAudioCtx.currentTime);
+      sharedCompressor.attack.setValueAtTime(0.003, sharedAudioCtx.currentTime);
+      sharedCompressor.release.setValueAtTime(0.12, sharedAudioCtx.currentTime);
+      sharedCompressor.connect(sharedAudioCtx.destination);
     }
     if (sharedAudioCtx.state === "suspended") {
       void sharedAudioCtx.resume().catch(() => {});
     }
-    return sharedAudioCtx;
+    return {
+      ctx: sharedAudioCtx,
+      destination: sharedCompressor ?? sharedAudioCtx.destination,
+    };
   } catch {
     return null;
   }
 }
 
-function playScanBeep(kind: "success" | "error") {
+function unlockScannerAudio() {
+  getSharedAudioContext();
+}
+
+function playScanBeep(kind: "success" | "error", volumeLevel: number = 1.0) {
   try {
-    const ctx = getSharedAudioContext();
-    if (!ctx) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain);
-    gain.connect(ctx.destination);
+    const audio = getSharedAudioContext();
+    if (!audio) return;
+    const { ctx, destination } = audio;
+    const now = ctx.currentTime;
+    const clamped = Math.max(0.1, Math.min(1.0, volumeLevel));
 
     if (kind === "success") {
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(920, ctx.currentTime);
-      osc.frequency.setValueAtTime(1240, ctx.currentTime + 0.055);
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.14);
+      // Loud crisp hardware-scanner double chime (cuts through noisy retail environments)
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square";
+      osc.frequency.setValueAtTime(1760, now);
+      osc.frequency.setValueAtTime(2349, now + 0.065);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.75 * clamped, now + 0.008);
+      gain.gain.setValueAtTime(0.75 * clamped, now + 0.13);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.185);
+
+      osc.connect(gain);
+      gain.connect(destination);
+      osc.start(now);
+      osc.stop(now + 0.19);
     } else {
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(240, ctx.currentTime);
-      gain.gain.setValueAtTime(0.1, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.22);
+      // Distinct low double-buzz for unknown/error barcodes
+      const playBuzz = (startOffset: number, freq: number, duration: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, now + startOffset);
+        gain.gain.setValueAtTime(0.001, now + startOffset);
+        gain.gain.linearRampToValueAtTime(0.7 * clamped, now + startOffset + 0.01);
+        gain.gain.setValueAtTime(0.65 * clamped, now + startOffset + duration - 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
+        osc.connect(gain);
+        gain.connect(destination);
+        osc.start(now + startOffset);
+        osc.stop(now + startOffset + duration + 0.01);
+      };
+      playBuzz(0, 290, 0.14);
+      playBuzz(0.17, 200, 0.18);
     }
   } catch {
     // Ignore audio errors on locked autoplay contexts
@@ -124,7 +192,7 @@ function playScanBeep(kind: "success" | "error") {
 function vibrateFeedback(kind: "success" | "error") {
   try {
     if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate(kind === "success" ? 55 : [45, 45, 45]);
+      navigator.vibrate(kind === "success" ? 80 : [70, 50, 70]);
     }
   } catch {
     // Ignore unsupported vibration APIs
@@ -156,6 +224,8 @@ export function CameraBarcodeScannerModal({
   const onCloseRef = useRef(onClose);
   const continuousRef = useRef(initialContinuous);
   const soundEnabledRef = useRef(true);
+  const soundVolumeRef = useRef<VolumeLevel>(1.0);
+  const scanPulseTimerRef = useRef<number | null>(null);
 
   const [status, setStatus] = useState<"idle" | "starting" | "scanning" | "error">("idle");
   const [engineLabel, setEngineLabel] = useState<"native" | "zxing" | null>(null);
@@ -164,12 +234,37 @@ export function CameraBarcodeScannerModal({
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [zoomSupported, setZoomSupported] = useState(false);
+  const [zoomRange, setZoomRange] = useState<{ min: number; max: number }>({ min: 1, max: 2 });
+  const [zoomLevel, setZoomLevel] = useState(1);
   const [continuousMode, setContinuousMode] = useState(initialContinuous);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundVolume, setSoundVolume] = useState<VolumeLevel>(() => readSavedVolume());
+  const [showVolumeMenu, setShowVolumeMenu] = useState(false);
+  const [scanPulse, setScanPulse] = useState<"success" | "error" | null>(null);
   const [feedback, setFeedback] = useState<CameraScanFeedback | null>(null);
   const [isProcessingCode, setIsProcessingCode] = useState(false);
   const [manualCode, setManualCode] = useState("");
   const [isRetrying, setIsRetrying] = useState(false);
+
+  const triggerScanPulse = useCallback((kind: "success" | "error") => {
+    setScanPulse(kind);
+    if (scanPulseTimerRef.current !== null) {
+      window.clearTimeout(scanPulseTimerRef.current);
+    }
+    scanPulseTimerRef.current = window.setTimeout(() => {
+      setScanPulse(null);
+      scanPulseTimerRef.current = null;
+    }, 520);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (scanPulseTimerRef.current !== null) {
+        window.clearTimeout(scanPulseTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     onScanRef.current = onScan;
@@ -186,6 +281,10 @@ export function CameraBarcodeScannerModal({
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
+
+  useEffect(() => {
+    soundVolumeRef.current = soundVolume;
+  }, [soundVolume]);
 
   const stopCamera = useCallback(() => {
     sessionSeqRef.current += 1;
@@ -246,8 +345,9 @@ export function CameraBarcodeScannerModal({
           lastScannedRef.current = { code, time: Date.now() };
         }
         vibrateFeedback(isSuccess ? "success" : "error");
+        triggerScanPulse(isSuccess ? "success" : "error");
         if (soundEnabledRef.current) {
-          playScanBeep(isSuccess ? "success" : "error");
+          playScanBeep(isSuccess ? "success" : "error", soundVolumeRef.current);
         }
         if (isSuccess && !continuousRef.current) {
           window.setTimeout(() => {
@@ -264,12 +364,13 @@ export function CameraBarcodeScannerModal({
       };
       setFeedback(errFeedback);
       vibrateFeedback("error");
-      if (soundEnabledRef.current) playScanBeep("error");
+      triggerScanPulse("error");
+      if (soundEnabledRef.current) playScanBeep("error", soundVolumeRef.current);
     } finally {
       isHandlingRef.current = false;
       setIsProcessingCode(false);
     }
-  }, []);
+  }, [triggerScanPulse]);
 
   const startCamera = useCallback(
     async (preferredDeviceId?: string | null) => {
@@ -281,6 +382,8 @@ export function CameraBarcodeScannerModal({
       setEngineLabel(null);
       setTorchOn(false);
       setTorchSupported(false);
+      setZoomSupported(false);
+      setZoomLevel(1);
 
       if (typeof window === "undefined") return;
 
@@ -349,10 +452,18 @@ export function CameraBarcodeScannerModal({
 
       if (videoTrack && typeof videoTrack.getCapabilities === "function") {
         try {
-          const caps = videoTrack.getCapabilities() as TorchTrackCapabilities;
+          const caps = videoTrack.getCapabilities() as ExtendedTrackCapabilities;
           setTorchSupported(Boolean(caps.torch));
+          if (caps.zoom && typeof caps.zoom.max === "number" && caps.zoom.max > 1) {
+            const minZ = typeof caps.zoom.min === "number" ? caps.zoom.min : 1;
+            const maxZ = caps.zoom.max;
+            setZoomRange({ min: minZ, max: Math.min(maxZ, 3) });
+            setZoomSupported(true);
+            setZoomLevel(minZ);
+          }
         } catch {
           setTorchSupported(false);
+          setZoomSupported(false);
         }
       }
 
@@ -498,10 +609,13 @@ export function CameraBarcodeScannerModal({
       return;
     }
 
+    unlockScannerAudio();
     lastScannedRef.current = { code: "", time: 0 };
     const timer = window.setTimeout(() => {
       setFeedback(null);
       setManualCode("");
+      setShowVolumeMenu(false);
+      setScanPulse(null);
       void startCamera(null);
     }, 0);
 
@@ -527,12 +641,44 @@ export function CameraBarcodeScannerModal({
     const next = !torchOn;
     try {
       await track.applyConstraints({
-        advanced: [{ torch: next } as TorchConstraintSet],
+        advanced: [{ torch: next } as ExtendedConstraintSet],
       });
       setTorchOn(next);
     } catch {
       setTorchSupported(false);
     }
+  };
+
+  const toggleZoom = async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || !zoomSupported) return;
+    const targetZoom = zoomLevel > zoomRange.min + 0.1 ? zoomRange.min : zoomRange.max;
+    try {
+      await track.applyConstraints({
+        advanced: [{ zoom: targetZoom } as ExtendedConstraintSet],
+      });
+      setZoomLevel(targetZoom);
+    } catch {
+      setZoomSupported(false);
+    }
+  };
+
+  const handleVolumeChange = (nextVolume: VolumeLevel) => {
+    setSoundVolume(nextVolume);
+    setSoundEnabled(true);
+    try {
+      window.localStorage.setItem(VOLUME_STORAGE_KEY, String(nextVolume));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+    unlockScannerAudio();
+    playScanBeep("success", nextVolume);
+  };
+
+  const handleTestBeep = () => {
+    setSoundEnabled(true);
+    unlockScannerAudio();
+    playScanBeep("success", soundVolumeRef.current);
   };
 
   const switchCamera = () => {
@@ -547,6 +693,7 @@ export function CameraBarcodeScannerModal({
   const submitManualCode = () => {
     const trimmed = manualCode.trim();
     if (!trimmed) return;
+    unlockScannerAudio();
     setManualCode("");
     void handleDecodedCode(trimmed, true);
   };
@@ -560,7 +707,10 @@ export function CameraBarcodeScannerModal({
         setFeedback(result);
         const isSuccess = result.type === "added" || result.type === "updated";
         vibrateFeedback(isSuccess ? "success" : "error");
-        if (soundEnabledRef.current) playScanBeep(isSuccess ? "success" : "error");
+        triggerScanPulse(isSuccess ? "success" : "error");
+        if (soundEnabledRef.current) {
+          playScanBeep(isSuccess ? "success" : "error", soundVolumeRef.current);
+        }
       }
     } finally {
       setIsRetrying(false);
@@ -569,17 +719,26 @@ export function CameraBarcodeScannerModal({
 
   if (!open) return null;
 
+  const VolumeIcon = !soundEnabled ? VolumeX : soundVolume <= 0.4 ? Volume1 : Volume2;
+  const reticleBorderClass =
+    scanPulse === "success"
+      ? "border-emerald-300 shadow-[0_0_28px_rgba(16,185,129,0.9),0_0_0_9999px_rgba(2,6,23,0.48)] scale-[1.03]"
+      : scanPulse === "error"
+      ? "border-rose-400 shadow-[0_0_28px_rgba(244,63,94,0.9),0_0_0_9999px_rgba(2,6,23,0.48)] scale-[1.02]"
+      : "border-emerald-400/80 shadow-[0_0_0_9999px_rgba(2,6,23,0.48)]";
+
   return (
     <div
       dir="rtl"
       role="dialog"
       aria-modal="true"
       aria-label={title}
+      onPointerDown={() => unlockScannerAudio()}
       className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-950/90 backdrop-blur-sm"
     >
       <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-lg bg-slate-950 text-white sm:rounded-3xl border border-slate-800 shadow-2xl flex flex-col overflow-hidden">
         {/* Top Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800/80 bg-slate-900/95 shrink-0">
+        <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-slate-800/80 bg-slate-900/95 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[#0F4C3A] text-white flex items-center justify-center shrink-0">
               <Camera className="w-4 h-4" />
@@ -600,6 +759,96 @@ export function CameraBarcodeScannerModal({
           </button>
         </div>
 
+        {/* Prominent Top Scan Notification Banner */}
+        {feedback && (
+          <div
+            key={feedback.timestamp}
+            role="status"
+            aria-live="assertive"
+            className={`px-4 py-3 text-xs font-bold border-b-2 shrink-0 space-y-2 shadow-lg z-20 transition-all ${
+              feedback.type === "error"
+                ? "bg-rose-600 border-rose-300 text-white"
+                : feedback.type === "updated"
+                ? "bg-sky-600 border-sky-300 text-white"
+                : "bg-emerald-600 border-emerald-300 text-white"
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0 mt-0.5">
+                  {feedback.type === "error" ? (
+                    <AlertTriangle className="w-5 h-5 text-white" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5 text-white" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-black uppercase tracking-wide text-white/85">
+                    {feedback.type === "error"
+                      ? "تعذر العثور على الصنف"
+                      : feedback.type === "updated"
+                      ? "تم تحديث الكمية بنجاح"
+                      : "تم مسح وإضافة الصنف بنجاح"}
+                  </div>
+                  <div className="text-sm font-black leading-snug break-words">
+                    {feedback.message}
+                  </div>
+                  <div dir="ltr" className="text-[11px] font-mono text-white/90 text-start mt-0.5">
+                    {feedback.code}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {feedback.type !== "error" && continuousMode && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDecodedCode(feedback.code, true)}
+                    className="min-h-10 bg-white text-slate-900 hover:bg-slate-100 px-3 py-1 rounded-xl text-xs font-black cursor-pointer transition-colors shadow-xs"
+                  >
+                    +1
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFeedback(null)}
+                  aria-label="إخفاء الإشعار"
+                  className="w-9 h-9 rounded-xl bg-black/20 hover:bg-black/35 text-white flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {feedback.type === "error" && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {onRefreshAndRetry && (
+                  <button
+                    type="button"
+                    disabled={isRetrying}
+                    onClick={() => void handleRetryNotFound(feedback.code)}
+                    className="inline-flex items-center gap-1.5 min-h-9 bg-white/20 hover:bg-white/30 text-white px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? "animate-spin" : ""}`} />
+                    <span>تحديث وإعادة البحث</span>
+                  </button>
+                )}
+                {showAddProductLink && (
+                  <a
+                    href={addProductHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 min-h-9 bg-white text-rose-700 hover:bg-rose-50 px-3 py-1 rounded-lg text-[11px] font-black"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>إضافة صنف جديد</span>
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Camera Viewport */}
         <div className="relative flex-1 min-h-[260px] bg-black overflow-hidden flex items-center justify-center">
           <video
@@ -613,15 +862,39 @@ export function CameraBarcodeScannerModal({
           {/* Aiming Reticle */}
           {status === "scanning" && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-6">
-              <div className="relative w-full max-w-[300px] aspect-[16/9] rounded-2xl border-2 border-emerald-400/80 shadow-[0_0_0_9999px_rgba(2,6,23,0.48)] overflow-hidden">
-                <div className="absolute top-0 right-0 w-7 h-7 border-t-4 border-r-4 border-emerald-400 rounded-tr-xl" />
-                <div className="absolute top-0 left-0 w-7 h-7 border-t-4 border-l-4 border-emerald-400 rounded-tl-xl" />
-                <div className="absolute bottom-0 right-0 w-7 h-7 border-b-4 border-r-4 border-emerald-400 rounded-br-xl" />
-                <div className="absolute bottom-0 left-0 w-7 h-7 border-b-4 border-l-4 border-emerald-400 rounded-bl-xl" />
-                <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 h-0.5 bg-emerald-400/90 shadow-[0_0_12px_rgba(34,197,94,0.9)] animate-pulse" />
+              <div
+                className={`relative w-full max-w-[310px] aspect-[16/9] rounded-2xl border-2 overflow-hidden transition-all duration-150 ${reticleBorderClass}`}
+              >
+                <div
+                  className={`absolute top-0 right-0 w-7 h-7 border-t-4 border-r-4 rounded-tr-xl ${
+                    scanPulse === "error" ? "border-rose-400" : "border-emerald-400"
+                  }`}
+                />
+                <div
+                  className={`absolute top-0 left-0 w-7 h-7 border-t-4 border-l-4 rounded-tl-xl ${
+                    scanPulse === "error" ? "border-rose-400" : "border-emerald-400"
+                  }`}
+                />
+                <div
+                  className={`absolute bottom-0 right-0 w-7 h-7 border-b-4 border-r-4 rounded-br-xl ${
+                    scanPulse === "error" ? "border-rose-400" : "border-emerald-400"
+                  }`}
+                />
+                <div
+                  className={`absolute bottom-0 left-0 w-7 h-7 border-b-4 border-l-4 rounded-bl-xl ${
+                    scanPulse === "error" ? "border-rose-400" : "border-emerald-400"
+                  }`}
+                />
+                <div
+                  className={`absolute inset-x-3 top-1/2 -translate-y-1/2 h-0.5 animate-pulse ${
+                    scanPulse === "error"
+                      ? "bg-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.95)]"
+                      : "bg-emerald-400/90 shadow-[0_0_12px_rgba(34,197,94,0.95)]"
+                  }`}
+                />
               </div>
 
-              <div className="mt-4 inline-flex items-center gap-2 bg-slate-950/75 border border-white/10 backdrop-blur-sm px-3 py-1.5 rounded-full text-[11px] font-bold text-slate-100">
+              <div className="mt-4 inline-flex items-center gap-2 bg-slate-950/75 border border-white/10 backdrop-blur-sm px-3.5 py-1.5 rounded-full text-[11px] font-bold text-slate-100">
                 {isProcessingCode ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin" />
@@ -669,23 +942,39 @@ export function CameraBarcodeScannerModal({
             </div>
           )}
 
-          {/* Quick Camera Controls Overlay (Top) */}
+          {/* Quick Camera Controls Overlay (Top of Viewport) */}
           {status === "scanning" && (
-            <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+            <div className="absolute top-3 inset-x-3 flex flex-wrap items-center justify-between gap-1.5 z-10">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 {torchSupported && (
                   <button
                     type="button"
                     onClick={() => void toggleTorch()}
                     aria-label={torchOn ? "إطفاء الفلاش" : "تشغيل الفلاش"}
-                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold backdrop-blur-md border cursor-pointer transition-colors ${
+                    className={`inline-flex items-center gap-1 min-h-10 px-3 py-1.5 rounded-full text-[11px] font-bold backdrop-blur-md border cursor-pointer transition-colors ${
                       torchOn
                         ? "bg-amber-400 text-slate-950 border-amber-300"
-                        : "bg-slate-950/70 text-white border-white/15 hover:bg-slate-900"
+                        : "bg-slate-950/75 text-white border-white/15 hover:bg-slate-900"
                     }`}
                   >
                     {torchOn ? <FlashlightOff className="w-3.5 h-3.5" /> : <Flashlight className="w-3.5 h-3.5" />}
                     <span>{torchOn ? "إطفاء" : "فلاش"}</span>
+                  </button>
+                )}
+
+                {zoomSupported && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleZoom()}
+                    aria-label="تبديل التكبير"
+                    className={`inline-flex items-center gap-1 min-h-10 px-3 py-1.5 rounded-full text-[11px] font-bold backdrop-blur-md border cursor-pointer transition-colors ${
+                      zoomLevel > zoomRange.min + 0.1
+                        ? "bg-emerald-500/30 text-emerald-100 border-emerald-400/50"
+                        : "bg-slate-950/75 text-white border-white/15 hover:bg-slate-900"
+                    }`}
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                    <span dir="ltr">{zoomLevel > zoomRange.min + 0.1 ? `${zoomLevel.toFixed(1)}×` : "1×"}</span>
                   </button>
                 )}
 
@@ -694,7 +983,7 @@ export function CameraBarcodeScannerModal({
                     type="button"
                     onClick={switchCamera}
                     aria-label="تبديل الكاميرا"
-                    className="inline-flex items-center gap-1 bg-slate-950/70 hover:bg-slate-900 text-white border border-white/15 backdrop-blur-md px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1 min-h-10 bg-slate-950/75 hover:bg-slate-900 text-white border border-white/15 backdrop-blur-md px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>تبديل</span>
@@ -702,14 +991,14 @@ export function CameraBarcodeScannerModal({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 relative">
                 <button
                   type="button"
                   onClick={() => setContinuousMode((prev) => !prev)}
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold backdrop-blur-md border cursor-pointer transition-colors ${
+                  className={`inline-flex items-center gap-1 min-h-10 px-3 py-1.5 rounded-full text-[11px] font-bold backdrop-blur-md border cursor-pointer transition-colors ${
                     continuousMode
-                      ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/40"
-                      : "bg-slate-950/70 text-slate-200 border-white/15"
+                      ? "bg-emerald-500/25 text-emerald-100 border-emerald-400/50"
+                      : "bg-slate-950/75 text-slate-200 border-white/15"
                   }`}
                 >
                   <Repeat className="w-3.5 h-3.5" />
@@ -718,12 +1007,73 @@ export function CameraBarcodeScannerModal({
 
                 <button
                   type="button"
-                  onClick={() => setSoundEnabled((prev) => !prev)}
-                  aria-label={soundEnabled ? "كتم الصوت" : "تشغيل الصوت"}
-                  className="w-10 h-10 rounded-full bg-slate-950/70 hover:bg-slate-900 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors"
+                  onClick={() => setShowVolumeMenu((prev) => !prev)}
+                  aria-label="إعدادات مستوى الصوت"
+                  title="إعدادات مستوى الصوت"
+                  className={`w-10 h-10 rounded-full border backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors ${
+                    showVolumeMenu
+                      ? "bg-emerald-600 text-white border-emerald-400"
+                      : "bg-slate-950/75 hover:bg-slate-900 text-white border-white/15"
+                  }`}
                 >
-                  {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+                  <SlidersHorizontal className="w-4 h-4" />
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !soundEnabled;
+                    setSoundEnabled(next);
+                    if (next) {
+                      unlockScannerAudio();
+                      playScanBeep("success", soundVolumeRef.current);
+                    }
+                  }}
+                  aria-label={soundEnabled ? "كتم الصوت" : "تشغيل الصوت"}
+                  className={`w-10 h-10 rounded-full border backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors ${
+                    soundEnabled
+                      ? "bg-slate-950/75 hover:bg-slate-900 text-emerald-300 border-emerald-400/40"
+                      : "bg-slate-950/75 hover:bg-slate-900 text-slate-400 border-white/15"
+                  }`}
+                >
+                  <VolumeIcon className="w-4 h-4" />
+                </button>
+
+                {/* Volume Control Popover */}
+                {showVolumeMenu && (
+                  <div className="absolute top-12 end-0 w-52 bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-2xl p-3 shadow-2xl space-y-2.5 z-30">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-200">
+                      <span>مستوى صوت المسح</span>
+                      <span dir="ltr" className="text-emerald-400 font-mono">
+                        {Math.round(soundVolume * 100)}%
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {VOLUME_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => handleVolumeChange(opt.value)}
+                          className={`min-h-9 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                            soundVolume === opt.value && soundEnabled
+                              ? "bg-emerald-600 text-white border-emerald-400"
+                              : "bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleTestBeep}
+                      className="w-full min-h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>تجربة الصوت</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -735,76 +1085,6 @@ export function CameraBarcodeScannerModal({
             </span>
           )}
         </div>
-
-        {/* Last Scan Feedback */}
-        {feedback && (
-          <div
-            className={`px-4 py-2.5 text-xs font-bold border-t shrink-0 space-y-2 ${
-              feedback.type === "error"
-                ? "bg-rose-950/90 border-rose-500/40 text-rose-100"
-                : feedback.type === "updated"
-                ? "bg-sky-950/90 border-sky-500/40 text-sky-100"
-                : "bg-emerald-950/90 border-emerald-500/40 text-emerald-100"
-            }`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2 min-w-0">
-                {feedback.type === "error" ? (
-                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                ) : (
-                  <CheckCircle2
-                    className={`w-4 h-4 shrink-0 mt-0.5 ${
-                      feedback.type === "updated" ? "text-sky-400" : "text-emerald-400"
-                    }`}
-                  />
-                )}
-                <div className="min-w-0">
-                  <div className="leading-snug">{feedback.message}</div>
-                  <div dir="ltr" className="text-[10px] opacity-75 font-mono text-start mt-0.5">
-                    {feedback.code}
-                  </div>
-                </div>
-              </div>
-
-              {feedback.type !== "error" && continuousMode && (
-                <button
-                  type="button"
-                  onClick={() => void handleDecodedCode(feedback.code, true)}
-                  className="shrink-0 min-h-9 bg-white/15 hover:bg-white/25 text-white px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors"
-                >
-                  +1
-                </button>
-              )}
-            </div>
-
-            {feedback.type === "error" && (
-              <div className="flex flex-wrap items-center gap-2">
-                {onRefreshAndRetry && (
-                  <button
-                    type="button"
-                    disabled={isRetrying}
-                    onClick={() => void handleRetryNotFound(feedback.code)}
-                    className="inline-flex items-center gap-1 min-h-9 bg-white/15 hover:bg-white/25 text-white px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-60"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${isRetrying ? "animate-spin" : ""}`} />
-                    <span>تحديث وإعادة البحث</span>
-                  </button>
-                )}
-                {showAddProductLink && (
-                  <a
-                    href={addProductHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 min-h-9 bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1 rounded-lg text-[11px] font-bold"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>إضافة صنف جديد</span>
-                  </a>
-                )}
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Manual Barcode Fallback + Footer Action */}
         <div className="p-3.5 bg-slate-900 border-t border-slate-800 space-y-3 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
