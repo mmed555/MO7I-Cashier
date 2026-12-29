@@ -129,6 +129,10 @@ class DispatchWhatsAppCampaignJob implements ShouldQueue
             'failed_count' => 0,
         ]);
 
+        $composer = app(\App\Services\WhatsApp\WhatsAppMessageComposer::class);
+        $antiBan = app(\App\Services\WhatsApp\WhatsAppAntiBanGuard::class);
+        $storeCtx = $composer->resolveStoreContext($campaign->tenant_id ? (int) $campaign->tenant_id : null);
+
         $perMinute = max(1, (int) ($campaign->rate_limit_per_minute ?: 12));
         $intervalSeconds = max(1, (int) ceil(60 / $perMinute));
 
@@ -138,6 +142,7 @@ class DispatchWhatsAppCampaignJob implements ShouldQueue
         }
 
         $baseTime = $config->nextAllowedSendTime() ?? Carbon::now();
+        $cumulativeDelay = 0;
 
         foreach ($recipients as $index => $entry) {
             $customer = $entry['customer'];
@@ -147,18 +152,37 @@ class DispatchWhatsAppCampaignJob implements ShouldQueue
                 '{client_name}' => (string) ($customer->name ?? ''),
                 '{amount}' => (string) ($customer->current_balance ?? '0'),
                 '{date}' => Carbon::now()->format('Y-m-d'),
+                '{store_name}' => $storeCtx['store_name'],
+                '{store_url}' => $storeCtx['store_url'],
+                '{support_phone}' => $storeCtx['support_phone'],
             ]);
+
+            $targetSession = $campaign->session_id
+                ? $session
+                : ($antiBan->pickSessionForPurpose($campaign->tenant_id ? (int) $campaign->tenant_id : null, 'marketing') ?? $session);
+
+            $decorated = $composer->decorate(
+                $composer->pruneEmptyLabelLines($personalized),
+                $targetSession,
+                $campaign->tenant_id ? (int) $campaign->tenant_id : null,
+                'campaign',
+            );
 
             $job = new SendWhatsAppCampaignMessageJob(
                 campaignId: $campaign->id,
-                sessionId: $session->id,
+                sessionId: $targetSession->id,
                 tenantId: $campaign->tenant_id,
                 recipientPhone: $phone,
                 recipientName: $customer->name,
-                messageBody: $personalized,
+                messageBody: $decorated,
             );
 
-            $sendAt = $baseTime->copy()->addSeconds($index * $intervalSeconds);
+            if ($index > 0) {
+                $randomGap = $antiBan->recommendedDelaySeconds($targetSession, $campaign->tenant_id ? (int) $campaign->tenant_id : null);
+                $cumulativeDelay += max($intervalSeconds, $randomGap);
+            }
+
+            $sendAt = $baseTime->copy()->addSeconds($cumulativeDelay);
             if ($sendAt->isFuture()) {
                 $job->delay($sendAt);
             }

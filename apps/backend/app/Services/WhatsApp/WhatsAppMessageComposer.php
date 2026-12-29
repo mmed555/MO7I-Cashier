@@ -1,0 +1,414 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\WhatsApp;
+
+use App\Models\SalesInvoice;
+use App\Models\Tenant;
+use App\Models\WhatsAppMessageLog;
+use App\Models\WhatsAppSession;
+use App\Models\WhatsAppTemplate;
+use App\Support\CurrencyHelper;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Single source of truth for WhatsApp message formatting, store metadata
+ * injection, branding footer ("تم بواسطة مقترن كاشير"), invoice payload
+ * generation (with real PDF URL + deduplication), and anti-ban text variation.
+ */
+class WhatsAppMessageComposer
+{
+    public const BRAND_SIGNATURE = 'تم بواسطة مقترن كاشير';
+
+    private const REPLY_HINTS = [
+        'لحفظ رقمنا واستقبال فواتيرك وعروضنا بسهولة، أضف الرقم لجهات الاتصال أو أرسل "تم".',
+        'يسعدنا ردك بكلمة "تم" وحفظ الرقم لضمان وصول إشعارات طلباتك دائماً.',
+        'أضف هذا الرقم لجهات اتصالك لتصلك فواتيرك وتحديثات طلباتك مباشرة.',
+        'يمكنك الرد بأي استفسار في أي وقت، أو إرسال "إيقاف" لإلغاء الرسائل الترويجية.',
+    ];
+
+    /**
+     * Canonical Arabic templates (used for seeding defaults and 1-click upgrade).
+     *
+     * @return array<int, array{code: string, name: string, category: string, media_type: string, message_body: string}>
+     */
+    public static function defaultTemplates(): array
+    {
+        return [
+            [
+                'code' => 'invoice_receipt',
+                'name' => 'إيصال فاتورة مبيعات',
+                'category' => 'transactional',
+                'media_type' => 'pdf',
+                'message_body' => implode("\n", [
+                    'مرحباً {client_name}، شكراً لتسوقك من *{store_name}*!',
+                    '',
+                    '🧾 رقم الفاتورة: *#{invoice_no}*',
+                    '💰 الإجمالي: *{amount}*',
+                    '📅 التاريخ: {date}',
+                    '📄 رابط الفاتورة (PDF): {pdf_url}',
+                    '',
+                    '🌐 متجرنا: {store_url}',
+                    '📞 الدعم: {support_phone}',
+                ]),
+            ],
+            [
+                'code' => 'debt_reminder',
+                'name' => 'تذكير بسداد رصيد مستحق',
+                'category' => 'reminder',
+                'media_type' => 'none',
+                'message_body' => implode("\n", [
+                    'عزيزنا {client_name}،',
+                    'تحية طيبة من *{store_name}*.',
+                    '',
+                    'نود تذكيركم بلطف بموعد سداد الرصيد المستحق:',
+                    '💰 المبلغ المستحق: *{amount}*',
+                    '📅 التاريخ: {date}',
+                    '',
+                    '📞 للاستفسار: {support_phone}',
+                    '🌐 متجرنا: {store_url}',
+                ]),
+            ],
+            [
+                'code' => 'otp_code',
+                'name' => 'رمز التحقق (OTP)',
+                'category' => 'otp',
+                'media_type' => 'none',
+                'message_body' => implode("\n", [
+                    'رمز التحقق الخاص بك في *{store_name}* هو: *{otp_code}*',
+                    'صالح لمدة {ttl_minutes} دقائق. لا تشارك هذا الرمز مع أي شخص.',
+                ]),
+            ],
+            [
+                'code' => 'order_ready',
+                'name' => 'تجهيز الطلب للاستلام / التوصيل',
+                'category' => 'transactional',
+                'media_type' => 'none',
+                'message_body' => implode("\n", [
+                    'مرحباً {client_name}،',
+                    'تحديث على طلبك من *{store_name}*:',
+                    '',
+                    '📦 رقم الطلب: *#{invoice_no}*',
+                    '💰 الإجمالي: *{amount}*',
+                    '📌 الحالة: {status}',
+                    '',
+                    '🌐 متجرنا: {store_url}',
+                    '📞 الدعم: {support_phone}',
+                ]),
+            ],
+            [
+                'code' => 'maintenance_update',
+                'name' => 'تحديث حالة تذكرة الصيانة',
+                'category' => 'transactional',
+                'media_type' => 'none',
+                'message_body' => implode("\n", [
+                    'مرحباً {client_name}،',
+                    'تم تحديث حالة جهازك لدى *{store_name}*:',
+                    '',
+                    '🔧 رقم التذكرة: *#{invoice_no}*',
+                    '📌 الحالة الجديدة: {status}',
+                    '📅 التاريخ: {date}',
+                    '',
+                    '📞 للاستفسار: {support_phone}',
+                ]),
+            ],
+            [
+                'code' => 'welcome_coupon',
+                'name' => 'عرض ترحيبي / عودة عميل',
+                'category' => 'marketing',
+                'media_type' => 'none',
+                'message_body' => implode("\n", [
+                    'أهلاً {client_name}! وحشتنا زيارتك في *{store_name}*',
+                    'يسعدنا نقدم لك عرضاً خاصاً على طلبك القادم.',
+                    '',
+                    '🌐 تصفّح أحدث العروض: {store_url}',
+                    '📞 للتواصل: {support_phone}',
+                    'لإلغاء الرسائل الترويجية أرسل: إيقاف',
+                ]),
+            ],
+        ];
+    }
+
+    /**
+     * Resolve clean store metadata (name, storefront URL, support phone) for a tenant.
+     *
+     * @return array{store_name: string, store_url: string, support_phone: string}
+     */
+    public function resolveStoreContext(?int $tenantId): array
+    {
+        if (! $tenantId) {
+            return [
+                'store_name' => 'مقترن كاشير',
+                'store_url' => $this->normalizeUrl((string) config('app.url', '')),
+                'support_phone' => '',
+            ];
+        }
+
+        $tenant = Tenant::with('storeProfile')->find($tenantId);
+        if (! $tenant) {
+            return [
+                'store_name' => 'مقترن كاشير',
+                'store_url' => $this->normalizeUrl((string) config('app.url', '')),
+                'support_phone' => '',
+            ];
+        }
+
+        $waSettings = is_array($tenant->whatsapp_settings ?? null) ? $tenant->whatsapp_settings : [];
+        $theme = is_array($tenant->theme_settings ?? null) ? $tenant->theme_settings : [];
+        $profile = $tenant->storeProfile;
+        $contact = $profile && is_array($profile->contact_info ?? null) ? $profile->contact_info : [];
+
+        $storeName = trim((string) ($tenant->name ?: ($theme['systemNameAr'] ?? 'مقترن كاشير')));
+
+        $storeUrl = trim((string) ($waSettings['store_url'] ?? ''));
+        if ($storeUrl === '') {
+            $storeUrl = trim((string) ($theme['website'] ?? ''));
+        }
+        if ($storeUrl === '' && ! empty($tenant->custom_domain) && ! empty($tenant->domain_verified_at)) {
+            $storeUrl = 'https://'.ltrim((string) $tenant->custom_domain, '/');
+        }
+        if ($storeUrl === '') {
+            $appBase = $this->normalizeUrl((string) config('app.url', ''));
+            $slug = trim((string) ($tenant->subdomain ?: $tenant->slug ?: ''));
+            $host = parse_url($appBase, PHP_URL_HOST) ?: '';
+            if ($slug !== '' && $host !== '' && ! in_array(strtolower($host), ['localhost', '127.0.0.1'], true)) {
+                $scheme = parse_url($appBase, PHP_URL_SCHEME) ?: 'https';
+                $storeUrl = "{$scheme}://{$host}/store/{$slug}";
+            } else {
+                $storeUrl = $appBase;
+            }
+        }
+        $storeUrl = $this->normalizeUrl($storeUrl);
+
+        $supportPhone = trim((string) (
+            ($waSettings['support_phone'] ?? '') !== ''
+                ? $waSettings['support_phone']
+                : ($contact['whatsapp_number'] ?? $tenant->phone ?? $contact['secondary_phone'] ?? '')
+        ));
+
+        return [
+            'store_name' => $storeName,
+            'store_url' => $storeUrl,
+            'support_phone' => $supportPhone,
+        ];
+    }
+
+    /**
+     * Build a complete, properly formatted invoice WhatsApp payload including
+     * a real public PDF URL and store branding metadata.
+     *
+     * @return array{body: string, pdf_url: string, media_url: string, vars: array<string, string>}
+     */
+    public function buildInvoicePayload(SalesInvoice $invoice): array
+    {
+        $tenantId = $invoice->tenant_id ? (int) $invoice->tenant_id : null;
+        $ctx = $this->resolveStoreContext($tenantId);
+        $sym = CurrencyHelper::symbol($tenantId);
+        $token = $invoice->ensurePublicToken();
+        $baseUrl = $this->normalizeUrl((string) config('app.url', ''));
+        $pdfUrl = $baseUrl !== '' ? "{$baseUrl}/api/public/invoices/{$token}.pdf" : '';
+        $formattedDate = Carbon::parse($invoice->created_at ?: Carbon::now())->format('Y-m-d H:i');
+        $clientName = trim((string) ($invoice->client_name ?: 'عميلنا العزيز'));
+        $totalFormatted = number_format((float) ($invoice->total_net ?? 0), 2).' '.$sym;
+        $paidFormatted = number_format((float) ($invoice->paid_amount ?? 0), 2).' '.$sym;
+        $remainingFormatted = number_format((float) ($invoice->remaining_amount ?? 0), 2).' '.$sym;
+
+        $vars = [
+            'client_name' => $clientName,
+            'invoice_no' => (string) ($invoice->invoice_no ?: $invoice->id),
+            'amount' => $totalFormatted,
+            'paid_amount' => $paidFormatted,
+            'remaining_amount' => $remainingFormatted,
+            'payment_method' => (string) ($invoice->payment_method ?? ''),
+            'date' => $formattedDate,
+            'pdf_url' => $pdfUrl,
+            'store_name' => $ctx['store_name'],
+            'store_url' => $ctx['store_url'],
+            'support_phone' => $ctx['support_phone'],
+        ];
+
+        $template = $tenantId
+            ? WhatsAppTemplate::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('code', 'invoice_receipt')
+                ->where('is_active', true)
+                ->first()
+            : null;
+
+        $rawBody = $template
+            ? $template->render($vars)
+            : $this->renderDefault('invoice_receipt', $vars);
+
+        $body = $this->pruneEmptyLabelLines($rawBody);
+
+        // Guarantee the customer always gets the PDF link even if an older custom template omitted {pdf_url}.
+        if ($pdfUrl !== '' && ! str_contains($body, $pdfUrl)) {
+            $body .= "\n\n📄 رابط الفاتورة (PDF): {$pdfUrl}";
+        }
+
+        // If an older custom template omitted store website / support phone, append them concisely.
+        $extras = [];
+        if ($ctx['store_url'] !== '' && ! str_contains($body, $ctx['store_url'])) {
+            $extras[] = "🌐 متجرنا: {$ctx['store_url']}";
+        }
+        if ($ctx['support_phone'] !== '' && ! str_contains($body, $ctx['support_phone'])) {
+            $extras[] = "📞 الدعم: {$ctx['support_phone']}";
+        }
+        if (! empty($extras)) {
+            $body .= "\n".implode("\n", $extras);
+        }
+
+        return [
+            'body' => trim($body),
+            'pdf_url' => $pdfUrl,
+            'media_url' => $pdfUrl,
+            'vars' => $vars,
+        ];
+    }
+
+    /**
+     * Decorate any outgoing WhatsApp message with:
+     * 1) Varied reply/save-contact hint for unofficial sessions (never on meta_cloud, OTP, or live inbox replies)
+     * 2) Consistent branding footer: "تم بواسطة مقترن كاشير"
+     */
+    public function decorate(
+        string $body,
+        WhatsAppSession $session,
+        ?int $tenantId,
+        string $messageType = 'custom',
+    ): string {
+        $text = trim($body);
+        if ($text === '') {
+            return '';
+        }
+
+        $settings = $this->getTenantSettings($tenantId);
+        $isOfficial = $session->provider === 'meta_cloud';
+        $isOtp = $messageType === 'otp';
+        $isInboxChat = in_array($messageType, ['inbox_reply', 'inbox_ai'], true);
+
+        // Anti-ban reply/save-contact hint: ONLY for unofficial providers & non-OTP/non-chat messages.
+        if (
+            ! $isOfficial
+            && ! $isOtp
+            && ! $isInboxChat
+            && ! empty($settings['anti_ban_enabled'])
+            && ! empty($settings['include_reply_hint'])
+            && ! str_contains($text, 'إيقاف')
+            && ! str_contains($text, 'لجهات الاتصال')
+        ) {
+            $hint = self::REPLY_HINTS[random_int(0, count(self::REPLY_HINTS) - 1)];
+            $text .= "\n\n{$hint}";
+        }
+
+        // Consistent platform branding on all automated/transactional/campaign/OTP messages (skip live chat replies).
+        if (
+            ! $isInboxChat
+            && ! empty($settings['include_branding_footer'])
+            && ! str_contains($text, 'مقترن كاشير')
+        ) {
+            $text .= "\n\n— ".self::BRAND_SIGNATURE;
+        }
+
+        return $text;
+    }
+
+    /**
+     * Render a canonical default template by code with empty-line pruning.
+     *
+     * @param  array<string, string>  $vars
+     */
+    public function renderDefault(string $code, array $vars): string
+    {
+        $map = [];
+        foreach (self::defaultTemplates() as $tpl) {
+            $map[$tpl['code']] = $tpl['message_body'];
+        }
+
+        $raw = $map[$code] ?? '';
+        $replacements = [];
+        foreach ($vars as $k => $v) {
+            $replacements["{{$k}}"] = (string) $v;
+        }
+
+        return $this->pruneEmptyLabelLines(strtr($raw, $replacements));
+    }
+
+    /**
+     * Remove dangling label lines whose variable rendered empty, e.g. "رابط الفاتورة (PDF):"
+     */
+    public function pruneEmptyLabelLines(string $text): string
+    {
+        $lines = preg_split("/\r\n|\n|\r/", $text) ?: [];
+        $cleaned = [];
+
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed !== '' && preg_match('/[:：]\s*$/u', $trimmed) && mb_strlen($trimmed) <= 45) {
+                continue;
+            }
+            $cleaned[] = rtrim($line);
+        }
+
+        $result = implode("\n", $cleaned);
+
+        return trim((string) preg_replace("/\n{3,}/", "\n\n", $result));
+    }
+
+    /**
+     * Atomic lock preventing duplicate automatic/concurrent invoice dispatches.
+     */
+    public function acquireInvoiceDispatchLock(SalesInvoice $invoice, int $ttlSeconds = 120): bool
+    {
+        $key = "wa_invoice_dispatch:{$invoice->tenant_id}:{$invoice->id}";
+
+        return Cache::add($key, 1, now()->addSeconds($ttlSeconds));
+    }
+
+    /**
+     * Check whether this invoice already had a successful WhatsApp dispatch recently.
+     */
+    public function hasRecentInvoiceDispatch(SalesInvoice $invoice, int $windowMinutes = 10): bool
+    {
+        if (! Schema::hasTable('whatsapp_message_logs') || empty($invoice->invoice_no)) {
+            return false;
+        }
+
+        return WhatsAppMessageLog::withoutGlobalScopes()
+            ->where('tenant_id', $invoice->tenant_id)
+            ->where('message_type', 'invoice')
+            ->whereIn('status', ['sent', 'delivered', 'read'])
+            ->where('message_body', 'like', "%#{$invoice->invoice_no}%")
+            ->where('created_at', '>=', Carbon::now()->subMinutes($windowMinutes))
+            ->exists();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function getTenantSettings(?int $tenantId): array
+    {
+        $defaults = WhatsAppAutomationService::DEFAULT_TENANT_SETTINGS;
+        if (! $tenantId) {
+            return $defaults;
+        }
+
+        $tenant = Tenant::find($tenantId);
+        $saved = $tenant && is_array($tenant->whatsapp_settings ?? null) ? $tenant->whatsapp_settings : [];
+
+        return array_merge($defaults, $saved);
+    }
+
+    private function normalizeUrl(string $url): string
+    {
+        $trimmed = trim($url);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        return rtrim((string) preg_replace('#(?<!:)//+#', '/', $trimmed), '/');
+    }
+}

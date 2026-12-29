@@ -31,6 +31,20 @@ export interface WhatsAppOptOut {
   updated_at?: string;
 }
 
+export type WhatsAppSessionRole = 'general' | 'otp' | 'marketing';
+
+export interface WhatsAppSessionUsage {
+  allowed: boolean;
+  reason?: string | null;
+  sent_last_hour: number;
+  sent_today: number;
+  hourly_limit: number;
+  daily_limit: number;
+  is_warmup: boolean;
+  warmup_day: number;
+  is_official: boolean;
+}
+
 export interface WhatsAppSession {
   id: number;
   tenant_id?: number | null;
@@ -45,6 +59,8 @@ export interface WhatsAppSession {
   webhook_url?: string | null;
   battery_level?: number | null;
   is_default: boolean;
+  role?: WhatsAppSessionRole;
+  usage?: WhatsAppSessionUsage;
   last_active_at?: string | null;
   campaigns_count?: number;
   logs_count?: number;
@@ -170,6 +186,12 @@ export interface WhatsAppMessage {
   updated_at?: string;
 }
 
+export interface WhatsAppResolvedStore {
+  store_name: string;
+  store_url: string;
+  support_phone: string;
+}
+
 export interface WhatsAppAutomationSettings {
   auto_invoice_receipt: boolean;
   auto_maintenance_updates: boolean;
@@ -177,4 +199,14 @@ export interface WhatsAppAutomationSettings {
   auto_debt_reminders: boolean;
   debt_reminder_min_balance: number;
   ai_auto_reply_enabled: boolean;
+  anti_ban_enabled?: boolean;
+  daily_limit_per_session?: number;
+  hourly_limit_per_session?: number;
+  min_delay_seconds?: number;
+  max_delay_seconds?: number;
+  warmup_enabled?: boolean;
+  include_reply_hint?: boolean;
+  include_branding_footer?: boolean;
+  store_url?: string;
+  support_phone?: string;
 }

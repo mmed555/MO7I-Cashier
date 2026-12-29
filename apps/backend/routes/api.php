@@ -616,6 +616,7 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('whatsapp')->group(
     Route::post('sessions/{id}/disconnect', [\App\Http\Controllers\Api\WhatsAppController::class, 'disconnectSession']);
     Route::get('sessions/{id}/webhook-info', [\App\Http\Controllers\Api\WhatsAppController::class, 'sessionWebhookInfo'])->whereNumber('id');
     Route::post('sessions/{id}/webhook-secret', [\App\Http\Controllers\Api\WhatsAppController::class, 'updateSessionWebhookSecret'])->whereNumber('id');
+    Route::patch('sessions/{id}/role', [\App\Http\Controllers\Api\WhatsAppController::class, 'updateSessionRole'])->whereNumber('id');
     Route::delete('sessions/{id}', [\App\Http\Controllers\Api\WhatsAppController::class, 'destroySession']);
 
     // Templates

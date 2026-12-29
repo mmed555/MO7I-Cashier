@@ -215,10 +215,12 @@ class WhatsAppInboxController extends Controller
     public function getAutomationSettings(Request $request): JsonResponse
     {
         $tenantId = $this->ensureTenantBound($request);
+        $composer = app(\App\Services\WhatsApp\WhatsAppMessageComposer::class);
 
         return response()->json([
             'success' => true,
             'data' => $this->automation->getTenantSettings($tenantId),
+            'resolved_store' => $composer->resolveStoreContext($tenantId),
         ]);
     }
 
@@ -233,14 +235,26 @@ class WhatsAppInboxController extends Controller
             'auto_debt_reminders' => 'nullable|boolean',
             'debt_reminder_min_balance' => 'nullable|numeric|min:0|max:1000000',
             'ai_auto_reply_enabled' => 'nullable|boolean',
+            'anti_ban_enabled' => 'nullable|boolean',
+            'daily_limit_per_session' => 'nullable|integer|min:10|max:5000',
+            'hourly_limit_per_session' => 'nullable|integer|min:5|max:1000',
+            'min_delay_seconds' => 'nullable|integer|min:0|max:60',
+            'max_delay_seconds' => 'nullable|integer|min:0|max:120',
+            'warmup_enabled' => 'nullable|boolean',
+            'include_reply_hint' => 'nullable|boolean',
+            'include_branding_footer' => 'nullable|boolean',
+            'store_url' => 'nullable|string|max:500',
+            'support_phone' => 'nullable|string|max:40',
         ]);
 
         $settings = $this->automation->updateTenantSettings($tenantId, $validated);
+        $composer = app(\App\Services\WhatsApp\WhatsAppMessageComposer::class);
 
         return response()->json([
             'success' => true,
-            'message' => 'تم حفظ إعدادات الأتمتة بنجاح',
+            'message' => 'تم حفظ إعدادات الأتمتة وحماية الرقم بنجاح',
             'data' => $settings,
+            'resolved_store' => $composer->resolveStoreContext($tenantId),
         ]);
     }
 

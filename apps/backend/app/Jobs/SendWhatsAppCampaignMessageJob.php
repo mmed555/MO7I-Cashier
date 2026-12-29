@@ -71,6 +71,19 @@ class SendWhatsAppCampaignMessageJob implements ShouldQueue
             return;
         }
 
+        $antiBan = app(\App\Services\WhatsApp\WhatsAppAntiBanGuard::class);
+        $limit = $antiBan->checkRateLimit($session, $campaign->tenant_id ? (int) $campaign->tenant_id : null);
+        if (! $limit['allowed']) {
+            if ($this->job && ! ($this->job instanceof SyncJob) && $this->attempts() < $this->tries) {
+                $this->release(300);
+
+                return;
+            }
+            $this->recordFailure($campaign, $session->id, $limit['reason'] ?? 'تم تجاوز حد الإرسال لحماية الرقم');
+
+            return;
+        }
+
         try {
             $dispatch = $providers->forSession($session)->sendText(
                 $session,

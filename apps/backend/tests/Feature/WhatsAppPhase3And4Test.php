@@ -364,4 +364,148 @@ class WhatsAppPhase3And4Test extends TestCase
             'body' => 'السلام عليكم',
         ]);
     }
+
+    public function test_invoice_auto_send_includes_pdf_store_branding_and_blocks_duplicate_manual_send(): void
+    {
+        $session = WhatsAppSession::create([
+            'tenant_id' => $this->tenant->id,
+            'session_name' => 'Invoice Session',
+            'provider' => 'baileys',
+            'status' => 'connected',
+        ]);
+
+        $this->postJson('/api/whatsapp/automation-settings', [
+            'auto_invoice_receipt' => true,
+            'include_branding_footer' => true,
+            'include_reply_hint' => true,
+            'store_url' => 'https://myshop.example.com',
+            'support_phone' => '+201099887766',
+        ])->assertStatus(200)
+            ->assertJsonPath('resolved_store.store_url', 'https://myshop.example.com')
+            ->assertJsonPath('resolved_store.support_phone', '+201099887766');
+
+        $invoice = SalesInvoice::create([
+            'tenant_id' => $this->tenant->id,
+            'invoice_no' => 'INV-DEDUP-100',
+            'client_name' => 'محمد',
+            'client_phone' => '01077778888',
+            'subtotal' => 150,
+            'total_net' => 150,
+            'paid_amount' => 150,
+            'status' => 'completed',
+        ]);
+
+        $sent = app(WhatsAppAutomationService::class)->sendInvoiceReceiptIfEnabled($invoice);
+        $this->assertTrue($sent);
+
+        $log = \App\Models\WhatsAppMessageLog::where('message_type', 'invoice')->firstOrFail();
+        $this->assertSame($session->id, $log->session_id);
+        $this->assertNotEmpty($log->media_url);
+        $this->assertStringContainsString('/api/public/invoices/', (string) $log->media_url);
+        $this->assertStringContainsString((string) $log->media_url, (string) $log->message_body);
+        $this->assertStringContainsString('https://myshop.example.com', (string) $log->message_body);
+        $this->assertStringContainsString('+201099887766', (string) $log->message_body);
+        $this->assertStringContainsString('تم بواسطة مقترن كاشير', (string) $log->message_body);
+
+        // Subsequent manual trigger right after auto-send must NOT duplicate.
+        $this->postJson('/api/whatsapp/send-invoice', [
+            'invoice_id' => $invoice->id,
+        ])->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('already_sent', true);
+
+        $this->assertEquals(1, \App\Models\WhatsAppMessageLog::where('message_type', 'invoice')->count());
+
+        // Explicit force_resend allows intentional resend.
+        $this->postJson('/api/whatsapp/send-invoice', [
+            'invoice_id' => $invoice->id,
+            'force_resend' => true,
+        ])->assertStatus(201)
+            ->assertJsonPath('success', true);
+
+        $this->assertEquals(2, \App\Models\WhatsAppMessageLog::where('message_type', 'invoice')->count());
+    }
+
+    public function test_anti_ban_exempts_meta_cloud_and_otp_from_reply_hint_and_warmup(): void
+    {
+        $composer = app(\App\Services\WhatsApp\WhatsAppMessageComposer::class);
+        $guard = app(\App\Services\WhatsApp\WhatsAppAntiBanGuard::class);
+
+        $metaSession = WhatsAppSession::create([
+            'tenant_id' => $this->tenant->id,
+            'session_name' => 'Meta Official',
+            'provider' => 'meta_cloud',
+            'status' => 'connected',
+        ]);
+
+        $unofficialSession = WhatsAppSession::create([
+            'tenant_id' => $this->tenant->id,
+            'session_name' => 'Unofficial Baileys',
+            'provider' => 'baileys',
+            'status' => 'connected',
+        ]);
+
+        // Meta Cloud API: no reply hint, branding present, no warmup limit.
+        $metaText = $composer->decorate('مرحباً بك', $metaSession, $this->tenant->id, 'invoice');
+        $this->assertStringNotContainsString('لجهات الاتصال', $metaText);
+        $this->assertStringNotContainsString('بكلمة "تم"', $metaText);
+        $this->assertStringContainsString('تم بواسطة مقترن كاشير', $metaText);
+        $this->assertTrue($guard->checkRateLimit($metaSession, $this->tenant->id)['is_official']);
+        $this->assertSame(0, $guard->recommendedDelaySeconds($metaSession, $this->tenant->id));
+
+        // Unofficial OTP: no reply hint, branding present, 0 delay.
+        $otpText = $composer->decorate('رمز التحقق: 123456', $unofficialSession, $this->tenant->id, 'otp');
+        $this->assertStringNotContainsString('لجهات الاتصال', $otpText);
+        $this->assertStringNotContainsString('بكلمة "تم"', $otpText);
+        $this->assertStringContainsString('تم بواسطة مقترن كاشير', $otpText);
+        $this->assertSame(0, $guard->recommendedDelaySeconds($unofficialSession, $this->tenant->id, true));
+
+        // Unofficial transactional: branding footer present and warmup active on day 1.
+        $unoffText = $composer->decorate('تم إصدار فاتورتك', $unofficialSession, $this->tenant->id, 'invoice');
+        $this->assertStringContainsString('تم بواسطة مقترن كاشير', $unoffText);
+        $unoffLimit = $guard->checkRateLimit($unofficialSession, $this->tenant->id);
+        $this->assertTrue($unoffLimit['is_warmup']);
+        $this->assertSame(75, $unoffLimit['daily_limit']);
+    }
+
+    public function test_session_role_update_and_template_overwrite_upgrade(): void
+    {
+        $session = WhatsAppSession::create([
+            'tenant_id' => $this->tenant->id,
+            'session_name' => 'Campaign Phone',
+            'provider' => 'baileys',
+            'status' => 'connected',
+        ]);
+
+        $this->patchJson("/api/whatsapp/sessions/{$session->id}/role", [
+            'role' => 'marketing',
+        ])->assertStatus(200)
+            ->assertJsonPath('data.role', 'marketing');
+
+        $this->getJson('/api/whatsapp/sessions')
+            ->assertStatus(200)
+            ->assertJsonPath('data.0.role', 'marketing')
+            ->assertJsonStructure(['data' => [['usage' => ['sent_today', 'daily_limit', 'is_warmup', 'is_official']]]]);
+
+        // Seed legacy invoice template and upgrade it via overwrite=true.
+        \App\Models\WhatsAppTemplate::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'قديم',
+            'code' => 'invoice_receipt',
+            'category' => 'transactional',
+            'message_body' => 'قالب قديم بدون روابط',
+            'media_type' => 'none',
+            'is_active' => true,
+        ]);
+
+        $this->postJson('/api/whatsapp/templates/seed-defaults', [
+            'overwrite' => true,
+        ])->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $upgraded = \App\Models\WhatsAppTemplate::where('code', 'invoice_receipt')->firstOrFail();
+        $this->assertStringContainsString('{pdf_url}', $upgraded->message_body);
+        $this->assertStringContainsString('{store_url}', $upgraded->message_body);
+        $this->assertStringContainsString('{support_phone}', $upgraded->message_body);
+    }
 }
