@@ -302,11 +302,12 @@ class WarehouseController extends Controller
             ->latest('id')
             ->get();
 
-        // Batch-load value, low-stock count, and open transfer count without N+1 queries.
+        // Batch-load value, low-stock count, open transfer count, and open audit count without N+1 queries.
         $whIds = $warehouses->pluck('id')->all();
         $valuesByWh = [];
         $lowStockByWh = [];
         $openTransfersByWh = [];
+        $openAuditsByWh = [];
 
         if (!empty($whIds)) {
             $availSql = $this->availableExpr('wi');
@@ -345,9 +346,20 @@ class WarehouseController extends Controller
                     $openTransfersByWh[$toId] = ($openTransfersByWh[$toId] ?? 0) + 1;
                 }
             }
+
+            $openAudits = DB::table('stock_audits')
+                ->whereIn('warehouse_id', $whIds)
+                ->whereIn('status', ['draft', 'in_progress'])
+                ->groupBy('warehouse_id')
+                ->selectRaw('warehouse_id, COUNT(*) as cnt')
+                ->get();
+
+            foreach ($openAudits as $auditRow) {
+                $openAuditsByWh[(int) $auditRow->warehouse_id] = (int) $auditRow->cnt;
+            }
         }
 
-        $warehouses->transform(function (Warehouse $wh) use ($valuesByWh, $lowStockByWh, $openTransfersByWh) {
+        $warehouses->transform(function (Warehouse $wh) use ($valuesByWh, $lowStockByWh, $openTransfersByWh, $openAuditsByWh) {
             $totalStock = (float) ($wh->total_stock ?? 0);
             $reservedStock = (float) ($wh->reserved_stock ?? 0);
             $transfersCount = (int) ($wh->outgoing_transfers_count ?? 0) + (int) ($wh->incoming_transfers_count ?? 0);
@@ -359,6 +371,7 @@ class WarehouseController extends Controller
             $wh->setAttribute('low_stock_count', $lowStockByWh[$wh->id] ?? 0);
             $wh->setAttribute('transfers_count', $transfersCount);
             $wh->setAttribute('open_transfers_count', $openTransfersByWh[$wh->id] ?? 0);
+            $wh->setAttribute('open_audits_count', $openAuditsByWh[$wh->id] ?? 0);
             $wh->setAttribute(
                 'has_history',
                 ((int) ($wh->stock_transactions_count ?? 0)
