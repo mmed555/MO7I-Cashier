@@ -37,6 +37,17 @@ class WhatsAppAutomationService
         'auto_debt_reminders' => false,
         'debt_reminder_min_balance' => 100.0,
         'ai_auto_reply_enabled' => false,
+        // Anti-ban & branding defaults
+        'anti_ban_enabled' => true,
+        'daily_limit_per_session' => 250,
+        'hourly_limit_per_session' => 40,
+        'min_delay_seconds' => 5,
+        'max_delay_seconds' => 15,
+        'warmup_enabled' => true,
+        'include_reply_hint' => true,
+        'include_branding_footer' => true,
+        'store_url' => '',
+        'support_phone' => '',
     ];
 
     private const OPT_OUT_KEYWORDS = [
@@ -55,6 +66,8 @@ class WhatsAppAutomationService
         private readonly WhatsAppProviderFactory $providers,
         private readonly WhatsAppPlanGate $planGate,
         private readonly WhatsAppConfigService $config,
+        private readonly WhatsAppMessageComposer $composer,
+        private readonly WhatsAppAntiBanGuard $antiBan,
     ) {}
 
     /**
@@ -79,6 +92,13 @@ class WhatsAppAutomationService
         $tenant = Tenant::findOrFail($tenantId);
         $current = $this->getTenantSettings($tenantId);
 
+        $minDelay = array_key_exists('min_delay_seconds', $updates)
+            ? max(0, min(60, (int) $updates['min_delay_seconds']))
+            : (int) $current['min_delay_seconds'];
+        $maxDelay = array_key_exists('max_delay_seconds', $updates)
+            ? max($minDelay, min(120, (int) $updates['max_delay_seconds']))
+            : max($minDelay, (int) $current['max_delay_seconds']);
+
         $merged = [
             'auto_invoice_receipt' => array_key_exists('auto_invoice_receipt', $updates)
                 ? (bool) $updates['auto_invoice_receipt']
@@ -98,6 +118,32 @@ class WhatsAppAutomationService
             'ai_auto_reply_enabled' => array_key_exists('ai_auto_reply_enabled', $updates)
                 ? (bool) $updates['ai_auto_reply_enabled']
                 : (bool) $current['ai_auto_reply_enabled'],
+            'anti_ban_enabled' => array_key_exists('anti_ban_enabled', $updates)
+                ? (bool) $updates['anti_ban_enabled']
+                : (bool) $current['anti_ban_enabled'],
+            'daily_limit_per_session' => array_key_exists('daily_limit_per_session', $updates)
+                ? max(10, min(5000, (int) $updates['daily_limit_per_session']))
+                : (int) $current['daily_limit_per_session'],
+            'hourly_limit_per_session' => array_key_exists('hourly_limit_per_session', $updates)
+                ? max(5, min(1000, (int) $updates['hourly_limit_per_session']))
+                : (int) $current['hourly_limit_per_session'],
+            'min_delay_seconds' => $minDelay,
+            'max_delay_seconds' => $maxDelay,
+            'warmup_enabled' => array_key_exists('warmup_enabled', $updates)
+                ? (bool) $updates['warmup_enabled']
+                : (bool) $current['warmup_enabled'],
+            'include_reply_hint' => array_key_exists('include_reply_hint', $updates)
+                ? (bool) $updates['include_reply_hint']
+                : (bool) $current['include_reply_hint'],
+            'include_branding_footer' => array_key_exists('include_branding_footer', $updates)
+                ? (bool) $updates['include_branding_footer']
+                : (bool) $current['include_branding_footer'],
+            'store_url' => array_key_exists('store_url', $updates)
+                ? trim((string) ($updates['store_url'] ?? ''))
+                : (string) ($current['store_url'] ?? ''),
+            'support_phone' => array_key_exists('support_phone', $updates)
+                ? trim((string) ($updates['support_phone'] ?? ''))
+                : (string) ($current['support_phone'] ?? ''),
         ];
 
         $tenant->update(['whatsapp_settings' => $merged]);
@@ -332,6 +378,7 @@ class WhatsAppAutomationService
 
     /**
      * Event-driven: send sales invoice receipt if merchant enabled auto_invoice_receipt.
+     * Protected by an atomic dedup lock so an invoice can never trigger duplicate messages.
      */
     public function sendInvoiceReceiptIfEnabled(SalesInvoice $invoice): bool
     {
@@ -350,20 +397,24 @@ class WhatsAppAutomationService
             return false;
         }
 
-        $body = $this->renderTemplateOrDefault(
-            $tenantId,
-            'invoice_receipt',
-            [
-                'client_name' => (string) ($invoice->client_name ?? 'عميلنا العزيز'),
-                'invoice_no' => (string) ($invoice->invoice_no ?? $invoice->id),
-                'amount' => number_format((float) ($invoice->total_net ?? 0), 2),
-                'date' => Carbon::now()->format('Y-m-d'),
-                'pdf_url' => '',
-            ],
-            "مرحباً {client_name}، شكراً لتعاملك معنا! فاتورة رقم #{invoice_no} بمبلغ {amount}.",
-        );
+        if (! $this->composer->acquireInvoiceDispatchLock($invoice, 120)) {
+            return false;
+        }
 
-        return $this->sendTenantSystemMessage($tenantId, $phone, $invoice->client_name, $body, 'invoice');
+        if ($this->composer->hasRecentInvoiceDispatch($invoice, 10)) {
+            return false;
+        }
+
+        $payload = $this->composer->buildInvoicePayload($invoice);
+
+        return $this->sendTenantSystemMessage(
+            $tenantId,
+            $phone,
+            $invoice->client_name,
+            $payload['body'],
+            'invoice',
+            $payload['media_url'] ?: null,
+        );
     }
 
     /**
@@ -387,6 +438,7 @@ class WhatsAppAutomationService
             return false;
         }
 
+        $ctx = $this->composer->resolveStoreContext($tenantId);
         $clientName = (string) ($ticket->customer_name ?? $ticket->customer?->name ?? 'عميلنا العزيز');
         $body = $this->renderTemplateOrDefault(
             $tenantId,
@@ -396,8 +448,11 @@ class WhatsAppAutomationService
                 'invoice_no' => (string) ($ticket->ticket_number ?? $ticket->id),
                 'status' => (string) ($ticket->status ?? ''),
                 'date' => Carbon::now()->format('Y-m-d'),
+                'store_name' => $ctx['store_name'],
+                'store_url' => $ctx['store_url'],
+                'support_phone' => $ctx['support_phone'],
             ],
-            "مرحباً {client_name}، تم تحديث حالة تذكرة الصيانة #{invoice_no} إلى: {status}.",
+            "مرحباً {client_name}، تم تحديث حالة تذكرة الصيانة #{invoice_no} لدى {store_name} إلى: {status}.",
         );
 
         return $this->sendTenantSystemMessage($tenantId, $phone, $clientName, $body, 'maintenance');
@@ -424,6 +479,7 @@ class WhatsAppAutomationService
             return false;
         }
 
+        $ctx = $this->composer->resolveStoreContext($tenantId);
         $clientName = (string) ($order->customer_name ?? 'عميلنا العزيز');
         $body = $this->renderTemplateOrDefault(
             $tenantId,
@@ -434,8 +490,11 @@ class WhatsAppAutomationService
                 'amount' => number_format((float) ($order->total_to_collect ?? $order->order_amount ?? 0), 2),
                 'status' => (string) ($order->status ?? ''),
                 'date' => Carbon::now()->format('Y-m-d'),
+                'store_name' => $ctx['store_name'],
+                'store_url' => $ctx['store_url'],
+                'support_phone' => $ctx['support_phone'],
             ],
-            "مرحباً {client_name}، تحديث على طلبك رقم #{invoice_no}: الطلب جاهز الآن للمتابعة.",
+            "مرحباً {client_name}، تحديث على طلبك رقم #{invoice_no} من {store_name}: الطلب جاهز الآن للمتابعة.",
         );
 
         return $this->sendTenantSystemMessage($tenantId, $phone, $clientName, $body, 'order');
@@ -460,6 +519,7 @@ class WhatsAppAutomationService
             return false;
         }
 
+        $ctx = $this->composer->resolveStoreContext($tenantId);
         $body = $this->renderTemplateOrDefault(
             $tenantId,
             'debt_reminder',
@@ -467,6 +527,9 @@ class WhatsAppAutomationService
                 'client_name' => (string) ($customer->name ?? 'عميلنا العزيز'),
                 'amount' => number_format($amountDue, 2),
                 'date' => $dueDate ?: Carbon::now()->format('Y-m-d'),
+                'store_name' => $ctx['store_name'],
+                'store_url' => $ctx['store_url'],
+                'support_phone' => $ctx['support_phone'],
             ],
             "عزيزنا {client_name}، نود تذكيركم بموعد سداد المبلغ المستحق وقدره {amount} بتاريخ {date}.",
         );
@@ -495,22 +558,19 @@ class WhatsAppAutomationService
             return false;
         }
 
-        $centralSession = WhatsAppSession::withoutGlobalScopes()
-            ->whereNull('tenant_id')
-            ->where('status', 'connected')
-            ->orderByDesc('is_default')
-            ->orderByDesc('last_active_at')
-            ->first();
+        $centralSession = $this->antiBan->pickSessionForPurpose(null, 'general');
 
         if (! $centralSession) {
             return false;
         }
 
+        $decorated = $this->composer->decorate($message, $centralSession, null, "saas_{$alertType}");
+
         try {
             $dispatch = $this->providers->forSession($centralSession)->sendText(
                 $centralSession,
                 $phone,
-                $message,
+                $decorated,
             );
 
             WhatsAppMessageLog::withoutGlobalScopes()->create([
@@ -518,7 +578,7 @@ class WhatsAppAutomationService
                 'session_id' => $centralSession->id,
                 'recipient_phone' => $phone,
                 'recipient_name' => $tenant->owner_name ?: $tenant->name,
-                'message_body' => $message,
+                'message_body' => $decorated,
                 'message_type' => "saas_{$alertType}",
                 'status' => $dispatch['status'] ?? 'sent',
                 'external_message_id' => $dispatch['external_message_id'] ?? null,
@@ -543,31 +603,42 @@ class WhatsAppAutomationService
         ?string $recipientName,
         string $body,
         string $messageType,
+        ?string $mediaUrl = null,
     ): bool {
         if (! $this->planGate->canSendInBackground($tenantId)) {
             return false;
         }
 
-        $session = WhatsAppSession::withoutGlobalScopes()
-            ->where('tenant_id', $tenantId)
-            ->where('status', 'connected')
-            ->orderByDesc('is_default')
-            ->orderByDesc('last_active_at')
-            ->first();
+        $session = $this->antiBan->pickSessionForPurpose($tenantId, 'general');
 
         if (! $session) {
             return false;
         }
 
+        $limit = $this->antiBan->checkRateLimit($session, $tenantId);
+        if (! $limit['allowed']) {
+            Log::info('Automated WhatsApp dispatch paused by anti-ban guard', [
+                'tenant_id' => $tenantId,
+                'session_id' => $session->id,
+                'message_type' => $messageType,
+                'reason' => $limit['reason'],
+            ]);
+
+            return false;
+        }
+
+        $decorated = $this->composer->decorate($body, $session, $tenantId, $messageType);
+
         try {
-            $dispatch = $this->providers->forSession($session)->sendText($session, $phone, $body);
+            $dispatch = $this->providers->forSession($session)->sendText($session, $phone, $decorated, $mediaUrl);
 
             WhatsAppMessageLog::withoutGlobalScopes()->create([
                 'tenant_id' => $tenantId,
                 'session_id' => $session->id,
                 'recipient_phone' => $phone,
                 'recipient_name' => $recipientName,
-                'message_body' => $body,
+                'message_body' => $decorated,
+                'media_url' => $mediaUrl,
                 'message_type' => $messageType,
                 'status' => $dispatch['status'] ?? 'sent',
                 'external_message_id' => $dispatch['external_message_id'] ?? null,
@@ -598,7 +669,12 @@ class WhatsAppAutomationService
             ->first();
 
         if ($template) {
-            return $template->render($vars);
+            return $this->composer->pruneEmptyLabelLines($template->render($vars));
+        }
+
+        $defaultRendered = $this->composer->renderDefault($code, $vars);
+        if ($defaultRendered !== '') {
+            return $defaultRendered;
         }
 
         $replacements = [];
@@ -606,7 +682,7 @@ class WhatsAppAutomationService
             $replacements["{{$k}}"] = $v;
         }
 
-        return strtr($fallback, $replacements);
+        return $this->composer->pruneEmptyLabelLines(strtr($fallback, $replacements));
     }
 
     private function findCustomerByPhone(int $tenantId, string $normalizedPhone): ?Customer

@@ -11,7 +11,9 @@ use App\Models\WhatsAppMessageLog;
 use App\Models\WhatsAppOptOut;
 use App\Models\WhatsAppSession;
 use App\Models\WhatsAppTemplate;
+use App\Services\WhatsApp\WhatsAppAntiBanGuard;
 use App\Services\WhatsApp\WhatsAppConfigService;
+use App\Services\WhatsApp\WhatsAppMessageComposer;
 use App\Services\WhatsApp\WhatsAppPlanGate;
 use App\Services\WhatsApp\WhatsAppProviderException;
 use App\Services\WhatsApp\WhatsAppProviderFactory;
@@ -30,6 +32,8 @@ class WhatsAppController extends Controller
         private readonly WhatsAppProviderFactory $providers,
         private readonly WhatsAppConfigService $config,
         private readonly WhatsAppPlanGate $planGate,
+        private readonly WhatsAppMessageComposer $composer,
+        private readonly WhatsAppAntiBanGuard $antiBan,
     ) {}
 
     // ==========================================
@@ -67,12 +71,19 @@ class WhatsAppController extends Controller
 
     public function listSessions(Request $request): JsonResponse
     {
-        $this->ensureTenantBound($request);
+        $tenantId = $this->ensureTenantBound($request);
 
         $sessions = WhatsAppSession::withCount(['campaigns', 'logs'])
             ->orderBy('is_default', 'desc')
             ->orderBy('created_at', 'desc')
-            ->get();
+            ->get()
+            ->map(function (WhatsAppSession $session) use ($tenantId) {
+                $arr = $session->toArray();
+                $arr['role'] = WhatsAppAntiBanGuard::roleOf($session);
+                $arr['usage'] = $this->antiBan->checkRateLimit($session, $tenantId);
+
+                return $arr;
+            });
 
         return response()->json([
             'success' => true,
@@ -324,6 +335,31 @@ class WhatsAppController extends Controller
         ]);
     }
 
+    public function updateSessionRole(Request $request, $id): JsonResponse
+    {
+        $tenantId = $this->ensureTenantBound($request);
+        $session = WhatsAppSession::findOrFail($id);
+
+        $validated = $request->validate([
+            'role' => ['required', Rule::in(WhatsAppAntiBanGuard::VALID_ROLES)],
+        ]);
+
+        $meta = is_array($session->provider_meta) ? $session->provider_meta : [];
+        $meta['role'] = $validated['role'];
+        $session->update(['provider_meta' => $meta]);
+
+        $fresh = $session->fresh();
+        $data = $fresh->toArray();
+        $data['role'] = WhatsAppAntiBanGuard::roleOf($fresh);
+        $data['usage'] = $this->antiBan->checkRateLimit($fresh, $tenantId);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'تم تحديث دور الجلسة بنجاح',
+            'data' => $data,
+        ]);
+    }
+
     // ==========================================
     // 2. TEMPLATES (قوالب الرسائل)
     // ==========================================
@@ -416,67 +452,41 @@ class WhatsAppController extends Controller
     public function seedDefaultTemplates(Request $request): JsonResponse
     {
         $this->ensureTenantBound($request);
+        $overwrite = $request->boolean('overwrite', false);
 
-        $defaults = [
-            [
-                'code' => 'invoice_receipt',
-                'name' => 'إيصال فاتورة مبيعات',
-                'category' => 'transactional',
-                'media_type' => 'pdf',
-                'message_body' => "مرحباً {client_name}، شكراً لتعاملك معنا!\nتم إصدار فاتورة رقم: #{invoice_no}\nالإجمالي: {amount}\nالتاريخ: {date}\nرابط الفاتورة (PDF): {pdf_url}",
-            ],
-            [
-                'code' => 'debt_reminder',
-                'name' => 'تذكير بسداد رصيد مستحق',
-                'category' => 'reminder',
-                'media_type' => 'none',
-                'message_body' => "عزيزنا {client_name}،\nنود تذكيركم بموعد سداد المبلغ المستحق وقدره {amount} بتاريخ {date}.\nشاكرين حسن تعاونكم معنا.",
-            ],
-            [
-                'code' => 'otp_code',
-                'name' => 'رمز التحقق (OTP)',
-                'category' => 'otp',
-                'media_type' => 'none',
-                'message_body' => "رمز التحقق الخاص بك هو: {otp_code}\nصالح لمدة {ttl_minutes} دقائق. لا تشارك هذا الرمز مع أي شخص.",
-            ],
-            [
-                'code' => 'order_ready',
-                'name' => 'تجهيز الطلب للاستلام',
-                'category' => 'transactional',
-                'media_type' => 'none',
-                'message_body' => "مرحباً {client_name}،\nطلبك رقم #{invoice_no} جاهز الآن للاستلام/التوصيل.\nالإجمالي: {amount}. نتشرف بخدمتك!",
-            ],
-            [
-                'code' => 'maintenance_update',
-                'name' => 'تحديث حالة تذكرة الصيانة',
-                'category' => 'transactional',
-                'media_type' => 'none',
-                'message_body' => "مرحباً {client_name}،\nنود إبلاغك بتحديث حالة جهازك بتاريخ {date}.\nللاستفسار يسعدنا تواصلك معنا.",
-            ],
-            [
-                'code' => 'welcome_coupon',
-                'name' => 'عرض ترحيبي / عودة عميل',
-                'category' => 'marketing',
-                'media_type' => 'none',
-                'message_body' => "أهلاً {client_name}! وحشتنا زيارتك\nيسعدنا نقدم لك خصم خاص على طلبك القادم.\nلإلغاء الرسائل الترويجية أرسل: إيقاف",
-            ],
-        ];
-
+        $defaults = WhatsAppMessageComposer::defaultTemplates();
         $created = 0;
+        $updated = 0;
+
         foreach ($defaults as $item) {
-            $exists = WhatsAppTemplate::where('code', $item['code'])->exists();
-            if (! $exists) {
+            $existing = WhatsAppTemplate::where('code', $item['code'])->first();
+            if (! $existing) {
                 WhatsAppTemplate::create($item + ['is_active' => true]);
                 $created++;
+            } elseif ($overwrite) {
+                $existing->update([
+                    'name' => $item['name'],
+                    'category' => $item['category'],
+                    'media_type' => $item['media_type'],
+                    'message_body' => $item['message_body'],
+                    'is_active' => true,
+                ]);
+                $updated++;
             }
         }
 
+        $message = match (true) {
+            $created > 0 && $updated > 0 => "تم إضافة {$created} قوالب وتحديث {$updated} قوالب إلى الصياغة الاحترافية الجديدة",
+            $updated > 0 => "تم تحديث {$updated} قوالب إلى الصياغة الاحترافية الجديدة بنجاح",
+            $created > 0 => "تم إضافة {$created} قوالب عربية جاهزة بنجاح",
+            default => 'جميع القوالب الافتراضية موجودة بالفعل',
+        };
+
         return response()->json([
             'success' => true,
-            'message' => $created > 0
-                ? "تم إضافة {$created} قوالب عربية جاهزة بنجاح"
-                : 'جميع القوالب الافتراضية موجودة بالفعل',
+            'message' => $message,
             'created_count' => $created,
+            'updated_count' => $updated,
             'data' => WhatsAppTemplate::orderBy('created_at', 'desc')->get(),
         ]);
     }
@@ -581,7 +591,13 @@ class WhatsAppController extends Controller
             ], 422);
         }
 
-        $session = $this->resolveConnectedSession(
+        $purpose = $messageType === 'otp'
+            ? 'otp'
+            : (in_array($messageType, ['campaign', 'marketing'], true) ? 'marketing' : 'general');
+
+        $session = $this->antiBan->pickSessionForPurpose(
+            $tenantId,
+            $purpose,
             isset($validated['session_id']) ? (int) $validated['session_id'] : null,
         );
 
@@ -592,11 +608,22 @@ class WhatsAppController extends Controller
             ], 422);
         }
 
+        $limit = $this->antiBan->checkRateLimit($session, $tenantId, $messageType === 'otp');
+        if (! $limit['allowed']) {
+            return response()->json([
+                'success' => false,
+                'message' => $limit['reason'] ?? 'تم بلوغ حد الإرسال المؤقت لحماية الرقم.',
+                'code' => 'WHATSAPP_RATE_LIMIT',
+            ], 429);
+        }
+
+        $body = $this->composer->decorate($validated['message'], $session, $tenantId, $messageType);
+
         try {
             $dispatch = $this->providers->forSession($session)->sendText(
                 $session,
                 $phone,
-                $validated['message'],
+                $body,
                 $validated['media_url'] ?? null,
             );
         } catch (WhatsAppProviderException $e) {
@@ -604,9 +631,9 @@ class WhatsAppController extends Controller
                 sessionId: $session->id,
                 phone: $phone,
                 recipientName: $validated['recipient_name'] ?? null,
-                body: $validated['message'],
+                body: $body,
                 mediaUrl: $validated['media_url'] ?? null,
-                messageType: $validated['message_type'] ?? 'custom',
+                messageType: $messageType,
                 error: $e->getMessage(),
             );
 
@@ -620,9 +647,9 @@ class WhatsAppController extends Controller
             'session_id' => $session->id,
             'recipient_phone' => $phone,
             'recipient_name' => $validated['recipient_name'] ?? null,
-            'message_body' => $validated['message'],
+            'message_body' => $body,
             'media_url' => $validated['media_url'] ?? null,
-            'message_type' => $validated['message_type'] ?? 'custom',
+            'message_type' => $messageType,
             'status' => $dispatch['status'],
             'external_message_id' => $dispatch['external_message_id'],
             'sent_at' => Carbon::now(),
@@ -643,11 +670,13 @@ class WhatsAppController extends Controller
         $validated = $request->validate([
             'invoice_id' => 'required|exists:sales_invoices,id',
             'phone' => 'nullable|string|max:30',
+            'force_resend' => 'nullable|boolean',
         ]);
 
         $invoice = SalesInvoice::with('items')->findOrFail($validated['invoice_id']);
+        $invoiceTenantId = $invoice->tenant_id ? (int) $invoice->tenant_id : $tenantId;
         $rawPhone = $validated['phone'] ?? $invoice->client_phone;
-        $phone = PhoneNormalizer::toE164($rawPhone, $invoice->tenant_id ?? $tenantId);
+        $phone = PhoneNormalizer::toE164($rawPhone, $invoiceTenantId);
 
         if ($phone === '') {
             return response()->json([
@@ -656,7 +685,16 @@ class WhatsAppController extends Controller
             ], 422);
         }
 
-        $session = $this->resolveConnectedSession();
+        $forceResend = (bool) ($validated['force_resend'] ?? false);
+        if (! $forceResend && $this->composer->hasRecentInvoiceDispatch($invoice, 10)) {
+            return response()->json([
+                'success' => true,
+                'already_sent' => true,
+                'message' => 'تم إرسال هذه الفاتورة تلقائياً بالفعل للعميل مؤخراً (منعاً للتكرار).',
+            ], 200);
+        }
+
+        $session = $this->antiBan->pickSessionForPurpose($invoiceTenantId, 'general');
 
         if (! $session) {
             return response()->json([
@@ -665,31 +703,26 @@ class WhatsAppController extends Controller
             ], 422);
         }
 
-        $sym = CurrencyHelper::symbol($invoice->tenant_id);
-        $token = $invoice->ensurePublicToken();
-        $baseUrl = rtrim((string) config('app.url'), '/');
-        $pdfUrl = "{$baseUrl}/api/public/invoices/{$token}.pdf";
-        $formattedDate = Carbon::parse($invoice->created_at)->format('Y-m-d H:i');
+        $limit = $this->antiBan->checkRateLimit($session, $invoiceTenantId);
+        if (! $limit['allowed']) {
+            return response()->json([
+                'success' => false,
+                'message' => $limit['reason'] ?? 'تم بلوغ حد الإرسال المؤقت لحماية الرقم.',
+                'code' => 'WHATSAPP_RATE_LIMIT',
+            ], 429);
+        }
 
-        $template = WhatsAppTemplate::where('code', 'invoice_receipt')
-            ->where('is_active', true)
-            ->first();
+        if (! $forceResend && ! $this->composer->acquireInvoiceDispatchLock($invoice, 30)) {
+            return response()->json([
+                'success' => true,
+                'already_sent' => true,
+                'message' => 'جاري إرسال هذه الفاتورة بالفعل للعميل الآن.',
+            ], 200);
+        }
 
-        $body = $template
-            ? $template->render([
-                'client_name' => (string) ($invoice->client_name ?? 'عميلنا العزيز'),
-                'invoice_no' => (string) $invoice->invoice_no,
-                'amount' => "{$invoice->total_net} {$sym}",
-                'date' => $formattedDate,
-                'pdf_url' => $pdfUrl,
-            ])
-            : "مرحباً {$invoice->client_name}، شكراً لتعاملك معنا!\n"
-              . "تم إصدار فاتورة مبيعات برقم: #{$invoice->invoice_no}\n"
-              . "إجمالي القيمة: {$invoice->total_net} {$sym}\n"
-              . "تاريخ العملية: {$formattedDate}\n"
-              . "رابط الفاتورة الإلكترونية (PDF): {$pdfUrl}";
-
-        $mediaUrl = $pdfUrl;
+        $payload = $this->composer->buildInvoicePayload($invoice);
+        $body = $this->composer->decorate($payload['body'], $session, $invoiceTenantId, 'invoice');
+        $mediaUrl = $payload['media_url'] !== '' ? $payload['media_url'] : null;
 
         try {
             $dispatch = $this->providers->forSession($session)->sendText(
@@ -699,6 +732,7 @@ class WhatsAppController extends Controller
                 $mediaUrl,
             );
         } catch (WhatsAppProviderException $e) {
+            \Illuminate\Support\Facades\Cache::forget("wa_invoice_dispatch:{$invoice->tenant_id}:{$invoice->id}");
             $this->recordFailureLog(
                 sessionId: $session->id,
                 phone: $phone,
@@ -746,8 +780,9 @@ class WhatsAppController extends Controller
         ]);
 
         $customer = Customer::findOrFail($validated['customer_id']);
+        $customerTenantId = $customer->tenant_id ? (int) $customer->tenant_id : $tenantId;
         $rawPhone = $customer->phone_1 ?: $customer->phone_2;
-        $recipientPhone = PhoneNormalizer::toE164($rawPhone, $customer->tenant_id ?? $tenantId);
+        $recipientPhone = PhoneNormalizer::toE164($rawPhone, $customerTenantId);
 
         if ($recipientPhone === '') {
             return response()->json([
@@ -756,9 +791,9 @@ class WhatsAppController extends Controller
             ], 422);
         }
 
-        $amount = $validated['amount_due'] ?? $customer->current_balance ?? 0;
-        $dueDate = $validated['due_date'] ?? Carbon::now()->addDays(3)->format('Y-m-d');
-        $session = $this->resolveConnectedSession();
+        $amount = (float) ($validated['amount_due'] ?? $customer->current_balance ?? 0);
+        $dueDate = (string) ($validated['due_date'] ?? Carbon::now()->addDays(3)->format('Y-m-d'));
+        $session = $this->antiBan->pickSessionForPurpose($customerTenantId, 'general');
 
         if (! $session) {
             return response()->json([
@@ -767,21 +802,40 @@ class WhatsAppController extends Controller
             ], 422);
         }
 
-        $sym = CurrencyHelper::symbol($customer->tenant_id);
+        $limit = $this->antiBan->checkRateLimit($session, $customerTenantId);
+        if (! $limit['allowed']) {
+            return response()->json([
+                'success' => false,
+                'message' => $limit['reason'] ?? 'تم بلوغ حد الإرسال المؤقت لحماية الرقم.',
+                'code' => 'WHATSAPP_RATE_LIMIT',
+            ], 429);
+        }
+
+        $sym = CurrencyHelper::symbol($customerTenantId);
+        $ctx = $this->composer->resolveStoreContext($customerTenantId);
+        $vars = [
+            'client_name' => (string) $customer->name,
+            'amount' => number_format($amount, 2)." {$sym}",
+            'date' => $dueDate,
+            'store_name' => $ctx['store_name'],
+            'store_url' => $ctx['store_url'],
+            'support_phone' => $ctx['support_phone'],
+        ];
 
         $template = WhatsAppTemplate::where('code', 'debt_reminder')
             ->where('is_active', true)
             ->first();
 
-        $body = $template
-            ? $template->render([
-                'client_name' => (string) $customer->name,
-                'amount' => "{$amount} {$sym}",
-                'date' => (string) $dueDate,
-            ])
-            : "عزيزنا العميل {$customer->name}،\n"
-              . "نود تذكيركم بموعد سداد الرصيد المستحق وقدره: {$amount} {$sym} والمستحق بتاريخ: {$dueDate}.\n"
-              . "يرجى السداد في أقرب وقت لتفادي تعليق الحساب. شاكرين حسن تعاونكم معنا.";
+        $rawBody = $template
+            ? $template->render($vars)
+            : $this->composer->renderDefault('debt_reminder', $vars);
+
+        $body = $this->composer->decorate(
+            $this->composer->pruneEmptyLabelLines($rawBody),
+            $session,
+            $customerTenantId,
+            'reminder',
+        );
 
         try {
             $dispatch = $this->providers->forSession($session)->sendText(

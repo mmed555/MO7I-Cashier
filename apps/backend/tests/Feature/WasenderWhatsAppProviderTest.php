@@ -213,7 +213,8 @@ class WasenderWhatsAppProviderTest extends TestCase
             return str_ends_with($request->url(), '/api/send-message')
                 && $request->hasHeader('Authorization', 'Bearer session-send-key')
                 && $request['to'] === '+201099988877'
-                && $request['text'] === 'مرحبا من مقتصرين';
+                && str_starts_with((string) $request['text'], 'مرحبا من مقتصرين')
+                && str_contains((string) $request['text'], 'تم بواسطة مقترن كاشير');
         });
     }
 

@@ -42,16 +42,14 @@ class AppServiceProvider extends ServiceProvider
                 return false;
             }
 
-            $sessionQuery = WhatsAppSession::withoutGlobalScopes()
-                ->where('status', 'connected')
-                ->orderByDesc('is_default')
-                ->orderByDesc('last_active_at');
+            $antiBan = app(\App\Services\WhatsApp\WhatsAppAntiBanGuard::class);
+            if (! $antiBan->acquireCooldown("otp:{$phone}", 60)) {
+                Log::info('WhatsApp OTP skipped due to 60s cooldown', ['phone' => $phone]);
 
-            $session = null;
-            if ($user->tenant_id) {
-                $session = (clone $sessionQuery)->where('tenant_id', $user->tenant_id)->first();
+                return false;
             }
-            $session ??= (clone $sessionQuery)->whereNull('tenant_id')->first();
+
+            $session = $antiBan->pickSessionForPurpose($user->tenant_id ? (int) $user->tenant_id : null, 'otp');
 
             if (! $session) {
                 Log::warning('No connected WhatsApp session available for OTP dispatch', [
@@ -62,20 +60,30 @@ class AppServiceProvider extends ServiceProvider
                 return false;
             }
 
+            $composer = app(\App\Services\WhatsApp\WhatsAppMessageComposer::class);
+            $storeCtx = $composer->resolveStoreContext($session->tenant_id ? (int) $session->tenant_id : ($user->tenant_id ? (int) $user->tenant_id : null));
+
             $template = WhatsAppTemplate::withoutGlobalScopes()
                 ->where('code', 'otp_code')
                 ->where('is_active', true)
                 ->when($session->tenant_id, fn ($q) => $q->where('tenant_id', $session->tenant_id))
                 ->first();
 
-            $message = $template
-                ? $template->render([
-                    'client_name' => $user->name ?? '',
-                    'otp_code' => $otpCode,
-                    'ttl_minutes' => (string) $ttlMinutes,
-                    'purpose' => $purpose,
-                ])
-                : "رمز التحقق الخاص بك هو: {$otpCode}\nصالح لمدة {$ttlMinutes} دقائق. لا تشارك هذا الرمز مع أي شخص.";
+            $vars = [
+                'client_name' => $user->name ?? '',
+                'otp_code' => $otpCode,
+                'ttl_minutes' => (string) $ttlMinutes,
+                'purpose' => $purpose,
+                'store_name' => $storeCtx['store_name'],
+                'store_url' => $storeCtx['store_url'],
+                'support_phone' => $storeCtx['support_phone'],
+            ];
+
+            $rawMessage = $template
+                ? $template->render($vars)
+                : $composer->renderDefault('otp_code', $vars);
+
+            $message = $composer->decorate($rawMessage, $session, $session->tenant_id ? (int) $session->tenant_id : null, 'otp');
 
             try {
                 $dispatch = app(WhatsAppProviderFactory::class)

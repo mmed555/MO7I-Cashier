@@ -543,7 +543,7 @@
                 <div class="muted" style="margin-top: 2px;">{{ $store['receipt_footer'] }}</div>
             @endif
             @if(!empty($footerCfg['show_powered_by']))
-                <div style="font-size: 7.5px; color: #94a3b8; margin-top: 4px;">Powered by MO7I Cashier</div>
+                <div style="font-size: 7.5px; color: #94a3b8; margin-top: 4px;">تم بواسطة مقترن كاشير | MUQTAREN Cashier</div>
             @endif
         </div>
 
@@ -1044,7 +1044,7 @@
                 </td>
                 <td class="text-end muted nowrap">
                     @if(!empty($footerCfg['show_powered_by']))
-                        MO7I Cashier
+                        تم بواسطة مقترن كاشير | MUQTAREN Cashier
                     @endif
                 </td>
             </tr>
