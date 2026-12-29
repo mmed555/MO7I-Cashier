@@ -191,6 +191,8 @@ export interface WarehouseTransfer {
   received_at?: string | null;
   fromWarehouse?: Warehouse;
   toWarehouse?: Warehouse;
+  from_warehouse?: Warehouse;
+  to_warehouse?: Warehouse;
   items?: WarehouseTransferItem[];
   creator?: { id: number; name: string } | null;
   approver?: { id: number; name: string } | null;

@@ -395,7 +395,7 @@ export default function InventoryBatchesPage() {
       )}
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div data-tour="batches-kpis" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700/80 dark:bg-[#0e261d]">
           <div className="text-xs font-bold text-slate-500 dark:text-slate-400">دفعات نشطة</div>
           <div className="mt-1.5 text-2xl font-black tabular-nums text-slate-900 dark:text-white">
@@ -485,7 +485,7 @@ export default function InventoryBatchesPage() {
       </div>
 
       {/* Table */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-slate-700/80 dark:bg-[#0e261d]">
+      <div data-tour="batches-table" className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-slate-700/80 dark:bg-[#0e261d]">
         {loadError ? (
           <div className="p-10 text-center text-sm font-bold text-rose-600">{loadError}</div>
         ) : isLoading ? (
