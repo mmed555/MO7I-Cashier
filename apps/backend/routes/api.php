@@ -253,10 +253,14 @@ Route::prefix('accounting')->group(function () {
 Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group(function () {
     // Warehouses
     Route::get('warehouses', [\App\Http\Controllers\Api\WarehouseController::class, 'index']);
+    Route::get('warehouses/summary', [\App\Http\Controllers\Api\WarehouseController::class, 'summary']);
+    Route::get('warehouses/keepers', [\App\Http\Controllers\Api\WarehouseController::class, 'keepers']);
     Route::post('warehouses', [\App\Http\Controllers\Api\WarehouseController::class, 'store']);
     Route::get('warehouses/{id}', [\App\Http\Controllers\Api\WarehouseController::class, 'show']);
     Route::put('warehouses/{id}', [\App\Http\Controllers\Api\WarehouseController::class, 'update']);
     Route::delete('warehouses/{id}', [\App\Http\Controllers\Api\WarehouseController::class, 'destroy']);
+    Route::post('warehouses/{id}/set-default-display', [\App\Http\Controllers\Api\WarehouseController::class, 'setDefaultDisplay']);
+    Route::put('warehouses/{id}/thresholds', [\App\Http\Controllers\Api\WarehouseController::class, 'updateThresholds']);
     Route::get('warehouses/{id}/stock', [\App\Http\Controllers\Api\WarehouseController::class, 'stock']);
     Route::get('warehouses/{id}/transactions', [\App\Http\Controllers\Api\WarehouseController::class, 'transactions']);
 
@@ -265,6 +269,7 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group
     Route::get('transactions', [\App\Http\Controllers\Api\WarehouseController::class, 'allTransactions']);
     Route::post('adjust', [\App\Http\Controllers\Api\WarehouseController::class, 'adjustStock']);
     Route::get('alerts/low-stock', [\App\Http\Controllers\Api\WarehouseController::class, 'shortageAlerts']);
+    Route::get('alerts/display-gaps', [\App\Http\Controllers\Api\WarehouseController::class, 'displayGapAlerts']);
 
     // Inter-Warehouse Transfers
     Route::get('transfers', [\App\Http\Controllers\Api\StockTransferController::class, 'index']);

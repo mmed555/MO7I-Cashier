@@ -13,26 +13,75 @@ class Warehouse extends Model
 {
     use HasFactory, BelongsToTenant;
 
+    public const TYPE_REGULAR = 'regular';
+    public const TYPE_DISPLAY = 'display';
+    public const TYPE_BRANCH = 'branch';
+    public const TYPES = [self::TYPE_REGULAR, self::TYPE_DISPLAY, self::TYPE_BRANCH];
+
     protected $guarded = [];
 
     protected $casts = [
         'branch_id' => 'integer',
         'keeper_id' => 'integer',
+        'is_default_display' => 'boolean',
     ];
 
     protected static function booted(): void
     {
         static::updating(function (Warehouse $warehouse) {
-            if ($warehouse->isDirty('status') && in_array($warehouse->status, ['suspended', 'archived'])) {
-                $hasPositiveStock = WarehouseInventory::where('warehouse_id', $warehouse->id)
-                    ->where('quantity', '>', 0)
+            if ($warehouse->isDirty('status') && in_array($warehouse->status, ['suspended', 'archived'], true)) {
+                $hasStockOrReserved = WarehouseInventory::where('warehouse_id', $warehouse->id)
+                    ->where(function ($q) {
+                        $q->where('quantity', '>', 0)
+                            ->orWhere('reserved_quantity', '>', 0);
+                    })
                     ->exists();
 
-                if ($hasPositiveStock) {
-                    throw new InvalidArgumentException('Cannot suspend or archive warehouse with positive stock. All inventory must be transferred or adjusted first.');
+                if ($hasStockOrReserved) {
+                    throw new InvalidArgumentException('لا يمكن إيقاف أو أرشفة المخزن طالما يحتوي على أرصدة بضاعة أو كميات محجوزة. يرجى نقل أو تسوية المخزون أولاً.');
                 }
+
+                $hasOpenTransfers = WarehouseTransfer::where(function ($q) use ($warehouse) {
+                    $q->where('from_warehouse_id', $warehouse->id)
+                        ->orWhere('to_warehouse_id', $warehouse->id);
+                })
+                    ->whereIn('status', ['pending', 'approved'])
+                    ->exists();
+
+                if ($hasOpenTransfers) {
+                    throw new InvalidArgumentException('لا يمكن إيقاف أو أرشفة المخزن لوجود تحويلات مخزنية معلقة أو معتمدة قيد التنفيذ.');
+                }
+
+                $hasOpenAudits = StockAudit::where('warehouse_id', $warehouse->id)
+                    ->whereIn('status', ['draft', 'in_progress'])
+                    ->exists();
+
+                if ($hasOpenAudits) {
+                    throw new InvalidArgumentException('لا يمكن إيقاف أو أرشفة المخزن لوجود جلسات جرد مفتوحة قيد التنفيذ.');
+                }
+
+                $warehouse->is_default_display = false;
+            }
+
+            if ($warehouse->isDirty('warehouse_type') && $warehouse->warehouse_type !== self::TYPE_DISPLAY) {
+                $warehouse->is_default_display = false;
             }
         });
+    }
+
+    public function scopeActive($query)
+    {
+        return $query->where('status', 'active');
+    }
+
+    public function scopeDisplay($query)
+    {
+        return $query->where('warehouse_type', self::TYPE_DISPLAY);
+    }
+
+    public function scopeRegular($query)
+    {
+        return $query->where('warehouse_type', self::TYPE_REGULAR);
     }
 
     public function keeper(): BelongsTo

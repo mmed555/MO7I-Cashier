@@ -1,10 +1,23 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { formatArNumber } from "@/lib/store-currency";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
+import { Skeleton } from "@/components/ui/skeleton";
+import { DisplayGapAlertsPanel } from "@/components/inventory/warehouses/DisplayGapAlertsPanel";
+import {
+  WarehouseFormModal,
+  StockViewerModal,
+  QuickTransferModal,
+  DeleteWarehouseModal,
+} from "@/components/inventory/warehouses/WarehouseModals";
+import type {
+  Warehouse as WarehouseType,
+  WarehouseSummaryStats,
+  WarehouseType as WarehouseRole,
+  DisplayGapAlertItem,
+} from "@/lib/domain-types";
 import {
   Warehouse,
   Boxes,
@@ -21,144 +34,175 @@ import {
   Eye,
   X,
   AlertCircle,
+  Store,
+  Pencil,
+  Trash2,
+  Star,
+  ArrowLeftRight,
+  ClipboardCheck,
+  PackageX,
+  RefreshCw,
 } from "lucide-react";
-import type { Warehouse as WarehouseType } from "@/lib/domain-types";
 
-type StockModalItem = {
-  id: number;
-  quantity: number | string;
-  reserved_quantity?: number | string;
-  product?: {
-    id: number;
-    name: string;
-    barcode?: string | null;
-    unit?: string | null;
-  };
+type KeeperOption = { id: number; name: string };
+
+const TYPE_META: Record<
+  WarehouseRole,
+  { label: string; badgeCls: string; iconBg: string }
+> = {
+  regular: {
+    label: "مخزن عادي",
+    badgeCls:
+      "bg-slate-100 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700",
+    iconBg: "bg-primary/10 text-primary dark:bg-emerald-950/50 dark:text-emerald-300",
+  },
+  display: {
+    label: "محل عرض",
+    badgeCls:
+      "bg-emerald-50 dark:bg-emerald-950/50 text-[#0F4C3A] dark:text-emerald-300 border-emerald-200 dark:border-emerald-800",
+    iconBg: "bg-emerald-100 dark:bg-emerald-950/60 text-[#0F4C3A] dark:text-emerald-300",
+  },
+  branch: {
+    label: "مخزن فرع",
+    badgeCls:
+      "bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800",
+    iconBg: "bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300",
+  },
 };
 
 export default function WarehousesPage() {
+  const { symbol: currencySymbol } = useStoreCurrency();
+  const [activeTab, setActiveTab] = useState<"warehouses" | "display-gaps">("warehouses");
   const [warehouses, setWarehouses] = useState<WarehouseType[]>([]);
+  const [summary, setSummary] = useState<WarehouseSummaryStats | null>(null);
+  const [keepers, setKeepers] = useState<KeeperOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [search, setSearch] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingWarehouse, setEditingWarehouse] = useState<WarehouseType | null>(null);
   const [selectedWarehouseForStock, setSelectedWarehouseForStock] = useState<WarehouseType | null>(null);
-  const [stockItems, setStockItems] = useState<StockModalItem[]>([]);
-  const [stockLoading, setStockLoading] = useState(false);
+  const [warehouseToDelete, setWarehouseToDelete] = useState<WarehouseType | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const [quickTransferItem, setQuickTransferItem] = useState<DisplayGapAlertItem | null>(null);
+  const [quickTransferTarget, setQuickTransferTarget] = useState<{
+    id: number;
+    code: string;
+    name: string;
+  } | null>(null);
+  const [alertsRefreshSignal, setAlertsRefreshSignal] = useState(0);
+  const [liveGapBadge, setLiveGapBadge] = useState<number | null>(null);
+
   const [safetyAlertMessage, setSafetyAlertMessage] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
 
-  const [formData, setFormData] = useState({
-    name: "",
-    code: "",
-    address: "",
-    phone: "",
-    notes: "",
-  });
+  const abortRef = useRef<AbortController | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const fetchWarehouses = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      let url = `${API_BASE}/inventory/warehouses?search=${encodeURIComponent(search)}`;
-      if (statusFilter !== "all") url += `&status=${statusFilter}`;
-      const res = await fetch(url, { headers: getAuthHeaders() });
-      const data = await res.json();
-      if (data.status === "success" && Array.isArray(data.data)) {
-        setWarehouses(data.data as WarehouseType[]);
-      } else {
-        setWarehouses([]);
-      }
-    } catch (err) {
-      console.error("Error fetching warehouses:", err);
-      setWarehouses([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [search, statusFilter]);
+  const showFeedback = useCallback((msg: string) => {
+    setFeedbackMsg(msg);
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = setTimeout(() => setFeedbackMsg(null), 4500);
+  }, []);
 
   useEffect(() => {
-    fetchWarehouses();
-  }, [fetchWarehouses]);
+    return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
 
-  const handleOpenStockModal = async (wh: WarehouseType) => {
-    setSelectedWarehouseForStock(wh);
-    setStockItems([]);
-    setStockLoading(true);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  const fetchKeepers = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/inventory/warehouses/${wh.id}/stock`, {
+      const res = await fetch(`${API_BASE}/inventory/warehouses/keepers`, {
         headers: getAuthHeaders(),
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.status === "success" && Array.isArray(json.data)) {
-        setStockItems(json.data);
-      } else {
-        setStockItems([]);
+        setKeepers(json.data);
       }
     } catch {
-      setStockItems([]);
-    } finally {
-      setStockLoading(false);
+      // Non-blocking: keeper dropdown remains optional if request fails
     }
-  };
+  }, []);
 
-  const filteredWarehouses = warehouses.filter((wh) => {
-    const matchesSearch =
-      wh.name.toLowerCase().includes(search.toLowerCase()) ||
-      wh.code.toLowerCase().includes(search.toLowerCase()) ||
-      (wh.address && wh.address.toLowerCase().includes(search.toLowerCase()));
+  const fetchWarehouses = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
 
-    const matchesStatus = statusFilter === "all" || wh.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
-
-  const handleCreateSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.name.trim()) return;
-    setCreateError(null);
-    setIsSubmitting(true);
-
+    setIsLoading(true);
+    setLoadError(null);
     try {
-      const res = await fetch(`${API_BASE}/inventory/warehouses`, {
-        method: "POST",
+      const params = new URLSearchParams();
+      if (debouncedSearch) params.set("search", debouncedSearch);
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      if (typeFilter !== "all") params.set("warehouse_type", typeFilter);
+
+      const res = await fetch(`${API_BASE}/inventory/warehouses?${params.toString()}`, {
         headers: getAuthHeaders(),
-        body: JSON.stringify({
-          name: formData.name.trim(),
-          code: formData.code.trim() || undefined,
-          address: formData.address.trim() || undefined,
-          phone: formData.phone.trim() || undefined,
-          notes: formData.notes.trim() || undefined,
-        }),
+        signal: controller.signal,
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.status === "error") {
-        throw new Error(json?.message || "تعذر إنشاء المستودع");
+        throw new Error(json?.message || "تعذر تحميل قائمة المستودعات");
       }
 
-      setIsCreateOpen(false);
-      setFormData({ name: "", code: "", address: "", phone: "", notes: "" });
-      setFeedbackMsg(json?.message || "تم إنشاء المستودع بنجاح");
-      await fetchWarehouses();
-      setTimeout(() => setFeedbackMsg(null), 4000);
-    } catch (err: any) {
-      setCreateError(err?.message || "حدث خطأ أثناء حفظ المستودع");
+      setWarehouses(Array.isArray(json?.data) ? (json.data as WarehouseType[]) : []);
+      if (json?.summary) {
+        setSummary(json.summary as WarehouseSummaryStats);
+        setLiveGapBadge(Number(json.summary.display_gap_count ?? 0));
+      }
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setLoadError(err instanceof Error ? err.message : "حدث خطأ أثناء تحميل المستودعات");
     } finally {
-      setIsSubmitting(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, [debouncedSearch, statusFilter, typeFilter]);
 
-  // Enforce safety rule: Cannot suspend or archive warehouse with positive stock
-  const handleStatusToggle = async (wh: WarehouseType, targetStatus: "active" | "suspended" | "archived") => {
-    if ((targetStatus === "suspended" || targetStatus === "archived") && Number(wh.total_stock ?? 0) > 0) {
+  useEffect(() => {
+    fetchKeepers();
+  }, [fetchKeepers]);
+
+  useEffect(() => {
+    fetchWarehouses();
+    return () => abortRef.current?.abort();
+  }, [fetchWarehouses]);
+
+  const handleStatusToggle = async (
+    wh: WarehouseType,
+    targetStatus: "active" | "suspended" | "archived"
+  ) => {
+    if (
+      (targetStatus === "suspended" || targetStatus === "archived") &&
+      (Number(wh.total_stock ?? 0) > 0 || Number(wh.reserved_stock ?? 0) > 0)
+    ) {
       setSafetyAlertMessage(
         `قاعدة أمان المخازن: لا يمكن تحويل المخزن (${wh.name}) إلى حالة "${
           targetStatus === "suspended" ? "موقوف" : "مؤرشف"
-        }" لوجود رصيد بضاعة فعلي (${formatArNumber(wh.total_stock ?? 0)} وحدة). يرجى تحويل أو تسوية الرصيد أولاً.`,
+        }" لوجود أرصدة أو كميات محجوزة (${formatArNumber(
+          wh.total_stock ?? 0
+        )} كلي / ${formatArNumber(wh.reserved_stock ?? 0)} محجوز). يرجى النقل أو التسوية أولاً.`
       );
       return;
     }
 
+    setBusyId(wh.id);
+    setSafetyAlertMessage(null);
     try {
       const res = await fetch(`${API_BASE}/inventory/warehouses/${wh.id}`, {
         method: "PUT",
@@ -170,496 +214,769 @@ export default function WarehousesPage() {
         setSafetyAlertMessage(json?.message || "تعذر تحديث حالة المستودع");
         return;
       }
-      setSafetyAlertMessage(null);
-      setFeedbackMsg(json?.message || "تم تحديث حالة المستودع بنجاح");
+      showFeedback(json?.message || "تم تحديث حالة المستودع بنجاح");
       await fetchWarehouses();
-      setTimeout(() => setFeedbackMsg(null), 4000);
+      setAlertsRefreshSignal((s) => s + 1);
     } catch {
-      setSafetyAlertMessage("حدث خطأ أثناء تحديث حالة المستودع");
+      setSafetyAlertMessage("حدث خطأ أثناء الاتصال بالخادم لتحديث حالة المستودع");
+    } finally {
+      setBusyId(null);
     }
   };
 
+  const handleSetDefaultDisplay = async (wh: WarehouseType) => {
+    setBusyId(wh.id);
+    setSafetyAlertMessage(null);
+    try {
+      const res = await fetch(`${API_BASE}/inventory/warehouses/${wh.id}/set-default-display`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error") {
+        setSafetyAlertMessage(json?.message || "تعذر تعيين المخزن كمحل عرض افتراضي");
+        return;
+      }
+      showFeedback(json?.message || `تم تعيين «${wh.name}» كمحل العرض الافتراضي`);
+      await fetchWarehouses();
+      setAlertsRefreshSignal((s) => s + 1);
+    } catch {
+      setSafetyAlertMessage("حدث خطأ أثناء تعيين محل العرض الافتراضي");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!warehouseToDelete) return;
+    setIsDeleting(true);
+    setSafetyAlertMessage(null);
+    try {
+      const res = await fetch(`${API_BASE}/inventory/warehouses/${warehouseToDelete.id}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error") {
+        setSafetyAlertMessage(json?.message || "تعذر حذف المخزن");
+        setWarehouseToDelete(null);
+        return;
+      }
+      setWarehouseToDelete(null);
+      showFeedback(json?.message || "تم حذف المخزن بنجاح");
+      await fetchWarehouses();
+      setAlertsRefreshSignal((s) => s + 1);
+    } catch {
+      setSafetyAlertMessage("حدث خطأ أثناء محاولة حذف المخزن");
+      setWarehouseToDelete(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const gapCount = liveGapBadge ?? summary?.display_gap_count ?? 0;
+  const hasFilters = Boolean(debouncedSearch) || statusFilter !== "all" || typeFilter !== "all";
+  const hasDisplayConfigured = (summary?.display_warehouses ?? 0) > 0;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Feedback Toast */}
       {feedbackMsg && (
-        <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-xs font-bold flex items-center justify-between">
+        <div
+          role="status"
+          className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[#0F4C3A] dark:text-emerald-200 text-xs font-bold flex items-center justify-between gap-3 shadow-sm"
+        >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{feedbackMsg}</span>
           </div>
-          <button onClick={() => setFeedbackMsg(null)} className="text-[#0A3A2C]">
+          <button
+            type="button"
+            onClick={() => setFeedbackMsg(null)}
+            aria-label="إغلاق الإشعار"
+            className="text-[#0F4C3A] dark:text-emerald-200 hover:opacity-70"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Header with Navigation Breadcrumb */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 bg-card dark:bg-card p-5 rounded-2xl border border-border shadow-sm">
         <div>
           <div className="flex items-center gap-2 text-xs text-text-muted mb-1">
             <Link href="/admin/inventory" className="hover:text-primary transition-colors">
               المخازن والجرد
             </Link>
             <span>/</span>
-            <span className="text-foreground font-bold">دليل المستودعات والفروع</span>
+            <span className="text-foreground font-bold">دليل المستودعات ومحلات العرض</span>
           </div>
-          <h2 className="text-xl font-black text-foreground flex items-center gap-2">
+          <h1 className="text-xl font-black text-foreground flex items-center gap-2">
             <Warehouse className="w-5 h-5 text-primary" />
-            <span>إدارة المستودعات ومواقع التخزين</span>
-          </h2>
+            <span>إدارة المستودعات ومحلات العرض</span>
+          </h1>
           <p className="text-xs text-text-muted mt-1">
-            تعريف المستودعات الرئيسية والفرعية، ربط مسؤولي العهدة، ومراقبة الطاقة الاستيعابية
+            تعريف المخازن العادية ومحلات العرض، تعيين أمناء العهدة، ضبط حدود التنبيه وإعادة الطلب، ومتابعة نواقص الرف
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/admin/inventory"
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-text-muted bg-gray-50 hover:bg-gray-100 transition-all border border-border"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-text-muted bg-background hover:bg-muted/60 transition-colors border border-border"
           >
             <ArrowRight className="w-3.5 h-3.5" />
-            <span>لوحة المؤشرات</span>
+            <span>لوحة المخزون</span>
+          </Link>
+          <Link
+            href="/admin/inventory/transfers"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-text-muted bg-background hover:bg-muted/60 transition-colors border border-border"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            <span>التحويلات</span>
           </Link>
           <button
+            type="button"
             onClick={() => {
-              setCreateError(null);
-              setIsCreateOpen(true);
+              setEditingWarehouse(null);
+              setIsFormOpen(true);
             }}
-            className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
+            className="flex items-center gap-2 bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/15 transition-colors"
           >
             <PlusCircle className="w-4 h-4" />
-            <span>إضافة مستودع جديد</span>
+            <span>إضافة مستودع</span>
           </button>
         </div>
       </div>
 
       {/* Safety Alert Banner */}
       {safetyAlertMessage && (
-        <div className="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-2xl flex items-start justify-between gap-3 shadow-sm animate-in fade-in duration-200">
+        <div
+          role="alert"
+          className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 p-4 rounded-2xl flex items-start justify-between gap-3 shadow-sm"
+        >
           <div className="flex items-start gap-3">
-            <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <h4 className="text-xs font-black text-amber-900">تنبيه حماية سلامة المخزون</h4>
-              <p className="text-xs text-amber-800 mt-1 leading-relaxed">{safetyAlertMessage}</p>
+              <h4 className="text-xs font-black">تنبيه حماية سلامة المخزون والسجلات</h4>
+              <p className="text-xs mt-1 leading-relaxed opacity-90">{safetyAlertMessage}</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={() => setSafetyAlertMessage(null)}
-            className="text-amber-700 hover:text-amber-950 p-1"
+            aria-label="إغلاق التنبيه"
+            className="p-1 hover:opacity-70"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* KPI Cards */}
+      {/* Prompt when no display warehouse is assigned */}
+      {summary && !hasDisplayConfigured && activeTab === "warehouses" && (
+        <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <Store className="w-5 h-5 text-[#0F4C3A] dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div>
+              <h4 className="text-xs font-black text-[#0F4C3A] dark:text-emerald-200">
+                فعّل تنبيهات نواقص محل العرض
+              </h4>
+              <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
+                اضغط زر <strong>«تعيين كعرض رئيسي»</strong> على بطاقة المحل ليكتشف النظام تلقائياً أي صنف متوفر بالمخزن العادي وغير موجود في صالة العرض.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unfiltered Server-Side KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
+        <div className="bg-card dark:bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-text-muted font-medium">إجمالي المستودعات</p>
-            <p className="text-2xl font-black text-foreground mt-1">{formatArNumber(warehouses.length)}</p>
-            <span className="text-[11px] text-primary font-semibold">مواقع تخزين معتمدة</span>
+            <p className="text-2xl font-black text-foreground mt-1 tabular-nums">
+              {formatArNumber(summary?.total_warehouses ?? 0)}
+            </p>
+            <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold tabular-nums">
+              {formatArNumber(summary?.active_warehouses ?? 0)} نشط ·{" "}
+              {formatArNumber((summary?.suspended_warehouses ?? 0) + (summary?.archived_warehouses ?? 0))} موقوف/مؤرشف
+            </span>
           </div>
-          <div className="p-3 bg-primary/10 text-primary rounded-xl">
+          <div className="p-3 bg-primary/10 dark:bg-emerald-950/50 text-primary dark:text-emerald-300 rounded-xl">
             <Warehouse className="w-6 h-6" />
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
+        <div className="bg-card dark:bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-xs text-text-muted font-medium">المستودعات النشطة</p>
-            <p className="text-2xl font-black text-primary mt-1">
-              {formatArNumber(warehouses.filter((w) => w.status === "active").length)}
+            <p className="text-xs text-text-muted font-medium">محلات العرض (المحل)</p>
+            <p className="text-2xl font-black text-[#0F4C3A] dark:text-emerald-300 mt-1 tabular-nums">
+              {formatArNumber(summary?.display_warehouses ?? 0)}
             </p>
-            <span className="text-[11px] text-text-muted">متاحة للصرف والاستلام</span>
+            <span className="text-[11px] text-text-muted truncate block max-w-[170px]">
+              {summary?.default_display_warehouse
+                ? `الافتراضي: ${summary.default_display_warehouse.name}`
+                : "لم يُعيّن محل عرض بعد"}
+            </span>
           </div>
-          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
-            <CheckCircle2 className="w-6 h-6" />
+          <div className="p-3 bg-emerald-50 dark:bg-emerald-950/50 text-[#0F4C3A] dark:text-emerald-300 rounded-xl">
+            <Store className="w-6 h-6" />
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
+        <div className="bg-card dark:bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-xs text-text-muted font-medium">إجمالي رصيد البضائع</p>
-            <p className="text-2xl font-black text-foreground mt-1">
-              {formatArNumber(warehouses.reduce((acc, curr) => acc + Number(curr.total_stock ?? 0), 0))}
+            <p className="text-xs text-text-muted font-medium">إجمالي الرصيد والقيمة</p>
+            <p className="text-2xl font-black text-foreground mt-1 tabular-nums">
+              {formatArNumber(summary?.total_stock ?? 0)}
             </p>
-            <span className="text-[11px] text-text-muted">قطعة موزعة بالمخازن</span>
+            <span className="text-[11px] text-text-muted tabular-nums">
+              {formatArNumber(summary?.total_value ?? 0)} {currencySymbol}
+              {(summary?.total_reserved ?? 0) > 0 && ` · محجوز ${formatArNumber(summary?.total_reserved ?? 0)}`}
+            </span>
           </div>
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
+          <div className="p-3 bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-300 rounded-xl">
             <Boxes className="w-6 h-6" />
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => setActiveTab("display-gaps")}
+          className="text-right bg-card dark:bg-card p-5 rounded-2xl border border-border hover:border-rose-300 dark:hover:border-rose-700 shadow-sm flex items-center justify-between transition-all"
+        >
           <div>
-            <p className="text-xs text-text-muted font-medium">المخازن الموقوفة / المؤرشفة</p>
-            <p className="text-2xl font-black text-amber-600 mt-1">
-              {formatArNumber(warehouses.filter((w) => w.status !== "active").length)}
-            </p>
-            <span className="text-[11px] text-amber-600 font-semibold">رصيد بضائع صفري محمي</span>
-          </div>
-          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-border shadow-sm">
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-text-muted absolute right-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="البحث باسم المستودع، الكود، أو العنوان..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-3 pr-9 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Filter className="w-3.5 h-3.5 text-text-muted" />
-          <span className="text-xs text-text-muted">الحالة:</span>
-          {["all", "active", "suspended", "archived"].map((statusKey) => (
-            <button
-              key={statusKey}
-              onClick={() => setStatusFilter(statusKey)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                statusFilter === statusKey
-                  ? "bg-primary text-white shadow-sm"
-                  : "bg-gray-50 text-text-muted hover:bg-gray-100"
+            <p className="text-xs text-text-muted font-medium">نواقص محل العرض</p>
+            <p
+              className={`text-2xl font-black mt-1 tabular-nums ${
+                gapCount > 0
+                  ? "text-rose-600 dark:text-rose-400"
+                  : "text-emerald-600 dark:text-emerald-400"
               }`}
             >
-              {statusKey === "all"
-                ? "الكل"
-                : statusKey === "active"
-                ? "نشط"
-                : statusKey === "suspended"
-                ? "موقوف"
-                : "مؤرشف"}
-            </button>
-          ))}
-        </div>
+              {formatArNumber(gapCount)}
+            </p>
+            <span className="text-[11px] font-semibold text-text-muted">
+              {gapCount > 0 ? "اضغط للمراجعة والتحويل الفوري" : "العرض مكتمل حالياً"}
+            </span>
+          </div>
+          <div
+            className={`p-3 rounded-xl ${
+              gapCount > 0
+                ? "bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400"
+                : "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400"
+            }`}
+          >
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+        </button>
       </div>
 
-      {/* Warehouses Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-        {isLoading ? (
-          Array.from({ length: 3 }).map((_, idx) => (
-            <div key={idx} className="bg-white rounded-2xl border border-border p-5 space-y-3">
-              <Skeleton className="h-10 w-3/4" />
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-8 w-full" />
-            </div>
-          ))
-        ) : filteredWarehouses.length === 0 ? (
-          <div className="col-span-full py-12 text-center text-text-muted">
-            <Warehouse className="w-10 h-10 text-border mx-auto mb-2" />
-            <p className="font-bold">لا توجد مستودعات مسجلة</p>
-          </div>
-        ) : (
-        filteredWarehouses.map((wh) => (
-          <div
-            key={wh.id}
-            className="bg-white rounded-2xl border border-border p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-start justify-between gap-3 mb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-black text-sm">
-                    {wh.code}
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-foreground leading-tight">{wh.name}</h3>
-                    <p className="text-[11px] text-text-muted flex items-center gap-1 mt-0.5">
-                      <MapPin className="w-3 h-3" />
-                      <span>{wh.address || "لا يوجد عنوان مسجل"}</span>
-                    </p>
-                  </div>
-                </div>
+      {/* Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("warehouses")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all ${
+            activeTab === "warehouses"
+              ? "bg-[#0F4C3A] text-white shadow-sm"
+              : "bg-card dark:bg-card border border-border text-text-muted hover:text-foreground"
+          }`}
+        >
+          <Warehouse className="w-4 h-4" />
+          <span>دليل المستودعات</span>
+        </button>
 
-                <span
-                  className={`text-[10px] font-black px-2.5 py-1 rounded-full ${
-                    wh.status === "active"
-                      ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
-                      : wh.status === "suspended"
-                      ? "bg-amber-50 text-amber-700 border border-amber-200"
-                      : "bg-gray-100 text-gray-700 border border-gray-200"
-                  }`}
-                >
-                  {wh.status === "active" ? "نشط" : wh.status === "suspended" ? "موقوف" : "مؤرشف"}
-                </span>
+        <button
+          type="button"
+          onClick={() => setActiveTab("display-gaps")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all ${
+            activeTab === "display-gaps"
+              ? "bg-[#0F4C3A] text-white shadow-sm"
+              : "bg-card dark:bg-card border border-border text-text-muted hover:text-foreground"
+          }`}
+        >
+          <Store className="w-4 h-4" />
+          <span>تنبيهات نواقص محل العرض</span>
+          {gapCount > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                activeTab === "display-gaps"
+                  ? "bg-rose-500 text-white"
+                  : "bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300"
+              }`}
+            >
+              {formatArNumber(gapCount)}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === "display-gaps" ? (
+        <DisplayGapAlertsPanel
+          refreshSignal={alertsRefreshSignal}
+          onSummaryChange={(count) => setLiveGapBadge(count)}
+          onAssignDisplayClick={() => setActiveTab("warehouses")}
+          onQuickTransfer={(item, dw) => {
+            setQuickTransferItem(item);
+            setQuickTransferTarget(dw);
+          }}
+        />
+      ) : (
+        <>
+          {/* Filter & Search Bar */}
+          <div className="flex flex-col gap-3 bg-card dark:bg-card p-4 rounded-2xl border border-border shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative w-full sm:w-80">
+                <Search className="w-4 h-4 text-text-muted absolute right-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="البحث باسم المستودع، الكود، أو العنوان..."
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  className="w-full pl-3 pr-9 py-2 text-xs bg-background border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
+                />
               </div>
 
-              <div className="bg-gray-50 rounded-xl p-3 space-y-2 mb-4 border border-border/50 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-text-muted flex items-center gap-1">
-                    <User className="w-3 h-3" />
-                    <span>أمين العهدة:</span>
-                  </span>
-                  <span className="font-bold text-foreground">{wh.keeper?.name || "غير محدد"}</span>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-text-muted flex items-center gap-1">
-                    <Phone className="w-3 h-3" />
-                    <span>هاتف التواصل:</span>
-                  </span>
-                  <span className="font-medium text-foreground dir-ltr">{wh.phone || "—"}</span>
-                </div>
-
-                <div className="flex items-center justify-between border-t border-border/50 pt-2">
-                  <span className="text-text-muted">رصيد الأصناف المسجل:</span>
-                  <span className="font-black text-primary text-sm">
-                    {formatArNumber(wh.total_stock ?? 0)} قطعة ({formatArNumber(wh.inventory_count ?? 0)} صنف)
-                  </span>
-                </div>
-              </div>
-
-              {wh.notes && (
-                <p className="text-[11px] text-text-muted line-clamp-2 mb-4 italic bg-gray-50/50 p-2 rounded-lg">
-                  &quot;{wh.notes}&quot;
-                </p>
-              )}
-            </div>
-
-            {/* Actions Bar */}
-            <div className="flex items-center justify-between pt-3 border-t border-border gap-2">
               <button
-                onClick={() => handleOpenStockModal(wh)}
-                className="flex items-center gap-1.5 text-xs font-bold text-primary hover:text-primary/80 bg-primary/5 hover:bg-primary/10 px-3 py-1.5 rounded-lg transition-all"
+                type="button"
+                onClick={fetchWarehouses}
+                disabled={isLoading}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-border bg-background hover:bg-muted/60 text-foreground self-start sm:self-auto"
               >
-                <Eye className="w-3.5 h-3.5" />
-                <span>عرض الجرد</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+                <span>تحديث</span>
               </button>
+            </div>
 
-              <div className="flex items-center gap-1.5">
-                {wh.status === "active" ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Filter className="w-3.5 h-3.5 text-text-muted ml-1" />
+                <span className="text-xs text-text-muted ml-1">الحالة:</span>
+                {(
+                  [
+                    { key: "all", label: "الكل" },
+                    { key: "active", label: "نشط" },
+                    { key: "suspended", label: "موقوف" },
+                    { key: "archived", label: "مؤرشف" },
+                  ] as const
+                ).map((s) => (
                   <button
-                    onClick={() => handleStatusToggle(wh, "suspended")}
-                    title="إيقاف المخزن (يشترط رصيد صفري)"
-                    className="text-[11px] font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg transition-all"
+                    key={s.key}
+                    type="button"
+                    onClick={() => setStatusFilter(s.key)}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-colors ${
+                      statusFilter === s.key
+                        ? "bg-[#0F4C3A] text-white shadow-sm"
+                        : "bg-background border border-border text-text-muted hover:text-foreground"
+                    }`}
                   >
-                    إيقاف
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-text-muted ml-1">النوع:</span>
+                {(
+                  [
+                    { key: "all", label: "الكل" },
+                    { key: "regular", label: "عادي" },
+                    { key: "display", label: "محل عرض" },
+                    { key: "branch", label: "فرع" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setTypeFilter(t.key)}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-colors ${
+                      typeFilter === t.key
+                        ? "bg-emerald-700 text-white shadow-sm"
+                        : "bg-background border border-border text-text-muted hover:text-foreground"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Error state */}
+          {loadError && (
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{loadError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={fetchWarehouses}
+                className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700"
+              >
+                إعادة المحاولة
+              </button>
+            </div>
+          )}
+
+          {/* Warehouses Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            {isLoading ? (
+              Array.from({ length: 3 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="bg-card dark:bg-card rounded-2xl border border-border p-5 space-y-3"
+                >
+                  <Skeleton className="h-10 w-3/4" />
+                  <Skeleton className="h-28 w-full" />
+                  <Skeleton className="h-9 w-full" />
+                </div>
+              ))
+            ) : warehouses.length === 0 ? (
+              <div className="col-span-full bg-card dark:bg-card rounded-2xl border border-border py-14 px-4 text-center text-text-muted">
+                <Warehouse className="w-10 h-10 text-border mx-auto mb-3" />
+                <p className="font-black text-foreground">
+                  {hasFilters
+                    ? "لا توجد مستودعات تطابق البحث أو الفلتر الحالي"
+                    : "لا توجد مستودعات مسجلة حتى الآن"}
+                </p>
+                {hasFilters ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchInput("");
+                      setStatusFilter("all");
+                      setTypeFilter("all");
+                    }}
+                    className="mt-3 text-xs font-bold text-primary hover:underline"
+                  >
+                    مسح جميع الفلاتر
                   </button>
                 ) : (
                   <button
-                    onClick={() => handleStatusToggle(wh, "active")}
-                    className="text-[11px] font-semibold text-[#0A3A2C] bg-[#ECFDF5] hover:bg-[#DCFCE7] px-2.5 py-1.5 rounded-lg transition-all"
+                    type="button"
+                    onClick={() => {
+                      setEditingWarehouse(null);
+                      setIsFormOpen(true);
+                    }}
+                    className="mt-4 inline-flex items-center gap-1.5 bg-[#0F4C3A] text-white px-4 py-2 rounded-xl text-xs font-bold"
                   >
-                    تفعيل
-                  </button>
-                )}
-
-                {wh.status !== "archived" && (
-                  <button
-                    onClick={() => handleStatusToggle(wh, "archived")}
-                    title="أرشفة المخزن (يشترط رصيد صفري)"
-                    className="text-[11px] font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 px-2.5 py-1.5 rounded-lg transition-all"
-                  >
-                    أرشفة
+                    <PlusCircle className="w-4 h-4" />
+                    <span>إضافة أول مستودع</span>
                   </button>
                 )}
               </div>
-            </div>
-          </div>
-        )))}
-      </div>
+            ) : (
+              warehouses.map((wh) => {
+                const role: WarehouseRole = wh.warehouse_type || "regular";
+                const roleInfo = TYPE_META[role];
+                const isBusy = busyId === wh.id;
+                const reserved = Number(wh.reserved_stock ?? 0);
+                const lowCount = Number(wh.low_stock_count ?? 0);
 
-      {/* Create Warehouse Modal */}
-      {isCreateOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-border p-6 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-border mb-4">
-              <h3 className="text-base font-black text-foreground flex items-center gap-2">
-                <Warehouse className="w-5 h-5 text-primary" />
-                <span>تعريف مستودع أو مخزن جديد</span>
-              </h3>
-              <button
-                onClick={() => setIsCreateOpen(false)}
-                className="text-text-muted hover:text-foreground p-1"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+                return (
+                  <div
+                    key={wh.id}
+                    className={`bg-card dark:bg-card rounded-2xl border p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between ${
+                      wh.is_default_display
+                        ? "border-[#0F4C3A]/50 dark:border-emerald-600/60 ring-1 ring-[#0F4C3A]/10"
+                        : "border-border"
+                    }`}
+                  >
+                    <div>
+                      {/* Card Header */}
+                      <div className="flex items-start justify-between gap-2 mb-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-[11px] font-mono shrink-0 px-1 text-center ${roleInfo.iconBg}`}
+                          >
+                            {wh.code}
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-black text-foreground leading-tight truncate">
+                              {wh.name}
+                            </h3>
+                            <p className="text-[11px] text-text-muted flex items-center gap-1 mt-0.5 truncate">
+                              <MapPin className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{wh.address || "لا يوجد عنوان مسجل"}</span>
+                            </p>
+                          </div>
+                        </div>
 
-            {createError && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{createError}</span>
-              </div>
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
+                            wh.status === "active"
+                              ? "bg-emerald-50 dark:bg-emerald-950/50 text-[#0F4C3A] dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                              : wh.status === "suspended"
+                              ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
+                              : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                          }`}
+                        >
+                          {wh.status === "active"
+                            ? "نشط"
+                            : wh.status === "suspended"
+                            ? "موقوف"
+                            : "مؤرشف"}
+                        </span>
+                      </div>
+
+                      {/* Role & Alert Badges */}
+                      <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-lg border ${roleInfo.badgeCls}`}
+                        >
+                          {role === "display" ? (
+                            <Store className="w-3 h-3" />
+                          ) : (
+                            <Warehouse className="w-3 h-3" />
+                          )}
+                          <span>{roleInfo.label}</span>
+                        </span>
+
+                        {wh.is_default_display && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-lg bg-[#0F4C3A] text-white">
+                            <Star className="w-3 h-3 fill-current" />
+                            <span>افتراضي للعرض</span>
+                          </span>
+                        )}
+
+                        {lowCount > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 tabular-nums">
+                            <AlertTriangle className="w-3 h-3" />
+                            <span>{formatArNumber(lowCount)} تحت الحد</span>
+                          </span>
+                        )}
+
+                        {(wh.open_transfers_count ?? 0) > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 tabular-nums">
+                            <ArrowLeftRight className="w-3 h-3" />
+                            <span>{formatArNumber(wh.open_transfers_count ?? 0)} تحويل مفتوح</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Details Box */}
+                      <div className="bg-background rounded-xl p-3 space-y-2 mb-3 border border-border/60 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-text-muted flex items-center gap-1">
+                            <User className="w-3 h-3" />
+                            <span>أمين العهدة:</span>
+                          </span>
+                          <span className="font-bold text-foreground truncate">
+                            {wh.keeper?.name || "غير محدد"}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-text-muted flex items-center gap-1">
+                            <Phone className="w-3 h-3" />
+                            <span>هاتف التواصل:</span>
+                          </span>
+                          <span className="font-medium text-foreground tabular-nums" dir="ltr">
+                            {wh.phone || "—"}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between border-t border-border/60 pt-2">
+                          <span className="text-text-muted">الرصيد والأصناف:</span>
+                          <span className="font-black text-[#0F4C3A] dark:text-emerald-300 tabular-nums">
+                            {formatArNumber(wh.total_stock ?? 0)} قطعة ({formatArNumber(wh.inventory_count ?? 0)} صنف)
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-text-muted">القيمة التقديرية:</span>
+                          <span className="font-bold text-foreground tabular-nums">
+                            {formatArNumber(wh.total_value ?? 0)} {currencySymbol}
+                            {reserved > 0 && (
+                              <span className="text-amber-600 dark:text-amber-400 mr-1.5">
+                                (محجوز {formatArNumber(reserved)})
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      </div>
+
+                      {wh.notes && (
+                        <p className="text-[11px] text-text-muted line-clamp-2 mb-3 italic bg-muted/40 p-2 rounded-lg">
+                          &quot;{wh.notes}&quot;
+                        </p>
+                      )}
+
+                      {/* Quick Navigation Links */}
+                      <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                        <Link
+                          href="/admin/inventory/transfers"
+                          className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-muted/50 hover:bg-muted text-text-muted hover:text-foreground transition-colors"
+                        >
+                          <ArrowLeftRight className="w-3 h-3" />
+                          <span>تحويل</span>
+                        </Link>
+                        <Link
+                          href="/admin/inventory/audits"
+                          className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-muted/50 hover:bg-muted text-text-muted hover:text-foreground transition-colors"
+                        >
+                          <ClipboardCheck className="w-3 h-3" />
+                          <span>جرد فعلي</span>
+                        </Link>
+                        <Link
+                          href="/admin/inventory/waste"
+                          className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-muted/50 hover:bg-muted text-text-muted hover:text-foreground transition-colors"
+                        >
+                          <PackageX className="w-3 h-3" />
+                          <span>الهالك</span>
+                        </Link>
+                      </div>
+                    </div>
+
+                    {/* Actions Bar */}
+                    <div className="pt-3 border-t border-border space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedWarehouseForStock(wh)}
+                          className="flex items-center gap-1.5 text-xs font-bold text-[#0F4C3A] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 px-3 py-1.5 rounded-lg transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>الجرد والحدود</span>
+                        </button>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingWarehouse(wh);
+                              setIsFormOpen(true);
+                            }}
+                            aria-label={`تعديل ${wh.name}`}
+                            title="تعديل بيانات المستودع"
+                            className="p-1.5 rounded-lg text-text-muted hover:text-foreground hover:bg-muted/70 transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+
+                          {!wh.is_default_display && wh.status === "active" && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleSetDefaultDisplay(wh)}
+                              title="تعيين كمحل العرض الرئيسي (المحل)"
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0F4C3A] dark:text-emerald-300 bg-emerald-50/80 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-1 rounded-lg transition-colors disabled:opacity-50"
+                            >
+                              <Store className="w-3 h-3" />
+                              <span>عرض رئيسي</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          {wh.status === "active" ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleStatusToggle(wh, "suspended")}
+                              className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/70 px-2.5 py-1 rounded-lg transition-colors disabled:opacity-50"
+                            >
+                              إيقاف
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleStatusToggle(wh, "active")}
+                              className="text-[11px] font-semibold text-[#0F4C3A] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 px-2.5 py-1 rounded-lg transition-colors disabled:opacity-50"
+                            >
+                              تفعيل
+                            </button>
+                          )}
+
+                          {wh.status !== "archived" && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleStatusToggle(wh, "archived")}
+                              className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-2.5 py-1 rounded-lg transition-colors disabled:opacity-50"
+                            >
+                              أرشفة
+                            </button>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setWarehouseToDelete(wh)}
+                          aria-label={`حذف ${wh.name}`}
+                          title={
+                            wh.has_history
+                              ? "يحتوي على سجل تاريخي — استخدم أرشفة بدلاً من الحذف"
+                              : "حذف المستودع"
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 px-2 py-1 rounded-lg transition-colors disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>حذف</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
             )}
-
-            <form onSubmit={handleCreateSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">اسم المستودع *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="مثال: المخزن الفرعي"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">كود المستودع</label>
-                  <input
-                    type="text"
-                    placeholder="مثال: WH-002 (تلقائي عند الترك فارغاً)"
-                    value={formData.code}
-                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">العنوان والموقع</label>
-                <input
-                  type="text"
-                  placeholder="المدينة، الحي، العنوان..."
-                  value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">هاتف المستودع</label>
-                <input
-                  type="text"
-                  placeholder="رقم هاتف التواصل"
-                  value={formData.phone}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">ملاحظات تشغيلية</label>
-                <textarea
-                  rows={3}
-                  placeholder="ملاحظات حول سعة المخزن أو شروط التخزين..."
-                  value={formData.notes}
-                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-text-muted hover:text-foreground"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="bg-primary text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:bg-primary/90 transition-all disabled:opacity-60"
-                >
-                  {isSubmitting ? "جاري الحفظ..." : "حفظ المستودع"}
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
+        </>
       )}
 
-      {/* Stock Viewer Modal */}
-      {selectedWarehouseForStock && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-border p-6 animate-in fade-in zoom-in-95 duration-200 max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-border mb-4">
-              <div>
-                <h3 className="text-base font-black text-foreground flex items-center gap-2">
-                  <Boxes className="w-5 h-5 text-primary" />
-                  <span>أرصدة الأصناف المسجلة بالمخزن: {selectedWarehouseForStock.name}</span>
-                </h3>
-                <p className="text-xs text-text-muted mt-0.5">
-                  كود المخزن: {selectedWarehouseForStock.code} | المسؤول:{" "}
-                  {selectedWarehouseForStock.keeper?.name || "غير محدد"}
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedWarehouseForStock(null)}
-                className="text-text-muted hover:text-foreground p-1"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* Modals */}
+      <WarehouseFormModal
+        isOpen={isFormOpen}
+        editingWarehouse={editingWarehouse}
+        keepers={keepers}
+        onClose={() => {
+          setIsFormOpen(false);
+          setEditingWarehouse(null);
+        }}
+        onSaved={(msg) => {
+          showFeedback(msg);
+          fetchWarehouses();
+          setAlertsRefreshSignal((s) => s + 1);
+        }}
+      />
 
-            <div className="overflow-y-auto flex-1">
-              <table className="w-full text-right text-xs">
-                <thead>
-                  <tr className="bg-gray-50 text-text-muted border-b border-border">
-                    <th className="py-2.5 px-3 font-bold">الصنف</th>
-                    <th className="py-2.5 px-3 font-bold">الباركود</th>
-                    <th className="py-2.5 px-3 font-bold">الرصيد الكلي</th>
-                    <th className="py-2.5 px-3 font-bold">المحجوز لتحويل</th>
-                    <th className="py-2.5 px-3 font-bold">المتاح للصرف</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {stockLoading ? (
-                    <tr>
-                      <td colSpan={5} className="py-6 px-3">
-                        <Skeleton className="h-8 w-full mb-2" />
-                        <Skeleton className="h-8 w-full" />
-                      </td>
-                    </tr>
-                  ) : stockItems.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-10 text-center text-text-muted font-semibold">
-                        لا توجد أرصدة مسجلة في هذا المستودع حتى الآن.
-                      </td>
-                    </tr>
-                  ) : (
-                    stockItems.map((item) => {
-                      const qty = Number(item.quantity ?? 0);
-                      const reserved = Number(item.reserved_quantity ?? 0);
-                      const available = Math.max(0, qty - reserved);
-                      const unit = item.product?.unit || "وحدة";
-                      return (
-                        <tr key={item.id} className="hover:bg-gray-50/50">
-                          <td className="py-2.5 px-3 font-bold text-foreground">
-                            {item.product?.name || "صنف"}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-text-muted">
-                            {item.product?.barcode || "—"}
-                          </td>
-                          <td className="py-2.5 px-3 font-black text-foreground">
-                            {formatArNumber(qty)} {unit}
-                          </td>
-                          <td className="py-2.5 px-3 text-amber-600 font-bold">
-                            {formatArNumber(reserved)} {unit}
-                          </td>
-                          <td className="py-2.5 px-3 text-primary font-black">
-                            {formatArNumber(available)} {unit}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+      <StockViewerModal
+        warehouse={selectedWarehouseForStock}
+        currencySymbol={currencySymbol}
+        onClose={() => setSelectedWarehouseForStock(null)}
+        onThresholdsUpdated={() => {
+          fetchWarehouses();
+          setAlertsRefreshSignal((s) => s + 1);
+        }}
+      />
 
-            <div className="pt-3 border-t border-border flex justify-end mt-4">
-              <button
-                onClick={() => setSelectedWarehouseForStock(null)}
-                className="bg-primary text-white px-5 py-2 rounded-xl text-xs font-bold"
-              >
-                إغلاق
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <QuickTransferModal
+        item={quickTransferItem}
+        displayWarehouse={quickTransferTarget}
+        onClose={() => {
+          setQuickTransferItem(null);
+          setQuickTransferTarget(null);
+        }}
+        onTransferred={(msg) => {
+          showFeedback(msg);
+          fetchWarehouses();
+          setAlertsRefreshSignal((s) => s + 1);
+        }}
+      />
+
+      <DeleteWarehouseModal
+        warehouse={warehouseToDelete}
+        deleting={isDeleting}
+        onClose={() => setWarehouseToDelete(null)}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }
