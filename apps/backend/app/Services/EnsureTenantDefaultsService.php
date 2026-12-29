@@ -142,6 +142,7 @@ class EnsureTenantDefaultsService
             ->exists();
 
         if ($exists) {
+            self::ensureInventoryAdjustmentAccounts($tenant);
             return;
         }
 
@@ -183,10 +184,12 @@ class EnsureTenantDefaultsService
             ['parent' => '3000', 'code' => '3200', 'name_ar' => 'الأرباح المحتجزة', 'name_en' => 'Retained Earnings', 'type' => 'equity', 'nature' => 'credit'],
             ['parent' => '4000', 'code' => '4101', 'name_ar' => 'إيرادات المبيعات', 'name_en' => 'Sales Revenue', 'type' => 'revenue', 'nature' => 'credit'],
             ['parent' => '4000', 'code' => '4102', 'name_ar' => 'مردودات المبيعات', 'name_en' => 'Sales Returns', 'type' => 'revenue', 'nature' => 'debit'],
+            ['parent' => '4000', 'code' => '4200', 'name_ar' => 'أرباح تسويات جرد مخزني', 'name_en' => 'Inventory Audit Surplus Gain', 'type' => 'revenue', 'nature' => 'credit'],
             ['parent' => '5000', 'code' => '5101', 'name_ar' => 'تكلفة البضاعة المباعة', 'name_en' => 'Cost of Goods Sold', 'type' => 'expense', 'nature' => 'debit'],
             ['parent' => '5000', 'code' => '5201', 'name_ar' => 'مصروفات تشغيلية وإدارية', 'name_en' => 'Operating Expenses', 'type' => 'expense', 'nature' => 'debit'],
             ['parent' => '5000', 'code' => '5202', 'name_ar' => 'مصروفات الرواتب والأجور', 'name_en' => 'Payroll Expenses', 'type' => 'expense', 'nature' => 'debit'],
             ['parent' => '5000', 'code' => '5207', 'name_ar' => 'مصروف الزكاة والضرائب', 'name_en' => 'Zakat Expense', 'type' => 'expense', 'nature' => 'debit'],
+            ['parent' => '5000', 'code' => '5208', 'name_ar' => 'خسائر تالف وهالك وعجز جرد', 'name_en' => 'Damaged Goods & Inventory Shortage Loss', 'type' => 'expense', 'nature' => 'debit'],
         ];
 
         foreach ($children as $child) {
@@ -199,6 +202,49 @@ class EnsureTenantDefaultsService
                 'nature' => $child['nature'],
                 'parent_id' => $rootIds[$child['parent']] ?? null,
                 'level' => 2,
+                'is_leaf' => true,
+                'is_system' => true,
+                'current_balance' => 0.00,
+                'is_active' => true,
+            ]);
+        }
+    }
+
+    private static function ensureInventoryAdjustmentAccounts(Tenant $tenant): void
+    {
+        $missingAccounts = [
+            ['parent' => '4000', 'code' => '4200', 'name_ar' => 'أرباح تسويات جرد مخزني', 'name_en' => 'Inventory Audit Surplus Gain', 'type' => 'revenue', 'nature' => 'credit'],
+            ['parent' => '5000', 'code' => '5208', 'name_ar' => 'خسائر تالف وهالك وعجز جرد', 'name_en' => 'Damaged Goods & Inventory Shortage Loss', 'type' => 'expense', 'nature' => 'debit'],
+        ];
+
+        foreach ($missingAccounts as $acc) {
+            $alreadyExists = ChartOfAccount::withoutGlobalScopes()
+                ->where('tenant_id', $tenant->id)
+                ->where('code', $acc['code'])
+                ->exists();
+
+            if ($alreadyExists) {
+                continue;
+            }
+
+            $parent = ChartOfAccount::withoutGlobalScopes()
+                ->where('tenant_id', $tenant->id)
+                ->where('code', $acc['parent'])
+                ->first();
+
+            if (!$parent) {
+                continue;
+            }
+
+            ChartOfAccount::withoutGlobalScopes()->create([
+                'tenant_id' => $tenant->id,
+                'code' => $acc['code'],
+                'name_ar' => $acc['name_ar'],
+                'name_en' => $acc['name_en'],
+                'type' => $acc['type'],
+                'nature' => $acc['nature'],
+                'parent_id' => $parent->id,
+                'level' => $parent->level + 1,
                 'is_leaf' => true,
                 'is_system' => true,
                 'current_balance' => 0.00,

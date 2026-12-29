@@ -950,22 +950,32 @@ class StockAuditController extends Controller
                         isDelta: true,
                     );
                 } else {
-                    $variance = round($counted - (float) $item->system_quantity, 2);
+                    $snapshotVariance = round($counted - (float) $item->system_quantity, 2);
 
-                    $this->inventoryLedger->applyAdjustment(
+                    $adjustment = $this->inventoryLedger->applyAdjustment(
                         tenantId: $tenantId,
                         productId: (int) $item->product_id,
                         warehouse: $audit->warehouse,
                         targetQuantity: $counted,
                         referenceType: 'stock_audit',
                         referenceId: (int) $audit->id,
-                        notes: "تسوية جرد فعلي رقم {$audit->audit_number}: الفارق " . ($variance > 0 ? "+{$variance}" : "{$variance}"),
+                        notes: "تسوية جرد فعلي رقم {$audit->audit_number}: الفارق " . ($snapshotVariance > 0 ? "+{$snapshotVariance}" : "{$snapshotVariance}"),
                         userId: $user?->id,
                         transactionType: 'adjust',
-                        transactionQuantityOverride: abs($variance),
+                        transactionQuantityOverride: abs($snapshotVariance),
                         recordWhenUnchanged: false,
                         isDelta: false,
                     );
+
+                    // Derive variance from the live locked stock delta so overlapping snapshot audits
+                    // never double-create waste rows or duplicate accounting variances.
+                    $variance = round((float) $adjustment['delta'], 2);
+                    if ($adjustment['transaction'] !== null && abs($variance - $snapshotVariance) > 0.0001) {
+                        $adjustment['transaction']->update([
+                            'quantity' => abs($variance),
+                            'notes' => "تسوية جرد فعلي رقم {$audit->audit_number}: الفارق " . ($variance > 0 ? "+{$variance}" : "{$variance}"),
+                        ]);
+                    }
                 }
 
                 $item->variance = $variance;
