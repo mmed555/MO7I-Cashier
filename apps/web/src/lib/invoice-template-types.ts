@@ -144,6 +144,14 @@ export interface InvoiceTemplateDraftPayload {
   document_id?: number | string | null;
 }
 
+export type ReportPdfColumn =
+  | string
+  | { key: string; label: string; align?: "right" | "center" | "left" };
+
+export type ReportPdfRow =
+  | Array<string | number | null>
+  | Record<string, string | number | null | undefined>;
+
 export interface ReportPdfPayload {
   document_type?: "z_report" | "financial_report";
   report_number?: string;
@@ -155,12 +163,12 @@ export interface ReportPdfPayload {
   shift_number?: string;
   notes?: string;
   kpis?: Array<{ label: string; value: string | number; unit?: string }>;
-  columns?: string[];
-  rows?: Array<Array<string | number | null>>;
+  columns?: ReportPdfColumn[];
+  rows?: ReportPdfRow[];
   sections?: Array<{
     title: string;
-    columns: string[];
-    rows: Array<Array<string | number | null>>;
+    columns?: ReportPdfColumn[];
+    rows?: ReportPdfRow[];
   }>;
   template_id?: number | null;
   download?: boolean;

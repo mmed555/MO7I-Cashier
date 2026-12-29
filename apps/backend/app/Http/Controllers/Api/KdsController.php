@@ -9,6 +9,9 @@ use App\Models\SalesInvoice;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class KdsController extends Controller
@@ -18,28 +21,27 @@ class KdsController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = KitchenOrder::with(['items.product', 'invoice'])
-            ->orderByRaw("CASE WHEN priority = 'urgent' THEN 0 WHEN priority = 'vip' THEN 1 ELSE 2 END")
-            ->orderBy('created_at', 'asc');
+        $status = $request->filled('status') ? (string) $request->get('status') : 'active';
+        $query = KitchenOrder::with(['items.product', 'invoice']);
 
         // Status filter: defaults to active queue (pending, preparing, ready)
-        if ($request->filled('status')) {
-            $status = $request->get('status');
-            if ($status === 'active') {
-                $query->whereIn('status', ['pending', 'preparing', 'ready']);
-            } elseif ($status === 'completed') {
-                $query->whereIn('status', ['served', 'cancelled'])
-                    ->orderBy('updated_at', 'desc');
-            } else {
-                $query->where('status', $status);
-            }
+        if ($status === 'active') {
+            $query->whereIn('status', ['pending', 'preparing', 'ready'])
+                ->orderByRaw("CASE WHEN priority = 'urgent' THEN 0 WHEN priority = 'vip' THEN 1 ELSE 2 END")
+                ->orderBy('created_at', 'asc');
+        } elseif ($status === 'completed') {
+            $query->whereIn('status', ['served', 'cancelled'])
+                ->whereDate('updated_at', Carbon::today())
+                ->orderBy('updated_at', 'desc');
         } else {
-            $query->whereIn('status', ['pending', 'preparing', 'ready']);
+            $query->where('status', $status)
+                ->orderByRaw("CASE WHEN priority = 'urgent' THEN 0 WHEN priority = 'vip' THEN 1 ELSE 2 END")
+                ->orderBy('created_at', 'asc');
         }
 
         // Station filter
         if ($request->filled('station') && $request->get('station') !== 'all') {
-            $station = $request->get('station');
+            $station = (string) $request->get('station');
             $query->where(function ($q) use ($station) {
                 $q->where('station', $station)
                   ->orWhereHas('items', function ($itemQuery) use ($station) {
@@ -50,20 +52,20 @@ class KdsController extends Controller
 
         // Order type filter (dine_in, takeaway, delivery)
         if ($request->filled('order_type') && $request->get('order_type') !== 'all') {
-            $query->where('order_type', $request->get('order_type'));
+            $query->where('order_type', (string) $request->get('order_type'));
         }
 
-        // Search by order_number or table_number
+        // Portable case-insensitive search (PostgreSQL & SQLite safe)
         if ($request->filled('search')) {
-            $search = $request->get('search');
+            $search = mb_strtolower(trim((string) $request->get('search')), 'UTF-8');
             $query->where(function ($q) use ($search) {
-                $q->where('order_number', 'like', "%{$search}%")
-                  ->orWhere('table_number', 'like', "%{$search}%")
-                  ->orWhere('waiter_name', 'like', "%{$search}%");
+                $q->whereRaw("LOWER(COALESCE(order_number, '')) LIKE ?", ["%{$search}%"])
+                  ->orWhereRaw("LOWER(COALESCE(table_number, '')) LIKE ?", ["%{$search}%"])
+                  ->orWhereRaw("LOWER(COALESCE(waiter_name, '')) LIKE ?", ["%{$search}%"]);
             });
         }
 
-        $orders = $query->get();
+        $orders = $query->limit(200)->get();
 
         return response()->json([
             'success' => true,
@@ -75,23 +77,22 @@ class KdsController extends Controller
 
     /**
      * Stream live KDS updates via Server-Sent Events (SSE).
+     * Emits retry directive to avoid aggressive reconnect storms on single-snapshot PHP workers.
      */
     public function stream(Request $request): StreamedResponse
     {
         $response = new StreamedResponse(function () use ($request) {
-            // Disable output buffering
-            if (ob_get_level()) {
+            while (ob_get_level() > 0) {
                 ob_end_clean();
             }
 
-            $station = $request->get('station', 'all');
+            $station = (string) $request->get('station', 'all');
 
-            // Send initial connected event
+            echo "retry: 10000\n";
             echo "event: connected\n";
             echo "data: " . json_encode(['connected_at' => Carbon::now()->toIso8601String()]) . "\n\n";
             flush();
 
-            // Fetch current active orders snapshot
             $query = KitchenOrder::with(['items.product'])
                 ->whereIn('status', ['pending', 'preparing', 'ready'])
                 ->orderByRaw("CASE WHEN priority = 'urgent' THEN 0 WHEN priority = 'vip' THEN 1 ELSE 2 END")
@@ -106,13 +107,12 @@ class KdsController extends Controller
                 });
             }
 
-            $orders = $query->get();
+            $orders = $query->limit(200)->get();
 
             echo "event: initial_snapshot\n";
             echo "data: " . json_encode($orders) . "\n\n";
             flush();
 
-            // Send heartbeat ping
             echo "event: ping\n";
             echo "data: " . json_encode(['time' => Carbon::now()->toIso8601String()]) . "\n\n";
             flush();
@@ -131,9 +131,20 @@ class KdsController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $tenantId = app()->bound('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($request->user()?->tenant_id ? (int) $request->user()->tenant_id : null);
+
+        $invoiceRule = Rule::exists('sales_invoices', 'id');
+        $productRule = Rule::exists('products', 'id');
+        if ($tenantId) {
+            $invoiceRule = $invoiceRule->where('tenant_id', $tenantId);
+            $productRule = $productRule->where('tenant_id', $tenantId);
+        }
+
         $validated = $request->validate([
             'order_number' => 'nullable|string|max:50',
-            'invoice_id' => 'nullable|exists:sales_invoices,id',
+            'invoice_id' => ['nullable', $invoiceRule],
             'order_type' => 'nullable|in:dine_in,takeaway,delivery',
             'table_number' => 'nullable|string|max:20',
             'guest_count' => 'nullable|integer|min:1',
@@ -144,7 +155,7 @@ class KdsController extends Controller
             'target_prep_minutes' => 'nullable|integer|min:1',
             'notes' => 'nullable|string',
             'items' => 'nullable|array',
-            'items.*.product_id' => 'nullable|exists:products,id',
+            'items.*.product_id' => ['nullable', $productRule],
             'items.*.item_name' => 'required|string|max:255',
             'items.*.quantity' => 'required|numeric|min:0.1',
             'items.*.station' => 'nullable|string|max:50',
@@ -152,16 +163,15 @@ class KdsController extends Controller
             'items.*.notes' => 'nullable|string',
         ]);
 
-        $orderNumber = $validated['order_number'] ?? ('KDS-' . strtoupper(uniqid()));
+        $orderNumber = $validated['order_number'] ?? ('KDS-' . strtoupper(Str::random(6)));
         $orderType = $validated['order_type'] ?? 'dine_in';
         $itemsData = $validated['items'] ?? [];
 
-        // If invoice_id provided and items array empty, pull items from the SalesInvoice
         if (!empty($validated['invoice_id']) && empty($itemsData)) {
             $invoice = SalesInvoice::with('items')->find($validated['invoice_id']);
-            if ($invoice) {
+            if ($invoice && $invoice->status !== 'voided') {
                 $orderNumber = 'KDS-' . $invoice->invoice_no;
-                $orderType = $invoice->invoice_type === 'delivery' ? 'delivery' : 'dine_in';
+                $orderType = $invoice->invoice_type === 'delivery' ? 'delivery' : ($invoice->invoice_type === 'takeaway' ? 'takeaway' : 'dine_in');
                 foreach ($invoice->items as $invItem) {
                     $itemsData[] = [
                         'product_id' => $invItem->product_id,
@@ -175,32 +185,43 @@ class KdsController extends Controller
             }
         }
 
-        $order = KitchenOrder::create([
-            'order_number' => $orderNumber,
-            'invoice_id' => $validated['invoice_id'] ?? null,
-            'order_type' => $orderType,
-            'table_number' => $validated['table_number'] ?? null,
-            'guest_count' => $validated['guest_count'] ?? 1,
-            'waiter_name' => $validated['waiter_name'] ?? null,
-            'cashier_name' => $validated['cashier_name'] ?? auth()->user()?->name ?? 'الكاشير',
-            'status' => 'pending',
-            'priority' => $validated['priority'] ?? 'normal',
-            'station' => $validated['station'] ?? 'kitchen',
-            'target_prep_minutes' => $validated['target_prep_minutes'] ?? 15,
-            'notes' => $validated['notes'] ?? null,
-        ]);
-
-        foreach ($itemsData as $item) {
-            $order->items()->create([
-                'product_id' => $item['product_id'] ?? null,
-                'item_name' => $item['item_name'],
-                'quantity' => $item['quantity'],
-                'station' => $item['station'] ?? $order->station,
-                'modifiers' => $item['modifiers'] ?? null,
-                'notes' => $item['notes'] ?? null,
-                'status' => 'pending',
-            ]);
+        if (empty($itemsData)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'يجب إضافة صنف واحد على الأقل لطلب المطبخ',
+            ], 422);
         }
+
+        $order = DB::transaction(function () use ($validated, $orderNumber, $orderType, $itemsData) {
+            $created = KitchenOrder::create([
+                'order_number' => $orderNumber,
+                'invoice_id' => $validated['invoice_id'] ?? null,
+                'order_type' => $orderType,
+                'table_number' => $validated['table_number'] ?? null,
+                'guest_count' => $validated['guest_count'] ?? 1,
+                'waiter_name' => $validated['waiter_name'] ?? null,
+                'cashier_name' => $validated['cashier_name'] ?? auth()->user()?->name ?? 'الكاشير',
+                'status' => 'pending',
+                'priority' => $validated['priority'] ?? 'normal',
+                'station' => $validated['station'] ?? 'kitchen',
+                'target_prep_minutes' => $validated['target_prep_minutes'] ?? 15,
+                'notes' => $validated['notes'] ?? null,
+            ]);
+
+            foreach ($itemsData as $item) {
+                $created->items()->create([
+                    'product_id' => $item['product_id'] ?? null,
+                    'item_name' => $item['item_name'],
+                    'quantity' => $item['quantity'],
+                    'station' => $item['station'] ?? $created->station,
+                    'modifiers' => $item['modifiers'] ?? null,
+                    'notes' => $item['notes'] ?? null,
+                    'status' => 'pending',
+                ]);
+            }
+
+            return $created;
+        });
 
         $order->load(['items.product', 'invoice']);
 
@@ -233,35 +254,51 @@ class KdsController extends Controller
             'status' => 'required|in:pending,preparing,ready,served,cancelled',
         ]);
 
-        $order = KitchenOrder::with('items')->findOrFail($id);
-        $newStatus = $validated['status'];
-        $order->status = $newStatus;
+        $order = DB::transaction(function () use ($validated, $id) {
+            $order = KitchenOrder::with('items')->lockForUpdate()->findOrFail($id);
+            $newStatus = $validated['status'];
+            $now = Carbon::now();
+            $order->status = $newStatus;
 
-        if ($newStatus === 'preparing' && !$order->started_at) {
-            $order->started_at = Carbon::now();
-        } elseif ($newStatus === 'ready') {
-            if (!$order->started_at) {
-                $order->started_at = Carbon::now();
+            if ($newStatus === 'pending') {
+                $order->started_at = null;
+                $order->ready_at = null;
+                $order->served_at = null;
+            } elseif ($newStatus === 'preparing') {
+                if (!$order->started_at) {
+                    $order->started_at = $now;
+                }
+                $order->ready_at = null;
+                $order->served_at = null;
+            } elseif ($newStatus === 'ready') {
+                if (!$order->started_at) {
+                    $order->started_at = $now;
+                }
+                $order->ready_at = $now;
+                $order->served_at = null;
+                $order->items()->where('status', '!=', 'cancelled')->update([
+                    'status' => 'ready',
+                    'ready_at' => $now,
+                ]);
+            } elseif ($newStatus === 'served') {
+                if (!$order->started_at) {
+                    $order->started_at = $now;
+                }
+                if (!$order->ready_at) {
+                    $order->ready_at = $now;
+                }
+                $order->served_at = $now;
             }
-            $order->ready_at = Carbon::now();
-            // Mark all active items as ready
-            $order->items()->where('status', '!=', 'cancelled')->update([
-                'status' => 'ready',
-                'ready_at' => Carbon::now(),
-            ]);
-        } elseif ($newStatus === 'served') {
-            if (!$order->ready_at) {
-                $order->ready_at = Carbon::now();
-            }
-            $order->served_at = Carbon::now();
-        }
 
-        $order->save();
+            $order->save();
+            return $order;
+        });
+
         $order->load(['items.product', 'invoice']);
 
         return response()->json([
             'success' => true,
-            'message' => "تم تحديث حالة الطلب إلى {$newStatus}",
+            'message' => "تم تحديث حالة الطلب إلى {$validated['status']}",
             'data' => $order,
         ]);
     }
@@ -272,47 +309,56 @@ class KdsController extends Controller
      */
     public function bump(Request $request, $id): JsonResponse
     {
-        $order = KitchenOrder::with('items')->findOrFail($id);
+        return DB::transaction(function () use ($id) {
+            $order = KitchenOrder::with('items')->lockForUpdate()->findOrFail($id);
 
-        $nextStage = match ($order->status) {
-            'pending' => 'preparing',
-            'preparing' => 'ready',
-            'ready' => 'served',
-            default => null,
-        };
+            $nextStage = match ($order->status) {
+                'pending' => 'preparing',
+                'preparing' => 'ready',
+                'ready' => 'served',
+                default => null,
+            };
 
-        if (!$nextStage) {
-            return response()->json([
-                'success' => false,
-                'message' => 'الطلب مكتمل بالفعل أو ملغي ولا يمكن تقديمه لمرحلة أخرى',
-            ], 422);
-        }
-
-        $order->status = $nextStage;
-
-        if ($nextStage === 'preparing' && !$order->started_at) {
-            $order->started_at = Carbon::now();
-        } elseif ($nextStage === 'ready') {
-            if (!$order->started_at) {
-                $order->started_at = Carbon::now();
+            if (!$nextStage) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'الطلب مكتمل بالفعل أو ملغي ولا يمكن تقديمه لمرحلة أخرى',
+                ], 422);
             }
-            $order->ready_at = Carbon::now();
-            $order->items()->where('status', '!=', 'cancelled')->update([
-                'status' => 'ready',
-                'ready_at' => Carbon::now(),
+
+            $now = Carbon::now();
+            $order->status = $nextStage;
+
+            if ($nextStage === 'preparing' && !$order->started_at) {
+                $order->started_at = $now;
+            } elseif ($nextStage === 'ready') {
+                if (!$order->started_at) {
+                    $order->started_at = $now;
+                }
+                $order->ready_at = $now;
+                $order->items()->where('status', '!=', 'cancelled')->update([
+                    'status' => 'ready',
+                    'ready_at' => $now,
+                ]);
+            } elseif ($nextStage === 'served') {
+                if (!$order->started_at) {
+                    $order->started_at = $now;
+                }
+                if (!$order->ready_at) {
+                    $order->ready_at = $now;
+                }
+                $order->served_at = $now;
+            }
+
+            $order->save();
+            $order->load(['items.product', 'invoice']);
+
+            return response()->json([
+                'success' => true,
+                'message' => "تم ترقية حالة الطلب إلى {$nextStage}",
+                'data' => $order,
             ]);
-        } elseif ($nextStage === 'served') {
-            $order->served_at = Carbon::now();
-        }
-
-        $order->save();
-        $order->load(['items.product', 'invoice']);
-
-        return response()->json([
-            'success' => true,
-            'message' => "تم ترقية حالة الطلب إلى {$nextStage}",
-            'data' => $order,
-        ]);
+        });
     }
 
     /**
@@ -321,36 +367,42 @@ class KdsController extends Controller
      */
     public function recall(Request $request, $id): JsonResponse
     {
-        $order = KitchenOrder::with('items')->findOrFail($id);
+        return DB::transaction(function () use ($id) {
+            $order = KitchenOrder::with('items')->lockForUpdate()->findOrFail($id);
 
-        $prevStage = match ($order->status) {
-            'served' => 'ready',
-            'ready' => 'preparing',
-            default => null,
-        };
+            $prevStage = match ($order->status) {
+                'served' => 'ready',
+                'ready' => 'preparing',
+                default => null,
+            };
 
-        if (!$prevStage) {
+            if (!$prevStage) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'لا يمكن استرجاع هذا الطلب للمرحلة السابقة',
+                ], 422);
+            }
+
+            $order->status = $prevStage;
+            if ($prevStage === 'ready') {
+                $order->served_at = null;
+            } elseif ($prevStage === 'preparing') {
+                $order->ready_at = null;
+                $order->items()->where('status', 'ready')->update([
+                    'status' => 'preparing',
+                    'ready_at' => null,
+                ]);
+            }
+
+            $order->save();
+            $order->load(['items.product', 'invoice']);
+
             return response()->json([
-                'success' => false,
-                'message' => 'لا يمكن استرجاع هذا الطلب للمرحلة السابقة',
-            ], 422);
-        }
-
-        $order->status = $prevStage;
-        if ($prevStage === 'ready') {
-            $order->served_at = null;
-        } elseif ($prevStage === 'preparing') {
-            $order->ready_at = null;
-        }
-
-        $order->save();
-        $order->load(['items.product', 'invoice']);
-
-        return response()->json([
-            'success' => true,
-            'message' => "تم استرجاع الطلب إلى مرحلة {$prevStage}",
-            'data' => $order,
-        ]);
+                'success' => true,
+                'message' => "تم استرجاع الطلب إلى مرحلة {$prevStage}",
+                'data' => $order,
+            ]);
+        });
     }
 
     /**
@@ -362,33 +414,52 @@ class KdsController extends Controller
             'status' => 'required|in:pending,preparing,ready,cancelled',
         ]);
 
-        $item = KitchenOrderItem::findOrFail($itemId);
-        $item->status = $validated['status'];
-        if ($validated['status'] === 'ready') {
-            $item->ready_at = Carbon::now();
-        } else {
-            $item->ready_at = null;
-        }
-        $item->save();
+        return DB::transaction(function () use ($validated, $itemId) {
+            $item = KitchenOrderItem::lockForUpdate()->findOrFail($itemId);
+            $order = KitchenOrder::with('items')->lockForUpdate()->findOrFail($item->kitchen_order_id);
 
-        // Check if all non-cancelled items in order are ready
-        $order = KitchenOrder::with('items')->findOrFail($item->kitchen_order_id);
-        $allItems = $order->items;
-        $nonCancelled = $allItems->where('status', '!=', 'cancelled');
-        $allReady = $nonCancelled->count() > 0 && $nonCancelled->every(fn($i) => $i->status === 'ready');
+            if ($order->status === 'cancelled') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'لا يمكن تعديل أصناف طلب ملغي',
+                ], 422);
+            }
 
-        if ($allReady && $order->status !== 'ready' && $order->status !== 'served') {
-            $order->status = 'ready';
-            $order->ready_at = Carbon::now();
-            $order->save();
-        }
+            $now = Carbon::now();
+            $item->status = $validated['status'];
+            $item->ready_at = $validated['status'] === 'ready' ? $now : null;
+            $item->save();
 
-        return response()->json([
-            'success' => true,
-            'message' => 'تم تحديث حالة الصنف',
-            'data' => $item,
-            'order_status' => $order->fresh()->status,
-        ]);
+            $order->load('items');
+            $nonCancelled = $order->items->where('status', '!=', 'cancelled');
+            $allReady = $nonCancelled->count() > 0 && $nonCancelled->every(fn($i) => $i->status === 'ready');
+
+            if ($allReady && !in_array($order->status, ['ready', 'served', 'cancelled'], true)) {
+                if (!$order->started_at) {
+                    $order->started_at = $now;
+                }
+                $order->status = 'ready';
+                $order->ready_at = $now;
+                $order->save();
+            } elseif (!$allReady && $order->status === 'ready') {
+                $order->status = 'preparing';
+                $order->ready_at = null;
+                $order->save();
+            } elseif ($validated['status'] === 'preparing' && $order->status === 'pending') {
+                $order->status = 'preparing';
+                if (!$order->started_at) {
+                    $order->started_at = $now;
+                }
+                $order->save();
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'تم تحديث حالة الصنف',
+                'data' => $item,
+                'order_status' => $order->status,
+            ]);
+        });
     }
 
     /**
@@ -397,29 +468,44 @@ class KdsController extends Controller
      */
     public function stats(Request $request): JsonResponse
     {
-        $activeOrders = KitchenOrder::whereIn('status', ['pending', 'preparing', 'ready'])->get();
+        $station = $request->filled('station') ? (string) $request->get('station') : 'all';
+        $scopeStation = function ($query) use ($station) {
+            if ($station !== 'all') {
+                $query->where(function ($q) use ($station) {
+                    $q->where('station', $station)
+                      ->orWhereHas('items', function ($itemQ) use ($station) {
+                          $itemQ->where('station', $station);
+                      });
+                });
+            }
+        };
+
+        $activeQuery = KitchenOrder::whereIn('status', ['pending', 'preparing', 'ready']);
+        $scopeStation($activeQuery);
+        $activeOrders = $activeQuery->get();
 
         $pendingCount = $activeOrders->where('status', 'pending')->count();
         $preparingCount = $activeOrders->where('status', 'preparing')->count();
         $readyCount = $activeOrders->where('status', 'ready')->count();
         $delayedCount = $activeOrders->filter(fn($o) => $o->wait_status === 'delayed')->count();
 
-        // Calculate average prep time for served/ready orders today
-        $todayOrders = KitchenOrder::whereDate('created_at', Carbon::today())
-            ->whereNotNull('ready_at')
-            ->get();
+        $todayQuery = KitchenOrder::whereDate('created_at', Carbon::today())
+            ->whereNotNull('ready_at');
+        $scopeStation($todayQuery);
+        $todayOrders = $todayQuery->get();
 
         $avgPrepMinutes = 0;
         if ($todayOrders->count() > 0) {
             $totalMinutes = $todayOrders->sum(function ($order) {
-                return $order->created_at->diffInMinutes($order->ready_at);
+                return max(0, $order->created_at->diffInMinutes($order->ready_at));
             });
             $avgPrepMinutes = round($totalMinutes / $todayOrders->count(), 1);
         }
 
-        $completedTodayCount = KitchenOrder::whereDate('created_at', Carbon::today())
-            ->where('status', 'served')
-            ->count();
+        $completedQuery = KitchenOrder::whereDate('updated_at', Carbon::today())
+            ->whereIn('status', ['served', 'cancelled']);
+        $scopeStation($completedQuery);
+        $completedTodayCount = $completedQuery->count();
 
         return response()->json([
             'success' => true,

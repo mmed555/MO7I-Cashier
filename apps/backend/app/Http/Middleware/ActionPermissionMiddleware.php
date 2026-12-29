@@ -2,8 +2,6 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\ActionPermission;
-use App\Models\Employee;
 use App\Models\Role;
 use App\Models\SupervisorOverride;
 use Closure;
@@ -19,30 +17,34 @@ class ActionPermissionMiddleware
      */
     public function handle(Request $request, Closure $next, string $actionCode): Response
     {
-        // 1. Check if supervisor override token is present and valid
+        $user = $request->user();
+        $tenantId = app()->bound('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($user?->tenant_id ? (int) $user->tenant_id : null);
+
+        // 1. Check if supervisor override token is present, valid, tenant-scoped, and unused (consumed atomically once)
         $overrideToken = $request->header('X-Supervisor-Override-Token')
             ?? $request->input('override_token')
             ?? $request->input('supervisor_override_token');
 
         if ($overrideToken) {
-            $override = SupervisorOverride::where('override_token', $overrideToken)->first();
+            $override = SupervisorOverride::consumeToken(
+                token: is_string($overrideToken) ? $overrideToken : null,
+                allowedActions: $actionCode,
+                tenantId: $tenantId,
+                consumedByUserId: $user?->id,
+                consumedAction: $actionCode,
+            );
 
-            if ($override && in_array($override->status, ['approved', 'flagged'])) {
-                $isNotExpired = $override->authorized_at
-                    ? \Carbon\Carbon::parse($override->authorized_at)->addMinutes(15)->isFuture()
-                    : true;
-
-                if ($isNotExpired && ($override->action_code === $actionCode || $override->action_name === $actionCode)) {
-                    $request->attributes->set('supervisor_override', $override);
-                    return $next($request);
-                }
+            if ($override) {
+                $request->attributes->set('supervisor_override', $override);
+                return $next($request);
             }
         }
 
-        // 2. Identify the active actor (User or Employee)
-        $user = $request->user();
+        // 2. Identify the active authenticated actor (User)
         if ($user) {
-            if (in_array($user->user_type, ['super_admin']) || in_array($user->role, ['super_admin'])) {
+            if (in_array($user->user_type, ['super_admin'], true) || in_array($user->role, ['super_admin'], true)) {
                 return $next($request);
             }
 
@@ -59,16 +61,7 @@ class ActionPermissionMiddleware
             }
         }
 
-        // 3. Check Employee actor via header or request parameter
-        $employeeId = $request->header('X-Employee-ID') ?? $request->input('employee_id') ?? $request->input('cashier_id');
-        if ($employeeId) {
-            $employee = Employee::with('role')->find($employeeId);
-            if ($employee && $employee->hasActionPermission($actionCode)) {
-                return $next($request);
-            }
-        }
-
-        // 4. Check explicit Role actor via header (e.g. for testing role permissions directly)
+        // 3. Explicit Role actor via header is restricted strictly to automated tests
         if (app()->environment('testing')) {
             $roleId = $request->header('X-Role-ID') ?? $request->input('role_id');
             if ($roleId) {

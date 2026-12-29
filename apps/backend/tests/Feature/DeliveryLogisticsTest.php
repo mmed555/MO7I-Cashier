@@ -23,6 +23,7 @@ class DeliveryLogisticsTest extends TestCase
     protected Safe $safe1;
     protected Safe $safe2;
     protected User $user1;
+    protected User $user2;
     protected SalesInvoice $invoice1;
     protected SalesInvoice $invoice2;
 
@@ -66,10 +67,24 @@ class DeliveryLogisticsTest extends TestCase
         ]);
 
         $this->user1 = User::create([
+            'tenant_id' => $this->tenant1->id,
             'name' => 'Dispatcher Admin',
             'email' => 'dispatcher@alamal.com',
             'password' => bcrypt('password123'),
+            'user_type' => 'admin',
+            'is_active' => true,
         ]);
+
+        $this->user2 = User::create([
+            'tenant_id' => $this->tenant2->id,
+            'name' => 'Nour Admin',
+            'email' => 'dispatcher@alnour.com',
+            'password' => bcrypt('password123'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->user1, 'sanctum');
 
         $this->invoice1 = SalesInvoice::create([
             'invoice_no' => 'INV-2026-0001',
@@ -135,13 +150,13 @@ class DeliveryLogisticsTest extends TestCase
         ]);
 
         // Request under Tenant 1
-        $res1 = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->getJson('/api/delivery/agents');
+        $res1 = $this->actingAs($this->user1, 'sanctum')->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->getJson('/api/delivery/agents');
         $res1->assertStatus(200);
         $res1->assertJsonFragment(['name' => 'Hassan Driver (Tenant 1)']);
         $res1->assertJsonMissing(['name' => 'Samir Driver (Tenant 2)']);
 
         // Request under Tenant 2
-        $res2 = $this->withHeaders(['X-Tenant-ID' => $this->tenant2->id])->getJson('/api/delivery/agents');
+        $res2 = $this->actingAs($this->user2, 'sanctum')->withHeaders(['X-Tenant-ID' => $this->tenant2->id])->getJson('/api/delivery/agents');
         $res2->assertStatus(200);
         $res2->assertJsonFragment(['name' => 'Samir Driver (Tenant 2)']);
         $res2->assertJsonMissing(['name' => 'Hassan Driver (Tenant 1)']);

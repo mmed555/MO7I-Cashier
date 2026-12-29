@@ -429,15 +429,15 @@ export function PosSafeDropModal({
                 onChange={(e) => onChangeAmount(e.target.value)}
                 placeholder="أدخل المبلغ المراد ترحيله..."
                 required
-                className={`w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] pe-3 py-2 font-black font-mono text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-rose-500 text-base sm:text-sm ${
-                  (drawerStatus?.excess_amount ?? 0) > 0 && drawerStatus ? "pl-32 ps-3" : "px-3"
+                className={`w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] py-2 font-black font-mono text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-rose-500 text-base sm:text-sm ${
+                  (drawerStatus?.excess_amount ?? 0) > 0 && drawerStatus ? "ps-3 pe-32" : "px-3"
                 }`}
               />
               {(drawerStatus?.excess_amount ?? 0) > 0 && drawerStatus && (
                 <button
                   type="button"
                   onClick={() => onChangeAmount(String(drawerStatus.excess_amount))}
-                  className="absolute left-2 top-1/2 -translate-y-1/2 bg-rose-100 dark:bg-rose-950/80 hover:bg-rose-200 text-rose-700 dark:text-rose-200 px-2 py-1.5 rounded-[6px] text-[10px] font-black cursor-pointer"
+                  className="absolute end-2 top-1/2 -translate-y-1/2 bg-rose-100 dark:bg-rose-950/80 hover:bg-rose-200 text-rose-700 dark:text-rose-200 px-2 py-1.5 rounded-[6px] text-[10px] font-black cursor-pointer"
                 >
                   إخلاء الفائض كاملاً
                 </button>

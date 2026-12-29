@@ -19,6 +19,54 @@ class TenantScope implements Scope
         
         if ($tenantId) {
             $builder->where($model->getTable() . '.tenant_id', $tenantId);
+            return;
         }
+
+        // Explicit opt-out for trusted internal operations
+        if (app()->bound('bypass_tenant_scope') && app('bypass_tenant_scope') === true) {
+            return;
+        }
+
+        // Keep artisan commands, migrations, seeders, and queue workers functional unless explicitly unit testing
+        if (app()->runningInConsole() && !app()->runningUnitTests()) {
+            return;
+        }
+
+        $request = app()->bound('request') ? app('request') : null;
+        if (!$request || !$request->is('api/*')) {
+            return;
+        }
+
+        // Allow intentionally cross-tenant or pre-tenant-resolution routes
+        if ($request->is(
+            'api/super-admin/*',
+            'api/auth/*',
+            'api/webhooks/*',
+            'api/public/*',
+            'api/theme/*',
+            'api/themes',
+            'api/themes/*',
+            'api/system-pages',
+            'api/system-pages/*',
+            'api/page-sections',
+            'api/page-sections/*',
+            'api/feedbacks',
+            'api/feedbacks/*',
+            'api/media/*',
+            'api/mobile-audit/*',
+            'api/maintenance-tickets/track/*',
+            'api/warranties/check',
+            'api/warranties/check/*'
+        )) {
+            return;
+        }
+
+        // Avoid recursive user lookup: only inspect an already-resolved user
+        if (auth()->hasUser() && (auth()->user()?->user_type ?? null) === 'super_admin') {
+            return;
+        }
+
+        // Fail closed: prevent cross-tenant data leakage when tenant context is missing
+        $builder->whereRaw('1 = 0');
     }
 }

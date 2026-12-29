@@ -467,7 +467,7 @@ export function PosCartPanel({
           ) : (
             <div className="flex gap-1">
               <div className="relative flex-1">
-                <Ticket className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Ticket className="w-3.5 h-3.5 absolute start-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
                   type="text"
                   placeholder="كود كوبون..."
@@ -479,14 +479,14 @@ export function PosCartPanel({
                       onApplyCoupon();
                     }
                   }}
-                  className="w-full min-h-[38px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] pr-8 pl-2 py-1 text-xs font-mono font-bold uppercase text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F4C3A] dark:focus:border-[#22C55E]"
+                  className="w-full min-h-11 sm:min-h-[38px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] ps-8 pe-2 py-1 text-base sm:text-xs font-mono font-bold uppercase text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F4C3A] dark:focus:border-[#22C55E]"
                 />
               </div>
               <button
                 type="button"
                 onClick={onApplyCoupon}
                 disabled={couponValidating || !couponCodeInput.trim() || cart.length === 0}
-                className="min-h-[38px] bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 disabled:opacity-50 text-white px-2.5 rounded-[8px] text-xs font-bold transition-colors cursor-pointer shrink-0"
+                className="min-h-11 sm:min-h-[38px] bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 disabled:opacity-50 text-white px-3 rounded-[8px] text-xs font-bold transition-colors cursor-pointer shrink-0"
               >
                 {couponValidating ? "..." : "تطبيق"}
               </button>
@@ -541,12 +541,12 @@ export function PosCartPanel({
         </div>
 
         {/* Fast Pay Action Buttons */}
-        <div data-tour="pos-checkout-btn" className="grid grid-cols-3 gap-2">
+        <div data-tour="pos-checkout-btn" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => onOpenPayment("cash")}
             disabled={cart.length === 0 || isRestoringSuspended}
-            className="min-h-[46px] bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-50 text-white px-2 py-2.5 rounded-[8px] font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+            className="min-h-[48px] bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-50 text-white px-2 py-2.5 rounded-[8px] font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
           >
             <Banknote className="w-4 h-4 shrink-0" />
             <span>نقدي (F2)</span>
@@ -555,7 +555,7 @@ export function PosCartPanel({
             type="button"
             onClick={() => onOpenPayment("card")}
             disabled={cart.length === 0 || isRestoringSuspended}
-            className="min-h-[46px] bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-2 py-2.5 rounded-[8px] font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+            className="min-h-[48px] bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-2 py-2.5 rounded-[8px] font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
           >
             <CreditCard className="w-4 h-4 shrink-0" />
             <span>شبكة (F3)</span>
@@ -564,10 +564,10 @@ export function PosCartPanel({
             type="button"
             onClick={() => onOpenPayment("split")}
             disabled={cart.length === 0 || isRestoringSuspended}
-            className="min-h-[46px] bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 disabled:opacity-50 text-white px-2 py-2.5 rounded-[8px] font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+            className="col-span-2 sm:col-span-1 min-h-[48px] bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 disabled:opacity-50 text-white px-2 py-2.5 rounded-[8px] font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
           >
             <Layers className="w-4 h-4 shrink-0" />
-            <span>مزدوج/آجل (F4)</span>
+            <span>مزدوج / آجل (F4)</span>
           </button>
         </div>
       </div>

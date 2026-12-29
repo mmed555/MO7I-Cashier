@@ -159,10 +159,10 @@ export function PosThermalReceipt({
       {/* Items Table */}
       <table className="w-full border-collapse text-[10px] border-b border-dashed border-black mb-2">
         <thead>
-          <tr className="border-b border-black text-right">
-            <th className="py-1 font-bold">الصنف</th>
+          <tr className="border-b border-black text-start">
+            <th className="py-1 font-bold text-start">الصنف</th>
             <th className="py-1 text-center font-bold">الكمية</th>
-            <th className="py-1 text-left font-bold">الإجمالي</th>
+            <th className="py-1 text-end font-bold">الإجمالي</th>
           </tr>
         </thead>
         <tbody>
@@ -180,7 +180,7 @@ export function PosThermalReceipt({
                 </div>
               </td>
               <td className="py-1 text-center font-mono">{item.quantity}</td>
-              <td className="py-1 text-left font-mono font-bold">{item.subtotal.toFixed(2)}</td>
+              <td className="py-1 text-end font-mono font-bold">{item.subtotal.toFixed(2)}</td>
             </tr>
           ))}
         </tbody>
@@ -189,7 +189,11 @@ export function PosThermalReceipt({
       {/* Totals */}
       <div className="space-y-1 text-[10px] border-b border-dashed border-black pb-2 mb-2">
         <div className="flex justify-between">
-          <span>المجموع قبل الخصم:</span>
+          <span>
+            {receipt.vat_mode === "inclusive"
+              ? "المجموع (شامل الضريبة):"
+              : "المجموع قبل الخصم:"}
+          </span>
           <span className="font-mono">
             {receipt.subtotal.toFixed(2)} {currencySymbol}
           </span>
@@ -212,7 +216,7 @@ export function PosThermalReceipt({
         )}
         <div className="flex justify-between">
           <span>
-            الضريبة ({receipt.vat_rate}% {receipt.vat_mode === "inclusive" ? "شامل" : "غير شامل"}):
+            الضريبة ({receipt.vat_rate}% {receipt.vat_mode === "inclusive" ? "مشمولة" : "مضافة"}):
           </span>
           <span className="font-mono">
             {receipt.tax_amount.toFixed(2)} {currencySymbol}

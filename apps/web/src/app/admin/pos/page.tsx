@@ -56,6 +56,10 @@ import {
 } from "@/components/pos/PosThermalReceipt";
 import { PosConfirmModal, PosToastBanner } from "@/components/pos/PosToastBanner";
 import { PosTopBar } from "@/components/pos/PosTopBar";
+import {
+  CameraBarcodeScannerModal,
+  type CameraScanFeedback,
+} from "@/components/CameraBarcodeScannerModal";
 import { SupervisorOverrideModal } from "@/components/supervisor-override-modal";
 import { printPdfDocument } from "@/lib/pdf-print";
 import {
@@ -69,7 +73,6 @@ import { playPosScanError } from "@/lib/pos-scan-feedback";
 import {
   applyCartItemUnitPrice,
   buildBarcodeIndex,
-  calculatePosDeliveryFee,
   clearPersistedPosState,
   compareArabicAlphabetical,
   createEmptyDeliveryDetails,
@@ -105,8 +108,11 @@ import {
   type PosProduct,
   type PosShiftSummary,
   type PosSuspendedLineItem,
-  type PosToastItem,
 } from "@/lib/pos-helpers";
+import { usePosDrawerActions } from "@/components/pos/hooks/usePosDrawerActions";
+import { usePosShortcuts } from "@/components/pos/hooks/usePosShortcuts";
+import { usePosToasts } from "@/components/pos/hooks/usePosToasts";
+import { usePosTotals } from "@/components/pos/hooks/usePosTotals";
 import { resolveMediaPreviewUrl } from "@/lib/resolve-media-url";
 import {
   getCurrencyDenominations,
@@ -131,23 +137,8 @@ function PosPageContent() {
   );
 
   // Toast & Non-blocking Confirm State
-  const [toasts, setToasts] = useState<PosToastItem[]>([]);
+  const { toasts, pushToast, dismissToast } = usePosToasts();
   const [clearCartConfirmOpen, setClearCartConfirmOpen] = useState(false);
-
-  const pushToast = useCallback(
-    (toast: Omit<PosToastItem, "id">, durationMs = 3600) => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, durationMs);
-    },
-    [],
-  );
-
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
 
   // Catalog & Pagination State
   const [products, setProducts] = useState<PosProduct[]>([]);
@@ -260,8 +251,12 @@ function PosPageContent() {
   const [changeRequestSubmitting, setChangeRequestSubmitting] = useState(false);
 
   const [mobileActiveTab, setMobileActiveTab] = useState<"catalog" | "cart">("catalog");
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   const hasHydratedCartRef = useRef(false);
+  const submitInFlightRef = useRef(false);
+  const holdInFlightRef = useRef(false);
+  const restoreInFlightRef = useRef(false);
 
   const focusBarcodeInput = useCallback(() => {
     if (
@@ -1254,65 +1249,35 @@ function PosPageContent() {
     });
   }, [cart, customerId, customerName, invoiceType, manualDiscount, cartStorageKey]);
 
-  // Reserved wallet amounts currently sitting in active cart
-  const reservedWalletAmounts = useMemo(() => {
-    const map: Record<number, number> = {};
-    for (const item of cart) {
-      if (item.item_type === "digital_service" && item.digital_wallet_id) {
-        map[item.digital_wallet_id] = Number(
-          ((map[item.digital_wallet_id] ?? 0) + (item.service_amount ?? 0)).toFixed(2),
-        );
-      }
-    }
-    return map;
-  }, [cart]);
-
   // Calculations (digital services are pass-through untaxed; product items follow tenant VAT rules)
-  const productSubtotal = useMemo(
-    () =>
-      cart
-        .filter((item) => item.item_type !== "digital_service")
-        .reduce((sum, item) => sum + item.quantity * item.unit_price, 0),
-    [cart],
-  );
-  const digitalSubtotal = useMemo(
-    () =>
-      cart
-        .filter((item) => item.item_type === "digital_service")
-        .reduce((sum, item) => sum + item.quantity * item.unit_price, 0),
-    [cart],
-  );
-  const subtotal = useMemo(
-    () => Number((productSubtotal + digitalSubtotal).toFixed(2)),
-    [productSubtotal, digitalSubtotal],
-  );
-  const totalDiscount = Math.min(
+  const {
+    reservedWalletAmounts,
+    productSubtotal,
+    digitalSubtotal,
     subtotal,
-    Math.max(0, manualDiscount || 0) +
-      (couponDiscount || 0) +
-      (loyaltyDiscount || 0) +
-      (promoDiscount || 0),
-  );
-  const productDiscount = Math.min(productSubtotal, totalDiscount);
-  const remainingDiscount = Math.max(0, totalDiscount - productSubtotal);
-  const taxableBase = Math.max(0, productSubtotal - productDiscount);
-  const taxBreakdown = calcTax(taxableBase);
-  const taxAmount = taxBreakdown.tax;
-  const digitalNet = Math.max(0, Number((digitalSubtotal - remainingDiscount).toFixed(2)));
-  const effectiveDeliveryFee = calculatePosDeliveryFee(invoiceType, deliveryDetails.fee);
-  const totalAmount = Number(
-    (
-      (vatMode === "exclusive" ? taxBreakdown.gross : taxableBase) +
-      digitalNet +
-      effectiveDeliveryFee
-    ).toFixed(2),
-  );
-  const totalItemsCount = useMemo(
-    () => cart.reduce((sum, item) => sum + item.quantity, 0),
-    [cart],
-  );
+    totalDiscount,
+    productDiscount,
+    remainingDiscount,
+    taxableBase,
+    taxBreakdown,
+    taxAmount,
+    digitalNet,
+    effectiveDeliveryFee,
+    totalAmount,
+    totalItemsCount,
+  } = usePosTotals({
+    cart,
+    manualDiscount,
+    couponDiscount,
+    loyaltyDiscount,
+    promoDiscount,
+    invoiceType,
+    deliveryFee: deliveryDetails.fee,
+    vatMode,
+    calcTax,
+  });
 
-  // Add to cart (unit-aware)
+  // Add to cart (unit-aware + stock-capped)
   const addToCart = useCallback(
     (
       product: PosProduct,
@@ -1340,12 +1305,26 @@ function PosPageContent() {
       const price = getUnitPrice(product, unit, invoiceType);
       const unitImage = resolveUnitImage(product, unit);
 
+      const existingItem = cart.find((i) => i.cart_key === cartKey);
+      const existingBaseQty = cart
+        .filter((i) => i.product_id === product.id && i.item_type !== "digital_service")
+        .reduce((sum, i) => sum + i.quantity * (i.conversion_factor || 1), 0);
+      const addedBaseQty = customQty * Number(unit.factor || 1);
+      const maxBaseStock = Number(product.stock ?? product.stock_quantity ?? unitStock * Number(unit.factor || 1));
+      if (Number.isFinite(maxBaseStock) && existingBaseQty + addedBaseQty > maxBaseStock + 0.001) {
+        playPosScanError();
+        pushToast({
+          variant: "warning",
+          title: `الكمية المطلوبة تتجاوز المتاح لـ (${product.name})`,
+          description: `المتاح في المخزن: ${unitStock} ${unit.name || product.unit || "قطعة"}.`,
+        });
+        return false;
+      }
+
       setCart((prev) => {
-        const existing = prev.find((i) => i.cart_key === cartKey);
+        const existing = existingItem ?? prev.find((i) => i.cart_key === cartKey);
         if (existing) {
-          const newQty = Number(
-            (isScale ? existing.quantity + customQty : existing.quantity + customQty).toFixed(3),
-          );
+          const newQty = Number((existing.quantity + customQty).toFixed(3));
           return upsertCartItemFront(prev, {
             ...existing,
             quantity: newQty,
@@ -1373,7 +1352,7 @@ function PosPageContent() {
       });
       return true;
     },
-    [invoiceType, pushToast, selectedUnitKeyByProduct],
+    [cart, invoiceType, pushToast, selectedUnitKeyByProduct],
   );
 
   const addDigitalServiceToCart = useCallback(
@@ -1579,36 +1558,83 @@ function PosPageContent() {
     [barcodeIndex.productById, invoiceType],
   );
 
-  const updateQuantity = useCallback((cartKey: string, delta: number) => {
-    setCart((prev) =>
-      prev
-        .map((item) => {
-          if (item.cart_key !== cartKey) return item;
-          const newQty = Number((item.quantity + delta).toFixed(3));
-          if (newQty <= 0) return null;
-          return {
-            ...item,
-            quantity: newQty,
-            subtotal: Math.max(0, Number((newQty * item.unit_price - item.discount_amount).toFixed(2))),
-          };
-        })
-        .filter(Boolean) as PosCartItem[],
-    );
-  }, []);
+  const updateQuantity = useCallback(
+    (cartKey: string, delta: number) => {
+      setCart((prev) => {
+        const target = prev.find((i) => i.cart_key === cartKey);
+        if (!target) return prev;
+        const newQty = Number((target.quantity + delta).toFixed(3));
+        if (newQty <= 0) return prev.filter((i) => i.cart_key !== cartKey);
+        if (delta > 0 && target.product_id !== null && target.item_type !== "digital_service") {
+          const prod = barcodeIndex.productById.get(target.product_id);
+          if (prod) {
+            const maxBaseStock = Number(prod.stock ?? prod.stock_quantity ?? Infinity);
+            const otherBaseQty = prev
+              .filter((i) => i.product_id === target.product_id && i.cart_key !== cartKey)
+              .reduce((s, i) => s + i.quantity * (i.conversion_factor || 1), 0);
+            const nextBaseQty = otherBaseQty + newQty * (target.conversion_factor || 1);
+            if (Number.isFinite(maxBaseStock) && nextBaseQty > maxBaseStock + 0.001) {
+              pushToast({
+                variant: "warning",
+                title: `وصلت للحد الأقصى المتاح من (${target.name})`,
+              });
+              return prev;
+            }
+          }
+        }
+        return prev.map((item) =>
+          item.cart_key === cartKey
+            ? {
+                ...item,
+                quantity: newQty,
+                subtotal: Math.max(0, Number((newQty * item.unit_price - item.discount_amount).toFixed(2))),
+              }
+            : item,
+        );
+      });
+    },
+    [barcodeIndex.productById, pushToast],
+  );
 
-  const setQuantityDirect = useCallback((cartKey: string, nextQty: number) => {
-    if (!Number.isFinite(nextQty) || nextQty <= 0) return;
-    setCart((prev) =>
-      prev.map((item) => {
-        if (item.cart_key !== cartKey) return item;
-        return {
-          ...item,
-          quantity: nextQty,
-          subtotal: Math.max(0, Number((nextQty * item.unit_price - item.discount_amount).toFixed(2))),
-        };
-      }),
-    );
-  }, []);
+  const setQuantityDirect = useCallback(
+    (cartKey: string, nextQty: number) => {
+      if (!Number.isFinite(nextQty) || nextQty <= 0) return;
+      setCart((prev) => {
+        const target = prev.find((i) => i.cart_key === cartKey);
+        if (!target) return prev;
+        let clampedQty = nextQty;
+        if (target.product_id !== null && target.item_type !== "digital_service") {
+          const prod = barcodeIndex.productById.get(target.product_id);
+          if (prod) {
+            const maxBaseStock = Number(prod.stock ?? prod.stock_quantity ?? Infinity);
+            const otherBaseQty = prev
+              .filter((i) => i.product_id === target.product_id && i.cart_key !== cartKey)
+              .reduce((s, i) => s + i.quantity * (i.conversion_factor || 1), 0);
+            const factor = Math.max(0.0001, target.conversion_factor || 1);
+            const maxAllowedForLine = Math.max(0, Number(((maxBaseStock - otherBaseQty) / factor).toFixed(3)));
+            if (Number.isFinite(maxBaseStock) && nextQty > maxAllowedForLine + 0.001) {
+              clampedQty = maxAllowedForLine > 0 ? maxAllowedForLine : target.quantity;
+              pushToast({
+                variant: "warning",
+                title: `تم ضبط الكمية للحد المتاح من (${target.name})`,
+                description: `أقصى كمية متوفرة: ${clampedQty} ${target.unit}`,
+              });
+            }
+          }
+        }
+        return prev.map((item) =>
+          item.cart_key === cartKey
+            ? {
+                ...item,
+                quantity: clampedQty,
+                subtotal: Math.max(0, Number((clampedQty * item.unit_price - item.discount_amount).toFixed(2))),
+              }
+            : item,
+        );
+      });
+    },
+    [barcodeIndex.productById, pushToast],
+  );
 
   const removeFromCart = useCallback((cartKey: string) => {
     setCart((prev) => prev.filter((item) => item.cart_key !== cartKey));
@@ -1794,8 +1820,60 @@ function PosPageContent() {
     );
   };
 
+  // Mobile Camera Barcode Scan Handler
+  const handleCameraBarcodeScan = useCallback(
+    async (rawCode: string): Promise<CameraScanFeedback | null> => {
+      const trimmed = rawCode.trim();
+      if (!trimmed) return null;
+
+      let match = lookupBarcodeInIndex(trimmed, barcodeIndex, effectiveProducts, {
+        allowPartialFallback: false,
+      });
+
+      if (!match) {
+        match = await lookupBarcodeFromApi(trimmed);
+      }
+
+      if (!match) {
+        return {
+          type: "error",
+          code: trimmed,
+          message: `لم يتم العثور على صنف بالباركود (${trimmed})`,
+          timestamp: Date.now(),
+        };
+      }
+
+      const { product, qty, isScale, unit } = match;
+      const unitKey = getUnitKey(unit);
+      const cartKey = `${product.id}::${unitKey}`;
+      const existed = cart.some((item) => item.cart_key === cartKey);
+
+      const added = addToCart(product, qty, isScale, unit);
+      if (!added) {
+        return {
+          type: "error",
+          code: trimmed,
+          message: `المخزون غير كافٍ للصنف (${product.name})`,
+          timestamp: Date.now(),
+        };
+      }
+
+      const unitLabel = unit.name || product.unit || "قطعة";
+      return {
+        type: existed ? "updated" : "added",
+        code: trimmed,
+        message: existed
+          ? `تمت زيادة كمية ${product.name} (+${qty} ${unitLabel})`
+          : `تمت إضافة ${product.name} (${qty} ${unitLabel})`,
+        timestamp: Date.now(),
+      };
+    },
+    [addToCart, barcodeIndex, cart, effectiveProducts, lookupBarcodeFromApi],
+  );
+
   // Hold Invoice (F9)
   const handleHoldInvoice = useCallback(async () => {
+    if (holdInFlightRef.current) return;
     if (cart.length === 0) {
       pushToast({
         variant: "warning",
@@ -1805,6 +1883,7 @@ function PosPageContent() {
       return;
     }
 
+    holdInFlightRef.current = true;
     try {
       const normalizedItems = cart.map((i) => ({
         item_type: i.item_type ?? "product",
@@ -1854,6 +1933,9 @@ function PosPageContent() {
       setManualDiscount(0);
       setAppliedCoupon(null);
       setCouponDiscount(0);
+      setCouponError("");
+      setAppliedPromotions([]);
+      setPromoDiscount(0);
       setRedeemedPoints(0);
       setLoyaltyDiscount(0);
       clearPersistedPosState(cartStorageKey);
@@ -1869,6 +1951,8 @@ function PosPageContent() {
         variant: "error",
         title: "تعذر حفظ الفاتورة المعلقة",
       });
+    } finally {
+      holdInFlightRef.current = false;
     }
   }, [
     cart,
@@ -1901,27 +1985,36 @@ function PosPageContent() {
 
   // Restore Held Invoice
   const restoreHeld = async (held: PosHeldInvoice) => {
-    if (!applyRestoredPayload(held)) {
+    if (restoreInFlightRef.current) return;
+    restoreInFlightRef.current = true;
+    try {
+      if (!applyRestoredPayload(held)) {
+        pushToast({
+          variant: "warning",
+          title: "الفاتورة المعلقة لا تحتوي على أصناف صالحة",
+        });
+        return;
+      }
+      setAppliedCoupon(null);
+      setCouponDiscount(0);
+      setCouponError("");
+      setHeldInvoicesModalOpen(false);
+      window.localStorage.removeItem("restored_suspended_invoice");
+      if (held?.id) {
+        await fetch(`${API_BASE}/sales/suspended/${held.id}`, {
+          method: "DELETE",
+          headers: getAuthHeaders(),
+        }).catch(() => {});
+        await fetchHeldInvoices();
+      }
       pushToast({
-        variant: "warning",
-        title: "الفاتورة المعلقة لا تحتوي على أصناف صالحة",
+        variant: "success",
+        title: "تم استرجاع الفاتورة المعلقة",
       });
-      return;
+      focusBarcodeInput();
+    } finally {
+      restoreInFlightRef.current = false;
     }
-    setHeldInvoicesModalOpen(false);
-    window.localStorage.removeItem("restored_suspended_invoice");
-    if (held?.id) {
-      await fetch(`${API_BASE}/sales/suspended/${held.id}`, {
-        method: "DELETE",
-        headers: getAuthHeaders(),
-      }).catch(() => {});
-      await fetchHeldInvoices();
-    }
-    pushToast({
-      variant: "success",
-      title: "تم استرجاع الفاتورة المعلقة",
-    });
-    focusBarcodeInput();
   };
 
   // Coupons & Loyalty
@@ -1980,7 +2073,8 @@ function PosPageContent() {
     cashAmount,
     cardAmount,
   }: PaymentSubmitPayload) => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     setIsSubmitting(true);
 
     const changeAmount = Math.max(0, Number((effectivePaid - totalAmount).toFixed(2)));
@@ -2117,7 +2211,7 @@ function PosPageContent() {
           Number((finalTotalAmount - effectiveDeliveryFee).toFixed(2)),
         );
         const totalToCollect =
-          method === "card" && finalRemainingAmount <= 0 ? 0 : finalTotalAmount;
+          finalRemainingAmount <= 0.009 ? 0 : finalRemainingAmount;
 
         fetch(`${API_BASE}/delivery/orders`, {
           method: "POST",
@@ -2176,13 +2270,17 @@ function PosPageContent() {
             notes: `استبدال ${redeemedPoints} نقطة في فاتورة كاشير`,
           }),
         }).catch(() => {});
-      } else if (customerId && totalAmount > 0) {
+      } else if (
+        customerId &&
+        totalAmount > 0 &&
+        !(method === "credit" && finalRemainingAmount >= finalTotalAmount - 0.009)
+      ) {
         fetch(`${API_BASE}/loyalty/earn`, {
           method: "POST",
           headers: getAuthHeaders(),
           body: JSON.stringify({
             customer_id: customerId,
-            amount_spent: totalAmount,
+            amount_spent: Math.max(0, Number((finalTotalAmount - finalRemainingAmount).toFixed(2))),
             sales_invoice_id: createdInvoice?.id,
             notes: "نقاط مشتريات فاتورة كاشير",
           }),
@@ -2201,38 +2299,25 @@ function PosPageContent() {
       }
 
       if (soldBaseQuantities.size > 0) {
-        setProducts((prev) =>
-          prev.map((product) => {
-            const soldBaseQty = soldBaseQuantities.get(product.id);
-            if (!soldBaseQty) return product;
-            const nextStock = Math.max(0, Number(((product.stock ?? 0) - soldBaseQty).toFixed(3)));
-            return {
-              ...product,
-              stock: nextStock,
-              stock_quantity: nextStock,
-              units: product.units?.map((u) => ({
-                ...u,
-                available_stock: Number((nextStock / Math.max(0.0001, u.factor || 1)).toFixed(2)),
-              })),
-            };
-          }),
-        );
+        const applyStockDecrement = (product: PosProduct): PosProduct => {
+          const soldBaseQty = soldBaseQuantities.get(product.id);
+          if (!soldBaseQty) return product;
+          const nextStock = Math.max(0, Number(((product.stock ?? 0) - soldBaseQty).toFixed(3)));
+          return {
+            ...product,
+            stock: nextStock,
+            stock_quantity: nextStock,
+            units: product.units?.map((u) => ({
+              ...u,
+              available_stock: Number((nextStock / Math.max(0.0001, u.factor || 1)).toFixed(2)),
+            })),
+          };
+        };
+        setProducts((prev) => prev.map(applyStockDecrement));
+        setServerSearchProducts((prev) => prev.map(applyStockDecrement));
         setQuickPickProducts((prev) =>
           prev
-            .map((product) => {
-              const soldBaseQty = soldBaseQuantities.get(product.id);
-              if (!soldBaseQty) return product;
-              const nextStock = Math.max(0, Number(((product.stock ?? 0) - soldBaseQty).toFixed(3)));
-              return {
-                ...product,
-                stock: nextStock,
-                stock_quantity: nextStock,
-                units: product.units?.map((u) => ({
-                  ...u,
-                  available_stock: Number((nextStock / Math.max(0.0001, u.factor || 1)).toFixed(2)),
-                })),
-              };
-            })
+            .map(applyStockDecrement)
             .filter((product) => Number(product.stock ?? 0) > 0),
         );
         setFamilies((prev) =>
@@ -2282,6 +2367,9 @@ function PosPageContent() {
       setManualDiscount(0);
       setAppliedCoupon(null);
       setCouponDiscount(0);
+      setCouponError("");
+      setAppliedPromotions([]);
+      setPromoDiscount(0);
       setRedeemedPoints(0);
       setLoyaltyDiscount(0);
       setCustomerId(null);
@@ -2333,163 +2421,42 @@ function PosPageContent() {
         title: "تعذر الاتصال بالخادم لإتمام عملية البيع",
       });
     } finally {
+      submitInFlightRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   // Drawer Modals Submit Handlers
-  const submitDrawerOpen = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!drawerStatus?.safe?.id) {
-      pushToast({
-        variant: "warning",
-        title: "لم يتم العثور على درج كاشير نشط",
-      });
-      return;
-    }
-    setDrawerOpenSubmitting(true);
-    try {
-      const res = await fetch(`${API_BASE}/treasury/drawer/open-log`, {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          safe_id: drawerStatus.safe.id,
-          reason: drawerOpenReason,
-          reason_notes: drawerOpenNotes,
-          shift_id: currentShift?.id || drawerStatus?.shift?.id || null,
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setDrawerOpenModalOpen(false);
-        setDrawerOpenNotes("");
-        setDrawerOpenPin("");
-        pushToast({
-          variant: "success",
-          title: "تم إرسال إشارة فتح الدرج وتوثيق العملية بنجاح",
-        });
-        focusBarcodeInput();
-      } else {
-        pushToast({
-          variant: "error",
-          title: data.message || "فشل تسجيل فتح الدرج",
-        });
-      }
-    } catch {
-      pushToast({
-        variant: "error",
-        title: "حدث خطأ أثناء الاتصال بالخادم",
-      });
-    } finally {
-      setDrawerOpenSubmitting(false);
-    }
-  };
-
-  const submitSafeDrop = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const amountNum = Number.parseFloat(safeDropAmount);
-    if (!amountNum || amountNum <= 0) {
-      pushToast({
-        variant: "warning",
-        title: "يرجى إدخال مبلغ صحيح للإخلاء",
-      });
-      return;
-    }
-    setSafeDropSubmitting(true);
-    try {
-      const res = await fetch(`${API_BASE}/treasury/drawer/safe-drop`, {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          from_safe_id: drawerStatus?.safe?.id ?? null,
-          to_safe_id: drawerStatus?.main_vault?.id || null,
-          amount: amountNum,
-          shift_id: currentShift?.id || drawerStatus?.shift?.id || null,
-          notes: safeDropNotes || "إخلاء نقدية أمان (Safe-Drop)",
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setSafeDropModalOpen(false);
-        setSafeDropAmount("");
-        setSafeDropNotes("");
-        void fetchDrawerStatus();
-        pushToast({
-          variant: "success",
-          title: data.message || "تم إخلاء النقدية بنجاح",
-        });
-        focusBarcodeInput();
-      } else {
-        pushToast({
-          variant: "error",
-          title: data.message || "فشل إخلاء النقدية",
-        });
-      }
-    } catch {
-      pushToast({
-        variant: "error",
-        title: "تعذر الاتصال بالخادم لتنفيذ الإخلاء",
-      });
-    } finally {
-      setSafeDropSubmitting(false);
-    }
-  };
-
-  const totalChangeRequested = useMemo(
-    () =>
-      Object.entries(denominations).reduce(
-        (sum, [val, count]) => sum + Number.parseFloat(val) * count,
-        0,
-      ),
-    [denominations],
-  );
-
-  const submitChangeRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (totalChangeRequested <= 0) {
-      pushToast({
-        variant: "warning",
-        title: "اختر فئة نقدية واحدة على الأقل لطلب الفكة",
-      });
-      return;
-    }
-    setChangeRequestSubmitting(true);
-    try {
-      const res = await fetch(`${API_BASE}/treasury/change-requests`, {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          to_safe_id: drawerStatus?.safe?.id ?? null,
-          shift_id: currentShift?.id || drawerStatus?.shift?.id || null,
-          denominations_breakdown: denominations,
-          total_amount: totalChangeRequested,
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setChangeRequestModalOpen(false);
-        setDenominations(Object.fromEntries(currencyDenoms.map((d) => [d.val, 0])));
-        void fetchDrawerStatus();
-        pushToast({
-          variant: "success",
-          title: "تم إرسال طلب الفكة إلى المشرف بنجاح",
-        });
-        focusBarcodeInput();
-      } else {
-        pushToast({
-          variant: "error",
-          title: data.message || "فشل إرسال طلب الفكة",
-        });
-      }
-    } catch {
-      pushToast({
-        variant: "error",
-        title: "حدث خطأ أثناء إرسال طلب الفكة",
-      });
-    } finally {
-      setChangeRequestSubmitting(false);
-    }
-  };
+  const {
+    submitDrawerOpen,
+    submitSafeDrop,
+    totalChangeRequested,
+    submitChangeRequest,
+  } = usePosDrawerActions({
+    drawerStatus,
+    currentShift,
+    currencyDenoms,
+    drawerOpenReason,
+    drawerOpenNotes,
+    drawerOpenPin,
+    safeDropAmount,
+    safeDropNotes,
+    denominations,
+    setDrawerOpenSubmitting,
+    setDrawerOpenModalOpen,
+    setDrawerOpenNotes,
+    setDrawerOpenPin,
+    setSafeDropSubmitting,
+    setSafeDropModalOpen,
+    setSafeDropAmount,
+    setSafeDropNotes,
+    setChangeRequestSubmitting,
+    setChangeRequestModalOpen,
+    setDenominations,
+    fetchDrawerStatus,
+    pushToast,
+    focusBarcodeInput,
+  });
 
   const handleSelectFamilyVariant = useCallback(
     (member: PosProductFamilyMember, selectedUnit: PosProductUnit) => {
@@ -2499,103 +2466,64 @@ function PosPageContent() {
     [addToCart],
   );
 
-  // Stable Keyboard Shortcuts Ref (registered ONCE on mount)
-  const shortcutActionsRef = useRef<{
-    cartLength: number;
-    openPaymentWithMethod: (method: PosPaymentMethod) => void;
-    focusBarcodeInput: () => void;
-    requestClearCart: () => void;
-    handleHoldInvoice: () => void;
-    openHeldInvoices: () => void;
-    openDrawer: () => void;
-    toggleShortcuts: () => void;
-    closeAllModals: () => void;
-  }>({
-    cartLength: 0,
-    openPaymentWithMethod: () => {},
-    focusBarcodeInput: () => {},
-    requestClearCart: () => {},
-    handleHoldInvoice: () => {},
-    openHeldInvoices: () => {},
-    openDrawer: () => {},
-    toggleShortcuts: () => {},
-    closeAllModals: () => {},
+  const hasModalOpen =
+    paymentModalOpen ||
+    previousInvoicesModalOpen ||
+    quickCustomerModalOpen ||
+    shortcutsModalOpen ||
+    heldInvoicesModalOpen ||
+    drawerOpenModalOpen ||
+    safeDropModalOpen ||
+    changeRequestModalOpen ||
+    clearCartConfirmOpen ||
+    supervisorOverrideModalOpen ||
+    cameraScannerOpen ||
+    previewProduct !== null ||
+    activeFamily !== null ||
+    activeDigitalService !== null ||
+    activeEWalletTransfer !== null;
+
+  usePosShortcuts({
+    cartLength: cart.length,
+    hasModalOpen,
+    openPaymentWithMethod,
+    focusBarcodeInput,
+    requestClearCart: () => {
+      if (cart.length > 0) setClearCartConfirmOpen(true);
+    },
+    handleHoldInvoice: () => {
+      void handleHoldInvoice();
+    },
+    openHeldInvoices: () => setHeldInvoicesModalOpen(true),
+    openDrawer: () => setDrawerOpenModalOpen(true),
+    toggleShortcuts: () => setShortcutsModalOpen((prev) => !prev),
+    closeAllModals: () => {
+      setPaymentModalOpen(false);
+      setPreviousInvoicesModalOpen(false);
+      setQuickCustomerModalOpen(false);
+      setShortcutsModalOpen(false);
+      setHeldInvoicesModalOpen(false);
+      setDrawerOpenModalOpen(false);
+      setSafeDropModalOpen(false);
+      setChangeRequestModalOpen(false);
+      setClearCartConfirmOpen(false);
+      setSupervisorOverrideModalOpen(false);
+      setCameraScannerOpen(false);
+      setPreviewProduct(null);
+      setActiveFamily(null);
+      setActiveDigitalService(null);
+      setActiveEWalletTransfer(null);
+      focusBarcodeInput();
+    },
   });
-
-  useEffect(() => {
-    shortcutActionsRef.current = {
-      cartLength: cart.length,
-      openPaymentWithMethod,
-      focusBarcodeInput,
-      requestClearCart: () => {
-        if (cart.length > 0) setClearCartConfirmOpen(true);
-      },
-      handleHoldInvoice: () => {
-        void handleHoldInvoice();
-      },
-      openHeldInvoices: () => setHeldInvoicesModalOpen(true),
-      openDrawer: () => setDrawerOpenModalOpen(true),
-      toggleShortcuts: () => setShortcutsModalOpen((prev) => !prev),
-      closeAllModals: () => {
-        setPaymentModalOpen(false);
-        setPreviousInvoicesModalOpen(false);
-        setQuickCustomerModalOpen(false);
-        setShortcutsModalOpen(false);
-        setHeldInvoicesModalOpen(false);
-        setDrawerOpenModalOpen(false);
-        setSafeDropModalOpen(false);
-        setChangeRequestModalOpen(false);
-        setClearCartConfirmOpen(false);
-        setPreviewProduct(null);
-        setActiveFamily(null);
-        setActiveDigitalService(null);
-        focusBarcodeInput();
-      },
-    };
-  });
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const actions = shortcutActionsRef.current;
-      if (e.key === "F1") {
-        e.preventDefault();
-        actions.toggleShortcuts();
-      } else if (e.key === "F2") {
-        e.preventDefault();
-        if (actions.cartLength > 0) actions.openPaymentWithMethod("cash");
-      } else if (e.key === "F3") {
-        e.preventDefault();
-        if (actions.cartLength > 0) actions.openPaymentWithMethod("card");
-      } else if (e.key === "F4") {
-        e.preventDefault();
-        if (actions.cartLength > 0) actions.openPaymentWithMethod("split");
-      } else if (e.key === "F5") {
-        e.preventDefault();
-        actions.focusBarcodeInput();
-      } else if (e.key === "F8") {
-        e.preventDefault();
-        actions.requestClearCart();
-      } else if (e.key === "F9") {
-        e.preventDefault();
-        if (actions.cartLength > 0) actions.handleHoldInvoice();
-        else actions.openHeldInvoices();
-      } else if (e.key === "F10") {
-        e.preventDefault();
-        actions.openDrawer();
-      } else if (e.key === "Escape") {
-        actions.closeAllModals();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
 
   return (
     <>
       <div
         className={`lg:h-[calc(100dvh-5.25rem)] min-h-[540px] flex flex-col gap-2.5 print:hidden ${
-          mobileActiveTab === "catalog" && cart.length > 0 ? "pb-20 lg:pb-0" : ""
+          mobileActiveTab === "catalog" && cart.length > 0
+            ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0"
+            : ""
         }`}
       >
         <PosToastBanner toasts={toasts} onDismiss={dismissToast} />
@@ -2665,6 +2593,7 @@ function PosPageContent() {
             onSearchChange={setSearchQuery}
             onBarcodeSubmit={handleBarcodeSubmit}
             isBarcodeLookupLoading={isBarcodeLookupLoading}
+            onOpenCameraScanner={() => setCameraScannerOpen(true)}
             isSearchingServer={hasServerSearch && isSearchingServer}
             categories={categories}
             activeCategory={activeCategory}
@@ -2955,6 +2884,9 @@ function PosPageContent() {
             setManualDiscount(0);
             setAppliedCoupon(null);
             setCouponDiscount(0);
+            setCouponError("");
+            setAppliedPromotions([]);
+            setPromoDiscount(0);
             setRedeemedPoints(0);
             setLoyaltyDiscount(0);
             clearPersistedPosState(cartStorageKey);
@@ -2977,18 +2909,70 @@ function PosPageContent() {
           actionCode={overrideActionInfo.code}
           actionName={overrideActionInfo.name}
           actionDescription={overrideActionInfo.description}
-          cashierName="كاشير نقطة البيع"
+          cashierName={currentShift?.cashier?.name || currentShift?.cashier_name || "كاشير نقطة البيع"}
           onSuccess={(data) => {
-            pushToast({
-              variant: "success",
-              title: `تم اعتماد تفويض المشرف (${data.override.supervisor_name})`,
-              description: `كود الترخيص: ${data.override_token?.slice(0, 8) || "OK"}`,
-            });
-            if (overrideActionInfo.code === "open_cash_drawer_manual") {
-              setDrawerOpenModalOpen(false);
+            if (overrideActionInfo.code === "open_cash_drawer_manual" && drawerStatus?.safe?.id) {
+              void fetch(`${API_BASE}/treasury/drawer/open-log`, {
+                method: "POST",
+                headers: getAuthHeaders(),
+                body: JSON.stringify({
+                  safe_id: drawerStatus.safe.id,
+                  reason: drawerOpenReason,
+                  reason_notes: drawerOpenNotes || "فتح بتفويض مشرف",
+                  override_token: data.override_token,
+                  shift_id: currentShift?.id || drawerStatus?.shift?.id || null,
+                }),
+              })
+                .then(async (res) => {
+                  const json = await res.json().catch(() => null);
+                  if (res.ok && json?.success) {
+                    setDrawerOpenModalOpen(false);
+                    setDrawerOpenNotes("");
+                    setDrawerOpenPin("");
+                    pushToast({
+                      variant: "success",
+                      title: `تم فتح الدرج وتوثيق تفويض (${data.override.supervisor_name})`,
+                    });
+                  } else {
+                    pushToast({
+                      variant: "error",
+                      title: json?.message || "تم التفويض ولكن تعذر توثيق فتح الدرج",
+                    });
+                  }
+                })
+                .catch(() => {
+                  pushToast({
+                    variant: "error",
+                    title: "تعذر الاتصال بالخادم لتوثيق فتح الدرج",
+                  });
+                });
+            } else {
+              pushToast({
+                variant: "success",
+                title: `تم اعتماد تفويض المشرف (${data.override.supervisor_name})`,
+                description: `كود الترخيص: ${data.override_token?.slice(0, 8) || "OK"}`,
+              });
             }
             focusBarcodeInput();
           }}
+        />
+
+        <CameraBarcodeScannerModal
+          open={cameraScannerOpen}
+          onClose={() => {
+            setCameraScannerOpen(false);
+            focusBarcodeInput();
+          }}
+          onScan={handleCameraBarcodeScan}
+          summary={{
+            itemCount: totalItemsCount,
+            totalLabel: `${totalAmount.toFixed(2)} ${currencySymbol}`,
+          }}
+          showAddProductLink={false}
+          initialContinuous
+          doneLabel="تم — عرض الفاتورة"
+          title="مسح الباركود بالكاميرا"
+          subtitle="وجّه كاميرا الهاتف نحو الباركود لإضافة الصنف مباشرة إلى الفاتورة"
         />
 
         <PosProductPreviewModal

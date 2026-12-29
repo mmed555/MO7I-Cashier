@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\ProductWarranty;
 use App\Models\StockTransaction;
 use App\Models\Tenant;
+use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
 use App\Models\WarrantyPolicy;
@@ -22,6 +23,8 @@ class MaintenanceAndWarrantyTest extends TestCase
 
     protected Tenant $tenant;
     protected Tenant $otherTenant;
+    protected User $user;
+    protected User $otherUser;
     protected Customer $customer;
     protected Warehouse $warehouse;
     protected Product $sparePartProduct;
@@ -52,7 +55,26 @@ class MaintenanceAndWarrantyTest extends TestCase
             'plan_id' => 1,
         ]);
 
+        $this->user = User::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Tech Care Admin',
+            'email' => 'admin@techcare.test',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $this->otherUser = User::create([
+            'tenant_id' => $this->otherTenant->id,
+            'name' => 'Rival Admin',
+            'email' => 'admin@rival.test',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->user, 'sanctum');
 
         $this->customer = Customer::create([
             'tenant_id' => $this->tenant->id,
@@ -371,6 +393,7 @@ class MaintenanceAndWarrantyTest extends TestCase
 
         // As Tenant 1, listing tickets should only contain Tenant 1's ticket
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->user, 'sanctum');
         $resTenant1 = $this->getJson('/api/maintenance-tickets');
         $resTenant1->assertStatus(200);
         $ticketNumbers1 = collect($resTenant1->json('data'))->pluck('ticket_number')->toArray();
@@ -383,6 +406,7 @@ class MaintenanceAndWarrantyTest extends TestCase
 
         // As Tenant 2, listing tickets should only contain Tenant 2's ticket
         app()->instance('current_tenant_id', $this->otherTenant->id);
+        $this->actingAs($this->otherUser, 'sanctum');
         $resTenant2 = $this->getJson('/api/maintenance-tickets');
         $resTenant2->assertStatus(200);
         $ticketNumbers2 = collect($resTenant2->json('data'))->pluck('ticket_number')->toArray();
@@ -391,6 +415,7 @@ class MaintenanceAndWarrantyTest extends TestCase
 
         // Tenant 1 checking warranty by Tenant 2 ticket number should NOT find it
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->user, 'sanctum');
         $resCheckCross = $this->getJson('/api/warranties/check?query=MT-T2-0001');
         $resCheckCross->assertStatus(200)
             ->assertJsonPath('found', false);

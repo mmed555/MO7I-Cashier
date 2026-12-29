@@ -434,8 +434,8 @@ class AccountingController extends Controller
     /**
      * Helper to retrieve current authenticated user id
      */
-    protected function currentUserId(): int
+    protected function currentUserId(): ?int
     {
-        return auth()->id() ?? (\App\Models\User::first()?->id ?? 1);
+        return auth()->id();
     }
 }

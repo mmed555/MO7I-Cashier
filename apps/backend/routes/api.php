@@ -170,7 +170,7 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 
 // Module 02 - Sales Management APIs
-Route::prefix('sales')->group(function () {
+Route::middleware('auth:sanctum')->prefix('sales')->group(function () {
     Route::get('shifts/current', [\App\Http\Controllers\Api\SalesController::class, 'currentShift']);
     Route::get('invoices', [\App\Http\Controllers\Api\SalesController::class, 'index']);
     Route::post('invoices', [\App\Http\Controllers\Api\SalesController::class, 'store']);
@@ -192,7 +192,7 @@ Route::prefix('sales')->group(function () {
 });
 
 // Module 03 - Customer Management APIs
-Route::prefix('customers')->group(function () {
+Route::middleware('auth:sanctum')->prefix('customers')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\CustomerController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\CustomerController::class, 'store']);
     Route::get('/payments/monthly', [\App\Http\Controllers\Api\CustomerController::class, 'monthlyPayments']);
@@ -206,7 +206,7 @@ Route::prefix('customers')->group(function () {
 });
 
 // Module 11 - Treasury & Safes Management APIs
-Route::prefix('treasury')->group(function () {
+Route::middleware('auth:sanctum')->prefix('treasury')->group(function () {
     Route::get('dashboard', [\App\Http\Controllers\Api\TreasuryController::class, 'dashboard']);
     Route::get('safes', [\App\Http\Controllers\Api\TreasuryController::class, 'listSafes']);
     Route::post('safes', [\App\Http\Controllers\Api\TreasuryController::class, 'storeSafe']);
@@ -234,7 +234,7 @@ Route::prefix('treasury')->group(function () {
 });
 
 // Module 11-F - Double-Entry Accounting & General Ledger APIs
-Route::prefix('accounting')->group(function () {
+Route::middleware('auth:sanctum')->prefix('accounting')->group(function () {
     Route::get('chart-of-accounts', [\App\Http\Controllers\Api\AccountingController::class, 'chartOfAccounts']);
     Route::post('chart-of-accounts', [\App\Http\Controllers\Api\AccountingController::class, 'storeAccount']);
     Route::put('chart-of-accounts/{id}', [\App\Http\Controllers\Api\AccountingController::class, 'updateAccount']);
@@ -353,7 +353,7 @@ Route::prefix('mobile-audit')->group(function () {
 });
 
 // Ticket 12: Promotions, Discounts, Quotations & Customer Loyalty APIs
-Route::prefix('promotions')->group(function () {
+Route::middleware('auth:sanctum')->prefix('promotions')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\PromotionController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\PromotionController::class, 'store']);
     Route::post('/evaluate', [\App\Http\Controllers\Api\PromotionController::class, 'evaluate']);
@@ -363,7 +363,7 @@ Route::prefix('promotions')->group(function () {
     Route::post('/{id}/toggle', [\App\Http\Controllers\Api\PromotionController::class, 'toggle']);
 });
 
-Route::prefix('coupons')->group(function () {
+Route::middleware('auth:sanctum')->prefix('coupons')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\CouponController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\CouponController::class, 'store']);
     Route::post('/validate', [\App\Http\Controllers\Api\CouponController::class, 'validateCoupon']);
@@ -373,7 +373,7 @@ Route::prefix('coupons')->group(function () {
     Route::delete('/{id}', [\App\Http\Controllers\Api\CouponController::class, 'destroy']);
 });
 
-Route::prefix('loyalty')->group(function () {
+Route::middleware('auth:sanctum')->prefix('loyalty')->group(function () {
     Route::get('/balance/{customerId}', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'balance']);
     Route::get('/history/{customerId}', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'history']);
     Route::post('/earn', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'earn']);
@@ -381,7 +381,7 @@ Route::prefix('loyalty')->group(function () {
     Route::post('/adjust', [\App\Http\Controllers\Api\LoyaltyPointController::class, 'adjust']);
 });
 
-Route::prefix('quotations')->group(function () {
+Route::middleware('auth:sanctum')->prefix('quotations')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\PriceQuotationController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\PriceQuotationController::class, 'store']);
     Route::get('/{id}', [\App\Http\Controllers\Api\PriceQuotationController::class, 'show']);
@@ -392,7 +392,7 @@ Route::prefix('quotations')->group(function () {
 });
 
 // Module 10 - HR: Employees, Attendance & Payroll APIs
-Route::prefix('employees')->group(function () {
+Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\EmployeeController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\EmployeeController::class, 'store']);
     Route::post('verify-pin', [\App\Http\Controllers\Api\EmployeeController::class, 'verifyPin']);
@@ -402,7 +402,7 @@ Route::prefix('employees')->group(function () {
     Route::get('{id}/statement', [\App\Http\Controllers\Api\EmployeeController::class, 'statement']);
 });
 
-Route::prefix('attendance')->group(function () {
+Route::middleware('auth:sanctum')->prefix('attendance')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\AttendanceController::class, 'index']);
     Route::post('clock-in', [\App\Http\Controllers\Api\AttendanceController::class, 'clockIn']);
     Route::post('clock-out', [\App\Http\Controllers\Api\AttendanceController::class, 'clockOut']);
@@ -410,14 +410,14 @@ Route::prefix('attendance')->group(function () {
     Route::get('summary', [\App\Http\Controllers\Api\AttendanceController::class, 'summary']);
 });
 
-Route::prefix('employee-advances')->group(function () {
+Route::middleware('auth:sanctum')->prefix('employee-advances')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'store']);
     Route::post('{id}/disburse', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'disburse']);
     Route::post('{id}/reject', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'reject']);
 });
 
-Route::prefix('payroll')->group(function () {
+Route::middleware('auth:sanctum')->prefix('payroll')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\PayrollController::class, 'index']);
     Route::post('generate', [\App\Http\Controllers\Api\PayrollController::class, 'generate']);
     Route::get('{id}', [\App\Http\Controllers\Api\PayrollController::class, 'show']);
@@ -465,7 +465,7 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('permissions')->gro
 });
 
 // Protected action testing routes guarded by can_action middleware
-Route::prefix('rbac-test')->group(function () {
+Route::middleware('auth:sanctum')->prefix('rbac-test')->group(function () {
     Route::middleware('can_action:void_item_after_print')->post('void-item', function () {
         return response()->json(['success' => true, 'message' => 'تم إلغاء الصنف بنجاح']);
     });
@@ -493,7 +493,7 @@ Route::prefix('rbac-test')->group(function () {
 });
 
 // Module 11 - Delivery Agents & Courier Logistics APIs
-Route::prefix('delivery')->group(function () {
+Route::middleware('auth:sanctum')->prefix('delivery')->group(function () {
     Route::get('stats', [\App\Http\Controllers\Api\DeliveryController::class, 'stats']);
 
     // Agents Directory
@@ -554,7 +554,7 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('purchases')->group
 Route::get('maintenance-tickets/track/{ticketNumber}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'track']);
 Route::get('warranties/check', [\App\Http\Controllers\Api\WarrantyController::class, 'check']);
 
-Route::prefix('maintenance-tickets')->group(function () {
+Route::middleware('auth:sanctum')->prefix('maintenance-tickets')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'index']);
     Route::get('/stats', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'stats']);
     Route::post('/', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'store']);
@@ -566,7 +566,7 @@ Route::prefix('maintenance-tickets')->group(function () {
     Route::delete('/{id}/parts/{partId}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'removePart']);
 });
 
-Route::prefix('warranties')->group(function () {
+Route::middleware('auth:sanctum')->prefix('warranties')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\WarrantyController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\WarrantyController::class, 'store']);
     Route::get('/policies', [\App\Http\Controllers\Api\WarrantyController::class, 'listPolicies']);
@@ -579,7 +579,7 @@ Route::prefix('warranties')->group(function () {
 });
 
 // Ticket 14: Kitchen Display System (KDS) APIs
-Route::prefix('kds')->group(function () {
+Route::middleware('auth:sanctum')->prefix('kds')->group(function () {
     Route::get('orders', [\App\Http\Controllers\Api\KdsController::class, 'index']);
     Route::get('stream', [\App\Http\Controllers\Api\KdsController::class, 'stream']);
     Route::get('stats', [\App\Http\Controllers\Api\KdsController::class, 'stats']);
@@ -592,7 +592,7 @@ Route::prefix('kds')->group(function () {
 });
 
 // Ticket 15: Digital Services, Airtime & Utility Bills APIs
-Route::prefix('digital-wallets')->group(function () {
+Route::middleware('auth:sanctum')->prefix('digital-wallets')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\DigitalWalletController::class, 'index']);
     Route::get('/stats', [\App\Http\Controllers\Api\DigitalWalletController::class, 'stats']);
     Route::get('/topups', [\App\Http\Controllers\Api\DigitalWalletController::class, 'listTopups']);
@@ -606,7 +606,7 @@ Route::prefix('digital-wallets')->group(function () {
     Route::post('/{id}/deductions', [\App\Http\Controllers\Api\DigitalWalletController::class, 'recordDeduction']);
 });
 
-Route::prefix('digital-services')->group(function () {
+Route::middleware('auth:sanctum')->prefix('digital-services')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\DigitalServiceController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\DigitalServiceController::class, 'store']);
     Route::get('/transactions', [\App\Http\Controllers\Api\DigitalServiceController::class, 'listTransactions']);

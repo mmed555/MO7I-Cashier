@@ -8,6 +8,7 @@ use App\Models\DigitalWallet;
 use App\Models\DigitalWalletDeduction;
 use App\Models\JournalEntry;
 use App\Models\Tenant;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
@@ -18,6 +19,7 @@ class DigitalWalletPlansTest extends TestCase
     use RefreshDatabase;
 
     protected Tenant $tenant;
+    protected User $user;
 
     protected function setUp(): void
     {
@@ -34,7 +36,17 @@ class DigitalWalletPlansTest extends TestCase
             'plan_id' => 1,
         ]);
 
+        $this->user = User::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Plans Admin',
+            'email' => 'admin@plans.eg',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->user, 'sanctum');
     }
 
     public function test_can_create_machine_plans_and_ewallet_forces_owned(): void

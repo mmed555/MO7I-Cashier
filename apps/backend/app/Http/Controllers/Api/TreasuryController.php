@@ -21,6 +21,7 @@ use App\Services\EnsureTenantDefaultsService;
 use App\Services\TreasuryService;
 use App\Support\CurrencyHelper;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Exception;
 
 class TreasuryController extends Controller
@@ -34,7 +35,7 @@ class TreasuryController extends Controller
 
     protected function currentUserId(): ?int
     {
-        return auth()->id() ?? optional(User::first())->id;
+        return auth()->id();
     }
 
     protected function currentTenantId(): ?int
@@ -738,7 +739,10 @@ class TreasuryController extends Controller
     {
         $tenantId = $this->currentTenantId();
         $validated = $request->validate([
-            'shift_id' => 'required|exists:cashier_shifts,id',
+            'shift_id' => [
+                'required',
+                Rule::exists('cashier_shifts', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'safe_id' => [
                 'required',
                 Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
@@ -753,9 +757,6 @@ class TreasuryController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $shift = CashierShift::findOrFail($validated['shift_id']);
-        $safe = Safe::findOrFail($validated['safe_id']);
-
         // Calculate actual cash counted from denominations
         $totalActualCash = 0.00;
         foreach ($validated['denominations'] as $denom) {
@@ -763,12 +764,28 @@ class TreasuryController extends Controller
             $cnt = (int) $denom['count'];
             $totalActualCash += ($val * $cnt);
         }
+        $totalActualCash = round($totalActualCash, 2);
 
-        // Expected balance from safe current balance
-        $expectedCash = (float) $safe->current_balance;
-        $variance = $totalActualCash - $expectedCash; // positive = surplus, negative = shortage
+        $result = DB::transaction(function () use ($validated, $totalActualCash, $tenantId) {
+            $shiftQuery = CashierShift::query()->lockForUpdate();
+            $safeQuery = Safe::query()->lockForUpdate();
+            if ($tenantId) {
+                $shiftQuery->where('tenant_id', $tenantId);
+                $safeQuery->where('tenant_id', $tenantId);
+            }
 
-        DB::transaction(function () use ($shift, $safe, $totalActualCash, $expectedCash, $variance, $validated) {
+            $shift = $shiftQuery->findOrFail($validated['shift_id']);
+
+            if ($shift->status === 'closed') {
+                return ['already_closed' => true];
+            }
+
+            $safe = $safeQuery->findOrFail($validated['safe_id']);
+
+            // Expected balance computed from locked safe inside the transaction
+            $expectedCash = round((float) $safe->current_balance, 2);
+            $variance = round($totalActualCash - $expectedCash, 2); // positive = surplus, negative = shortage
+
             // Save denominations breakdown
             ShiftSettlementDenomination::where('shift_id', $shift->id)->delete();
             foreach ($validated['denominations'] as $denom) {
@@ -796,23 +813,28 @@ class TreasuryController extends Controller
 
             // If destination safe provided, transfer counted cash (minus retained float)
             $destSafeId = $validated['destination_safe_id'] ?? null;
-            $retainedFloat = (float) ($validated['retain_float_amount'] ?? 0.00);
+            $retainedFloat = min($totalActualCash, max(0.0, round((float) ($validated['retain_float_amount'] ?? 0.00), 2)));
             $drawerSettledByTransfer = false;
 
             if ($destSafeId && (int) $destSafeId !== (int) $safe->id) {
+                $destQuery = Safe::query()->lockForUpdate();
+                if ($tenantId) {
+                    $destQuery->where('tenant_id', $tenantId);
+                }
+                $destSafe = $destQuery->findOrFail($destSafeId);
                 $transferAmount = max(0.0, round($totalActualCash - $retainedFloat, 2));
 
                 if ($transferAmount > 0) {
-                    // Transfer from drawer to main safe
-                    $count = SafeTransfer::count() + 1;
-                    $trNo = 'TR-SHIFT-' . date('Ymd') . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+                    // Transfer from drawer to main safe using collision-free reference numbers
+                    $trNo = 'TR-SHIFT-' . date('Ymd') . '-' . strtoupper(Str::random(6));
+                    $txNo = 'TX-' . date('Ymd') . '-' . strtoupper(Str::random(6));
 
                     SafeTransfer::create([
                         'tenant_id' => $safe->tenant_id,
                         'transfer_number' => $trNo,
                         'transfer_type' => 'intra_branch',
                         'from_safe_id' => $safe->id,
-                        'to_safe_id' => $destSafeId,
+                        'to_safe_id' => $destSafe->id,
                         'sent_amount' => $transferAmount,
                         'received_amount' => $transferAmount,
                         'status' => 'completed',
@@ -829,7 +851,7 @@ class TreasuryController extends Controller
 
                     SafeTransaction::create([
                         'tenant_id' => $safe->tenant_id,
-                        'transaction_number' => 'TX-' . date('Ymd') . '-' . str_pad(SafeTransaction::count() + 1, 5, '0', STR_PAD_LEFT),
+                        'transaction_number' => $txNo,
                         'safe_id' => $safe->id,
                         'shift_id' => $shift->id,
                         'type' => 'credit',
@@ -844,7 +866,7 @@ class TreasuryController extends Controller
                     ]);
 
                     $this->treasuryService->recordTransaction(
-                        (int) $destSafeId,
+                        (int) $destSafe->id,
                         'debit',
                         'transfer_in',
                         $transferAmount,
@@ -878,7 +900,24 @@ class TreasuryController extends Controller
                     ]
                 );
             }
+
+            return [
+                'already_closed' => false,
+                'expected_cash' => $expectedCash,
+                'variance' => $variance,
+            ];
         });
+
+        if ($result['already_closed']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'الوردية مغلقة ومسوّاة مسبقاً.',
+                'code' => 'SHIFT_ALREADY_CLOSED',
+            ], 409);
+        }
+
+        $expectedCash = $result['expected_cash'];
+        $variance = $result['variance'];
 
         return response()->json([
             'success' => true,

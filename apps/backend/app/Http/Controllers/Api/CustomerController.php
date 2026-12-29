@@ -368,7 +368,7 @@ class CustomerController extends Controller
                     ? ($validated['safe_id'] ?? null)
                     : ($validated['safe_id'] ?? optional(\App\Models\Safe::first())->id),
                 'notes' => $validated['notes'] ?? null,
-                'collected_by' => auth()->id() ?? optional(\App\Models\User::first())->id,
+                'collected_by' => auth()->id(),
             ]);
 
             // 2. Adjust customer balance (decreasing debt)
@@ -424,12 +424,13 @@ class CustomerController extends Controller
                                 'entity_type' => 'customer',
                                 'entity_id' => $customer->id,
                                 'entity_name' => $customer->name,
-                                'created_by' => auth()->id() ?? optional(\App\Models\User::first())->id,
+                                'created_by' => auth()->id(),
                             ]
                         );
                     }
-                } catch (\Exception $e) {
-                    \Illuminate\Support\Facades\Log::warning("Treasury auto-record skipped for collection {$collection->receipt_number}: " . $e->getMessage());
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::error("Treasury recording failed for collection {$collection->receipt_number}: " . $e->getMessage());
+                    throw $e;
                 }
             }
 

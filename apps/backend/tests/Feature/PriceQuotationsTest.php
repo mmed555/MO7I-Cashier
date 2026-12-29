@@ -7,6 +7,7 @@ use App\Models\PriceQuotation;
 use App\Models\Product;
 use App\Models\SalesInvoice;
 use App\Models\Tenant;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -16,6 +17,7 @@ class PriceQuotationsTest extends TestCase
 
     protected Tenant $tenant;
     protected Tenant $otherTenant;
+    protected User $user;
     protected Customer $customer;
     protected Product $product;
 
@@ -45,7 +47,17 @@ class PriceQuotationsTest extends TestCase
             'plan_id' => 1,
         ]);
 
+        $this->user = User::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Store 1 Admin',
+            'email' => 'admin1@quotations.test',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->user, 'sanctum');
 
         $this->customer = Customer::create([
             'tenant_id' => $this->tenant->id,
