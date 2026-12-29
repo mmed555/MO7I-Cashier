@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { RecordWasteModal } from "@/components/inventory/RecordWasteModal";
 import { WasteDetailsModal } from "@/components/inventory/WasteDetailsModal";
+import { WasteVoucherModal } from "@/components/inventory/WasteVoucherModal";
 import {
   EMPTY_WASTE_STATS,
   REASON_OPTIONS,
@@ -15,8 +16,11 @@ import {
   getReasonLabel,
   getStatusBadgeClass,
   getStatusLabel,
+  getVoucherStatusBadgeClass,
+  getVoucherStatusLabel,
   type WastePaginationMeta,
   type WasteStatsData,
+  type WasteVoucher,
 } from "@/components/inventory/waste-types";
 import type { DamagedGoods, Warehouse } from "@/lib/domain-types";
 import {
@@ -31,8 +35,10 @@ import {
   Download,
   Eye,
   Filter,
+  List,
   Loader2,
   PlusCircle,
+  ReceiptText,
   RefreshCw,
   RotateCcw,
   Search,
@@ -41,10 +47,13 @@ import {
 } from "lucide-react";
 
 type SortKey = "newest" | "oldest" | "highest_loss" | "lowest_loss" | "highest_qty";
+type ViewMode = "vouchers" | "items";
 
 export default function WastePage() {
   const { symbol: currencySymbol } = useStoreCurrency();
 
+  const [viewMode, setViewMode] = useState<ViewMode>("vouchers");
+  const [vouchers, setVouchers] = useState<WasteVoucher[]>([]);
   const [wasteItems, setWasteItems] = useState<DamagedGoods[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [stats, setStats] = useState<WasteStatsData>(EMPTY_WASTE_STATS);
@@ -72,6 +81,7 @@ export default function WastePage() {
   const [isStatsLoading, setIsStatsLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [isRecordOpen, setIsRecordOpen] = useState(false);
+  const [selectedVoucher, setSelectedVoucher] = useState<WasteVoucher | null>(null);
   const [selectedItem, setSelectedItem] = useState<DamagedGoods | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -175,7 +185,7 @@ export default function WastePage() {
     }
   }, [warehouseFilter, dateFrom, dateTo]);
 
-  // Fetch paginated, filtered, sorted waste records from server
+  // Fetch paginated, filtered, sorted waste vouchers or line items from server
   const fetchWasteItems = useCallback(async () => {
     listAbortRef.current?.abort();
     const controller = new AbortController();
@@ -197,7 +207,8 @@ export default function WastePage() {
       if (dateTo) params.set("date_to", dateTo);
       if (debouncedSearch) params.set("search", debouncedSearch);
 
-      const res = await fetch(`${API_BASE}/inventory/waste?${params.toString()}`, {
+      const endpoint = viewMode === "vouchers" ? "/inventory/waste/vouchers" : "/inventory/waste";
+      const res = await fetch(`${API_BASE}${endpoint}?${params.toString()}`, {
         headers: getAuthHeaders(),
         signal: controller.signal,
       });
@@ -206,7 +217,12 @@ export default function WastePage() {
         throw new Error(json?.message || "تعذر تحميل سجلات الهالك والتالف");
       }
       if (seq === listSeqRef.current) {
-        setWasteItems(Array.isArray(json?.data) ? (json.data as DamagedGoods[]) : []);
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        if (viewMode === "vouchers") {
+          setVouchers(rows as WasteVoucher[]);
+        } else {
+          setWasteItems(rows as DamagedGoods[]);
+        }
         if (json?.meta) {
           setMeta({
             current_page: Number(json.meta.current_page ?? page),
@@ -215,7 +231,6 @@ export default function WastePage() {
             total: Number(json.meta.total ?? 0),
           });
         } else {
-          const rows = Array.isArray(json?.data) ? json.data : [];
           setMeta({ current_page: 1, last_page: 1, per_page: rows.length || perPage, total: rows.length });
         }
       }
@@ -223,14 +238,18 @@ export default function WastePage() {
       if ((err as { name?: string })?.name === "AbortError") return;
       if (seq === listSeqRef.current) {
         setErrorMsg((err as Error)?.message || "تعذر الاتصال بالخادم");
-        setWasteItems([]);
+        if (viewMode === "vouchers") {
+          setVouchers([]);
+        } else {
+          setWasteItems([]);
+        }
       }
     } finally {
       if (seq === listSeqRef.current) {
         setIsLoading(false);
       }
     }
-  }, [page, perPage, sortBy, warehouseFilter, reasonFilter, statusFilter, dateFrom, dateTo, debouncedSearch]);
+  }, [viewMode, page, perPage, sortBy, warehouseFilter, reasonFilter, statusFilter, dateFrom, dateTo, debouncedSearch]);
 
   useEffect(() => {
     fetchWarehouses();
@@ -343,7 +362,7 @@ export default function WastePage() {
             <span>إدارة البضاعة التالفة والهوالك</span>
           </h2>
           <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-            إثبات المنتجات التالفة والمنتهية، خصمها الذرّي من المخزن، متابعة الاعتماد المحاسبي، وعكس المحاضر الخاطئة
+            إعداد فواتير هالك متعددة الأصناف بمسح باركود متتالٍ، خصمها الذرّي من المخزن، متابعة الاعتماد المحاسبي، وعكس الفواتير الخاطئة
           </p>
         </div>
 
@@ -379,7 +398,7 @@ export default function WastePage() {
             className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0F4C3A] px-4 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#0A3A2C] dark:bg-emerald-600 dark:hover:bg-emerald-500"
           >
             <PlusCircle className="size-4" />
-            <span>تسجيل بضاعة تالفة / هالكة</span>
+            <span>فاتورة هالك جديدة</span>
           </button>
         </div>
       </div>
@@ -443,7 +462,7 @@ export default function WastePage() {
           <div className="flex items-center gap-2">
             <Clock className="size-4 shrink-0" />
             <span>
-              يوجد <span className="tabular-nums">{formatArNumber(stats.pending_count)}</span> محضر هالك قيد المراجعة لم يُخصم من المخزون بعد. اضغط لعرضها واعتمادها.
+              يوجد <span className="tabular-nums">{formatArNumber(stats.pending_count)}</span> بند هالك قيد المراجعة لم يُخصم من المخزون بعد. اضغط لعرضها واعتمادها.
             </span>
           </div>
           <span className="shrink-0 underline underline-offset-2">عرض المحاضر</span>
@@ -457,8 +476,8 @@ export default function WastePage() {
           value={formatMoney(stats.total_financial_loss)}
           subtitle={
             stats.reversed_count > 0
-              ? `باستثناء ${formatArNumber(stats.reversed_count)} محضر ملغى`
-              : `${formatArNumber(stats.total_records)} محضر فعّال`
+              ? `${formatArNumber(stats.total_vouchers)} فاتورة · باستثناء ${formatArNumber(stats.reversed_count)} بند ملغى`
+              : `${formatArNumber(stats.total_vouchers)} فاتورة · ${formatArNumber(stats.total_records)} صنف فعّال`
           }
           icon={Coins}
           tone="danger"
@@ -657,13 +676,204 @@ export default function WastePage() {
         </div>
       </div>
 
-      {/* Table */}
+      {/* Table Card with View Switcher */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-700/80 dark:bg-[#0e261d]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-2.5 dark:border-slate-700/80 dark:bg-[#133327]/50">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-[#0e261d]">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("vouchers");
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                viewMode === "vouchers"
+                  ? "bg-[#0F4C3A] text-white dark:bg-emerald-600"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+              }`}
+            >
+              <ReceiptText className="size-3.5" />
+              <span>الفواتير / المحاضر</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("items");
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                viewMode === "items"
+                  ? "bg-[#0F4C3A] text-white dark:bg-emerald-600"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+              }`}
+            >
+              <List className="size-3.5" />
+              <span>تفصيل الأصناف</span>
+            </button>
+          </div>
+          <span className="text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+            {viewMode === "vouchers"
+              ? `${formatArNumber(meta.total)} فاتورة / محضر`
+              : `${formatArNumber(meta.total)} بند هالك`}
+          </span>
+        </div>
+
         <div className="overflow-x-auto">
+          {viewMode === "vouchers" ? (
+            <table className="w-full min-w-[820px] text-right text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700/80 dark:bg-[#133327] dark:text-slate-300">
+                  <th className="px-4 py-3 font-bold">رقم الفاتورة / المحضر</th>
+                  <th className="px-4 py-3 font-bold">المستودع</th>
+                  <th className="px-4 py-3 font-bold">الأصناف</th>
+                  <th className="px-4 py-3 text-center font-bold">إجمالي الكمية</th>
+                  <th className="px-4 py-3 font-bold">إجمالي الخسارة</th>
+                  <th className="px-4 py-3 font-bold">الأسباب</th>
+                  <th className="px-4 py-3 font-bold">الحالة</th>
+                  <th className="px-4 py-3 text-center font-bold">إجراء</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {isLoading ? (
+                  Array.from({ length: 6 }).map((_, i) => (
+                    <tr key={i}>
+                      <td colSpan={8} className="px-4 py-3.5">
+                        <Skeleton className="h-5 w-full rounded-md" />
+                      </td>
+                    </tr>
+                  ))
+                ) : vouchers.length === 0 ? (
+                  <tr>
+                    <td colSpan={8}>
+                      <EmptyState
+                        icon={ReceiptText}
+                        title={hasActiveFilters ? "لا توجد فواتير مطابقة للفلاتر" : "لا توجد فواتير هالك أو تالف"}
+                        description={
+                          hasActiveFilters
+                            ? "جرّب تعديل كلمات البحث أو مسح الفلاتر لعرض جميع الفواتير."
+                            : "أنشئ فاتورة هالك جديدة وامسح الأصناف المتضررة تباعاً ليتم خصمها دفعة واحدة من المخزن."
+                        }
+                        actionLabel={hasActiveFilters ? "مسح الفلاتر" : "فاتورة هالك جديدة"}
+                        onAction={hasActiveFilters ? clearFilters : () => setIsRecordOpen(true)}
+                        compact
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  vouchers.map((voucher) => {
+                    const previewNames = voucher.items
+                      .slice(0, 2)
+                      .map((it) => it.product?.name)
+                      .filter(Boolean)
+                      .join("، ");
+                    const extraCount = Math.max(0, voucher.items_count - 2);
+                    return (
+                      <tr
+                        key={voucher.voucher_number}
+                        className={`cursor-pointer transition-colors hover:bg-slate-50/80 dark:hover:bg-[#133327]/60 ${
+                          voucher.all_reversed ? "opacity-65" : ""
+                        }`}
+                        onClick={() => setSelectedVoucher(voucher)}
+                      >
+                        <td className="px-4 py-3">
+                          <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                            {voucher.voucher_number}
+                          </span>
+                          <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+                            {formatArDate(voucher.created_at, true)}
+                          </span>
+                          {voucher.source_audit && (
+                            <span className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              جرد: {voucher.source_audit.audit_number}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-bold text-slate-800 dark:text-slate-200">
+                          {voucher.warehouse?.name || "—"}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-full bg-[#0F4C3A]/10 px-2 py-0.5 text-[10px] font-bold text-[#0F4C3A] tabular-nums dark:bg-emerald-950/60 dark:text-emerald-300">
+                              {formatArNumber(voucher.items_count)} صنف
+                            </span>
+                            {voucher.pending_count > 0 && voucher.status_summary === "mixed" && (
+                              <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 tabular-nums dark:bg-amber-950/60 dark:text-amber-300">
+                                {formatArNumber(voucher.pending_count)} معلق
+                              </span>
+                            )}
+                          </div>
+                          {previewNames && (
+                            <p className="mt-0.5 max-w-[220px] truncate text-[10px] text-slate-500 dark:text-slate-400">
+                              {previewNames}
+                              {extraCount > 0 ? ` +${formatArNumber(extraCount)} أخرى` : ""}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center tabular-nums">
+                          <span
+                            className={`font-black ${
+                              voucher.all_reversed
+                                ? "text-slate-500 line-through dark:text-slate-400"
+                                : "text-slate-800 dark:text-slate-200"
+                            }`}
+                          >
+                            {formatArNumber(voucher.total_base_quantity)} وحدة
+                          </span>
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-sm font-black tabular-nums ${
+                            voucher.all_reversed
+                              ? "text-slate-500 line-through dark:text-slate-400"
+                              : "text-red-600 dark:text-red-400"
+                          }`}
+                        >
+                          {formatMoney(voucher.total_cost)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap gap-1">
+                            {voucher.reasons.map((r) => (
+                              <span
+                                key={r}
+                                className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${getReasonBadgeClass(r)}`}
+                              >
+                                {getReasonLabel(r)}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${getVoucherStatusBadgeClass(
+                              voucher.status_summary
+                            )}`}
+                          >
+                            {getVoucherStatusLabel(voucher.status_summary)}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <button
+                            type="button"
+                            aria-label={`عرض وإدارة فاتورة ${voucher.voucher_number}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedVoucher(voucher);
+                            }}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#0F4C3A] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-emerald-300"
+                          >
+                            <Eye className="size-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          ) : (
           <table className="w-full min-w-[820px] text-right text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700/80 dark:bg-[#133327] dark:text-slate-300">
-                <th className="px-4 py-3 font-bold">رقم المحضر</th>
+                <th className="px-4 py-3 font-bold">رقم البند / الفاتورة</th>
                 <th className="px-4 py-3 font-bold">المستودع</th>
                 <th className="px-4 py-3 font-bold">الصنف المتضرر</th>
                 <th className="px-4 py-3 text-center font-bold">الكمية</th>
@@ -694,7 +904,7 @@ export default function WastePage() {
                           ? "جرّب تعديل كلمات البحث أو مسح الفلاتر لعرض جميع المحاضر."
                           : "سجّل البضاعة التالفة أو منتهية الصلاحية ليتم خصمها من المخزن وتتبع أثرها المالي."
                       }
-                      actionLabel={hasActiveFilters ? "مسح الفلاتر" : "تسجيل بضاعة تالفة"}
+                      actionLabel={hasActiveFilters ? "مسح الفلاتر" : "فاتورة هالك جديدة"}
                       onAction={hasActiveFilters ? clearFilters : () => setIsRecordOpen(true)}
                       compact
                     />
@@ -706,6 +916,8 @@ export default function WastePage() {
                   const unitLabel = item.unit_name || item.product?.unit || "وحدة";
                   const hasConversion =
                     Number(item.conversion_factor ?? 1) !== 1 && item.base_quantity != null;
+                  const showVoucherRef =
+                    item.voucher_number && item.voucher_number !== item.tracking_number;
                   return (
                     <tr
                       key={item.id}
@@ -717,6 +929,11 @@ export default function WastePage() {
                         <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                           {item.tracking_number}
                         </span>
+                        {showVoucherRef && (
+                          <span className="mt-0.5 block font-mono text-[10px] font-semibold text-[#0F4C3A] dark:text-emerald-300">
+                            فاتورة: {item.voucher_number}
+                          </span>
+                        )}
                         <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
                           {formatArDate(item.created_at, true)}
                         </span>
@@ -799,13 +1016,15 @@ export default function WastePage() {
               )}
             </tbody>
           </table>
+          )}
         </div>
 
         {/* Pagination Footer */}
         <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs sm:flex-row dark:border-slate-700/80 dark:bg-[#133327]/50">
           <div className="flex items-center gap-3 text-slate-600 dark:text-slate-300">
             <span className="tabular-nums">
-              عرض {formatArNumber(rangeStart)}–{formatArNumber(rangeEnd)} من {formatArNumber(meta.total)} سجل
+              عرض {formatArNumber(rangeStart)}–{formatArNumber(rangeEnd)} من {formatArNumber(meta.total)}{" "}
+              {viewMode === "vouchers" ? "فاتورة" : "سجل"}
             </span>
             <select
               aria-label="عدد الصفوف لكل صفحة"
@@ -850,7 +1069,7 @@ export default function WastePage() {
         </div>
       </div>
 
-      {/* Record Modal */}
+      {/* Multi-Item Waste Invoice Builder Modal */}
       <RecordWasteModal
         open={isRecordOpen}
         warehouses={warehouses}
@@ -861,7 +1080,19 @@ export default function WastePage() {
         onSuccess={handleMutationSuccess}
       />
 
-      {/* Details & Lifecycle Actions Modal */}
+      {/* Full Voucher Details & Bulk Lifecycle Modal */}
+      <WasteVoucherModal
+        voucher={selectedVoucher}
+        currencySymbol={currencySymbol}
+        onClose={() => setSelectedVoucher(null)}
+        onUpdated={handleMutationSuccess}
+        onSelectLineItem={(line) => {
+          setSelectedVoucher(null);
+          setSelectedItem(line);
+        }}
+      />
+
+      {/* Single Line-Item Details & Lifecycle Actions Modal */}
       <WasteDetailsModal
         item={selectedItem}
         currencySymbol={currencySymbol}

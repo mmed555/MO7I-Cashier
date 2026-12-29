@@ -95,6 +95,7 @@ class DamagedGoodsController extends Controller
             $needle = '%' . mb_strtolower($search, 'UTF-8') . '%';
             $query->where(function (Builder $q) use ($needle) {
                 $q->whereRaw("LOWER(COALESCE(tracking_number, '')) LIKE ?", [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(voucher_number, '')) LIKE ?", [$needle])
                     ->orWhereRaw("LOWER(COALESCE(notes, '')) LIKE ?", [$needle])
                     ->orWhereHas('product', function (Builder $pq) use ($needle) {
                         $pq->whereRaw("LOWER(COALESCE(name, '')) LIKE ?", [$needle])
@@ -107,6 +108,92 @@ class DamagedGoodsController extends Controller
                     });
             });
         }
+    }
+
+    /**
+     * Build a consistent voucher/invoice payload from a collection of DamagedGoods line rows.
+     *
+     * @param \Illuminate\Support\Collection<int, DamagedGoods> $rows
+     */
+    private function formatVoucher(string $voucherNumber, $rows): array
+    {
+        $sorted = $rows->sortBy('id')->values();
+        /** @var DamagedGoods $first */
+        $first = $sorted->first();
+        $activeRows = $sorted->filter(fn (DamagedGoods $r) => $r->reversed_at === null);
+        $reversedCount = $sorted->count() - $activeRows->count();
+        $pendingCount = $activeRows->where('disposal_status', 'pending')->count();
+        $disposedCount = $activeRows->where('disposal_status', 'disposed')->count();
+        $writtenOffCount = $activeRows->where('disposal_status', 'written_off')->count();
+        $repairedCount = $activeRows->where('disposal_status', 'repaired')->count();
+        $auditCount = $sorted->filter(fn (DamagedGoods $r) => $r->source_audit_id !== null)->count();
+
+        if ($activeRows->isEmpty()) {
+            $statusSummary = 'reversed';
+        } elseif ($pendingCount === $activeRows->count()) {
+            $statusSummary = 'pending';
+        } elseif ($disposedCount === $activeRows->count()) {
+            $statusSummary = 'disposed';
+        } elseif ($writtenOffCount === $activeRows->count()) {
+            $statusSummary = 'written_off';
+        } elseif ($repairedCount === $activeRows->count()) {
+            $statusSummary = 'repaired';
+        } else {
+            $statusSummary = 'mixed';
+        }
+
+        $reasons = $activeRows->pluck('reason')->unique()->values()->all();
+        if ($reasons === []) {
+            $reasons = $sorted->pluck('reason')->unique()->values()->all();
+        }
+
+        $costBasis = $activeRows->isNotEmpty() ? $activeRows : $sorted;
+
+        return [
+            'voucher_number' => $voucherNumber,
+            'warehouse_id' => (int) $first->warehouse_id,
+            'warehouse' => $first->warehouse,
+            'recorder' => $first->recorder,
+            'source_audit' => $first->sourceAudit,
+            'created_at' => optional($first->created_at)->toISOString(),
+            'disposed_at' => optional($sorted->pluck('disposed_at')->filter()->sort()->last())->toISOString(),
+            'items_count' => $sorted->count(),
+            'active_items_count' => $activeRows->count(),
+            'pending_count' => $pendingCount,
+            'disposed_count' => $disposedCount,
+            'written_off_count' => $writtenOffCount,
+            'repaired_count' => $repairedCount,
+            'reversed_count' => $reversedCount,
+            'has_audit_items' => $auditCount > 0,
+            'status_summary' => $statusSummary,
+            'all_reversed' => $activeRows->isEmpty(),
+            'reasons' => $reasons,
+            'total_quantity' => round((float) $costBasis->sum(fn (DamagedGoods $r) => (float) $r->quantity), 2),
+            'total_base_quantity' => round((float) $costBasis->sum(fn (DamagedGoods $r) => (float) ($r->base_quantity ?? $r->quantity)), 2),
+            'total_cost' => round((float) $costBasis->sum(fn (DamagedGoods $r) => (float) $r->total_cost), 2),
+            'notes' => $first->notes,
+            'items' => $sorted->all(),
+        ];
+    }
+
+    /**
+     * Find all DamagedGoods rows belonging to a voucher key (tenant-scoped via BelongsToTenant).
+     */
+    private function voucherRowsQuery(string $voucherNumber, bool $lock = false): Builder
+    {
+        $query = DamagedGoods::query()->where(function (Builder $q) use ($voucherNumber) {
+            $q->where('voucher_number', $voucherNumber)
+                ->orWhere(function (Builder $legacy) use ($voucherNumber) {
+                    $legacy->whereNull('voucher_number')
+                        ->where('tracking_number', $voucherNumber);
+                });
+        });
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        return $query;
     }
 
     /**
@@ -139,6 +226,97 @@ class DamagedGoodsController extends Controller
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
             ],
+        ]);
+    }
+
+    /**
+     * List damaged & expired goods grouped as multi-item invoices/vouchers.
+     * PostgreSQL, MySQL strict mode, and SQLite compatible.
+     */
+    public function vouchers(Request $request): JsonResponse
+    {
+        $voucherKeyExpr = 'COALESCE(voucher_number, tracking_number)';
+
+        $groupQuery = DamagedGoods::query();
+        $this->applyFilters($groupQuery, $request);
+
+        $groupQuery->selectRaw("{$voucherKeyExpr} AS voucher_key")
+            ->selectRaw('MIN(id) AS first_id')
+            ->selectRaw('MAX(id) AS last_id')
+            ->selectRaw('COUNT(*) AS items_count')
+            ->selectRaw('COALESCE(SUM(CASE WHEN reversed_at IS NULL THEN total_cost ELSE 0 END), 0) AS active_loss')
+            ->selectRaw('COALESCE(SUM(CASE WHEN reversed_at IS NULL THEN COALESCE(base_quantity, quantity) ELSE 0 END), 0) AS active_qty')
+            ->groupByRaw($voucherKeyExpr);
+
+        $sort = (string) $request->query('sort', 'newest');
+        match ($sort) {
+            'oldest' => $groupQuery->orderByRaw('MIN(id) ASC'),
+            'highest_loss' => $groupQuery->orderByRaw('active_loss DESC, MAX(id) DESC'),
+            'lowest_loss' => $groupQuery->orderByRaw('active_loss ASC, MAX(id) DESC'),
+            'highest_qty' => $groupQuery->orderByRaw('active_qty DESC, MAX(id) DESC'),
+            default => $groupQuery->orderByRaw('MAX(id) DESC'),
+        };
+
+        $perPage = min(max((int) $request->query('per_page', 25), 1), 100);
+        $paginator = $groupQuery->paginate($perPage);
+        $keys = collect($paginator->items())->pluck('voucher_key')->filter()->values()->all();
+
+        $vouchers = [];
+        if ($keys !== []) {
+            $allRows = DamagedGoods::with($this->summaryRelations())
+                ->where(function (Builder $q) use ($keys) {
+                    $q->whereIn('voucher_number', $keys)
+                        ->orWhere(function (Builder $legacy) use ($keys) {
+                            $legacy->whereNull('voucher_number')
+                                ->whereIn('tracking_number', $keys);
+                        });
+                })
+                ->orderBy('id', 'asc')
+                ->get()
+                ->groupBy(fn (DamagedGoods $r) => (string) ($r->voucher_number ?: $r->tracking_number));
+
+            foreach ($keys as $key) {
+                $rows = $allRows->get((string) $key);
+                if ($rows && $rows->isNotEmpty()) {
+                    $vouchers[] = $this->formatVoucher((string) $key, $rows);
+                }
+            }
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $vouchers,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+        ]);
+    }
+
+    /**
+     * Show a complete waste voucher/invoice with all line items.
+     */
+    public function showVoucher(string $voucherNumber): JsonResponse
+    {
+        $rows = $this->voucherRowsQuery($voucherNumber)
+            ->with($this->summaryRelations())
+            ->orderBy('id', 'asc')
+            ->get();
+
+        if ($rows->isEmpty()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'لم يتم العثور على فاتورة / محضر الهالك المطلوب.',
+            ], 404);
+        }
+
+        $key = (string) ($rows->first()->voucher_number ?: $rows->first()->tracking_number);
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->formatVoucher($key, $rows),
         ]);
     }
 
@@ -260,11 +438,16 @@ class DamagedGoodsController extends Controller
     }
 
     /**
-     * Record a damaged or expired goods entry with strict tenant validation, consistent lock ordering,
-     * multi-unit conversion, optional pending review mode, and best-effort accounting entry.
+     * Record a damaged or expired goods entry (legacy single item OR multi-item voucher when `items` is provided).
+     * Strict tenant validation, consistent lock ordering, multi-unit conversion, optional pending review mode,
+     * and best-effort accounting entry.
      */
     public function store(Request $request): JsonResponse
     {
+        if ($request->has('items')) {
+            return $this->storeBatch($request);
+        }
+
         $tenantId = $this->resolveTenantId($request);
 
         $validated = $request->validate([
@@ -360,6 +543,7 @@ class DamagedGoodsController extends Controller
 
             $damagedGood = DamagedGoods::create([
                 'tracking_number' => $trackingNumber,
+                'voucher_number' => $trackingNumber,
                 'warehouse_id' => $warehouse->id,
                 'product_id' => $product->id,
                 'product_unit_id' => $unit?->id,
@@ -407,6 +591,239 @@ class DamagedGoodsController extends Controller
                 'status' => 'success',
                 'message' => $message,
                 'data' => $damagedGood->fresh($this->summaryRelations()),
+            ], 201);
+        });
+    }
+
+    /**
+     * Record a multi-item waste invoice/voucher atomically under a single voucher number.
+     */
+    public function storeBatch(Request $request): JsonResponse
+    {
+        $tenantId = $this->resolveTenantId($request);
+
+        $validated = $request->validate([
+            'warehouse_id' => [
+                'required',
+                'integer',
+                Rule::exists('warehouses', 'id')->where(fn ($q) => $tenantId > 0 ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'reason' => 'nullable|in:damaged,expired,lost,other',
+            'disposal_status' => 'nullable|in:pending,disposed,written_off',
+            'notes' => 'nullable|string|max:2000',
+            'image_url' => 'nullable|url|max:1000',
+            'items' => 'required|array|min:1|max:200',
+            'items.*.product_id' => [
+                'required',
+                'integer',
+                Rule::exists('products', 'id')->where(fn ($q) => $tenantId > 0 ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'items.*.product_unit_id' => 'nullable|integer',
+            'items.*.quantity' => 'required|numeric|min:0.01',
+            'items.*.cost_value' => 'nullable|numeric|min:0',
+            'items.*.reason' => 'nullable|in:damaged,expired,lost,other',
+            'items.*.notes' => 'nullable|string|max:2000',
+        ]);
+
+        return DB::transaction(function () use ($validated, $request, $tenantId) {
+            $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
+            $resolvedTenantId = (int) ($warehouse->tenant_id ?: $tenantId);
+            $defaultReason = (string) ($validated['reason'] ?? 'damaged');
+            $disposalStatus = (string) ($validated['disposal_status'] ?? 'disposed');
+            $shouldDeduct = in_array($disposalStatus, ['disposed', 'written_off'], true);
+            $voucherNotes = isset($validated['notes']) ? trim((string) $validated['notes']) ?: null : null;
+
+            $rawItems = $validated['items'];
+            $productIds = collect($rawItems)
+                ->pluck('product_id')
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            // Lock products strictly in ascending ID order to avoid deadlocks.
+            $products = Product::withoutGlobalScopes()
+                ->where('tenant_id', $resolvedTenantId)
+                ->whereIn('id', $productIds)
+                ->orderBy('id', 'asc')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            $unitsById = collect();
+            if (Schema::hasTable('product_units')) {
+                $requestedUnitIds = collect($rawItems)
+                    ->pluck('product_unit_id')
+                    ->filter(fn ($id) => !empty($id))
+                    ->map(fn ($id) => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if ($requestedUnitIds !== []) {
+                    $unitsById = ProductUnit::withoutGlobalScopes()
+                        ->where('tenant_id', $resolvedTenantId)
+                        ->whereIn('id', $requestedUnitIds)
+                        ->get()
+                        ->keyBy('id');
+                }
+            }
+
+            $preparedLines = [];
+            $requestedBaseByProduct = [];
+
+            foreach ($rawItems as $index => $line) {
+                $productId = (int) $line['product_id'];
+                /** @var Product|null $product */
+                $product = $products->get($productId);
+                if (!$product) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'أحد الأصناف المحددة غير موجود أو غير تابع لهذا المتجر.',
+                    ], 422);
+                }
+
+                $unit = null;
+                $unitName = trim((string) ($product->unit ?? '')) ?: 'قطعة';
+                $conversionFactor = 1.0;
+
+                if (!empty($line['product_unit_id'])) {
+                    /** @var ProductUnit|null $unit */
+                    $unit = $unitsById->get((int) $line['product_unit_id']);
+                    if (!$unit || (int) $unit->product_id !== $productId) {
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => "الوحدة المختارة للبند رقم " . ($index + 1) . " غير تابعة للصنف ({$product->name}).",
+                        ], 422);
+                    }
+                    $unitName = trim((string) $unit->name) ?: $unitName;
+                    $conversionFactor = $this->inventoryLedger->resolveConversionFactor($unit);
+                }
+
+                $qty = round((float) $line['quantity'], 2);
+                $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $conversionFactor);
+
+                if (array_key_exists('cost_value', $line) && $line['cost_value'] !== null) {
+                    $unitCost = round((float) $line['cost_value'], 2);
+                } elseif ($unit !== null && $unit->purchase_price !== null) {
+                    $unitCost = round((float) $unit->purchase_price, 2);
+                } elseif ($product->purchase_price !== null) {
+                    $unitCost = round((float) $product->purchase_price * $conversionFactor, 2);
+                } else {
+                    $unitCost = 0.0;
+                }
+
+                $lineReason = (string) ($line['reason'] ?? $defaultReason);
+                $lineNotes = isset($line['notes']) ? trim((string) $line['notes']) ?: null : null;
+
+                $requestedBaseByProduct[$productId] = round(($requestedBaseByProduct[$productId] ?? 0.0) + $baseQty, 4);
+
+                $preparedLines[] = [
+                    'product' => $product,
+                    'unit' => $unit,
+                    'unit_name' => $unitName,
+                    'conversion_factor' => $conversionFactor,
+                    'quantity' => $qty,
+                    'base_quantity' => $baseQty,
+                    'cost_value' => $unitCost,
+                    'total_cost' => round($qty * $unitCost, 2),
+                    'reason' => $lineReason,
+                    'notes' => $lineNotes ?? $voucherNotes,
+                ];
+            }
+
+            // Aggregate stock check across all lines sharing the same product_id.
+            if ($shouldDeduct) {
+                $inventories = WarehouseInventory::withoutGlobalScopes()
+                    ->where('warehouse_id', $warehouse->id)
+                    ->whereIn('product_id', $productIds)
+                    ->orderBy('product_id', 'asc')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('product_id');
+
+                foreach ($productIds as $productId) {
+                    $needed = $requestedBaseByProduct[$productId] ?? 0.0;
+                    $inv = $inventories->get($productId);
+                    $available = $inv ? (float) $inv->quantity : 0.0;
+                    if ($available + 0.0001 < $needed) {
+                        $productName = $products->get($productId)?->name ?? "#{$productId}";
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => "الرصيد المتاح بالمخزن للصنف ({$productName}) غير كافٍ. المتاح: {$available}، إجمالي المطلوب خصمه في الفاتورة (بالوحدة الأساسية): {$needed}",
+                        ], 422);
+                    }
+                }
+            }
+
+            $voucherNumber = $this->documentSequence->nextNumber($resolvedTenantId ?: null, 'DMG');
+            $totalLines = count($preparedLines);
+            $createdRows = collect();
+
+            foreach ($preparedLines as $idx => $line) {
+                $trackingNumber = $totalLines === 1
+                    ? $voucherNumber
+                    : $voucherNumber . '-' . str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT);
+
+                /** @var Product $product */
+                $product = $line['product'];
+                /** @var ProductUnit|null $unit */
+                $unit = $line['unit'];
+
+                $damagedGood = DamagedGoods::create([
+                    'tracking_number' => $trackingNumber,
+                    'voucher_number' => $voucherNumber,
+                    'warehouse_id' => $warehouse->id,
+                    'product_id' => $product->id,
+                    'product_unit_id' => $unit?->id,
+                    'unit_name' => $line['unit_name'],
+                    'conversion_factor' => $line['conversion_factor'],
+                    'base_quantity' => $line['base_quantity'],
+                    'quantity' => $line['quantity'],
+                    'cost_value' => $line['cost_value'],
+                    'total_cost' => $line['total_cost'],
+                    'reason' => $line['reason'],
+                    'disposal_status' => $disposalStatus,
+                    'stock_deducted' => $shouldDeduct,
+                    'notes' => $line['notes'],
+                    'image_url' => $validated['image_url'] ?? null,
+                    'recorded_by' => $request->user()?->id,
+                    'disposed_at' => $disposalStatus === 'disposed' ? now() : null,
+                ]);
+
+                if ($shouldDeduct) {
+                    $this->inventoryLedger->applyAdjustment(
+                        tenantId: $resolvedTenantId,
+                        productId: (int) $product->id,
+                        warehouse: $warehouse,
+                        targetQuantity: -$line['base_quantity'],
+                        referenceType: 'damaged_goods',
+                        referenceId: (int) $damagedGood->id,
+                        notes: "فاتورة هالك {$voucherNumber} ({$line['reason']}): {$trackingNumber}",
+                        userId: $request->user()?->id,
+                        transactionType: 'out',
+                        transactionQuantityOverride: $line['base_quantity'],
+                        isDelta: true,
+                    );
+
+                    $entry = $this->wasteAccounting->postWaste($damagedGood, $request->user()?->id);
+                    if ($entry) {
+                        $damagedGood->update(['journal_entry_id' => $entry->id]);
+                    }
+                }
+
+                $createdRows->push($damagedGood->fresh($this->summaryRelations()));
+            }
+
+            $message = $shouldDeduct
+                ? "تم تسجيل فاتورة الهالك ({$voucherNumber}) بعدد {$totalLines} صنف وخصم الكميات من المخزون بنجاح"
+                : "تم حفظ فاتورة الهالك ({$voucherNumber}) قيد المراجعة بعدد {$totalLines} صنف بدون خصم من المخزون";
+
+            return response()->json([
+                'status' => 'success',
+                'message' => $message,
+                'data' => $this->formatVoucher($voucherNumber, $createdRows),
             ], 201);
         });
     }
@@ -617,6 +1034,271 @@ class DamagedGoodsController extends Controller
     }
 
     /**
+     * Approve (or close as repaired) all pending line items in a waste voucher atomically.
+     */
+    public function approveVoucher(Request $request, string $voucherNumber): JsonResponse
+    {
+        $validated = $request->validate([
+            'disposal_status' => 'nullable|in:disposed,written_off,repaired',
+        ]);
+
+        $nextStatus = (string) ($validated['disposal_status'] ?? 'disposed');
+        $shouldDeduct = in_array($nextStatus, ['disposed', 'written_off'], true);
+
+        return DB::transaction(function () use ($request, $voucherNumber, $nextStatus, $shouldDeduct) {
+            $rows = $this->voucherRowsQuery($voucherNumber, true)
+                ->orderBy('id', 'asc')
+                ->get();
+
+            if ($rows->isEmpty()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'لم يتم العثور على فاتورة / محضر الهالك المطلوب.',
+                ], 404);
+            }
+
+            $pendingRows = $rows->filter(
+                fn (DamagedGoods $r) => $r->reversed_at === null && $r->disposal_status === 'pending'
+            )->values();
+
+            if ($pendingRows->isEmpty()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'لا توجد بنود قيد المراجعة في هذه الفاتورة لاعتمادها.',
+                ], 422);
+            }
+
+            if ($nextStatus === 'repaired' && $pendingRows->contains(fn (DamagedGoods $r) => $r->source_audit_id !== null)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'تحتوي هذه الفاتورة على بنود مولّدة تلقائياً من جلسة جرد معتمدة ولا يمكن استردادها مباشرة من هنا.',
+                ], 422);
+            }
+
+            $warehousesById = Warehouse::whereIn('id', $pendingRows->pluck('warehouse_id')->unique()->values()->all())
+                ->get()
+                ->keyBy('id');
+
+            if ($shouldDeduct) {
+                $toDeductRows = $pendingRows->filter(fn (DamagedGoods $r) => !$r->stock_deducted);
+                if ($toDeductRows->isNotEmpty()) {
+                    $productIds = $toDeductRows->pluck('product_id')
+                        ->map(fn ($id) => (int) $id)
+                        ->unique()
+                        ->sort()
+                        ->values()
+                        ->all();
+
+                    $productsById = Product::withoutGlobalScopes()
+                        ->whereIn('id', $productIds)
+                        ->orderBy('id', 'asc')
+                        ->lockForUpdate()
+                        ->get()
+                        ->keyBy('id');
+
+                    $warehouseIds = $toDeductRows->pluck('warehouse_id')
+                        ->map(fn ($id) => (int) $id)
+                        ->unique()
+                        ->sort()
+                        ->values()
+                        ->all();
+
+                    $inventories = WarehouseInventory::withoutGlobalScopes()
+                        ->whereIn('warehouse_id', $warehouseIds)
+                        ->whereIn('product_id', $productIds)
+                        ->orderBy('warehouse_id', 'asc')
+                        ->orderBy('product_id', 'asc')
+                        ->lockForUpdate()
+                        ->get()
+                        ->keyBy(fn (WarehouseInventory $inv) => "{$inv->warehouse_id}:{$inv->product_id}");
+
+                    $neededByKey = [];
+                    foreach ($toDeductRows as $row) {
+                        $key = "{$row->warehouse_id}:{$row->product_id}";
+                        $effectiveBaseQty = (float) ($row->base_quantity ?? $row->quantity);
+                        $neededByKey[$key] = round(($neededByKey[$key] ?? 0.0) + $effectiveBaseQty, 4);
+                    }
+
+                    foreach ($neededByKey as $key => $needed) {
+                        [, $prodIdStr] = explode(':', $key);
+                        $prodId = (int) $prodIdStr;
+                        $inv = $inventories->get($key);
+                        $available = $inv ? (float) $inv->quantity : 0.0;
+                        if ($available + 0.0001 < $needed) {
+                            $productName = $productsById->get($prodId)?->name ?? "#{$prodId}";
+                            return response()->json([
+                                'status' => 'error',
+                                'message' => "الرصيد المتاح بالمخزن للصنف ({$productName}) غير كافٍ لاعتماد الفاتورة. المتاح: {$available}، إجمالي المطلوب: {$needed}",
+                            ], 422);
+                        }
+                    }
+                }
+            }
+
+            foreach ($pendingRows as $row) {
+                $tenantId = (int) ($row->tenant_id ?: $this->resolveTenantId($request));
+                /** @var Warehouse $warehouse */
+                $warehouse = $warehousesById->get($row->warehouse_id) ?? Warehouse::findOrFail($row->warehouse_id);
+                $effectiveBaseQty = (float) ($row->base_quantity ?? $row->quantity);
+
+                $updates = [
+                    'disposal_status' => $nextStatus,
+                ];
+
+                if ($shouldDeduct && !$row->stock_deducted) {
+                    $this->inventoryLedger->applyAdjustment(
+                        tenantId: $tenantId,
+                        productId: (int) $row->product_id,
+                        warehouse: $warehouse,
+                        targetQuantity: -$effectiveBaseQty,
+                        referenceType: 'damaged_goods',
+                        referenceId: (int) $row->id,
+                        notes: "اعتماد فاتورة هالك {$voucherNumber} ({$nextStatus}): {$row->tracking_number}",
+                        userId: $request->user()?->id,
+                        transactionType: 'out',
+                        transactionQuantityOverride: $effectiveBaseQty,
+                        isDelta: true,
+                    );
+
+                    $updates['stock_deducted'] = true;
+                    $entry = $this->wasteAccounting->postWaste($row, $request->user()?->id);
+                    if ($entry) {
+                        $updates['journal_entry_id'] = $entry->id;
+                    }
+                }
+
+                if ($nextStatus === 'disposed' && !$row->disposed_at) {
+                    $updates['disposed_at'] = now();
+                }
+
+                $row->update($updates);
+            }
+
+            $freshRows = $this->voucherRowsQuery($voucherNumber)
+                ->with($this->summaryRelations())
+                ->orderBy('id', 'asc')
+                ->get();
+
+            $key = (string) ($freshRows->first()->voucher_number ?: $freshRows->first()->tracking_number);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => $shouldDeduct
+                    ? "تم اعتماد فاتورة الهالك ({$key}) وخصم {$pendingRows->count()} بند من المخزون بنجاح"
+                    : "تم إغلاق {$pendingRows->count()} بند قيد المراجعة كمسترد في الفاتورة ({$key})",
+                'data' => $this->formatVoucher($key, $freshRows),
+            ]);
+        });
+    }
+
+    /**
+     * Reverse/void all active (non-reversed) line items in a waste voucher atomically.
+     */
+    public function reverseVoucher(Request $request, string $voucherNumber): JsonResponse
+    {
+        $validated = $request->validate([
+            'reason' => 'nullable|string|max:1000',
+        ]);
+
+        return DB::transaction(function () use ($validated, $request, $voucherNumber) {
+            $rows = $this->voucherRowsQuery($voucherNumber, true)
+                ->orderBy('id', 'asc')
+                ->get();
+
+            if ($rows->isEmpty()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'لم يتم العثور على فاتورة / محضر الهالك المطلوب.',
+                ], 404);
+            }
+
+            $activeRows = $rows->filter(fn (DamagedGoods $r) => $r->reversed_at === null)->values();
+            if ($activeRows->isEmpty()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'تم إلغاء هذه الفاتورة مسبقاً.',
+                ], 422);
+            }
+
+            if ($activeRows->contains(fn (DamagedGoods $r) => $r->source_audit_id !== null)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'تحتوي هذه الفاتورة على بنود مولّدة تلقائياً من جلسة جرد معتمدة ولا يمكن عكسها مباشرة من هنا.',
+                ], 422);
+            }
+
+            $reversalReason = isset($validated['reason']) ? trim((string) $validated['reason']) ?: null : null;
+
+            $deductedProductIds = $activeRows
+                ->filter(fn (DamagedGoods $r) => (bool) $r->stock_deducted)
+                ->pluck('product_id')
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            if ($deductedProductIds !== []) {
+                // Consistent ascending ID lock order to prevent deadlocks.
+                Product::withoutGlobalScopes()
+                    ->whereIn('id', $deductedProductIds)
+                    ->orderBy('id', 'asc')
+                    ->lockForUpdate()
+                    ->get();
+            }
+
+            $warehousesById = Warehouse::whereIn('id', $activeRows->pluck('warehouse_id')->unique()->values()->all())
+                ->get()
+                ->keyBy('id');
+
+            foreach ($activeRows as $row) {
+                $tenantId = (int) ($row->tenant_id ?: $this->resolveTenantId($request));
+                /** @var Warehouse $warehouse */
+                $warehouse = $warehousesById->get($row->warehouse_id) ?? Warehouse::findOrFail($row->warehouse_id);
+                $effectiveBaseQty = (float) ($row->base_quantity ?? $row->quantity);
+
+                if ($row->stock_deducted) {
+                    $this->inventoryLedger->applyAdjustment(
+                        tenantId: $tenantId,
+                        productId: (int) $row->product_id,
+                        warehouse: $warehouse,
+                        targetQuantity: $effectiveBaseQty,
+                        referenceType: 'damaged_goods_reversal',
+                        referenceId: (int) $row->id,
+                        notes: "إلغاء وعكس فاتورة هالك {$voucherNumber} ({$row->tracking_number})" . ($reversalReason ? ": {$reversalReason}" : ''),
+                        userId: $request->user()?->id,
+                        transactionType: 'in',
+                        transactionQuantityOverride: $effectiveBaseQty,
+                        isDelta: true,
+                    );
+
+                    $this->wasteAccounting->postWasteReversal($row, $request->user()?->id);
+                }
+
+                $row->update([
+                    'stock_deducted' => false,
+                    'reversed_at' => now(),
+                    'reversed_by' => $request->user()?->id,
+                    'reversal_reason' => $reversalReason,
+                ]);
+            }
+
+            $freshRows = $this->voucherRowsQuery($voucherNumber)
+                ->with($this->summaryRelations())
+                ->orderBy('id', 'asc')
+                ->get();
+
+            $key = (string) ($freshRows->first()->voucher_number ?: $freshRows->first()->tracking_number);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => "تم إلغاء فاتورة الهالك ({$key}) واسترجاع {$activeRows->count()} بند إلى المخزن بنجاح",
+                'data' => $this->formatVoucher($key, $freshRows),
+            ]);
+        });
+    }
+
+    /**
      * Waste statistics and financial loss summary computed strictly in SQL (PostgreSQL & SQLite compatible).
      */
     public function stats(Request $request): JsonResponse
@@ -673,10 +1355,16 @@ class DamagedGoodsController extends Controller
             $totalQuantity += $qty;
         }
 
+        $totalVouchers = (int) ((clone $baseQuery)
+            ->whereNull('reversed_at')
+            ->selectRaw('COUNT(DISTINCT COALESCE(voucher_number, tracking_number)) AS cnt')
+            ->value('cnt') ?? 0);
+
         return response()->json([
             'status' => 'success',
             'data' => [
                 'total_records' => $totalCount,
+                'total_vouchers' => $totalVouchers,
                 'total_financial_loss' => round($totalLoss, 2),
                 'total_units_lost' => round($totalQuantity, 2),
                 'pending_count' => (int) ($statusTotals->pending_count ?? 0),
@@ -725,7 +1413,8 @@ class DamagedGoodsController extends Controller
             fwrite($out, "\xEF\xBB\xBF");
 
             fputcsv($out, [
-                'رقم المحضر',
+                'رقم الفاتورة / المحضر',
+                'رقم البند',
                 'التاريخ',
                 'المستودع',
                 'الصنف',
@@ -749,6 +1438,7 @@ class DamagedGoodsController extends Controller
                         : ($statusMap[$row->disposal_status] ?? (string) $row->disposal_status);
 
                     fputcsv($out, [
+                        $safeCell($row->voucher_number ?: $row->tracking_number),
                         $safeCell($row->tracking_number),
                         optional($row->created_at)->format('Y-m-d H:i') ?? '',
                         $safeCell($row->warehouse?->name),

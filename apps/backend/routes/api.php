@@ -297,10 +297,15 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group
     Route::post('audits/{id}/mobile-sessions', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'createSession']);
     Route::post('audits/{id}/mobile-sessions/{sessionId}/revoke', [\App\Http\Controllers\Api\MobileStockAuditController::class, 'revokeSession']);
 
-    // Damaged & Expired Goods (Waste)
+    // Damaged & Expired Goods (Waste & Multi-Item Vouchers)
     Route::get('waste/stats', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'stats']);
     Route::get('waste/products', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'lookupProducts']);
     Route::get('waste/export', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'export']);
+    Route::get('waste/vouchers', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'vouchers']);
+    Route::get('waste/vouchers/{voucherNumber}', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'showVoucher']);
+    Route::post('waste/vouchers/{voucherNumber}/approve', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'approveVoucher']);
+    Route::post('waste/vouchers/{voucherNumber}/reverse', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'reverseVoucher']);
+    Route::post('waste/batch', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'storeBatch']);
     Route::get('waste', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'index']);
     Route::post('waste', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'store']);
     Route::get('waste/{id}', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'show']);

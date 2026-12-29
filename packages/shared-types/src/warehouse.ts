@@ -305,6 +305,7 @@ export interface DamagedGoods {
   id: number;
   tenant_id?: number;
   tracking_number: string;
+  voucher_number?: string | null;
   warehouse_id: number;
   product_id: number;
   product_unit_id?: number | null;

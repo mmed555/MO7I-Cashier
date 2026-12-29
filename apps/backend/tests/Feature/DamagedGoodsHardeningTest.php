@@ -342,4 +342,202 @@ class DamagedGoodsHardeningTest extends TestCase
             ])
             ->assertStatus(422);
     }
+
+    public function test_batch_voucher_creates_multiple_lines_atomically_under_single_voucher_number(): void
+    {
+        $res = $this->actAs($this->manager1, $this->tenant1->id)
+            ->postJson('/api/inventory/waste/batch', [
+                'warehouse_id' => $this->wh1->id,
+                'reason' => 'expired',
+                'disposal_status' => 'disposed',
+                'notes' => 'Weekly shelf cleanup',
+                'items' => [
+                    [
+                        'product_id' => $this->product1->id,
+                        'quantity' => 3,
+                        'cost_value' => 12,
+                    ],
+                    [
+                        'product_id' => $this->productNoCost->id,
+                        'quantity' => 2,
+                        'cost_value' => 0,
+                        'reason' => 'damaged',
+                    ],
+                ],
+            ]);
+
+        $res->assertStatus(201);
+        $voucherNumber = (string) $res->json('data.voucher_number');
+        $this->assertNotEmpty($voucherNumber);
+        $this->assertEquals(2, $res->json('data.items_count'));
+        $this->assertEquals(5.0, (float) $res->json('data.total_base_quantity'));
+        $this->assertEquals(36.0, (float) $res->json('data.total_cost'));
+        $this->assertEquals($voucherNumber . '-01', $res->json('data.items.0.tracking_number'));
+        $this->assertEquals($voucherNumber . '-02', $res->json('data.items.1.tracking_number'));
+
+        $inv1 = WarehouseInventory::withoutGlobalScopes()
+            ->where('warehouse_id', $this->wh1->id)
+            ->where('product_id', $this->product1->id)
+            ->first();
+        $inv2 = WarehouseInventory::withoutGlobalScopes()
+            ->where('warehouse_id', $this->wh1->id)
+            ->where('product_id', $this->productNoCost->id)
+            ->first();
+        $this->assertEquals(47.0, (float) $inv1->quantity);
+        $this->assertEquals(8.0, (float) $inv2->quantity);
+
+        $list = $this->actAs($this->manager1, $this->tenant1->id)
+            ->getJson('/api/inventory/waste/vouchers')
+            ->assertStatus(200)
+            ->json();
+        $this->assertCount(1, $list['data']);
+        $this->assertEquals($voucherNumber, $list['data'][0]['voucher_number']);
+        $this->assertEquals(1, $list['meta']['total']);
+
+        $stats = $this->actAs($this->manager1, $this->tenant1->id)
+            ->getJson('/api/inventory/waste/stats')
+            ->assertStatus(200)
+            ->json('data');
+        $this->assertEquals(2, $stats['total_records']);
+        $this->assertEquals(1, $stats['total_vouchers']);
+    }
+
+    public function test_batch_voucher_validates_aggregated_multi_unit_stock_atomically(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+        $carton = ProductUnit::create([
+            'tenant_id' => $this->tenant1->id,
+            'product_id' => $this->product1->id,
+            'name' => 'كرتون',
+            'unit_type' => 'pack',
+            'factor' => 10,
+            'purchase_price' => 110.00,
+        ]);
+
+        // Available stock is 50; 4 cartons (40) + 15 base = 55 > 50 must fail atomically
+        $res = $this->actAs($this->manager1, $this->tenant1->id)
+            ->postJson('/api/inventory/waste/batch', [
+                'warehouse_id' => $this->wh1->id,
+                'disposal_status' => 'disposed',
+                'items' => [
+                    [
+                        'product_id' => $this->product1->id,
+                        'product_unit_id' => $carton->id,
+                        'quantity' => 4,
+                    ],
+                    [
+                        'product_id' => $this->product1->id,
+                        'quantity' => 15,
+                    ],
+                ],
+            ]);
+
+        $res->assertStatus(422);
+        $this->assertEquals(0, DamagedGoods::withoutGlobalScopes()->where('tenant_id', $this->tenant1->id)->count());
+
+        $inv = WarehouseInventory::withoutGlobalScopes()
+            ->where('warehouse_id', $this->wh1->id)
+            ->where('product_id', $this->product1->id)
+            ->first();
+        $this->assertEquals(50.0, (float) $inv->quantity);
+    }
+
+    public function test_batch_voucher_pending_approve_and_reverse_lifecycle_and_tenant_isolation(): void
+    {
+        // Forwarded via POST /api/inventory/waste when `items` is present
+        $createRes = $this->actAs($this->manager1, $this->tenant1->id)
+            ->postJson('/api/inventory/waste', [
+                'warehouse_id' => $this->wh1->id,
+                'reason' => 'damaged',
+                'disposal_status' => 'pending',
+                'items' => [
+                    ['product_id' => $this->product1->id, 'quantity' => 5, 'cost_value' => 12],
+                    ['product_id' => $this->productNoCost->id, 'quantity' => 3, 'cost_value' => 5],
+                ],
+            ]);
+        $createRes->assertStatus(201);
+        $voucherNumber = (string) $createRes->json('data.voucher_number');
+        $this->assertEquals('pending', $createRes->json('data.status_summary'));
+
+        $inv1 = WarehouseInventory::withoutGlobalScopes()
+            ->where('warehouse_id', $this->wh1->id)
+            ->where('product_id', $this->product1->id)
+            ->first();
+        $inv2 = WarehouseInventory::withoutGlobalScopes()
+            ->where('warehouse_id', $this->wh1->id)
+            ->where('product_id', $this->productNoCost->id)
+            ->first();
+        $this->assertEquals(50.0, (float) $inv1->quantity);
+        $this->assertEquals(10.0, (float) $inv2->quantity);
+
+        // Tenant 2 cannot see, approve, or reverse Tenant 1's voucher
+        $this->actAs($this->manager2, $this->tenant2->id)
+            ->getJson("/api/inventory/waste/vouchers/{$voucherNumber}")
+            ->assertStatus(404);
+        $this->actAs($this->manager2, $this->tenant2->id)
+            ->postJson("/api/inventory/waste/vouchers/{$voucherNumber}/approve")
+            ->assertStatus(404);
+        $this->actAs($this->manager2, $this->tenant2->id)
+            ->postJson("/api/inventory/waste/vouchers/{$voucherNumber}/reverse")
+            ->assertStatus(404);
+
+        // Approve all pending lines in voucher
+        $approveRes = $this->actAs($this->manager1, $this->tenant1->id)
+            ->postJson("/api/inventory/waste/vouchers/{$voucherNumber}/approve", [
+                'disposal_status' => 'disposed',
+            ])
+            ->assertStatus(200);
+        $this->assertEquals('disposed', $approveRes->json('data.status_summary'));
+        $this->assertEquals(45.0, (float) $inv1->fresh()->quantity);
+        $this->assertEquals(7.0, (float) $inv2->fresh()->quantity);
+
+        // Reverse whole voucher restores stock for all items
+        $revRes = $this->actAs($this->manager1, $this->tenant1->id)
+            ->postJson("/api/inventory/waste/vouchers/{$voucherNumber}/reverse", [
+                'reason' => 'Duplicate entry',
+            ])
+            ->assertStatus(200);
+        $this->assertTrue((bool) $revRes->json('data.all_reversed'));
+        $this->assertEquals(50.0, (float) $inv1->fresh()->quantity);
+        $this->assertEquals(10.0, (float) $inv2->fresh()->quantity);
+
+        // Second reverse attempt is blocked
+        $this->actAs($this->manager1, $this->tenant1->id)
+            ->postJson("/api/inventory/waste/vouchers/{$voucherNumber}/reverse")
+            ->assertStatus(422);
+
+        $stats = $this->actAs($this->manager1, $this->tenant1->id)
+            ->getJson('/api/inventory/waste/stats')
+            ->assertStatus(200)
+            ->json('data');
+        $this->assertEquals(0, $stats['total_vouchers']);
+        $this->assertEquals(2, $stats['reversed_count']);
+    }
+
+    public function test_legacy_record_without_voucher_number_is_grouped_in_vouchers_endpoint(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+        DamagedGoods::create([
+            'tenant_id' => $this->tenant1->id,
+            'tracking_number' => 'DMG-LEGACY-0001',
+            'voucher_number' => null,
+            'warehouse_id' => $this->wh1->id,
+            'product_id' => $this->product1->id,
+            'quantity' => 1,
+            'base_quantity' => 1,
+            'cost_value' => 12,
+            'total_cost' => 12,
+            'reason' => 'damaged',
+            'disposal_status' => 'disposed',
+            'stock_deducted' => true,
+        ]);
+
+        $res = $this->actAs($this->manager1, $this->tenant1->id)
+            ->getJson('/api/inventory/waste/vouchers')
+            ->assertStatus(200)
+            ->json('data');
+        $this->assertCount(1, $res);
+        $this->assertEquals('DMG-LEGACY-0001', $res[0]['voucher_number']);
+        $this->assertEquals(1, $res[0]['items_count']);
+    }
 }

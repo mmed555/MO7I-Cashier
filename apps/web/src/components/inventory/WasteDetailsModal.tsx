@@ -214,6 +214,9 @@ export function WasteDetailsModal({
 
         <div className="space-y-3 text-xs">
           <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50 p-3.5 dark:border-slate-700/70 dark:bg-[#133327]/70">
+            {item.voucher_number && item.voucher_number !== item.tracking_number && (
+              <Row label="رقم الفاتورة" value={item.voucher_number} mono bold />
+            )}
             <Row label="المستودع" value={item.warehouse?.name || "—"} bold />
             <Row
               label="الصنف"
