@@ -269,8 +269,11 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group
     Route::get('warehouses/{id}/stock', [\App\Http\Controllers\Api\WarehouseController::class, 'stock']);
     Route::get('warehouses/{id}/transactions', [\App\Http\Controllers\Api\WarehouseController::class, 'transactions']);
 
-    // Stock Balances & Ledger Transactions
+    // Stock Balances, Matrix & Ledger Transactions
+    Route::get('my-permissions', [\App\Http\Controllers\Api\WarehouseController::class, 'myPermissions']);
     Route::get('stock', [\App\Http\Controllers\Api\WarehouseController::class, 'allStock']);
+    Route::get('matrix', [\App\Http\Controllers\Api\WarehouseController::class, 'stockMatrix']);
+    Route::get('transactions/export', [\App\Http\Controllers\Api\WarehouseController::class, 'exportTransactions']);
     Route::get('transactions', [\App\Http\Controllers\Api\WarehouseController::class, 'allTransactions']);
     Route::post('adjust', [\App\Http\Controllers\Api\WarehouseController::class, 'adjustStock']);
     Route::get('alerts/low-stock', [\App\Http\Controllers\Api\WarehouseController::class, 'shortageAlerts']);
@@ -316,6 +319,21 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group
     Route::get('waste/{id}', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'show']);
     Route::put('waste/{id}/status', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'updateStatus']);
     Route::post('waste/{id}/reverse', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'reverse']);
+
+    // Product Batches & Expiry Tracking
+    Route::get('batches', [\App\Http\Controllers\Api\ProductBatchController::class, 'index']);
+    Route::post('batches', [\App\Http\Controllers\Api\ProductBatchController::class, 'store']);
+    Route::put('batches/{id}', [\App\Http\Controllers\Api\ProductBatchController::class, 'update']);
+    Route::delete('batches/{id}', [\App\Http\Controllers\Api\ProductBatchController::class, 'destroy']);
+    Route::post('batches/{id}/dispose', [\App\Http\Controllers\Api\ProductBatchController::class, 'disposeToWaste']);
+
+    // ABC Analysis & Cycle Count Schedules
+    Route::get('cycle-counts/abc', [\App\Http\Controllers\Api\CycleCountController::class, 'abcAnalysis']);
+    Route::get('cycle-counts', [\App\Http\Controllers\Api\CycleCountController::class, 'index']);
+    Route::post('cycle-counts', [\App\Http\Controllers\Api\CycleCountController::class, 'store']);
+    Route::put('cycle-counts/{id}', [\App\Http\Controllers\Api\CycleCountController::class, 'update']);
+    Route::delete('cycle-counts/{id}', [\App\Http\Controllers\Api\CycleCountController::class, 'destroy']);
+    Route::post('cycle-counts/{id}/run', [\App\Http\Controllers\Api\CycleCountController::class, 'runSchedule']);
 });
 
 // Temporary Single-Use Encrypted QR Mobile Stock Audit API (Scoped & Rate-Limited)

@@ -24,6 +24,7 @@ export interface Warehouse {
   open_transfers_count?: number;
   stock_transactions_count?: number;
   stock_audits_count?: number;
+  open_audits_count?: number;
   damaged_goods_count?: number;
   has_history?: boolean;
   keeper?: {

@@ -11,6 +11,7 @@ use App\Models\ProductUnit;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
 use App\Services\Inventory\DocumentSequenceService;
+use App\Services\Inventory\InventoryAccessService;
 use App\Services\Inventory\InventoryBarcodeService;
 use App\Services\Inventory\InventoryLedgerService;
 use App\Services\Inventory\WasteAccountingService;
@@ -29,6 +30,7 @@ class DamagedGoodsController extends Controller
         private readonly DocumentSequenceService $documentSequence,
         private readonly InventoryBarcodeService $barcodeService,
         private readonly WasteAccountingService $wasteAccounting,
+        private readonly InventoryAccessService $access,
     ) {
     }
 
@@ -502,6 +504,10 @@ class DamagedGoodsController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        if ($denied = $this->access->authorize($request, 'inventory_record_waste')) {
+            return $denied;
+        }
+
         if ($request->has('items')) {
             return $this->storeBatch($request);
         }
@@ -667,6 +673,10 @@ class DamagedGoodsController extends Controller
      */
     public function storeBatch(Request $request): JsonResponse
     {
+        if ($denied = $this->access->authorize($request, 'inventory_record_waste')) {
+            return $denied;
+        }
+
         $tenantId = $this->resolveTenantId($request);
 
         $validated = $request->validate([
@@ -921,6 +931,10 @@ class DamagedGoodsController extends Controller
      */
     public function updateStatus(Request $request, $id): JsonResponse
     {
+        if ($denied = $this->access->authorize($request, 'inventory_record_waste')) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'disposal_status' => 'required|in:pending,disposed,repaired,written_off',
             'notes' => 'nullable|string|max:2000',
@@ -1057,6 +1071,10 @@ class DamagedGoodsController extends Controller
      */
     public function reverse(Request $request, $id): JsonResponse
     {
+        if ($denied = $this->access->authorize($request, 'inventory_record_waste')) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'reason' => 'nullable|string|max:1000',
         ]);
@@ -1129,6 +1147,10 @@ class DamagedGoodsController extends Controller
      */
     public function approveVoucher(Request $request, string $voucherNumber): JsonResponse
     {
+        if ($denied = $this->access->authorize($request, 'inventory_record_waste')) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'disposal_status' => 'nullable|in:disposed,written_off,repaired',
         ]);
@@ -1182,6 +1204,7 @@ class DamagedGoodsController extends Controller
             if ($shouldDeduct) {
                 $toDeductRows = $pendingRows->filter(fn (DamagedGoods $r) => !$r->stock_deducted);
                 if ($toDeductRows->isNotEmpty()) {
+                    $voucherTenantId = (int) ($toDeductRows->first()->tenant_id ?: $this->resolveTenantId($request));
                     $productIds = $toDeductRows->pluck('product_id')
                         ->map(fn ($id) => (int) $id)
                         ->unique()
@@ -1190,6 +1213,7 @@ class DamagedGoodsController extends Controller
                         ->all();
 
                     $productsById = Product::withoutGlobalScopes()
+                        ->where('tenant_id', $voucherTenantId)
                         ->whereIn('id', $productIds)
                         ->orderBy('id', 'asc')
                         ->lockForUpdate()
@@ -1204,6 +1228,7 @@ class DamagedGoodsController extends Controller
                         ->all();
 
                     $inventories = WarehouseInventory::withoutGlobalScopes()
+                        ->where('tenant_id', $voucherTenantId)
                         ->whereIn('warehouse_id', $warehouseIds)
                         ->whereIn('product_id', $productIds)
                         ->orderBy('warehouse_id', 'asc')
@@ -1296,6 +1321,10 @@ class DamagedGoodsController extends Controller
      */
     public function reverseVoucher(Request $request, string $voucherNumber): JsonResponse
     {
+        if ($denied = $this->access->authorize($request, 'inventory_record_waste')) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'reason' => 'nullable|string|max:1000',
         ]);
@@ -1339,8 +1368,10 @@ class DamagedGoodsController extends Controller
                 ->all();
 
             if ($deductedProductIds !== []) {
+                $voucherTenantId = (int) ($activeRows->first()->tenant_id ?: $this->resolveTenantId($request));
                 // Consistent ascending ID lock order to prevent deadlocks.
                 Product::withoutGlobalScopes()
+                    ->where('tenant_id', $voucherTenantId)
                     ->whereIn('id', $deductedProductIds)
                     ->orderBy('id', 'asc')
                     ->lockForUpdate()

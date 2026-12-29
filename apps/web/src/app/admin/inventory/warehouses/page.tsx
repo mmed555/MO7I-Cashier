@@ -5,6 +5,7 @@ import Link from "next/link";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import { Skeleton } from "@/components/ui/skeleton";
+import { InventorySubNav } from "@/components/inventory/InventorySubNav";
 import { DisplayGapAlertsPanel } from "@/components/inventory/warehouses/DisplayGapAlertsPanel";
 import {
   WarehouseFormModal,
@@ -196,14 +197,29 @@ export default function WarehousesPage() {
   ) => {
     if (
       (targetStatus === "suspended" || targetStatus === "archived") &&
-      (Number(wh.total_stock ?? 0) > 0 || Number(wh.reserved_stock ?? 0) > 0)
+      (Number(wh.total_stock ?? 0) > 0 ||
+        Number(wh.reserved_stock ?? 0) > 0 ||
+        Number(wh.open_transfers_count ?? 0) > 0 ||
+        Number(wh.open_audits_count ?? 0) > 0)
     ) {
+      const reasons: string[] = [];
+      if (Number(wh.total_stock ?? 0) > 0 || Number(wh.reserved_stock ?? 0) > 0) {
+        reasons.push(
+          `أرصدة أو كميات محجوزة (${formatArNumber(wh.total_stock ?? 0)} كلي / ${formatArNumber(
+            wh.reserved_stock ?? 0
+          )} محجوز)`
+        );
+      }
+      if (Number(wh.open_transfers_count ?? 0) > 0) {
+        reasons.push(`${formatArNumber(wh.open_transfers_count ?? 0)} تحويل مخزني مفتوح`);
+      }
+      if (Number(wh.open_audits_count ?? 0) > 0) {
+        reasons.push(`${formatArNumber(wh.open_audits_count ?? 0)} جلسة جرد قيد التنفيذ`);
+      }
       setSafetyAlertMessage(
         `قاعدة أمان المخازن: لا يمكن تحويل المخزن (${wh.name}) إلى حالة "${
           targetStatus === "suspended" ? "موقوف" : "مؤرشف"
-        }" لوجود أرصدة أو كميات محجوزة (${formatArNumber(
-          wh.total_stock ?? 0
-        )} كلي / ${formatArNumber(wh.reserved_stock ?? 0)} محجوز). يرجى النقل أو التسوية أولاً.`
+        }" لوجود ${reasons.join(" و")}. يرجى الإغلاق أو النقل/التسوية أولاً.`
       );
       return;
     }
@@ -287,6 +303,8 @@ export default function WarehousesPage() {
 
   return (
     <div className="space-y-5">
+      <InventorySubNav />
+
       {/* Feedback Toast */}
       {feedbackMsg && (
         <div
@@ -390,7 +408,7 @@ export default function WarehousesPage() {
                 فعّل تنبيهات نواقص محل العرض
               </h4>
               <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
-                اضغط زر <strong>«تعيين كعرض رئيسي»</strong> على بطاقة المحل ليكتشف النظام تلقائياً أي صنف متوفر بالمخزن العادي وغير موجود في صالة العرض.
+                اضغط زر <strong>«عرض رئيسي»</strong> على بطاقة المحل ليكتشف النظام تلقائياً أي صنف متوفر بالمخزن العادي وغير موجود في صالة العرض.
               </p>
             </div>
           </div>
@@ -819,21 +837,21 @@ export default function WarehousesPage() {
                       {/* Quick Navigation Links */}
                       <div className="flex flex-wrap items-center gap-1.5 mb-3">
                         <Link
-                          href="/admin/inventory/transfers"
+                          href={`/admin/inventory/transfers?warehouse_id=${wh.id}`}
                           className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-muted/50 hover:bg-muted text-text-muted hover:text-foreground transition-colors"
                         >
                           <ArrowLeftRight className="w-3 h-3" />
                           <span>تحويل</span>
                         </Link>
                         <Link
-                          href="/admin/inventory/audits"
+                          href={`/admin/inventory/audits?warehouse_id=${wh.id}`}
                           className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-muted/50 hover:bg-muted text-text-muted hover:text-foreground transition-colors"
                         >
                           <ClipboardCheck className="w-3 h-3" />
                           <span>جرد فعلي</span>
                         </Link>
                         <Link
-                          href="/admin/inventory/waste"
+                          href={`/admin/inventory/waste?warehouse_id=${wh.id}`}
                           className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-muted/50 hover:bg-muted text-text-muted hover:text-foreground transition-colors"
                         >
                           <PackageX className="w-3 h-3" />
@@ -1001,6 +1019,10 @@ export default function WarehousesPage() {
         deleting={isDeleting}
         onClose={() => setWarehouseToDelete(null)}
         onConfirm={handleConfirmDelete}
+        onArchive={(w) => {
+          setWarehouseToDelete(null);
+          void handleStatusToggle(w, "archived");
+        }}
       />
     </div>
   );

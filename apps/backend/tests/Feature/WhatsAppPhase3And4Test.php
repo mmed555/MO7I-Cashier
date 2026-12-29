@@ -624,7 +624,7 @@ class WhatsAppPhase3And4Test extends TestCase
             'slug' => 'mo7i-market',
             'subdomain' => 'mo7i-market',
             'phone' => '01068251004',
-            'custom_domain' => null,
+            'domain' => null,
             'domain_verified_at' => null,
             'whatsapp_settings' => null,
         ]);
@@ -676,9 +676,9 @@ class WhatsAppPhase3And4Test extends TestCase
             ->assertJsonPath('resolved_store.default_support_phone', '01068251004')
             ->assertJsonPath('resolved_store.support_phone_source', 'custom');
 
-        // 4. Clearing overrides restores /admin/settings defaults; verified custom_domain wins over subdomain.
+        // 4. Clearing overrides restores /admin/settings defaults; verified custom domain wins over subdomain.
         $this->tenant->update([
-            'custom_domain' => 'shop.mo7i.com',
+            'domain' => 'shop.mo7i.com',
             'domain_verified_at' => now(),
         ]);
 
