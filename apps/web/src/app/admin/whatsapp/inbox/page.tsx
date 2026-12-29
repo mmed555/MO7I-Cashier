@@ -5,13 +5,16 @@ import Link from "next/link";
 import {
   ArrowRight,
   Bot,
+  Check,
   CheckCircle2,
   Inbox,
   MessageSquare,
+  Pencil,
   RefreshCw,
   Search,
   Send,
   User,
+  X,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { formatArDate } from "@/lib/store-currency";
@@ -36,6 +39,8 @@ export default function WhatsAppInboxPage() {
   const [loadingList, setLoadingList] = useState(true);
   const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
+  const [editingPhone, setEditingPhone] = useState(false);
+  const [phoneDraft, setPhoneDraft] = useState("");
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -85,6 +90,7 @@ export default function WhatsAppInboxPage() {
   }, [fetchConversations]);
 
   useEffect(() => {
+    setEditingPhone(false);
     if (selectedId !== null) {
       fetchThread(selectedId);
     }
@@ -109,6 +115,12 @@ export default function WhatsAppInboxPage() {
       if (res.ok && json.success) {
         setMessages((prev) => [...prev, json.data]);
         setReplyText("");
+        if (json.conversation) {
+          setActiveConv(json.conversation);
+          if (json.conversation.id !== selectedId) {
+            setSelectedId(json.conversation.id);
+          }
+        }
         fetchConversations();
       } else {
         setNotice({ type: "error", text: json.message || "فشل إرسال الرد." });
@@ -120,8 +132,13 @@ export default function WhatsAppInboxPage() {
     }
   };
 
-  const handlePatchConversation = async (patch: { status?: "open" | "resolved"; ai_auto_reply_enabled?: boolean }) => {
+  const handlePatchConversation = async (patch: {
+    status?: "open" | "resolved";
+    ai_auto_reply_enabled?: boolean;
+    contact_phone?: string;
+  }) => {
     if (!activeConv) return;
+    setNotice(null);
     try {
       const res = await fetch(`${API_BASE}/whatsapp/inbox/conversations/${activeConv.id}`, {
         method: "PATCH",
@@ -130,9 +147,18 @@ export default function WhatsAppInboxPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success) {
-        setActiveConv(json.data);
-        setConversations((prev) => prev.map((c) => (c.id === activeConv.id ? { ...c, ...json.data } : c)));
-        setNotice({ type: "success", text: "تم تحديث حالة المحادثة." });
+        const updated = json.data;
+        setActiveConv(updated);
+        if (updated && updated.id !== activeConv.id) {
+          setSelectedId(updated.id);
+        } else if (updated) {
+          setConversations((prev) => prev.map((c) => (c.id === activeConv.id ? { ...c, ...updated } : c)));
+        }
+        if (patch.contact_phone) {
+          setEditingPhone(false);
+          fetchConversations();
+        }
+        setNotice({ type: "success", text: patch.contact_phone ? "تم تحديث رقم الهاتف بنجاح." : "تم تحديث حالة المحادثة." });
       } else {
         setNotice({ type: "error", text: json.message || "تعذر تحديث المحادثة." });
       }
@@ -184,6 +210,7 @@ export default function WhatsAppInboxPage() {
 
       {notice && (
         <div
+          dir="auto"
           className={`px-4 py-2.5 rounded-xl text-xs font-bold border ${
             notice.type === "success"
               ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:border-emerald-800"
@@ -259,8 +286,8 @@ export default function WhatsAppInboxPage() {
                           <Bot className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                         )}
                       </div>
-                      <p className="text-[11px] font-mono text-slate-400 mt-0.5">{conv.contact_phone}</p>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate mt-1">
+                      <p className="text-[11px] font-mono text-slate-400 mt-0.5 text-right" dir="ltr">{conv.contact_phone}</p>
+                      <p dir="auto" className="text-[11px] text-slate-600 dark:text-slate-300 truncate mt-1">
                         {conv.last_message_preview || "—"}
                       </p>
                     </div>
@@ -298,7 +325,53 @@ export default function WhatsAppInboxPage() {
                     <User className="w-4 h-4 text-[#0F4C3A]" />
                     {activeConv.contact_name || activeConv.customer?.name || activeConv.contact_phone}
                   </h2>
-                  <p className="text-[11px] font-mono text-slate-500">{activeConv.contact_phone}</p>
+                  {editingPhone ? (
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={phoneDraft}
+                        onChange={(e) => setPhoneDraft(e.target.value)}
+                        placeholder="+2010XXXXXXXX"
+                        className="px-2 py-1 text-[11px] font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 w-40"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (phoneDraft.trim()) {
+                            handlePatchConversation({ contact_phone: phoneDraft.trim() });
+                          }
+                        }}
+                        className="p-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                        title="حفظ الرقم"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingPhone(false)}
+                        className="p-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
+                        title="إلغاء"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <p className="text-[11px] font-mono text-slate-500" dir="ltr">{activeConv.contact_phone}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhoneDraft(activeConv.contact_phone);
+                          setEditingPhone(true);
+                        }}
+                        className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        title="تعديل رقم الهاتف"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -360,7 +433,7 @@ export default function WhatsAppInboxPage() {
                               رد ذكي (NOVA AI)
                             </div>
                           )}
-                          <p>{msg.body}</p>
+                          <p dir="auto">{msg.body}</p>
                           <div
                             className={`text-[10px] mt-1 ${
                               isOutbound ? "text-white/75" : "text-slate-400"
