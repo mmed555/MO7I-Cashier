@@ -172,6 +172,8 @@ export default function WhatsAppHubPage({
   const [newSessionPhoneNumberId, setNewSessionPhoneNumberId] = useState("");
   const [sessionCreateError, setSessionCreateError] = useState<string | null>(null);
   const [resolvedStore, setResolvedStore] = useState<WhatsAppResolvedStore | null>(null);
+  const [customStoreUrlMode, setCustomStoreUrlMode] = useState(false);
+  const [customSupportPhoneMode, setCustomSupportPhoneMode] = useState(false);
   const [automationSettings, setAutomationSettings] = useState<WhatsAppAutomationSettings>({
     auto_invoice_receipt: false,
     auto_maintenance_updates: false,
@@ -274,7 +276,11 @@ export default function WhatsAppHubPage({
       if (optRes.ok) setOptOuts((await optRes.json()).data || []);
       if (autoRes.ok) {
         const autoJson = await autoRes.json();
-        if (autoJson.data) setAutomationSettings(autoJson.data);
+        if (autoJson.data) {
+          setAutomationSettings(autoJson.data);
+          setCustomStoreUrlMode(Boolean(String(autoJson.data.store_url ?? "").trim()));
+          setCustomSupportPhoneMode(Boolean(String(autoJson.data.support_phone ?? "").trim()));
+        }
         if (autoJson.resolved_store) setResolvedStore(autoJson.resolved_store);
       }
       await fetchLogs();
@@ -297,7 +303,10 @@ export default function WhatsAppHubPage({
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success) {
-        setAutomationSettings(json.data || next);
+        const savedData = json.data || next;
+        setAutomationSettings(savedData);
+        setCustomStoreUrlMode(Boolean(String(savedData.store_url ?? "").trim()));
+        setCustomSupportPhoneMode(Boolean(String(savedData.support_phone ?? "").trim()));
         if (json.resolved_store) setResolvedStore(json.resolved_store);
         notify("success", json.message || "تم حفظ إعدادات الأتمتة وحماية الرقم بنجاح");
       } else {
@@ -1436,14 +1445,27 @@ export default function WhatsAppHubPage({
             {/* Store Branding & Metadata Card */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between gap-4">
               <div className="space-y-4">
-                <div>
-                  <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-                    <Globe className="w-4 h-4 text-primary dark:text-[#22C55E]" />
-                    الهوية الموحدة وبيانات المتجر في الرسائل
-                  </h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                    تُحقن هذه البيانات تلقائياً في الفواتير والتذكيرات والقوالب (اتركها فارغة للاستخدام التلقائي من ملف المتجر).
-                  </p>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                      <Globe className="w-4 h-4 text-primary dark:text-[#22C55E]" />
+                      الهوية الموحدة وبيانات المتجر في الرسائل
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                      تُسحب هذه البيانات تلقائياً من{" "}
+                      <Link href="/admin/settings" className="font-bold text-primary dark:text-[#22C55E] hover:underline">
+                        إعدادات المتجر
+                      </Link>
+                      ، ويمكنك تخصيص أي حقل للواتساب فقط عند الحاجة.
+                    </p>
+                  </div>
+                  <Link
+                    href="/admin/settings"
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:border-primary hover:text-primary transition-colors"
+                  >
+                    إعدادات المتجر
+                    <ExternalLink className="w-3 h-3" />
+                  </Link>
                 </div>
 
                 <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 cursor-pointer text-xs">
@@ -1461,48 +1483,143 @@ export default function WhatsAppHubPage({
 
                 <div className="space-y-3 text-xs">
                   <div>
-                    <label className="font-bold text-slate-600 dark:text-slate-300 mb-1 flex items-center gap-1">
-                      <Globe className="w-3.5 h-3.5" />
-                      رابط المتجر الإلكتروني
-                    </label>
-                    <input
-                      type="url"
-                      dir="ltr"
-                      value={automationSettings.store_url ?? ""}
-                      onChange={(e) =>
-                        setAutomationSettings((prev) => ({ ...prev, store_url: e.target.value }))
-                      }
-                      placeholder={resolvedStore?.store_url || "https://your-store.com"}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-xs"
-                    />
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                        <Globe className="w-3.5 h-3.5" />
+                        رابط المتجر الإلكتروني
+                        <span
+                          className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${
+                            customStoreUrlMode
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                              : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                          }`}
+                        >
+                          {customStoreUrlMode ? "مخصص للواتساب" : "تلقائي من ملف المتجر"}
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (customStoreUrlMode) {
+                            setCustomStoreUrlMode(false);
+                            setAutomationSettings((prev) => ({ ...prev, store_url: "" }));
+                          } else {
+                            setCustomStoreUrlMode(true);
+                            setAutomationSettings((prev) => ({
+                              ...prev,
+                              store_url:
+                                prev.store_url?.trim() ||
+                                resolvedStore?.default_store_url ||
+                                resolvedStore?.store_url ||
+                                "",
+                            }));
+                          }
+                        }}
+                        className="text-[10px] font-bold text-primary dark:text-[#22C55E] hover:underline shrink-0"
+                      >
+                        {customStoreUrlMode ? "العودة للتلقائي" : "تخصيص للواتساب"}
+                      </button>
+                    </div>
+                    {customStoreUrlMode ? (
+                      <input
+                        type="url"
+                        dir="ltr"
+                        value={automationSettings.store_url ?? ""}
+                        onChange={(e) =>
+                          setAutomationSettings((prev) => ({ ...prev, store_url: e.target.value }))
+                        }
+                        placeholder={resolvedStore?.default_store_url || "https://your-store.muqtaren.com"}
+                        className="w-full px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100"
+                      />
+                    ) : (
+                      <div
+                        dir="ltr"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-xs text-slate-800 dark:text-slate-200 truncate"
+                      >
+                        {resolvedStore?.default_store_url || resolvedStore?.store_url || "غير محدد في إعدادات المتجر"}
+                      </div>
+                    )}
                   </div>
+
                   <div>
-                    <label className="font-bold text-slate-600 dark:text-slate-300 mb-1 flex items-center gap-1">
-                      <PhoneCall className="w-3.5 h-3.5" />
-                      رقم الدعم الفني وخدمة العملاء
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={automationSettings.support_phone ?? ""}
-                      onChange={(e) =>
-                        setAutomationSettings((prev) => ({ ...prev, support_phone: e.target.value }))
-                      }
-                      placeholder={resolvedStore?.support_phone || "+2010xxxxxxxx"}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-xs"
-                    />
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                        <PhoneCall className="w-3.5 h-3.5" />
+                        رقم الدعم الفني وخدمة العملاء
+                        <span
+                          className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${
+                            customSupportPhoneMode
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                              : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                          }`}
+                        >
+                          {customSupportPhoneMode ? "مخصص للواتساب" : "تلقائي من ملف المتجر"}
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (customSupportPhoneMode) {
+                            setCustomSupportPhoneMode(false);
+                            setAutomationSettings((prev) => ({ ...prev, support_phone: "" }));
+                          } else {
+                            setCustomSupportPhoneMode(true);
+                            setAutomationSettings((prev) => ({
+                              ...prev,
+                              support_phone:
+                                prev.support_phone?.trim() ||
+                                resolvedStore?.default_support_phone ||
+                                resolvedStore?.support_phone ||
+                                "",
+                            }));
+                          }
+                        }}
+                        className="text-[10px] font-bold text-primary dark:text-[#22C55E] hover:underline shrink-0"
+                      >
+                        {customSupportPhoneMode ? "العودة للتلقائي" : "تخصيص للواتساب"}
+                      </button>
+                    </div>
+                    {customSupportPhoneMode ? (
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={automationSettings.support_phone ?? ""}
+                        onChange={(e) =>
+                          setAutomationSettings((prev) => ({ ...prev, support_phone: e.target.value }))
+                        }
+                        placeholder={resolvedStore?.default_support_phone || "+2010xxxxxxxx"}
+                        className="w-full px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100"
+                      />
+                    ) : (
+                      <div
+                        dir="ltr"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-xs text-slate-800 dark:text-slate-200 truncate"
+                      >
+                        {resolvedStore?.default_support_phone || resolvedStore?.support_phone || "غير محدد في إعدادات المتجر"}
+                      </div>
+                    )}
                   </div>
                 </div>
 
                 {resolvedStore && (
                   <div className="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 p-3 text-[11px] space-y-1 text-slate-600 dark:text-slate-300">
-                    <p className="font-black text-slate-700 dark:text-slate-200">القيم الفعلية المستخدمة الآن:</p>
+                    <p className="font-black text-slate-700 dark:text-slate-200">القيم الفعلية المستخدمة في الرسائل الآن:</p>
                     <p>المتجر: <strong>{resolvedStore.store_name}</strong></p>
                     <p className="truncate">
                       الرابط: <span className="font-mono" dir="ltr">{resolvedStore.store_url || "غير محدد"}</span>
+                      {resolvedStore.store_url_source === "custom" ? (
+                        <span className="mr-1.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">(مخصص)</span>
+                      ) : resolvedStore.store_url_source === "store_settings" ? (
+                        <span className="mr-1.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">(من إعدادات المتجر)</span>
+                      ) : null}
                     </p>
                     <p>
                       الدعم: <span className="font-mono" dir="ltr">{resolvedStore.support_phone || "غير محدد"}</span>
+                      {resolvedStore.support_phone_source === "custom" ? (
+                        <span className="mr-1.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">(مخصص)</span>
+                      ) : resolvedStore.support_phone_source === "store_settings" ? (
+                        <span className="mr-1.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">(من إعدادات المتجر)</span>
+                      ) : null}
                     </p>
                   </div>
                 )}
@@ -1518,8 +1635,8 @@ export default function WhatsAppHubPage({
                     hourly_limit_per_session: automationSettings.hourly_limit_per_session,
                     min_delay_seconds: automationSettings.min_delay_seconds,
                     max_delay_seconds: automationSettings.max_delay_seconds,
-                    store_url: automationSettings.store_url,
-                    support_phone: automationSettings.support_phone,
+                    store_url: customStoreUrlMode ? (automationSettings.store_url ?? "").trim() : "",
+                    support_phone: customSupportPhoneMode ? (automationSettings.support_phone ?? "").trim() : "",
                   })
                 }
                 className="w-full py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
