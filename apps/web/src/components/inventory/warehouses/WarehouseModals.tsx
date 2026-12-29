@@ -51,12 +51,6 @@ type StockRow = {
   } | null;
 };
 
-function sanitizeCsvCell(value: string | number | null | undefined): string {
-  const raw = String(value ?? "");
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return `"${safe.replaceAll('"', '""')}"`;
-}
-
 function useEscapeClose(isOpen: boolean, onClose: () => void) {
   useEffect(() => {
     if (!isOpen) return;
@@ -376,6 +370,7 @@ export function StockViewerModal({
   const [thresholdForm, setThresholdForm] = useState({ min: "", reorder: "", bin: "" });
   const [savingThreshold, setSavingThreshold] = useState(false);
   const [thresholdError, setThresholdError] = useState<string | null>(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   useEscapeClose(Boolean(warehouse), onClose);
@@ -479,37 +474,35 @@ export function StockViewerModal({
     }
   };
 
-  const handleExportCsv = () => {
-    const headers = [
-      "الصنف",
-      "الباركود",
-      "الرف",
-      "الرصيد الكلي",
-      "المحجوز",
-      "المتاح",
-      "حد التنبيه",
-      "حد إعادة الطلب",
-      "القيمة",
-    ];
-    const rows = items.map((r) => [
-      sanitizeCsvCell(r.product?.name),
-      sanitizeCsvCell(r.product?.barcode),
-      sanitizeCsvCell(r.location_bin),
-      sanitizeCsvCell(r.quantity),
-      sanitizeCsvCell(r.reserved_quantity),
-      sanitizeCsvCell(r.available_quantity),
-      sanitizeCsvCell(r.effective_min_stock_level),
-      sanitizeCsvCell(r.effective_reorder_point),
-      sanitizeCsvCell(r.stock_value),
-    ]);
-    const csv = "\uFEFF" + [headers.map(sanitizeCsvCell).join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `stock-${warehouse.code}-p${meta.current_page}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleExportCsv = async () => {
+    setExportingCsv(true);
+    setErrorMsg(null);
+    try {
+      const params = new URLSearchParams({
+        stock_filter: stockFilter,
+        sort,
+      });
+      if (debouncedSearch) params.set("search", debouncedSearch);
+      const res = await fetch(
+        `${API_BASE}/inventory/warehouses/${warehouse.id}/stock/export?${params.toString()}`,
+        { headers: getAuthHeaders() }
+      );
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.message || "تعذر تصدير ملف جرد المخزن");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `stock-${warehouse.code}-all.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "حدث خطأ أثناء تصدير ملف CSV");
+    } finally {
+      setExportingCsv(false);
+    }
   };
 
   return (
@@ -539,11 +532,11 @@ export function StockViewerModal({
             <button
               type="button"
               onClick={handleExportCsv}
-              disabled={items.length === 0}
+              disabled={meta.total === 0 || exportingCsv}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>CSV</span>
+              <span>{exportingCsv ? "جاري التصدير..." : "تصدير CSV كامل"}</span>
             </button>
             <button
               type="button"
@@ -846,6 +839,7 @@ export function QuickTransferModal({
   const [fromId, setFromId] = useState("");
   const [qty, setQty] = useState("");
   const [notes, setNotes] = useState("");
+  const [autoComplete, setAutoComplete] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -858,6 +852,7 @@ export function QuickTransferModal({
     setFromId(primary ? String(primary.warehouse_id) : "");
     setQty(String(item.suggested_transfer_qty || 1));
     setNotes(`تغذية محل العرض (${displayWarehouse.name}) تلقائياً من تنبيه النواقص`);
+    setAutoComplete(false);
   }, [item, displayWarehouse]);
 
   if (!item || !displayWarehouse) return null;
@@ -887,6 +882,7 @@ export function QuickTransferModal({
           from_warehouse_id: Number(fromId),
           to_warehouse_id: displayWarehouse.id,
           notes: notes.trim() || undefined,
+          auto_complete: autoComplete,
           items: [
             {
               product_id: item.product.id,
@@ -901,7 +897,9 @@ export function QuickTransferModal({
       }
       onTransferred(
         json?.message ||
-          `تم إنشاء طلب تحويل ${formatArNumber(numericQty)} ${item.product.unit} من «${item.product.name}» إلى «${displayWarehouse.name}» بنجاح.`
+          (autoComplete
+            ? `تم تحويل واستلام ${formatArNumber(numericQty)} ${item.product.unit} من «${item.product.name}» إلى «${displayWarehouse.name}» فوراً.`
+            : `تم إنشاء طلب تحويل ${formatArNumber(numericQty)} ${item.product.unit} من «${item.product.name}» إلى «${displayWarehouse.name}» بنجاح.`)
       );
       onClose();
     } catch (err: unknown) {
@@ -996,6 +994,23 @@ export function QuickTransferModal({
             />
           </div>
 
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoComplete}
+              onChange={(e) => setAutoComplete(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded accent-[#0F4C3A]"
+            />
+            <span className="text-xs leading-relaxed">
+              <strong className="block text-[#0F4C3A] dark:text-emerald-300 font-black">
+                إنشاء واعتماد واستلام فوري
+              </strong>
+              <span className="text-[11px] text-text-muted">
+                ينقل الرصيد مباشرة بين المخزنين دون انتظار خطوات الموافقة والاستلام المنفصلة.
+              </span>
+            </span>
+          </label>
+
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
             <button
               type="button"
@@ -1009,7 +1024,379 @@ export function QuickTransferModal({
               disabled={submitting}
               className="bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white px-5 py-2 rounded-xl text-xs font-bold shadow-sm disabled:opacity-60"
             >
-              {submitting ? "جاري الإنشاء..." : "إنشاء طلب التحويل"}
+              {submitting
+                ? "جاري التنفيذ..."
+                : autoComplete
+                ? "تحويل واستلام فوري"
+                : "إنشاء طلب التحويل"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bulk Quick Transfer Modal (multiple Display Gap Alerts)                    */
+/* -------------------------------------------------------------------------- */
+type BulkQuickTransferProps = {
+  items: DisplayGapAlertItem[];
+  displayWarehouse: { id: number; code: string; name: string } | null;
+  onClose: () => void;
+  onTransferred: (message: string) => void;
+};
+
+type BulkDraftRow = {
+  fromWarehouseId: string;
+  qty: string;
+};
+
+export function BulkQuickTransferModal({
+  items,
+  displayWarehouse,
+  onClose,
+  onTransferred,
+}: BulkQuickTransferProps) {
+  const [drafts, setDrafts] = useState<Record<number, BulkDraftRow>>({});
+  const [notes, setNotes] = useState("");
+  const [autoComplete, setAutoComplete] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [partialSummary, setPartialSummary] = useState<string | null>(null);
+
+  const isOpen = items.length > 0 && Boolean(displayWarehouse);
+  useEscapeClose(isOpen, () => {
+    if (!submitting) onClose();
+  });
+
+  useEffect(() => {
+    if (!items.length || !displayWarehouse) return;
+    setError(null);
+    setPartialSummary(null);
+    setAutoComplete(false);
+    setNotes(`تغذية جماعية لمحل العرض (${displayWarehouse.name}) من تنبيهات النواقص`);
+    const initial: Record<number, BulkDraftRow> = {};
+    for (const item of items) {
+      const primary = item.primary_source_warehouse ?? item.source_warehouses[0];
+      initial[item.product.id] = {
+        fromWarehouseId: primary ? String(primary.warehouse_id) : "",
+        qty: String(item.suggested_transfer_qty || 1),
+      };
+    }
+    setDrafts(initial);
+  }, [items, displayWarehouse]);
+
+  if (!isOpen || !displayWarehouse) return null;
+
+  const groupedPreview = new Map<number, { name: string; code: string; count: number; totalQty: number }>();
+  for (const item of items) {
+    const d = drafts[item.product.id];
+    const fromIdNum = Number(d?.fromWarehouseId || 0);
+    if (!fromIdNum) continue;
+    const sw = item.source_warehouses.find((s) => s.warehouse_id === fromIdNum);
+    const qtyNum = Number(d?.qty || 0);
+    const prev = groupedPreview.get(fromIdNum);
+    if (prev) {
+      prev.count += 1;
+      prev.totalQty += Number.isFinite(qtyNum) ? qtyNum : 0;
+    } else {
+      groupedPreview.set(fromIdNum, {
+        name: sw?.name || `مخزن #${fromIdNum}`,
+        code: sw?.code || "",
+        count: 1,
+        totalQty: Number.isFinite(qtyNum) ? qtyNum : 0,
+      });
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setPartialSummary(null);
+
+    const groups = new Map<number, { warehouseName: string; lines: Array<{ product_id: number; quantity: number }> }>();
+    for (const item of items) {
+      const d = drafts[item.product.id];
+      const fromIdNum = Number(d?.fromWarehouseId || 0);
+      const qtyNum = Number(d?.qty || 0);
+      const sw = item.source_warehouses.find((s) => s.warehouse_id === fromIdNum);
+
+      if (!fromIdNum || !sw) {
+        setError(`يرجى اختيار مخزن مصدر صالح للصنف «${item.product.name}».`);
+        return;
+      }
+      if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+        setError(`يرجى إدخال كمية صحيحة أكبر من صفر للصنف «${item.product.name}».`);
+        return;
+      }
+      if (qtyNum > sw.available_stock + 0.0001) {
+        setError(
+          `الكمية المطلوبة للصنف «${item.product.name}» أكبر من المتاح في «${sw.name}» (${formatArNumber(sw.available_stock)}).`
+        );
+        return;
+      }
+
+      const existing = groups.get(fromIdNum);
+      if (existing) {
+        existing.lines.push({ product_id: item.product.id, quantity: qtyNum });
+      } else {
+        groups.set(fromIdNum, {
+          warehouseName: sw.name,
+          lines: [{ product_id: item.product.id, quantity: qtyNum }],
+        });
+      }
+    }
+
+    if (groups.size === 0) {
+      setError("لا توجد أصناف صالحة للتحويل.");
+      return;
+    }
+
+    setSubmitting(true);
+    const succeeded: string[] = [];
+    const failed: string[] = [];
+
+    try {
+      for (const [fromWarehouseId, group] of groups.entries()) {
+        try {
+          const res = await fetch(`${API_BASE}/inventory/transfers`, {
+            method: "POST",
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+              from_warehouse_id: fromWarehouseId,
+              to_warehouse_id: displayWarehouse.id,
+              notes: notes.trim() || undefined,
+              auto_complete: autoComplete,
+              items: group.lines,
+            }),
+          });
+          const json = await res.json().catch(() => null);
+          if (!res.ok || json?.status === "error") {
+            throw new Error(json?.message || "تعذر إنشاء التحويل");
+          }
+          const num = json?.data?.transfer_number ? ` (${json.data.transfer_number})` : "";
+          succeeded.push(`${group.warehouseName}${num}: ${formatArNumber(group.lines.length)} صنف`);
+        } catch (err: unknown) {
+          failed.push(
+            `${group.warehouseName}: ${err instanceof Error ? err.message : "خطأ غير متوقع"}`
+          );
+        }
+      }
+
+      if (failed.length === 0) {
+        onTransferred(
+          autoComplete
+            ? `تم إنشاء واعتماد واستلام ${formatArNumber(succeeded.length)} تحويل فوري بنجاح (${succeeded.join(" · ")}).`
+            : `تم إنشاء ${formatArNumber(succeeded.length)} طلب تحويل موحد بنجاح (${succeeded.join(" · ")}).`
+        );
+        onClose();
+        return;
+      }
+
+      if (succeeded.length > 0) {
+        setPartialSummary(`تم تنفيذ: ${succeeded.join(" · ")}`);
+        onTransferred(
+          `تم تنفيذ جزء من التحويلات (${succeeded.join(" · ")}) بينما تعذّر الباقي — راجع الرسالة.`
+        );
+      }
+      setError(`تعذر تنفيذ: ${failed.join(" | ")}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="bulk-transfer-title"
+        className="bg-card dark:bg-card w-full max-w-3xl rounded-2xl shadow-2xl border border-border p-6 max-h-[90dvh] flex flex-col animate-in fade-in zoom-in-95 duration-200"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-border mb-4">
+          <div>
+            <h3 id="bulk-transfer-title" className="text-base font-black text-foreground flex items-center gap-2">
+              <ArrowLeftRight className="w-5 h-5 text-primary" />
+              <span>تحويل جماعي موحد إلى محل العرض</span>
+            </h3>
+            <p className="text-[11px] text-text-muted mt-0.5">
+              الوجهة: <strong className="text-foreground">{displayWarehouse.name}</strong> ({displayWarehouse.code}) ·{" "}
+              {formatArNumber(items.length)} صنف محدد · سيتم تجميع الأصناف في إذن واحد لكل مخزن مصدر
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+            aria-label="إغلاق نافذة التحويل الجماعي"
+            className="text-text-muted hover:text-foreground p-1 rounded-lg hover:bg-muted/60 disabled:opacity-50"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {partialSummary && (
+          <div className="mb-3 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[#0F4C3A] dark:text-emerald-300 text-xs font-bold">
+            {partialSummary}
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 gap-4">
+          <div className="overflow-auto flex-1 border border-border rounded-xl">
+            <table className="w-full text-right text-xs">
+              <thead className="sticky top-0 bg-muted dark:bg-muted/80 z-10 border-b border-border text-text-muted">
+                <tr>
+                  <th className="py-2.5 px-3 font-bold">الصنف</th>
+                  <th className="py-2.5 px-3 font-bold">المخزن المصدر</th>
+                  <th className="py-2.5 px-3 font-bold w-32">الكمية</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {items.map((item) => {
+                  const rowDraft = drafts[item.product.id] ?? { fromWarehouseId: "", qty: "1" };
+                  const selectedSw = item.source_warehouses.find(
+                    (s) => String(s.warehouse_id) === rowDraft.fromWarehouseId
+                  );
+                  const maxQty = selectedSw?.available_stock ?? item.source_available;
+                  return (
+                    <tr key={item.product.id} className="hover:bg-muted/25">
+                      <td className="py-2.5 px-3">
+                        <p className="font-bold text-foreground">{item.product.name}</p>
+                        <p className="text-[10px] text-text-muted tabular-nums">
+                          متاح بالعرض: {formatArNumber(item.display_available)} {item.product.unit} · مقترح:{" "}
+                          {formatArNumber(item.suggested_transfer_qty)}
+                        </p>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <select
+                          aria-label={`المخزن المصدر للصنف ${item.product.name}`}
+                          value={rowDraft.fromWarehouseId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [item.product.id]: {
+                                ...rowDraft,
+                                fromWarehouseId: nextId,
+                              },
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs bg-background border border-border rounded-lg focus:outline-none focus:border-primary text-foreground"
+                        >
+                          {item.source_warehouses.map((sw) => (
+                            <option key={sw.warehouse_id} value={String(sw.warehouse_id)}>
+                              {sw.name} ({sw.code}) — متاح: {formatArNumber(sw.available_stock)} {item.product.unit}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <input
+                          type="number"
+                          aria-label={`كمية التحويل للصنف ${item.product.name}`}
+                          required
+                          min="0.01"
+                          max={maxQty}
+                          step="any"
+                          value={rowDraft.qty}
+                          onChange={(e) => {
+                            const nextQty = e.target.value;
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [item.product.id]: {
+                                ...rowDraft,
+                                qty: nextQty,
+                              },
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs bg-background border border-border rounded-lg focus:outline-none focus:border-primary text-foreground tabular-nums"
+                        />
+                        <p className="text-[10px] text-text-muted mt-0.5 tabular-nums">
+                          الحد: {formatArNumber(maxQty)}
+                        </p>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {groupedPreview.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="font-bold text-text-muted">الأذونات التي ستُنشأ:</span>
+              {Array.from(groupedPreview.entries()).map(([whId, g]) => (
+                <span
+                  key={whId}
+                  className="px-2.5 py-1 rounded-lg bg-muted border border-border font-bold text-foreground tabular-nums"
+                >
+                  {g.name} ({formatArNumber(g.count)} صنف · {formatArNumber(g.totalQty)} وحدة)
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">ملاحظة موحدة للأذونات</label>
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full px-3 py-2 text-xs bg-background border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
+              />
+            </div>
+
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 cursor-pointer h-fit">
+              <input
+                type="checkbox"
+                checked={autoComplete}
+                onChange={(e) => setAutoComplete(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded accent-[#0F4C3A]"
+              />
+              <span className="text-xs leading-relaxed">
+                <strong className="block text-[#0F4C3A] dark:text-emerald-300 font-black">
+                  إنشاء واعتماد واستلام فوري
+                </strong>
+                <span className="text-[11px] text-text-muted">
+                  ينقل أرصدة جميع الأصناف مباشرة بين المخازن دون خطوة استلام منفصلة.
+                </span>
+              </span>
+            </label>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-bold text-text-muted hover:text-foreground rounded-xl hover:bg-muted/50 disabled:opacity-50"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white px-5 py-2 rounded-xl text-xs font-bold shadow-sm disabled:opacity-60"
+            >
+              {submitting
+                ? "جاري تنفيذ التحويلات..."
+                : autoComplete
+                ? `تحويل واستلام فوري (${formatArNumber(groupedPreview.size)} إذن)`
+                : `إنشاء ${formatArNumber(groupedPreview.size)} طلب تحويل`}
             </button>
           </div>
         </form>

@@ -115,7 +115,11 @@ export function WasteVoucherModal({
 
   const handlePrint = () => {
     const win = window.open("", "_blank", "width=860,height=700");
-    if (!win) return;
+    if (!win) {
+      setActionError("تم حظر نافذة الطباعة من المتصفح. يرجى السماح بالنوافذ المنبثقة لهذا الموقع ثم المحاولة مجدداً.");
+      return;
+    }
+    setActionError(null);
 
     const rowsHtml = voucher.items
       .map((item, idx) => {

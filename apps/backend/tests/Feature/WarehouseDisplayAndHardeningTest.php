@@ -479,4 +479,307 @@ class WarehouseDisplayAndHardeningTest extends TestCase
             ->assertJsonPath('has_display_warehouse', false)
             ->assertJsonPath('summary.total_gaps', 0);
     }
+
+    public function test_display_gap_total_suggested_units_aggregates_all_pages_and_thresholds_block_inactive_warehouse(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
+        $sourceWh = Warehouse::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'WH-SRC-PG',
+            'name' => 'Source WH',
+            'warehouse_type' => 'regular',
+            'status' => 'active',
+        ]);
+        $displayWh = Warehouse::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'SH-DISP-PG',
+            'name' => 'Display WH',
+            'warehouse_type' => 'display',
+            'is_default_display' => true,
+            'status' => 'active',
+        ]);
+        $suspendedWh = Warehouse::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'WH-SUSP-TH',
+            'name' => 'Suspended WH',
+            'warehouse_type' => 'regular',
+            'status' => 'suspended',
+        ]);
+
+        for ($i = 1; $i <= 3; $i++) {
+            $prod = Product::create([
+                'tenant_id' => $this->tenant1->id,
+                'name' => "Gap Item {$i}",
+                'barcode' => "GI-00{$i}",
+                'price' => 10,
+                'min_stock_level' => 5,
+                'reorder_point' => 10,
+            ]);
+            WarehouseInventory::create([
+                'tenant_id' => $this->tenant1->id,
+                'warehouse_id' => $sourceWh->id,
+                'product_id' => $prod->id,
+                'quantity' => 25,
+                'reserved_quantity' => 0,
+            ]);
+        }
+
+        // Request only 1 item per page; summary.total_suggested_units must still reflect all 3 gaps (3 * 10 = 30)
+        $res = $this->asManager($this->manager1, $this->tenant1->id)
+            ->getJson('/api/inventory/alerts/display-gaps?per_page=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('summary.total_gaps', 3);
+
+        $this->assertEquals(30.0, (float) $res->json('summary.total_suggested_units'));
+
+        // Inactive warehouse cannot accept updateThresholds
+        $anyProduct = Product::where('tenant_id', $this->tenant1->id)->firstOrFail();
+        $this->asManager($this->manager1, $this->tenant1->id)
+            ->putJson("/api/inventory/warehouses/{$suspendedWh->id}/thresholds", [
+                'product_id' => $anyProduct->id,
+                'min_stock_level' => 5,
+            ])
+            ->assertStatus(422);
+    }
+
+    public function test_shortage_alerts_handles_override_without_global_threshold_and_transfer_blocks_cross_tenant(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+        $wh1 = Warehouse::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'WH-OVR-1',
+            'name' => 'Override WH 1',
+            'status' => 'active',
+        ]);
+        $wh1Dest = Warehouse::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'WH-OVR-2',
+            'name' => 'Override WH 2',
+            'status' => 'active',
+        ]);
+
+        // Product has NO global threshold (0/0), only per-warehouse override
+        $prodOverride = Product::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'Override Only Product',
+            'barcode' => 'OOP-1',
+            'price' => 15,
+            'min_stock_level' => 0,
+            'reorder_point' => 0,
+        ]);
+        WarehouseInventory::create([
+            'tenant_id' => $this->tenant1->id,
+            'warehouse_id' => $wh1->id,
+            'product_id' => $prodOverride->id,
+            'quantity' => 2,
+            'reserved_quantity' => 0,
+            'min_stock_level' => 8,
+            'reorder_point' => 12,
+        ]);
+
+        // Product has NO global threshold and NO per-warehouse override -> must NOT trigger alert
+        $prodNoThreshold = Product::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'Unmonitored Product',
+            'barcode' => 'UNM-1',
+            'price' => 15,
+            'min_stock_level' => 0,
+            'reorder_point' => 0,
+        ]);
+
+        $alerts = $this->asManager($this->manager1, $this->tenant1->id)
+            ->getJson("/api/inventory/alerts/low-stock?warehouse_id={$wh1->id}")
+            ->assertOk()
+            ->json('data');
+
+        $this->assertNotNull(collect($alerts)->firstWhere('product.id', $prodOverride->id));
+        $this->assertNull(collect($alerts)->firstWhere('product.id', $prodNoThreshold->id));
+
+        // Cross-tenant transfer targets must be rejected by tenant-scoped validation
+        app()->instance('current_tenant_id', $this->tenant2->id);
+        $whTenant2 = Warehouse::create([
+            'tenant_id' => $this->tenant2->id,
+            'code' => 'WH-T2-SEC',
+            'name' => 'Tenant 2 WH',
+            'status' => 'active',
+        ]);
+        $prodTenant2 = Product::create([
+            'tenant_id' => $this->tenant2->id,
+            'name' => 'Tenant 2 Product',
+            'barcode' => 'T2P-1',
+            'price' => 20,
+        ]);
+
+        $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson('/api/inventory/transfers', [
+                'from_warehouse_id' => $wh1->id,
+                'to_warehouse_id' => $whTenant2->id,
+                'items' => [
+                    ['product_id' => $prodOverride->id, 'quantity' => 1],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['to_warehouse_id']);
+
+        $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson('/api/inventory/transfers', [
+                'from_warehouse_id' => $wh1->id,
+                'to_warehouse_id' => $wh1Dest->id,
+                'items' => [
+                    ['product_id' => $prodTenant2->id, 'quantity' => 1],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['items.0.product_id']);
+    }
+
+    public function test_auto_complete_transfer_moves_stock_atomically_and_handles_duplicate_lines(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
+        $src = Warehouse::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'WH-AUTO-SRC',
+            'name' => 'Auto Source',
+            'status' => 'active',
+        ]);
+        $dst = Warehouse::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'SH-AUTO-DST',
+            'name' => 'Auto Display',
+            'warehouse_type' => 'display',
+            'status' => 'active',
+        ]);
+        $prod = Product::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'Instant Move Item',
+            'barcode' => 'IMI-1',
+            'price' => 25,
+        ]);
+        WarehouseInventory::create([
+            'tenant_id' => $this->tenant1->id,
+            'warehouse_id' => $src->id,
+            'product_id' => $prod->id,
+            'quantity' => 20,
+            'reserved_quantity' => 0,
+        ]);
+
+        // Two lines for the same product_id totaling 7 units
+        $res = $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson('/api/inventory/transfers', [
+                'from_warehouse_id' => $src->id,
+                'to_warehouse_id' => $dst->id,
+                'auto_complete' => true,
+                'notes' => 'Direct display restock',
+                'items' => [
+                    ['product_id' => $prod->id, 'quantity' => 3],
+                    ['product_id' => $prod->id, 'quantity' => 4],
+                ],
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.status', 'received')
+            ->assertJsonPath('data.approved_by', $this->manager1->id)
+            ->assertJsonPath('data.received_by', $this->manager1->id);
+
+        $srcInv = WarehouseInventory::where('warehouse_id', $src->id)->where('product_id', $prod->id)->firstOrFail();
+        $dstInv = WarehouseInventory::where('warehouse_id', $dst->id)->where('product_id', $prod->id)->firstOrFail();
+
+        $this->assertEquals(13.0, (float) $srcInv->quantity);
+        $this->assertEquals(0.0, (float) $srcInv->reserved_quantity);
+        $this->assertEquals(7.0, (float) $dstInv->quantity);
+        $this->assertEquals(0.0, (float) $dstInv->reserved_quantity);
+        $this->assertCount(2, $res->json('data.items'));
+    }
+
+    public function test_warehouse_stock_export_streams_all_filtered_rows_with_bom_and_formula_sanitization(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
+        $wh = Warehouse::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'WH-EXP-1',
+            'name' => 'Export WH',
+            'status' => 'active',
+        ]);
+
+        // Create 28 items (more than default page size 25) including one formula-like name
+        for ($i = 1; $i <= 28; $i++) {
+            $name = $i === 1 ? '=CMD|calc!A0' : "Export Item {$i}";
+            $prod = Product::create([
+                'tenant_id' => $this->tenant1->id,
+                'name' => $name,
+                'barcode' => sprintf('EXP-%03d', $i),
+                'price' => 10,
+                'purchase_price' => 5,
+                'min_stock_level' => 10,
+            ]);
+            WarehouseInventory::create([
+                'tenant_id' => $this->tenant1->id,
+                'warehouse_id' => $wh->id,
+                'product_id' => $prod->id,
+                'quantity' => $i === 28 ? 0 : 15,
+                'reserved_quantity' => 0,
+            ]);
+        }
+
+        // Full export must contain UTF-8 BOM, header + all 28 rows, and neutralized formula cell
+        $res = $this->asManager($this->manager1, $this->tenant1->id)
+            ->get("/api/inventory/warehouses/{$wh->id}/stock/export?sort=name")
+            ->assertOk();
+
+        $csv = $res->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
+        $this->assertStringContainsString("'=CMD|calc!A0", $csv);
+
+        $lines = preg_split('/\r\n|\r|\n/', trim(substr($csv, 3)));
+        $this->assertCount(29, $lines); // 1 header + 28 items
+
+        // Filter out_of_stock must contain only item 28
+        $filtered = $this->asManager($this->manager1, $this->tenant1->id)
+            ->get("/api/inventory/warehouses/{$wh->id}/stock/export?stock_filter=out_of_stock")
+            ->assertOk();
+        $filteredLines = preg_split('/\r\n|\r|\n/', trim(substr($filtered->streamedContent(), 3)));
+        $this->assertCount(2, $filteredLines);
+        $this->assertStringContainsString('EXP-028', $filteredLines[1]);
+
+        // Cross-tenant export must return 404
+        $this->asManager($this->manager2, $this->tenant2->id)
+            ->get("/api/inventory/warehouses/{$wh->id}/stock/export")
+            ->assertStatus(404);
+    }
+
+    public function test_product_controller_persists_and_returns_reorder_point(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
+        $created = $this->asManager($this->manager1, $this->tenant1->id)
+            ->postJson('/api/products', [
+                'name' => 'Reorder Point Product',
+                'price' => 30,
+                'purchase_price' => 15,
+                'min_stock_level' => 5,
+                'reorder_point' => 12.5,
+            ])
+            ->assertStatus(201);
+
+        $productId = (int) $created->json('data.id');
+        $this->assertEquals(12.5, (float) $created->json('data.reorder_point'));
+
+        $this->asManager($this->manager1, $this->tenant1->id)
+            ->getJson("/api/products/{$productId}")
+            ->assertOk()
+            ->assertJsonPath('data.reorder_point', 12.5);
+
+        $this->asManager($this->manager1, $this->tenant1->id)
+            ->putJson("/api/products/{$productId}", [
+                'name' => 'Reorder Point Product',
+                'price' => 30,
+                'reorder_point' => 20,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.reorder_point', 20);
+    }
 }

@@ -82,6 +82,7 @@ export default function WastePage() {
   const [isExporting, setIsExporting] = useState(false);
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [selectedVoucher, setSelectedVoucher] = useState<WasteVoucher | null>(null);
+  const [returnToVoucher, setReturnToVoucher] = useState<WasteVoucher | null>(null);
   const [selectedItem, setSelectedItem] = useState<DamagedGoods | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -1070,15 +1071,26 @@ export default function WastePage() {
       </div>
 
       {/* Multi-Item Waste Invoice Builder Modal */}
-      <RecordWasteModal
-        open={isRecordOpen}
-        warehouses={warehouses}
-        warehouseError={warehouseError}
-        currencySymbol={currencySymbol}
-        defaultWarehouseId={warehouseFilter !== "all" ? warehouseFilter : warehouses[0] ? String(warehouses[0].id) : ""}
-        onClose={() => setIsRecordOpen(false)}
-        onSuccess={handleMutationSuccess}
-      />
+      {(() => {
+        const activeWarehouses = warehouses.filter((wh) => !wh.status || wh.status === "active");
+        const defaultModalWarehouseId =
+          warehouseFilter !== "all" && activeWarehouses.some((wh) => String(wh.id) === warehouseFilter)
+            ? warehouseFilter
+            : activeWarehouses[0]
+            ? String(activeWarehouses[0].id)
+            : "";
+        return (
+          <RecordWasteModal
+            open={isRecordOpen}
+            warehouses={activeWarehouses}
+            warehouseError={warehouseError}
+            currencySymbol={currencySymbol}
+            defaultWarehouseId={defaultModalWarehouseId}
+            onClose={() => setIsRecordOpen(false)}
+            onSuccess={handleMutationSuccess}
+          />
+        );
+      })()}
 
       {/* Full Voucher Details & Bulk Lifecycle Modal */}
       <WasteVoucherModal
@@ -1087,6 +1099,7 @@ export default function WastePage() {
         onClose={() => setSelectedVoucher(null)}
         onUpdated={handleMutationSuccess}
         onSelectLineItem={(line) => {
+          setReturnToVoucher(selectedVoucher);
           setSelectedVoucher(null);
           setSelectedItem(line);
         }}
@@ -1096,8 +1109,23 @@ export default function WastePage() {
       <WasteDetailsModal
         item={selectedItem}
         currencySymbol={currencySymbol}
-        onClose={() => setSelectedItem(null)}
-        onUpdated={handleMutationSuccess}
+        onClose={() => {
+          setSelectedItem(null);
+          setReturnToVoucher(null);
+        }}
+        onBackToVoucher={
+          returnToVoucher
+            ? () => {
+                setSelectedItem(null);
+                setSelectedVoucher(returnToVoucher);
+                setReturnToVoucher(null);
+              }
+            : undefined
+        }
+        onUpdated={(msg) => {
+          setReturnToVoucher(null);
+          handleMutationSuccess(msg);
+        }}
       />
     </div>
   );

@@ -56,6 +56,22 @@ class DamagedGoodsController extends Controller
         ];
     }
 
+    private function escapeLike(string $value): string
+    {
+        return '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower(trim($value), 'UTF-8')) . '%';
+    }
+
+    private function hasActiveFilters(Request $request): bool
+    {
+        return $request->filled('warehouse_id')
+            || ($request->filled('reason') && $request->query('reason') !== 'all')
+            || ($request->filled('disposal_status') && $request->query('disposal_status') !== 'all')
+            || $request->filled('source_audit_id')
+            || $request->filled('date_from')
+            || $request->filled('date_to')
+            || trim((string) $request->query('search', '')) !== '';
+    }
+
     /**
      * Apply shared filters (warehouse, reason, status, date range, search) for index & export.
      */
@@ -92,19 +108,20 @@ class DamagedGoodsController extends Controller
 
         $search = trim((string) $request->query('search', ''));
         if ($search !== '') {
-            $needle = '%' . mb_strtolower($search, 'UTF-8') . '%';
+            $needle = $this->escapeLike($search);
             $query->where(function (Builder $q) use ($needle) {
-                $q->whereRaw("LOWER(COALESCE(tracking_number, '')) LIKE ?", [$needle])
-                    ->orWhereRaw("LOWER(COALESCE(voucher_number, '')) LIKE ?", [$needle])
-                    ->orWhereRaw("LOWER(COALESCE(notes, '')) LIKE ?", [$needle])
+                $q->whereRaw("LOWER(COALESCE(tracking_number, '')) LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(voucher_number, '')) LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(voucher_notes, '')) LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '!'", [$needle])
                     ->orWhereHas('product', function (Builder $pq) use ($needle) {
-                        $pq->whereRaw("LOWER(COALESCE(name, '')) LIKE ?", [$needle])
-                            ->orWhereRaw("LOWER(COALESCE(barcode, '')) LIKE ?", [$needle])
-                            ->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ?", [$needle]);
+                        $pq->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$needle])
+                            ->orWhereRaw("LOWER(COALESCE(barcode, '')) LIKE ? ESCAPE '!'", [$needle])
+                            ->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ? ESCAPE '!'", [$needle]);
                     })
                     ->orWhereHas('warehouse', function (Builder $wq) use ($needle) {
-                        $wq->whereRaw("LOWER(COALESCE(name, '')) LIKE ?", [$needle])
-                            ->orWhereRaw("LOWER(COALESCE(code, '')) LIKE ?", [$needle]);
+                        $wq->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$needle])
+                            ->orWhereRaw("LOWER(COALESCE(code, '')) LIKE ? ESCAPE '!'", [$needle]);
                     });
             });
         }
@@ -149,6 +166,12 @@ class DamagedGoodsController extends Controller
 
         $costBasis = $activeRows->isNotEmpty() ? $activeRows : $sorted;
 
+        $headerNoteRow = $sorted->first(fn (DamagedGoods $r) => $r->voucher_notes !== null && trim((string) $r->voucher_notes) !== '');
+        $voucherNotes = $headerNoteRow?->voucher_notes;
+        if ($voucherNotes === null && ($sorted->count() === 1 || $first->voucher_number === null)) {
+            $voucherNotes = $first->notes;
+        }
+
         return [
             'voucher_number' => $voucherNumber,
             'warehouse_id' => (int) $first->warehouse_id,
@@ -171,7 +194,7 @@ class DamagedGoodsController extends Controller
             'total_quantity' => round((float) $costBasis->sum(fn (DamagedGoods $r) => (float) $r->quantity), 2),
             'total_base_quantity' => round((float) $costBasis->sum(fn (DamagedGoods $r) => (float) ($r->base_quantity ?? $r->quantity)), 2),
             'total_cost' => round((float) $costBasis->sum(fn (DamagedGoods $r) => (float) $r->total_cost), 2),
-            'notes' => $first->notes,
+            'notes' => $voucherNotes,
             'items' => $sorted->all(),
         ];
     }
@@ -231,30 +254,41 @@ class DamagedGoodsController extends Controller
 
     /**
      * List damaged & expired goods grouped as multi-item invoices/vouchers.
+     * When filters are active, matches vouchers containing any matching line item while sorting by the full voucher totals.
      * PostgreSQL, MySQL strict mode, and SQLite compatible.
      */
     public function vouchers(Request $request): JsonResponse
     {
-        $voucherKeyExpr = 'COALESCE(voucher_number, tracking_number)';
+        $voucherKeyExpr = 'COALESCE(damaged_goods.voucher_number, damaged_goods.tracking_number)';
 
-        $groupQuery = DamagedGoods::query();
-        $this->applyFilters($groupQuery, $request);
+        if ($this->hasActiveFilters($request)) {
+            $matchingKeysSub = DamagedGoods::query();
+            $this->applyFilters($matchingKeysSub, $request);
+            $matchingKeysSub->selectRaw("DISTINCT {$voucherKeyExpr} AS voucher_key");
+
+            $groupQuery = DamagedGoods::query()
+                ->joinSub($matchingKeysSub, 'matched_vouchers', function ($join) use ($voucherKeyExpr) {
+                    $join->whereRaw("{$voucherKeyExpr} = matched_vouchers.voucher_key");
+                });
+        } else {
+            $groupQuery = DamagedGoods::query();
+        }
 
         $groupQuery->selectRaw("{$voucherKeyExpr} AS voucher_key")
-            ->selectRaw('MIN(id) AS first_id')
-            ->selectRaw('MAX(id) AS last_id')
+            ->selectRaw('MIN(damaged_goods.id) AS first_id')
+            ->selectRaw('MAX(damaged_goods.id) AS last_id')
             ->selectRaw('COUNT(*) AS items_count')
-            ->selectRaw('COALESCE(SUM(CASE WHEN reversed_at IS NULL THEN total_cost ELSE 0 END), 0) AS active_loss')
-            ->selectRaw('COALESCE(SUM(CASE WHEN reversed_at IS NULL THEN COALESCE(base_quantity, quantity) ELSE 0 END), 0) AS active_qty')
+            ->selectRaw('COALESCE(SUM(CASE WHEN damaged_goods.reversed_at IS NULL THEN damaged_goods.total_cost ELSE 0 END), 0) AS active_loss')
+            ->selectRaw('COALESCE(SUM(CASE WHEN damaged_goods.reversed_at IS NULL THEN COALESCE(damaged_goods.base_quantity, damaged_goods.quantity) ELSE 0 END), 0) AS active_qty')
             ->groupByRaw($voucherKeyExpr);
 
         $sort = (string) $request->query('sort', 'newest');
         match ($sort) {
-            'oldest' => $groupQuery->orderByRaw('MIN(id) ASC'),
-            'highest_loss' => $groupQuery->orderByRaw('active_loss DESC, MAX(id) DESC'),
-            'lowest_loss' => $groupQuery->orderByRaw('active_loss ASC, MAX(id) DESC'),
-            'highest_qty' => $groupQuery->orderByRaw('active_qty DESC, MAX(id) DESC'),
-            default => $groupQuery->orderByRaw('MAX(id) DESC'),
+            'oldest' => $groupQuery->orderByRaw('MIN(damaged_goods.id) ASC'),
+            'highest_loss' => $groupQuery->orderByRaw('active_loss DESC, MAX(damaged_goods.id) DESC'),
+            'lowest_loss' => $groupQuery->orderByRaw('active_loss ASC, MAX(damaged_goods.id) DESC'),
+            'highest_qty' => $groupQuery->orderByRaw('active_qty DESC, MAX(damaged_goods.id) DESC'),
+            default => $groupQuery->orderByRaw('MAX(damaged_goods.id) DESC'),
         };
 
         $perPage = min(max((int) $request->query('per_page', 25), 1), 100);
@@ -332,6 +366,21 @@ class DamagedGoodsController extends Controller
         $search = trim((string) $request->query('q', ''));
         $limit = min(max((int) $request->query('limit', 25), 1), 50);
 
+        $rawProductIds = $request->query('product_ids');
+        $requestedIds = [];
+        if (is_array($rawProductIds)) {
+            $requestedIds = $rawProductIds;
+        } elseif (is_string($rawProductIds) && trim($rawProductIds) !== '') {
+            $requestedIds = explode(',', $rawProductIds);
+        }
+        $requestedIds = collect($requestedIds)
+            ->map(fn ($v) => (int) trim((string) $v))
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->take(200)
+            ->values()
+            ->all();
+
         $warehouse = null;
         if ($warehouseId) {
             $warehouse = Warehouse::findOrFail($warehouseId);
@@ -359,6 +408,13 @@ class DamagedGoodsController extends Controller
             }
             $products = collect([$resolved['product']]);
             $matchedUnitId = $resolved['unit']?->id;
+        } elseif ($requestedIds !== []) {
+            $products = Product::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->whereIn('id', $requestedIds)
+                ->select(['id', 'tenant_id', 'name', 'barcode', 'sku', 'unit', 'purchase_price', 'price', 'stock_quantity'])
+                ->orderBy('id')
+                ->get();
         } elseif ($search !== '') {
             $products = $this->barcodeService->searchProducts($tenantId, $search, $limit);
         } else {
@@ -378,8 +434,10 @@ class DamagedGoodsController extends Controller
             $stockByProduct = WarehouseInventory::withoutGlobalScopes()
                 ->where('warehouse_id', $warehouse->id)
                 ->whereIn('product_id', $productIds)
-                ->pluck('quantity', 'product_id')
-                ->map(fn ($qty) => (float) $qty)
+                ->get(['product_id', 'quantity', 'reserved_quantity'])
+                ->mapWithKeys(fn (WarehouseInventory $inv) => [
+                    (int) $inv->product_id => max(0.0, (float) $inv->quantity - (float) $inv->reserved_quantity),
+                ])
                 ->all();
         }
 
@@ -470,11 +528,18 @@ class DamagedGoodsController extends Controller
             'reason' => 'required|in:damaged,expired,lost,other',
             'disposal_status' => 'nullable|in:pending,disposed,written_off',
             'notes' => 'nullable|string|max:2000',
-            'image_url' => 'nullable|url|max:1000',
+            'image_url' => ['nullable', 'string', 'max:1000', 'regex:#^(https?://|/api/media/)#i'],
         ]);
 
         return DB::transaction(function () use ($validated, $request, $tenantId) {
             $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
+            if ($warehouse->status !== 'active') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'لا يمكن تسجيل هالك على مخزن موقوف أو مؤرشف.',
+                ], 422);
+            }
+
             $resolvedTenantId = (int) ($warehouse->tenant_id ?: $tenantId);
 
             // Consistent lock ordering (Product first, then WarehouseInventory) matches InventoryLedgerService to avoid deadlocks.
@@ -518,11 +583,11 @@ class DamagedGoodsController extends Controller
                     ->lockForUpdate()
                     ->first();
 
-                $currentQty = $inv ? (float) $inv->quantity : 0.0;
-                if ($currentQty + 0.0001 < $baseQty) {
+                $availableQty = $inv ? max(0.0, (float) $inv->quantity - (float) $inv->reserved_quantity) : 0.0;
+                if ($availableQty + 0.0001 < $baseQty) {
                     return response()->json([
                         'status' => 'error',
-                        'message' => "الرصيد المتاح بالمخزن للصنف ({$product->name}) غير كافٍ. المتاح: {$currentQty}، المطلوب خصمه (بالوحدة الأساسية): {$baseQty}",
+                        'message' => "الرصيد المتاح بالمخزن (بعد خصم المحجوز) للصنف ({$product->name}) غير كافٍ. المتاح: {$availableQty}، المطلوب خصمه (بالوحدة الأساسية): {$baseQty}",
                     ], 422);
                 }
             }
@@ -540,10 +605,12 @@ class DamagedGoodsController extends Controller
 
             $totalCost = round($qty * $unitCost, 2);
             $trackingNumber = $this->documentSequence->nextNumber($resolvedTenantId ?: null, 'DMG');
+            $cleanNotes = isset($validated['notes']) ? trim((string) $validated['notes']) ?: null : null;
 
             $damagedGood = DamagedGoods::create([
                 'tracking_number' => $trackingNumber,
                 'voucher_number' => $trackingNumber,
+                'voucher_notes' => $cleanNotes,
                 'warehouse_id' => $warehouse->id,
                 'product_id' => $product->id,
                 'product_unit_id' => $unit?->id,
@@ -556,7 +623,7 @@ class DamagedGoodsController extends Controller
                 'reason' => $validated['reason'],
                 'disposal_status' => $disposalStatus,
                 'stock_deducted' => $shouldDeduct,
-                'notes' => isset($validated['notes']) ? trim((string) $validated['notes']) ?: null : null,
+                'notes' => $cleanNotes,
                 'image_url' => $validated['image_url'] ?? null,
                 'recorded_by' => $request->user()?->id,
                 'disposed_at' => $disposalStatus === 'disposed' ? now() : null,
@@ -611,7 +678,7 @@ class DamagedGoodsController extends Controller
             'reason' => 'nullable|in:damaged,expired,lost,other',
             'disposal_status' => 'nullable|in:pending,disposed,written_off',
             'notes' => 'nullable|string|max:2000',
-            'image_url' => 'nullable|url|max:1000',
+            'image_url' => ['nullable', 'string', 'max:1000', 'regex:#^(https?://|/api/media/)#i'],
             'items' => 'required|array|min:1|max:200',
             'items.*.product_id' => [
                 'required',
@@ -627,6 +694,13 @@ class DamagedGoodsController extends Controller
 
         return DB::transaction(function () use ($validated, $request, $tenantId) {
             $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
+            if ($warehouse->status !== 'active') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'لا يمكن تسجيل فاتورة هالك على مخزن موقوف أو مؤرشف.',
+                ], 422);
+            }
+
             $resolvedTenantId = (int) ($warehouse->tenant_id ?: $tenantId);
             $defaultReason = (string) ($validated['reason'] ?? 'damaged');
             $disposalStatus = (string) ($validated['disposal_status'] ?? 'disposed');
@@ -733,7 +807,7 @@ class DamagedGoodsController extends Controller
                 ];
             }
 
-            // Aggregate stock check across all lines sharing the same product_id.
+            // Aggregate stock check across all lines sharing the same product_id, respecting reserved stock.
             if ($shouldDeduct) {
                 $inventories = WarehouseInventory::withoutGlobalScopes()
                     ->where('warehouse_id', $warehouse->id)
@@ -746,12 +820,12 @@ class DamagedGoodsController extends Controller
                 foreach ($productIds as $productId) {
                     $needed = $requestedBaseByProduct[$productId] ?? 0.0;
                     $inv = $inventories->get($productId);
-                    $available = $inv ? (float) $inv->quantity : 0.0;
+                    $available = $inv ? max(0.0, (float) $inv->quantity - (float) $inv->reserved_quantity) : 0.0;
                     if ($available + 0.0001 < $needed) {
                         $productName = $products->get($productId)?->name ?? "#{$productId}";
                         return response()->json([
                             'status' => 'error',
-                            'message' => "الرصيد المتاح بالمخزن للصنف ({$productName}) غير كافٍ. المتاح: {$available}، إجمالي المطلوب خصمه في الفاتورة (بالوحدة الأساسية): {$needed}",
+                            'message' => "الرصيد المتاح بالمخزن (بعد خصم المحجوز) للصنف ({$productName}) غير كافٍ. المتاح: {$available}، إجمالي المطلوب خصمه في الفاتورة (بالوحدة الأساسية): {$needed}",
                         ], 422);
                     }
                 }
@@ -774,6 +848,7 @@ class DamagedGoodsController extends Controller
                 $damagedGood = DamagedGoods::create([
                     'tracking_number' => $trackingNumber,
                     'voucher_number' => $voucherNumber,
+                    'voucher_notes' => $voucherNotes,
                     'warehouse_id' => $warehouse->id,
                     'product_id' => $product->id,
                     'product_unit_id' => $unit?->id,
@@ -880,6 +955,14 @@ class DamagedGoodsController extends Controller
 
             $tenantId = (int) ($damagedGood->tenant_id ?: $this->resolveTenantId($request));
             $warehouse = Warehouse::findOrFail($damagedGood->warehouse_id);
+
+            if ($warehouse->status !== 'active') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'لا يمكن تعديل حالة محضر هالك مرتبط بمخزن موقوف أو مؤرشف.',
+                ], 422);
+            }
+
             $effectiveBaseQty = (float) ($damagedGood->base_quantity ?? $damagedGood->quantity);
             $updates = [
                 'disposal_status' => $nextStatus,
@@ -906,11 +989,11 @@ class DamagedGoodsController extends Controller
                     ->lockForUpdate()
                     ->first();
 
-                $currentQty = $inv ? (float) $inv->quantity : 0.0;
-                if ($currentQty + 0.0001 < $effectiveBaseQty) {
+                $availableQty = $inv ? max(0.0, (float) $inv->quantity - (float) $inv->reserved_quantity) : 0.0;
+                if ($availableQty + 0.0001 < $effectiveBaseQty) {
                     return response()->json([
                         'status' => 'error',
-                        'message' => "الرصيد المتاح بالمخزن غير كافٍ لاعتماد الإتلاف. المتاح: {$currentQty}، المطلوب: {$effectiveBaseQty}",
+                        'message' => "الرصيد المتاح بالمخزن غير كافٍ لاعتماد الإتلاف. المتاح: {$availableQty}، المطلوب: {$effectiveBaseQty}",
                     ], 422);
                 }
 
@@ -997,6 +1080,14 @@ class DamagedGoodsController extends Controller
 
             $tenantId = (int) ($damagedGood->tenant_id ?: $this->resolveTenantId($request));
             $warehouse = Warehouse::findOrFail($damagedGood->warehouse_id);
+
+            if ($warehouse->status !== 'active') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'لا يمكن عكس محضر هالك مرتبط بمخزن موقوف أو مؤرشف.',
+                ], 422);
+            }
+
             $effectiveBaseQty = (float) ($damagedGood->base_quantity ?? $damagedGood->quantity);
             $reversalReason = isset($validated['reason']) ? trim((string) $validated['reason']) ?: null : null;
 
@@ -1079,6 +1170,15 @@ class DamagedGoodsController extends Controller
                 ->get()
                 ->keyBy('id');
 
+            foreach ($warehousesById as $wh) {
+                if ($wh->status !== 'active') {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => "لا يمكن اعتماد فاتورة هالك مرتبطة بمخزن موقوف أو مؤرشف ({$wh->name}).",
+                    ], 422);
+                }
+            }
+
             if ($shouldDeduct) {
                 $toDeductRows = $pendingRows->filter(fn (DamagedGoods $r) => !$r->stock_deducted);
                 if ($toDeductRows->isNotEmpty()) {
@@ -1123,7 +1223,7 @@ class DamagedGoodsController extends Controller
                         [, $prodIdStr] = explode(':', $key);
                         $prodId = (int) $prodIdStr;
                         $inv = $inventories->get($key);
-                        $available = $inv ? (float) $inv->quantity : 0.0;
+                        $available = $inv ? max(0.0, (float) $inv->quantity - (float) $inv->reserved_quantity) : 0.0;
                         if ($available + 0.0001 < $needed) {
                             $productName = $productsById->get($prodId)?->name ?? "#{$prodId}";
                             return response()->json([
@@ -1250,6 +1350,15 @@ class DamagedGoodsController extends Controller
             $warehousesById = Warehouse::whereIn('id', $activeRows->pluck('warehouse_id')->unique()->values()->all())
                 ->get()
                 ->keyBy('id');
+
+            foreach ($warehousesById as $wh) {
+                if ($wh->status !== 'active') {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => "لا يمكن عكس فاتورة هالك مرتبطة بمخزن موقوف أو مؤرشف ({$wh->name}).",
+                    ], 422);
+                }
+            }
 
             foreach ($activeRows as $row) {
                 $tenantId = (int) ($row->tenant_id ?: $this->resolveTenantId($request));

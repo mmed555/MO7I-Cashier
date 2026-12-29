@@ -21,6 +21,7 @@ import {
   PackageOpen,
   ChevronRight,
   ChevronLeft,
+  Layers,
 } from "lucide-react";
 
 type DisplayWarehouseOption = {
@@ -32,6 +33,7 @@ type DisplayWarehouseOption = {
 
 type Props = {
   onQuickTransfer: (item: DisplayGapAlertItem, displayWarehouse: DisplayWarehouseOption) => void;
+  onBulkTransfer?: (items: DisplayGapAlertItem[], displayWarehouse: DisplayWarehouseOption) => void;
   onAssignDisplayClick: () => void;
   onSummaryChange?: (totalGaps: number) => void;
   refreshSignal: number;
@@ -53,6 +55,7 @@ const TYPE_LABEL: Record<WarehouseType, string> = {
 
 export function DisplayGapAlertsPanel({
   onQuickTransfer,
+  onBulkTransfer,
   onAssignDisplayClick,
   onSummaryChange,
   refreshSignal,
@@ -70,6 +73,7 @@ export function DisplayGapAlertsPanel({
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, per_page: 20, total: 0 });
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedMap, setSelectedMap] = useState<Map<number, DisplayGapAlertItem>>(new Map());
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -127,6 +131,43 @@ export function DisplayGapAlertsPanel({
     fetchAlerts();
     return () => abortRef.current?.abort();
   }, [fetchAlerts, refreshSignal]);
+
+  useEffect(() => {
+    setSelectedMap(new Map());
+  }, [refreshSignal, selectedDisplayId]);
+
+  const selectableItems = items.filter((item) => Boolean(item.primary_source_warehouse));
+  const allPageSelected =
+    selectableItems.length > 0 && selectableItems.every((item) => selectedMap.has(item.product.id));
+  const selectedItems = Array.from(selectedMap.values());
+  const selectedSuggestedUnits = selectedItems.reduce(
+    (sum, item) => sum + Number(item.suggested_transfer_qty || 0),
+    0
+  );
+
+  const toggleItem = (item: DisplayGapAlertItem) => {
+    setSelectedMap((prev) => {
+      const next = new Map(prev);
+      if (next.has(item.product.id)) {
+        next.delete(item.product.id);
+      } else {
+        next.set(item.product.id, item);
+      }
+      return next;
+    });
+  };
+
+  const toggleAllOnPage = () => {
+    setSelectedMap((prev) => {
+      const next = new Map(prev);
+      if (allPageSelected) {
+        for (const item of selectableItems) next.delete(item.product.id);
+      } else {
+        for (const item of selectableItems) next.set(item.product.id, item);
+      }
+      return next;
+    });
+  };
 
   if (!isLoading && !hasDisplayWarehouse) {
     return (
@@ -294,6 +335,33 @@ export function DisplayGapAlertsPanel({
         </div>
       )}
 
+      {/* Bulk selection bar */}
+      {onBulkTransfer && selectedDisplay && selectedItems.length > 0 && (
+        <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <div className="text-xs font-bold text-[#0F4C3A] dark:text-emerald-200 tabular-nums">
+            تم تحديد <strong>{formatArNumber(selectedItems.length)}</strong> صنف · إجمالي الكمية المقترحة:{" "}
+            <strong>{formatArNumber(selectedSuggestedUnits)}</strong> وحدة
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedMap(new Map())}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800/60"
+            >
+              إلغاء التحديد
+            </button>
+            <button
+              type="button"
+              onClick={() => onBulkTransfer(selectedItems, selectedDisplay)}
+              className="inline-flex items-center gap-1.5 bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white px-4 py-1.5 rounded-xl text-xs font-bold shadow-sm transition-colors"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>تحويل المحدد للعرض ({formatArNumber(selectedItems.length)})</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Content */}
       <div className="bg-card dark:bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
         {isLoading ? (
@@ -323,6 +391,18 @@ export function DisplayGapAlertsPanel({
               <table className="w-full text-right text-xs">
                 <thead>
                   <tr className="bg-muted/50 dark:bg-muted/20 text-text-muted border-b border-border">
+                    {onBulkTransfer && (
+                      <th className="py-3 pr-4 pl-2 w-10 text-center">
+                        <input
+                          type="checkbox"
+                          checked={allPageSelected}
+                          onChange={toggleAllOnPage}
+                          disabled={selectableItems.length === 0}
+                          aria-label="تحديد جميع أصناف الصفحة"
+                          className="h-4 w-4 rounded border-border accent-[#0F4C3A]"
+                        />
+                      </th>
+                    )}
                     <th className="py-3 px-4 font-bold">الصنف</th>
                     <th className="py-3 px-3 font-bold">الحالة</th>
                     <th className="py-3 px-3 font-bold">المتاح بالعرض</th>
@@ -333,11 +413,28 @@ export function DisplayGapAlertsPanel({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {items.map((item) => (
+                  {items.map((item) => {
+                    const isSelected = selectedMap.has(item.product.id);
+                    const canSelect = Boolean(item.primary_source_warehouse);
+                    return (
                     <tr
                       key={item.product.id}
-                      className="hover:bg-muted/30 dark:hover:bg-muted/10 transition-colors"
+                      className={`hover:bg-muted/30 dark:hover:bg-muted/10 transition-colors ${
+                        isSelected ? "bg-emerald-50/40 dark:bg-emerald-950/20" : ""
+                      }`}
                     >
+                      {onBulkTransfer && (
+                        <td className="py-3 pr-4 pl-2 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            disabled={!canSelect}
+                            onChange={() => toggleItem(item)}
+                            aria-label={`تحديد ${item.product.name}`}
+                            className="h-4 w-4 rounded border-border accent-[#0F4C3A] disabled:opacity-40"
+                          />
+                        </td>
+                      )}
                       <td className="py-3 px-4">
                         <p className="font-bold text-foreground">{item.product.name}</p>
                         <p className="text-[11px] text-text-muted font-mono mt-0.5" dir="ltr">
@@ -414,21 +511,40 @@ export function DisplayGapAlertsPanel({
                         )}
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             </div>
 
             {/* Mobile cards */}
             <div className="md:hidden divide-y divide-border">
-              {items.map((item) => (
-                <div key={item.product.id} className="p-4 space-y-2.5">
+              {items.map((item) => {
+                const isSelected = selectedMap.has(item.product.id);
+                const canSelect = Boolean(item.primary_source_warehouse);
+                return (
+                <div
+                  key={item.product.id}
+                  className={`p-4 space-y-2.5 ${isSelected ? "bg-emerald-50/40 dark:bg-emerald-950/20" : ""}`}
+                >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-bold text-foreground text-xs">{item.product.name}</p>
-                      <p className="text-[11px] text-text-muted font-mono" dir="ltr">
-                        {item.product.barcode || "—"}
-                      </p>
+                    <div className="flex items-start gap-2.5">
+                      {onBulkTransfer && (
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          disabled={!canSelect}
+                          onChange={() => toggleItem(item)}
+                          aria-label={`تحديد ${item.product.name}`}
+                          className="mt-0.5 h-4 w-4 rounded border-border accent-[#0F4C3A] disabled:opacity-40"
+                        />
+                      )}
+                      <div>
+                        <p className="font-bold text-foreground text-xs">{item.product.name}</p>
+                        <p className="text-[11px] text-text-muted font-mono" dir="ltr">
+                          {item.product.barcode || "—"}
+                        </p>
+                      </div>
                     </div>
                     <span
                       className={`text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap ${
@@ -483,7 +599,8 @@ export function DisplayGapAlertsPanel({
                     </button>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Pagination */}

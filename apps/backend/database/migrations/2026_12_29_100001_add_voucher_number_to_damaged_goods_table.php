@@ -18,6 +18,9 @@ return new class extends Migration
             if (!Schema::hasColumn('damaged_goods', 'voucher_number')) {
                 $table->string('voucher_number', 64)->nullable()->after('tracking_number');
             }
+            if (!Schema::hasColumn('damaged_goods', 'voucher_notes')) {
+                $table->text('voucher_notes')->nullable()->after('voucher_number');
+            }
         });
 
         $existingIndexes = collect(Schema::getIndexes('damaged_goods'))
@@ -47,10 +50,13 @@ return new class extends Migration
             });
         }
 
-        if (Schema::hasColumn('damaged_goods', 'voucher_number')) {
-            Schema::table('damaged_goods', function (Blueprint $table) {
+        Schema::table('damaged_goods', function (Blueprint $table) {
+            if (Schema::hasColumn('damaged_goods', 'voucher_notes')) {
+                $table->dropColumn('voucher_notes');
+            }
+            if (Schema::hasColumn('damaged_goods', 'voucher_number')) {
                 $table->dropColumn('voucher_number');
-            });
-        }
+            }
+        });
     }
 };

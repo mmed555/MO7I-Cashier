@@ -261,6 +261,7 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group
     Route::delete('warehouses/{id}', [\App\Http\Controllers\Api\WarehouseController::class, 'destroy']);
     Route::post('warehouses/{id}/set-default-display', [\App\Http\Controllers\Api\WarehouseController::class, 'setDefaultDisplay']);
     Route::put('warehouses/{id}/thresholds', [\App\Http\Controllers\Api\WarehouseController::class, 'updateThresholds']);
+    Route::get('warehouses/{id}/stock/export', [\App\Http\Controllers\Api\WarehouseController::class, 'exportStock']);
     Route::get('warehouses/{id}/stock', [\App\Http\Controllers\Api\WarehouseController::class, 'stock']);
     Route::get('warehouses/{id}/transactions', [\App\Http\Controllers\Api\WarehouseController::class, 'transactions']);
 

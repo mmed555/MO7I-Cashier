@@ -8,6 +8,7 @@ import {
   AlertCircle,
   AlertTriangle,
   Barcode,
+  Camera,
   CheckCircle2,
   Loader2,
   Minus,
@@ -37,6 +38,7 @@ interface RecordWasteModalProps {
 
 interface WasteDraftLine {
   key: string;
+  seq: number;
   product: WasteProductLookupItem;
   unitKey: string;
   quantity: string;
@@ -106,6 +108,9 @@ export function RecordWasteModal({
     "disposed"
   );
   const [notes, setNotes] = useState("");
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
   const [lines, setLines] = useState<WasteDraftLine[]>([]);
 
   const [barcodeInput, setBarcodeInput] = useState("");
@@ -123,11 +128,31 @@ export function RecordWasteModal({
   const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
 
   const searchAbortRef = useRef<AbortController | null>(null);
+  const stockRefreshAbortRef = useRef<AbortController | null>(null);
   const barcodeInputRef = useRef<HTMLInputElement | null>(null);
   const productPickerRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const lineSeqRef = useRef(0);
+  const linesRef = useRef<WasteDraftLine[]>([]);
+  const defaultReasonRef = useRef<DamagedGoodsReason>(defaultReason);
+  const warehouseIdRef = useRef(warehouseId);
+  const openRef = useRef(open);
+  const scanQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const activeScanCountRef = useRef(0);
+
+  useEffect(() => {
+    defaultReasonRef.current = defaultReason;
+    warehouseIdRef.current = warehouseId;
+    openRef.current = open;
+  }, [defaultReason, warehouseId, open]);
+
+  const commitLines = useCallback((updater: (prev: WasteDraftLine[]) => WasteDraftLine[]) => {
+    const next = updater(linesRef.current);
+    linesRef.current = next;
+    setLines(next);
+    return next;
+  }, []);
 
   const focusBarcode = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -155,6 +180,8 @@ export function RecordWasteModal({
 
   useEffect(() => {
     return () => {
+      searchAbortRef.current?.abort();
+      stockRefreshAbortRef.current?.abort();
       if (toastTimerRef.current != null) window.clearTimeout(toastTimerRef.current);
       if (highlightTimerRef.current != null) window.clearTimeout(highlightTimerRef.current);
     };
@@ -178,15 +205,28 @@ export function RecordWasteModal({
   // Reset clean state whenever modal opens
   useEffect(() => {
     if (!open) {
+      openRef.current = false;
       searchAbortRef.current?.abort();
+      stockRefreshAbortRef.current?.abort();
       return;
     }
+    openRef.current = true;
     const nextWh = defaultWarehouseId || (warehouses[0] ? String(warehouses[0].id) : "");
     setWarehouseId(nextWh);
+    warehouseIdRef.current = nextWh;
     setDefaultReason("damaged");
+    defaultReasonRef.current = "damaged";
     setDisposalStatus("disposed");
     setNotes("");
+    setImageUrl(null);
+    setIsUploadingImage(false);
+    setImageUploadError(null);
+    linesRef.current = [];
     setLines([]);
+    lineSeqRef.current = 0;
+    activeScanCountRef.current = 0;
+    setIsBarcodeLoading(false);
+    setIsRefreshingStock(false);
     setBarcodeInput("");
     setSearchQuery("");
     setLookupError(null);
@@ -201,12 +241,12 @@ export function RecordWasteModal({
 
   const requestClose = useCallback(() => {
     if (isSubmitting) return;
-    if (lines.length > 0 && !confirmDiscard) {
+    if (linesRef.current.length > 0 && !confirmDiscard) {
       setConfirmDiscard(true);
       return;
     }
     onClose();
-  }, [isSubmitting, lines.length, confirmDiscard, onClose]);
+  }, [isSubmitting, confirmDiscard, onClose]);
 
   // Close on Escape
   useEffect(() => {
@@ -275,7 +315,7 @@ export function RecordWasteModal({
       let targetKey = "";
       let incrementedQty: number | null = null;
 
-      setLines((prev) => {
+      commitLines((prev) => {
         const existingIdx = prev.findIndex(
           (line) => line.product.id === item.id && line.unitKey === unitKey
         );
@@ -294,26 +334,28 @@ export function RecordWasteModal({
           };
           return updated;
         }
-        const newKey = `${item.id}-${unitKey}-${++lineSeqRef.current}`;
+        const seq = ++lineSeqRef.current;
+        const newKey = `${item.id}-${unitKey}-${seq}`;
         targetKey = newKey;
         const unitCost = resolveUnitCost(item, unit);
         return [
           {
             key: newKey,
+            seq,
             product: item,
             unitKey,
             quantity: "1",
             costValue: String(unitCost),
-            reason: defaultReason,
+            reason: defaultReasonRef.current,
             lastTouchedAt: Date.now(),
           },
           ...prev,
         ];
       });
 
-      window.setTimeout(() => {
-        if (targetKey) flashHighlight(targetKey);
-      }, 0);
+      if (targetKey) {
+        flashHighlight(targetKey);
+      }
 
       if (incrementedQty != null) {
         flashScanToast(`تمت زيادة كمية «${item.name}» (${unitLabel}) إلى ${formatArNumber(incrementedQty)}`);
@@ -325,107 +367,132 @@ export function RecordWasteModal({
       setIsProductListOpen(false);
       focusBarcode();
     },
-    [defaultReason, flashHighlight, flashScanToast, focusBarcode]
+    [commitLines, flashHighlight, flashScanToast, focusBarcode]
   );
 
-  // Refresh stock for every row currently in the invoice when warehouse changes
+  // Refresh stock for every row currently in the invoice in a single batch call when warehouse changes
   const handleWarehouseChange = async (nextWarehouseId: string) => {
+    stockRefreshAbortRef.current?.abort();
     setWarehouseId(nextWarehouseId);
+    warehouseIdRef.current = nextWarehouseId;
     setModalError(null);
     setConfirmDiscard(false);
-    if (lines.length === 0 || !nextWarehouseId) return;
 
-    setIsRefreshingStock(true);
-    try {
-      const uniqueProducts = Array.from(
-        new Map(lines.map((l) => [l.product.id, l.product])).values()
-      );
-      const updates = new Map<number, number>();
-      await Promise.all(
-        uniqueProducts.map(async (prod) => {
-          try {
-            const params = new URLSearchParams({
-              warehouse_id: nextWarehouseId,
-              limit: "10",
-            });
-            if (prod.barcode) {
-              params.set("barcode", prod.barcode);
-            } else {
-              params.set("q", prod.name);
-            }
-            const res = await fetch(`${API_BASE}/inventory/waste/products?${params.toString()}`, {
-              headers: getAuthHeaders(),
-            });
-            const json = await res.json().catch(() => null);
-            if (res.ok && Array.isArray(json?.data)) {
-              const fresh = (json.data as WasteProductLookupItem[]).find((p) => p.id === prod.id);
-              updates.set(prod.id, fresh ? fresh.available_stock : 0);
-            } else {
-              updates.set(prod.id, 0);
-            }
-          } catch {
-            // Keep existing stock if individual lookup fails; server validates atomically on submit.
-          }
-        })
-      );
-
-      if (updates.size > 0) {
-        setLines((prev) =>
-          prev.map((line) =>
-            updates.has(line.product.id)
-              ? {
-                  ...line,
-                  product: {
-                    ...line.product,
-                    available_stock: updates.get(line.product.id) ?? 0,
-                  },
-                }
-              : line
-          )
-        );
-      }
-    } finally {
+    const currentLines = linesRef.current;
+    if (currentLines.length === 0 || !nextWarehouseId) {
       setIsRefreshingStock(false);
+      return;
     }
-  };
 
-  const handleBarcodeLookup = async () => {
-    const code = barcodeInput.trim();
-    if (!code || !warehouseId) return;
-    setLookupError(null);
-    setModalError(null);
-    setIsBarcodeLoading(true);
+    const controller = new AbortController();
+    stockRefreshAbortRef.current = controller;
+    setIsRefreshingStock(true);
+
     try {
+      const uniqueIds = Array.from(new Set(currentLines.map((l) => l.product.id)));
       const params = new URLSearchParams({
-        warehouse_id: warehouseId,
-        barcode: code,
+        warehouse_id: nextWarehouseId,
+        product_ids: uniqueIds.join(","),
       });
       const res = await fetch(`${API_BASE}/inventory/waste/products?${params.toString()}`, {
         headers: getAuthHeaders(),
+        signal: controller.signal,
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || json?.status === "error") {
-        throw new Error(json?.message || "لم يتم العثور على صنف بهذا الباركود");
+      if (!res.ok || json?.status === "error" || !Array.isArray(json?.data)) {
+        throw new Error(json?.message || "تعذر تحديث أرصدة المستودع الجديد");
       }
-      const rows = Array.isArray(json?.data) ? (json.data as WasteProductLookupItem[]) : [];
-      if (rows.length > 0) {
-        addOrIncrementProduct(rows[0], rows[0].matched_unit_id ?? null);
-        setBarcodeInput("");
-      } else {
-        setLookupError(`لم يتم العثور على صنف بالباركود: ${code}`);
+
+      if (controller.signal.aborted || warehouseIdRef.current !== nextWarehouseId) {
+        return;
       }
+
+      const freshById = new Map<number, number>(
+        (json.data as WasteProductLookupItem[]).map((item) => [item.id, item.available_stock])
+      );
+
+      commitLines((prev) =>
+        prev.map((line) => ({
+          ...line,
+          product: {
+            ...line.product,
+            available_stock: freshById.get(line.product.id) ?? 0,
+          },
+        }))
+      );
     } catch (err: unknown) {
-      setLookupError((err as Error)?.message || "تعذر البحث بالباركود");
+      if ((err as { name?: string })?.name === "AbortError") return;
+      // Do not overwrite existing stock figures with zeros on network/server failure;
+      // notify the user while atomic submit validation guards stock on the server.
+      setLookupError((err as Error)?.message || "تعذر تحديث أرصدة الأصناف للمستودع المختار");
     } finally {
-      setIsBarcodeLoading(false);
-      focusBarcode();
+      if (stockRefreshAbortRef.current === controller) {
+        setIsRefreshingStock(false);
+      }
     }
+  };
+
+  const handleBarcodeLookup = () => {
+    const code = barcodeInput.trim();
+    const targetWarehouseId = warehouseId;
+    if (!code || !targetWarehouseId) return;
+
+    // Clear immediately so consecutive hardware scans never merge into one input string
+    setBarcodeInput("");
+    setLookupError(null);
+    setModalError(null);
+    activeScanCountRef.current += 1;
+    setIsBarcodeLoading(true);
+    focusBarcode();
+
+    scanQueueRef.current = scanQueueRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        if (!openRef.current || warehouseIdRef.current !== targetWarehouseId) {
+          return;
+        }
+        try {
+          const params = new URLSearchParams({
+            warehouse_id: targetWarehouseId,
+            barcode: code,
+          });
+          const res = await fetch(`${API_BASE}/inventory/waste/products?${params.toString()}`, {
+            headers: getAuthHeaders(),
+          });
+          const json = await res.json().catch(() => null);
+          if (!res.ok || json?.status === "error") {
+            throw new Error(json?.message || "لم يتم العثور على صنف بهذا الباركود");
+          }
+          if (!openRef.current || warehouseIdRef.current !== targetWarehouseId) {
+            return;
+          }
+          const rows = Array.isArray(json?.data) ? (json.data as WasteProductLookupItem[]) : [];
+          if (rows.length > 0) {
+            addOrIncrementProduct(rows[0], rows[0].matched_unit_id ?? null);
+          } else {
+            setLookupError(`لم يتم العثور على صنف بالباركود: ${code}`);
+          }
+        } catch (err: unknown) {
+          if (openRef.current) {
+            setLookupError((err as Error)?.message || "تعذر البحث بالباركود");
+          }
+        }
+      })
+      .finally(() => {
+        activeScanCountRef.current = Math.max(0, activeScanCountRef.current - 1);
+        if (activeScanCountRef.current === 0) {
+          setIsBarcodeLoading(false);
+        }
+        if (openRef.current) {
+          focusBarcode();
+        }
+      });
   };
 
   const updateLine = (key: string, patch: Partial<WasteDraftLine>) => {
     setModalError(null);
     setConfirmDiscard(false);
-    setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+    commitLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
   };
 
   const handleLineUnitChange = (line: WasteDraftLine, nextUnitKey: string) => {
@@ -447,11 +514,11 @@ export function RecordWasteModal({
 
   const removeLine = (key: string) => {
     setModalError(null);
-    setLines((prev) => prev.filter((line) => line.key !== key));
+    commitLines((prev) => prev.filter((line) => line.key !== key));
   };
 
   const applyReasonToAll = () => {
-    setLines((prev) => prev.map((line) => ({ ...line, reason: defaultReason })));
+    commitLines((prev) => prev.map((line) => ({ ...line, reason: defaultReason })));
     flashScanToast("تم تطبيق السبب الافتراضي على جميع البنود");
   };
 
@@ -536,8 +603,10 @@ export function RecordWasteModal({
       return;
     }
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
+    const orderedLines = [...lines].sort((a, b) => a.seq - b.seq);
+
+    for (let i = 0; i < orderedLines.length; i++) {
+      const line = orderedLines[i];
       const info = computed.perLineByKey.get(line.key)!;
       if (!Number.isFinite(info.parsedQty) || info.parsedQty <= 0) {
         setModalError(`الكمية للصنف «${line.product.name}» غير صحيحة (يجب أن تكون أكبر من الصفر).`);
@@ -552,7 +621,7 @@ export function RecordWasteModal({
     if (computed.overStockProductIds.size > 0) {
       const names = Array.from(computed.overStockProductIds)
         .map((id) => {
-          const line = lines.find((l) => l.product.id === id);
+          const line = orderedLines.find((l) => l.product.id === id);
           const needed = computed.totalBaseByProduct.get(id) ?? 0;
           const avail = line?.product.available_stock ?? 0;
           return `${line?.product.name ?? `#${id}`} (المطلوب ${formatArNumber(needed)} / المتاح ${formatArNumber(avail)})`;
@@ -574,7 +643,8 @@ export function RecordWasteModal({
           reason: defaultReason,
           disposal_status: disposalStatus,
           notes: notes.trim() || undefined,
-          items: lines.map((line) => {
+          image_url: imageUrl || undefined,
+          items: orderedLines.map((line) => {
             const info = computed.perLineByKey.get(line.key)!;
             return {
               product_id: line.product.id,
@@ -596,6 +666,41 @@ export function RecordWasteModal({
       setModalError((err as Error)?.message || "حدث خطأ أثناء حفظ فاتورة الهالك");
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleProofImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setImageUploadError("يرجى اختيار ملف صورة صالح (JPG / PNG / WebP).");
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setImageUploadError("حجم الصورة يتجاوز الحد الأقصى (8 ميجابايت).");
+      return;
+    }
+    setImageUploadError(null);
+    setIsUploadingImage(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("folder", "general");
+      const res = await fetch(`${API_BASE}/media/upload`, {
+        method: "POST",
+        headers: getAuthHeaders({ omitContentType: true }),
+        body: formData,
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error" || !json?.data?.url) {
+        throw new Error(json?.message || "تعذر رفع صورة الإثبات");
+      }
+      setImageUrl(String(json.data.url));
+    } catch (err: unknown) {
+      setImageUploadError((err as Error)?.message || "حدث خطأ أثناء رفع الصورة");
+    } finally {
+      setIsUploadingImage(false);
     }
   };
 
@@ -744,7 +849,11 @@ export function RecordWasteModal({
                 <select
                   id="waste-default-reason"
                   value={defaultReason}
-                  onChange={(e) => setDefaultReason(e.target.value as DamagedGoodsReason)}
+                  onChange={(e) => {
+                    const nextReason = e.target.value as DamagedGoodsReason;
+                    defaultReasonRef.current = nextReason;
+                    setDefaultReason(nextReason);
+                  }}
                   className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-[#0F4C3A] focus:outline-none dark:border-slate-700 dark:bg-[#0e261d] dark:text-slate-100"
                 >
                   {REASON_OPTIONS.map((opt) => (
@@ -1150,23 +1259,73 @@ export function RecordWasteModal({
               </div>
             )}
 
-            {/* Voucher Notes */}
-            <div>
-              <label
-                htmlFor="waste-notes"
-                className="mb-1 block text-xs font-bold text-slate-800 dark:text-slate-200"
-              >
-                ملاحظات الفاتورة / تفاصيل الواقعة
-              </label>
-              <textarea
-                id="waste-notes"
-                rows={2}
-                maxLength={2000}
-                placeholder="رقم التشغيلة، جرد الرفوف، اسم المسؤول..."
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-[#0F4C3A] focus:outline-none dark:border-slate-700 dark:bg-[#133327] dark:text-slate-100"
-              />
+            {/* Voucher Notes & Optional Proof Photo */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="waste-notes"
+                  className="mb-1 block text-xs font-bold text-slate-800 dark:text-slate-200"
+                >
+                  ملاحظات الفاتورة / تفاصيل الواقعة
+                </label>
+                <textarea
+                  id="waste-notes"
+                  rows={2}
+                  maxLength={2000}
+                  placeholder="رقم التشغيلة، جرد الرفوف، اسم المسؤول..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-[#0F4C3A] focus:outline-none dark:border-slate-700 dark:bg-[#133327] dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <span className="mb-1 block text-xs font-bold text-slate-800 dark:text-slate-200">
+                  صورة إثبات التلف (اختياري)
+                </span>
+                {imageUrl ? (
+                  <div className="relative flex h-[62px] items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-1.5 dark:border-emerald-800/60 dark:bg-emerald-950/30">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={imageUrl}
+                      alt="معاينة صورة إثبات التلف"
+                      className="h-12 w-12 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
+                    />
+                    <span className="flex-1 truncate text-[11px] font-bold text-[#0F4C3A] dark:text-emerald-300">
+                      تم إرفاق الصورة
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setImageUrl(null)}
+                      aria-label="إزالة صورة الإثبات"
+                      className="rounded-lg p-1 text-red-600 hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-950/50"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex h-[62px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-600 transition-colors hover:border-[#0F4C3A] hover:text-[#0F4C3A] dark:border-slate-700 dark:bg-[#133327] dark:text-slate-300 dark:hover:border-emerald-500">
+                    {isUploadingImage ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Camera className="size-4" />
+                    )}
+                    <span>{isUploadingImage ? "جاري الرفع..." : "إرفاق صورة"}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                      onChange={handleProofImageChange}
+                      disabled={isUploadingImage || isSubmitting}
+                      className="sr-only"
+                    />
+                  </label>
+                )}
+                {imageUploadError && (
+                  <p className="mt-1 text-[11px] font-bold text-red-600 dark:text-red-400">
+                    {imageUploadError}
+                  </p>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1210,6 +1369,7 @@ export function RecordWasteModal({
                 type="submit"
                 disabled={
                   isSubmitting ||
+                  isUploadingImage ||
                   warehouses.length === 0 ||
                   lines.length === 0 ||
                   computed.overStockProductIds.size > 0
