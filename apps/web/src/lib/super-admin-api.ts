@@ -1219,6 +1219,22 @@ export const superAdminApi = {
       body: JSON.stringify(payload),
     });
   },
+
+  async getCentralWhatsAppWebhookInfo(sessionId: number) {
+    return apiFetch<{ success: boolean; data: import('@mo7i/shared-types').WhatsAppWebhookInfo }>(
+      `/super-admin/whatsapp/sessions/${sessionId}/webhook-info`,
+    );
+  },
+
+  async updateCentralWhatsAppWebhookSecret(sessionId: number, webhookSecret: string) {
+    return apiFetch<{ success: boolean; message: string; data: import('@mo7i/shared-types').WhatsAppWebhookInfo }>(
+      `/super-admin/whatsapp/sessions/${sessionId}/webhook-secret`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ webhook_secret: webhookSecret }),
+      },
+    );
+  },
 };
 
 export interface SuperAdminWhatsAppConfig {
@@ -1245,6 +1261,8 @@ export interface SuperAdminWhatsAppSession {
   qr_code?: string | null;
   provider: string;
   is_byo_key?: boolean;
+  has_webhook_secret?: boolean;
+  webhook_url?: string | null;
   is_default: boolean;
   last_active_at?: string | null;
   logs_count?: number;

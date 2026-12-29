@@ -48,7 +48,7 @@ class WasenderWebhookController extends Controller
             match ($event) {
                 'session.status' => $this->handleSessionStatus($session, $payload),
                 'messages.update' => $this->handleMessageUpdate($session, $payload),
-                'messages.received', 'messages.upsert' => $this->handleIncomingMessage($session, $event, $payload),
+                'messages.received', 'messages-personal.received', 'messages.upsert' => $this->handleIncomingMessage($session, $event, $payload),
                 default => null,
             };
         } catch (\Throwable $e) {

@@ -41,6 +41,7 @@ export interface WhatsAppSession {
   provider: string;
   external_session_id?: string | null;
   is_byo_key?: boolean;
+  has_webhook_secret?: boolean;
   webhook_url?: string | null;
   battery_level?: number | null;
   is_default: boolean;
@@ -49,6 +50,18 @@ export interface WhatsAppSession {
   logs_count?: number;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface WhatsAppWebhookInfo {
+  session_id: number;
+  provider: string;
+  webhook_url: string;
+  webhook_secret: string | null;
+  verify_token: string | null;
+  has_webhook_secret: boolean;
+  signature_header: string;
+  recommended_events: string[];
+  app_url_is_local: boolean;
 }
 
 export interface WhatsAppTemplate {

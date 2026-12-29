@@ -4,7 +4,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   KeyRound,
   Loader2,
   MessageSquare,
@@ -18,6 +20,7 @@ import {
   Smartphone,
   Trash2,
   Unplug,
+  Webhook,
   X,
 } from "lucide-react";
 import {
@@ -26,6 +29,7 @@ import {
   type SuperAdminWhatsAppSession,
 } from "@/lib/super-admin-api";
 import { QrCodeDisplay } from "@/components/whatsapp/QrCodeDisplay";
+import { WebhookSetupModal } from "@/components/whatsapp/WebhookSetupModal";
 
 type TabId = "overview" | "central" | "settings";
 
@@ -69,6 +73,10 @@ export default function SuperAdminWhatsAppPage() {
     "رسالة اختبار من لوحة تحكم المنصة (Super Admin).",
   );
   const [sendingTest, setSendingTest] = useState(false);
+
+  // Webhook setup modal
+  const [webhookSession, setWebhookSession] = useState<SuperAdminWhatsAppSession | null>(null);
+  const [copiedWebhookId, setCopiedWebhookId] = useState<number | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -476,32 +484,44 @@ export default function SuperAdminWhatsAppPage() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {centralSessions.map((s) => (
-                    <div key={s.id} className="p-4 rounded-xl border border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-sm text-gray-900">{s.session_name}</span>
-                          {statusBadge(s.status)}
-                          {s.is_default && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">افتراضية</span>
-                          )}
-                          {s.is_byo_key && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800">BYO Key</span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-gray-500 mt-1">
-                          المزوّد: {s.provider} · الهاتف: {s.phone_number || "غير محدد"} · الرسائل المسجلة: {s.logs_count ?? 0}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {!s.is_byo_key && s.status !== "connected" && (
-                          <button
-                            onClick={() => handleOpenQr(s)}
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
-                          >
-                            <QrCode className="w-3.5 h-3.5" /> QR
-                          </button>
-                        )}
+                  {centralSessions.map((s) => {
+                    const cleanUrl = (s.webhook_url || `${overview?.config.app_url || ""}/api/webhooks/${s.provider === "meta_cloud" ? "meta" : "wasender"}/${s.id}`).replace(/([^:]\/)\/+/g, "$1");
+                    return (
+                      <div key={s.id} className="p-4 rounded-xl border border-gray-200 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-sm text-gray-900 break-all">{s.session_name}</span>
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-gray-100 text-gray-700" dir="ltr">
+                                ID: #{s.id}
+                              </span>
+                              {statusBadge(s.status)}
+                              {s.is_default && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">افتراضية</span>
+                              )}
+                              {s.is_byo_key && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800">BYO Key</span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-gray-500 mt-1">
+                              المزوّد: {s.provider} · الهاتف: {s.phone_number || "غير محدد"} · الرسائل المسجلة: {s.logs_count ?? 0}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <button
+                              onClick={() => setWebhookSession(s)}
+                              className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-[11px] font-bold flex items-center gap-1 hover:bg-indigo-100"
+                            >
+                              <Webhook className="w-3.5 h-3.5" /> إعداد Webhook
+                            </button>
+                            {!s.is_byo_key && s.status !== "connected" && (
+                              <button
+                                onClick={() => handleOpenQr(s)}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
+                              >
+                                <QrCode className="w-3.5 h-3.5" /> QR
+                              </button>
+                            )}
                         <button
                           onClick={async () => {
                             try {
@@ -547,9 +567,31 @@ export default function SuperAdminWhatsAppPage() {
                         >
                           <Trash2 className="w-3.5 h-3.5" /> حذف
                         </button>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5">
+                          <span className="text-[10px] font-bold text-gray-500 shrink-0">Webhook:</span>
+                          <span className="font-mono text-[10px] text-gray-700 truncate flex-1" dir="ltr">{cleanUrl}</span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(cleanUrl);
+                                setCopiedWebhookId(s.id);
+                                setTimeout(() => setCopiedWebhookId((prev) => (prev === s.id ? null : prev)), 2000);
+                              } catch {
+                                setNotice({ type: "error", text: "تعذر النسخ التلقائي" });
+                              }
+                            }}
+                            className="text-[10px] font-bold text-indigo-700 hover:underline flex items-center gap-1 shrink-0"
+                          >
+                            {copiedWebhookId === s.id ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                            {copiedWebhookId === s.id ? "نُسخ" : "نسخ"}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -816,6 +858,29 @@ export default function SuperAdminWhatsAppPage() {
             </p>
           </div>
         </div>
+      )}
+      {/* Webhook Setup Modal */}
+      {webhookSession && (
+        <WebhookSetupModal
+          open={true}
+          onClose={() => setWebhookSession(null)}
+          sessionId={webhookSession.id}
+          sessionName={webhookSession.session_name}
+          provider={webhookSession.provider}
+          fallbackWebhookUrl={
+            webhookSession.webhook_url ||
+            `${overview?.config.app_url || ""}/api/webhooks/${webhookSession.provider === "meta_cloud" ? "meta" : "wasender"}/${webhookSession.id}`
+          }
+          fetchInfo={async () => {
+            const res = await superAdminApi.getCentralWhatsAppWebhookInfo(webhookSession.id);
+            return res.data;
+          }}
+          saveSecret={async (secret) => {
+            const res = await superAdminApi.updateCentralWhatsAppWebhookSecret(webhookSession.id, secret);
+            return res.data;
+          }}
+          onSaved={() => loadAll()}
+        />
       )}
     </div>
   );

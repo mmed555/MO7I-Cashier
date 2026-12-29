@@ -18,6 +18,8 @@ Route::prefix('whatsapp')->group(function () {
         Route::post('sessions/{id}/qr', [WhatsAppController::class, 'generateCentralQr'])->whereNumber('id');
         Route::post('sessions/{id}/sync-status', [WhatsAppController::class, 'syncCentralSessionStatus'])->whereNumber('id');
         Route::post('sessions/{id}/disconnect', [WhatsAppController::class, 'disconnectCentralSession'])->whereNumber('id');
+        Route::get('sessions/{id}/webhook-info', [WhatsAppController::class, 'centralSessionWebhookInfo'])->whereNumber('id');
+        Route::post('sessions/{id}/webhook-secret', [WhatsAppController::class, 'updateCentralSessionWebhookSecret'])->whereNumber('id');
         Route::delete('sessions/{id}', [WhatsAppController::class, 'destroyCentralSession'])->whereNumber('id');
         Route::post('test-send', [WhatsAppController::class, 'testCentralSend']);
     });
