@@ -180,8 +180,12 @@ const NAVIGATION_ITEMS: NavSection[] = [
         items: [
           { title: "نظرة عامة ومؤشرات", url: "/admin/inventory", icon: Boxes },
           { title: "دليل وإدارة المخازن", url: "/admin/inventory/warehouses", icon: Warehouse },
+          { title: "مصفوفة أرصدة المستودعات", url: "/admin/inventory/matrix", icon: Layers },
           { title: "التحويلات بين المخازن", url: "/admin/inventory/transfers", icon: ArrowRightLeft },
           { title: "الجرد الفعلي والتسويات", url: "/admin/inventory/audits", icon: FileCheck2 },
+          { title: "الجرد الدوري (ABC)", url: "/admin/inventory/cycle-counts", icon: Clock },
+          { title: "الدُفعات وتواريخ الصلاحية", url: "/admin/inventory/batches", icon: Calendar },
+          { title: "سجل حركات المخزون الموحّد", url: "/admin/inventory/ledger", icon: History },
           { title: "التالف والهوالك", url: "/admin/inventory/waste", icon: AlertTriangle },
         ],
       },

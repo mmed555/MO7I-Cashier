@@ -375,7 +375,12 @@ export function StockViewerModal({
 
   useEscapeClose(Boolean(warehouse), onClose);
 
+  const searchDidMountRef = useRef(false);
   useEffect(() => {
+    if (!searchDidMountRef.current) {
+      searchDidMountRef.current = true;
+      return;
+    }
     const t = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
       setPage(1);
@@ -485,7 +490,7 @@ export function StockViewerModal({
       if (debouncedSearch) params.set("search", debouncedSearch);
       const res = await fetch(
         `${API_BASE}/inventory/warehouses/${warehouse.id}/stock/export?${params.toString()}`,
-        { headers: getAuthHeaders() }
+        { headers: getAuthHeaders({ omitContentType: true }) }
       );
       if (!res.ok) {
         const json = await res.json().catch(() => null);
@@ -496,7 +501,9 @@ export function StockViewerModal({
       const a = document.createElement("a");
       a.href = url;
       a.download = `stock-${warehouse.code}-all.csv`;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
       URL.revokeObjectURL(url);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "حدث خطأ أثناء تصدير ملف CSV");
@@ -1413,6 +1420,7 @@ type DeleteModalProps = {
   deleting: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  onArchive?: (warehouse: WarehouseType) => void;
 };
 
 export function DeleteWarehouseModal({
@@ -1420,48 +1428,90 @@ export function DeleteWarehouseModal({
   deleting,
   onClose,
   onConfirm,
+  onArchive,
 }: DeleteModalProps) {
-  useEscapeClose(Boolean(warehouse), onClose);
+  useEscapeClose(Boolean(warehouse) && !deleting, onClose);
   if (!warehouse) return null;
+
+  const hasStock = Number(warehouse.total_stock ?? 0) > 0;
+  const hasReserved = Number(warehouse.reserved_stock ?? 0) > 0;
+  const hasHistory = Boolean(warehouse.has_history);
+  const blocked = hasStock || hasReserved || hasHistory;
+  const canArchive = Boolean(onArchive) && warehouse.status !== "archived" && !hasStock && !hasReserved;
 
   return (
     <div
       className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !deleting) onClose();
       }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="delete-wh-title"
-        className="bg-card dark:bg-card w-full max-w-sm rounded-2xl shadow-2xl border border-border p-6"
+        className="bg-card dark:bg-card w-full max-w-md rounded-2xl shadow-2xl border border-border p-6"
       >
         <div className="w-11 h-11 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-3">
           <Trash2 className="w-5 h-5" />
         </div>
         <h3 id="delete-wh-title" className="text-base font-black text-foreground mb-1">
-          تأكيد حذف المخزن
+          {blocked ? "لا يمكن حذف هذا المخزن" : "تأكيد حذف المخزن"}
         </h3>
-        <p className="text-xs text-text-muted leading-relaxed mb-5">
-          هل تريد حذف المخزن <strong className="text-foreground">«{warehouse.name}»</strong> ({warehouse.code}) نهائياً؟
-          {warehouse.has_history
-            ? " تنبيه: يحتوي هذا المخزن على سجل تاريخي وقد يرفض النظام الحذف لحماية السجلات — يُنصح باستخدام «أرشفة»."
-            : " لا توجد حركات مسجلة على هذا المخزن."}
+        <p className="text-xs text-text-muted leading-relaxed mb-4">
+          المخزن: <strong className="text-foreground">«{warehouse.name}»</strong> ({warehouse.code}).
         </p>
-        <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-xs font-bold text-text-muted hover:text-foreground rounded-xl hover:bg-muted/50"
-          >
-            إلغاء
-          </button>
+
+        {blocked ? (
+          <div className="mb-5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-xs leading-relaxed space-y-1">
+            {hasStock || hasReserved ? (
+              <p>
+                يحتوي المخزن على أرصدة أو كميات محجوزة حالياً (
+                <span className="font-bold tabular-nums">{formatArNumber(warehouse.total_stock ?? 0)}</span> كلي /{" "}
+                <span className="font-bold tabular-nums">{formatArNumber(warehouse.reserved_stock ?? 0)}</span> محجوز).
+                انقل الأرصدة أو سوِّها أولاً قبل الحذف أو الأرشفة.
+              </p>
+            ) : null}
+            {hasHistory ? (
+              <p>
+                يحتوي هذا المخزن على سجل تاريخي (تحويلات/جرد/حركات/هالك)، لذلك يمنع النظام حذفه نهائياً حفاظاً على سلامة السجلات المحاسبية. يُنصح باستخدام «أرشفة».
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-xs text-text-muted leading-relaxed mb-5">
+            لا توجد أرصدة أو حركات مسجلة على هذا المخزن. سيتم حذفه نهائياً ولا يمكن التراجع عن ذلك.
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             disabled={deleting}
+            onClick={onClose}
+            className="px-4 py-2 text-xs font-bold text-text-muted hover:text-foreground rounded-xl hover:bg-muted/50 disabled:opacity-50"
+          >
+            إغلاق
+          </button>
+          {canArchive && onArchive && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => {
+                onClose();
+                onArchive(warehouse);
+              }}
+              className="bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-60"
+            >
+              أرشفة بدلاً من الحذف
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={deleting || blocked}
             onClick={onConfirm}
-            className="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-60"
+            title={blocked ? "الحذف غير متاح لوجود أرصدة أو سجل تاريخي" : "تأكيد الحذف النهائي"}
+            className="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {deleting ? "جاري الحذف..." : "تأكيد الحذف"}
           </button>

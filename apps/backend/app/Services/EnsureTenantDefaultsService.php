@@ -323,18 +323,20 @@ class EnsureTenantDefaultsService
             ->get();
 
         foreach ($roles as $role) {
-            $hasPermissions = ActionPermission::withoutGlobalScopes()
+            $existingCodes = ActionPermission::withoutGlobalScopes()
                 ->where('tenant_id', $tenant->id)
                 ->where('role_id', $role->id)
-                ->exists();
+                ->pluck('action_code')
+                ->all();
 
-            if ($hasPermissions) {
-                continue;
-            }
-
+            $existingMap = array_flip($existingCodes);
             $isFullAdmin = in_array($role->name_en, ['Super Admin', 'Store Admin'], true);
 
             foreach (PermissionController::$actionDefinitions as $definition) {
+                if (isset($existingMap[$definition['code']])) {
+                    continue;
+                }
+
                 $isAllowed = $isFullAdmin
                     || in_array($role->name_en, $definition['default_roles'] ?? [], true);
 

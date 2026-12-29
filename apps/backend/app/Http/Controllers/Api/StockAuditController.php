@@ -12,6 +12,7 @@ use App\Models\StockTransaction;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
 use App\Services\Inventory\DocumentSequenceService;
+use App\Services\Inventory\InventoryAccessService;
 use App\Services\Inventory\InventoryBarcodeService;
 use App\Services\Inventory\InventoryLedgerService;
 use App\Services\Inventory\StockAuditAccountingService;
@@ -20,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StockAuditController extends Controller
@@ -29,6 +31,7 @@ class StockAuditController extends Controller
         private readonly DocumentSequenceService $documentSequence,
         private readonly InventoryBarcodeService $barcodeService,
         private readonly StockAuditAccountingService $auditAccounting,
+        private readonly InventoryAccessService $access,
     ) {
     }
 
@@ -37,7 +40,47 @@ class StockAuditController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = StockAudit::with([
+        $baseQuery = StockAudit::query();
+
+        if ($request->filled('warehouse_id') && $request->warehouse_id !== 'all') {
+            $baseQuery->where('warehouse_id', (int) $request->warehouse_id);
+        }
+
+        if ($request->filled('type') && $request->type !== 'all') {
+            $baseQuery->where('type', $request->type);
+        }
+
+        if ($request->filled('search')) {
+            $raw = trim((string) $request->search);
+            if ($raw !== '') {
+                $pattern = $this->escapeLikePattern($raw);
+                $baseQuery->where(function ($q) use ($pattern) {
+                    $q->whereRaw("LOWER(COALESCE(audit_number, '')) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("LOWER(COALESCE(scope_value, '')) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereHas('warehouse', function ($wq) use ($pattern) {
+                            $wq->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$pattern])
+                                ->orWhereRaw("LOWER(COALESCE(code, '')) LIKE ? ESCAPE '!'", [$pattern]);
+                        })
+                        ->orWhereHas('auditor', function ($uq) use ($pattern) {
+                            $uq->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$pattern]);
+                        });
+                });
+            }
+        }
+
+        $revealBlind = $request->boolean('reveal_blind');
+
+        $summaryRow = (clone $baseQuery)
+            ->selectRaw(
+                "COUNT(*) as total_audits, "
+                . "SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) as in_progress_count, "
+                . "SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed_count, "
+                . "SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelled_count, "
+                . "COALESCE(SUM(CASE WHEN status = 'completed' THEN net_variance_value ELSE 0 END), 0) as completed_net_variance_value"
+            )
+            ->first();
+
+        $query = (clone $baseQuery)->with([
             'warehouse:id,code,name',
             'auditor:id,name',
             'approver:id,name',
@@ -51,27 +94,36 @@ class StockAuditController extends Controller
                 ->whereNull('submitted_at'),
         ]);
 
-        if ($request->filled('warehouse_id')) {
-            $query->where('warehouse_id', $request->warehouse_id);
-        }
-
-        if ($request->filled('status')) {
+        if ($request->filled('status') && $request->status !== 'all') {
             $query->where('status', $request->status);
         }
 
-        if ($request->filled('type')) {
-            $query->where('type', $request->type);
-        }
-
-        $audits = $query->latest('id')->get()->map(function (StockAudit $audit) {
-            $audit->total_items = $audit->total_items ?: (int) ($audit->total_items_count ?? 0);
+        $audits = $query->latest('id')->get()->map(function (StockAudit $audit) use ($revealBlind) {
+            $liveTotal = (int) ($audit->total_items_count ?? 0);
+            $audit->total_items = $liveTotal > 0 ? $liveTotal : (int) $audit->total_items;
             $audit->counted_items = (int) ($audit->counted_items_count ?? $audit->counted_items);
+
+            if ($audit->type === 'blind' && $audit->status === 'in_progress' && !$revealBlind) {
+                $audit->total_variance = null;
+                $audit->total_shortage_value = null;
+                $audit->total_surplus_value = null;
+                $audit->net_variance_value = null;
+                $audit->variance_items_count = null;
+            }
+
             return $audit;
         });
 
         return response()->json([
             'status' => 'success',
             'data' => $audits,
+            'summary' => [
+                'total_audits' => (int) ($summaryRow->total_audits ?? 0),
+                'in_progress_count' => (int) ($summaryRow->in_progress_count ?? 0),
+                'completed_count' => (int) ($summaryRow->completed_count ?? 0),
+                'cancelled_count' => (int) ($summaryRow->cancelled_count ?? 0),
+                'net_variance_value' => round((float) ($summaryRow->completed_net_variance_value ?? 0), 2),
+            ],
         ]);
     }
 
@@ -82,20 +134,37 @@ class StockAuditController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        if ($denied = $this->access->authorize($request, 'inventory_create_audit')) {
+            return $denied;
+        }
+
+        $tenantId = $this->resolveTenantId($request);
+        $tenantScope = fn ($q) => $tenantId !== null
+            ? $q->where('tenant_id', $tenantId)
+            : $q->whereNull('tenant_id');
+
         $validated = $request->validate([
-            'warehouse_id' => 'required|integer|exists:warehouses,id',
+            'warehouse_id' => ['required', 'integer', Rule::exists('warehouses', 'id')->where($tenantScope)],
             'type' => 'nullable|in:blind,guided',
             'scope' => 'nullable|in:all,category,location_bin,manual,custom',
             'scope_value' => 'nullable|string|max:160',
             'notes' => 'nullable|string',
             'auto_create_waste' => 'nullable|boolean',
             'product_ids' => 'nullable|array',
-            'product_ids.*' => 'integer|exists:products,id',
+            'product_ids.*' => ['integer', Rule::exists('products', 'id')->where($tenantScope)],
         ]);
 
-        return DB::transaction(function () use ($validated, $request) {
+        return DB::transaction(function () use ($validated, $request, $tenantId) {
             $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
-            $tenantId = (int) ($warehouse->tenant_id ?? $request->user()?->tenant_id ?? app('current_tenant_id'));
+
+            if ($warehouse->status !== 'active') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'لا يمكن بدء جلسة جرد على مخزن موقوف أو مؤرشف.',
+                ], 422);
+            }
+
+            $tenantId = (int) ($warehouse->tenant_id ?? $tenantId ?? 0);
             $type = $validated['type'] ?? 'guided';
             $scope = $validated['scope'] ?? (!empty($validated['product_ids']) ? 'custom' : 'all');
             $scopeValue = isset($validated['scope_value']) ? trim((string) $validated['scope_value']) : null;
@@ -133,7 +202,7 @@ class StockAuditController extends Controller
                         $q->where('category', $scopeValue);
                     });
                 } elseif ($scope === 'location_bin' && $scopeValue) {
-                    $invQuery->where('location_bin', 'like', "%{$scopeValue}%");
+                    $invQuery->whereRaw("LOWER(COALESCE(location_bin, '')) LIKE ? ESCAPE '!'", [$this->escapeLikePattern($scopeValue)]);
                 }
 
                 $inventories = $invQuery->get();
@@ -233,9 +302,16 @@ class StockAuditController extends Controller
             ], 422);
         }
 
+        $tenantId = (int) ($audit->tenant_id ?? $this->resolveTenantId($request));
         $validated = $request->validate([
             'items' => 'required|array|min:1',
-            'items.*.product_id' => 'required|integer|exists:products,id',
+            'items.*.product_id' => [
+                'required',
+                'integer',
+                Rule::exists('products', 'id')->where(
+                    fn ($q) => $tenantId > 0 ? $q->where('tenant_id', $tenantId) : $q->whereNull('tenant_id')
+                ),
+            ],
             'items.*.counted_quantity' => 'nullable|numeric|min:0',
             'items.*.mode' => 'nullable|in:set,add',
             'items.*.notes' => 'nullable|string|max:500',
@@ -243,8 +319,9 @@ class StockAuditController extends Controller
 
         return DB::transaction(function () use ($audit, $validated, $request) {
             $user = $request->user();
+            $orderedInputs = collect($validated['items'])->sortBy('product_id')->values();
 
-            foreach ($validated['items'] as $inputItem) {
+            foreach ($orderedInputs as $inputItem) {
                 $product = Product::findOrFail($inputItem['product_id']);
                 $currInv = WarehouseInventory::where('warehouse_id', $audit->warehouse_id)
                     ->where('product_id', $product->id)
@@ -309,7 +386,8 @@ class StockAuditController extends Controller
                 'items.counter:id,name',
             ]);
 
-            $maskBlind = $audit->type === 'blind' && !$request->boolean('reveal_blind');
+            $isBlindInProgress = $audit->type === 'blind' && !in_array($audit->status, ['completed', 'cancelled'], true);
+            $maskBlind = $isBlindInProgress && !$request->boolean('reveal_blind');
 
             return response()->json([
                 'status' => 'success',
@@ -611,12 +689,29 @@ class StockAuditController extends Controller
     public function quickUpdateProduct(Request $request, $id, $itemId): JsonResponse
     {
         $audit = StockAudit::findOrFail($id);
+
+        if (in_array($audit->status, ['completed', 'cancelled'], true)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'لا يمكن تعديل كارت الصنف أو إعادة تقييم الفروقات من جلسة جرد مكتملة أو ملغاة.',
+            ], 422);
+        }
+
         $auditItem = StockAuditItem::where('stock_audit_id', $audit->id)->findOrFail($itemId);
         $product = Product::findOrFail($auditItem->product_id);
+        $tenantId = (int) ($audit->tenant_id ?? $this->resolveTenantId($request));
 
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:255',
-            'barcode' => 'sometimes|nullable|string|max:120',
+            'barcode' => [
+                'sometimes',
+                'nullable',
+                'string',
+                'max:120',
+                Rule::unique('products', 'barcode')
+                    ->ignore($product->id)
+                    ->where(fn ($q) => $tenantId > 0 ? $q->where('tenant_id', $tenantId) : $q->whereNull('tenant_id')),
+            ],
             'category' => 'sometimes|nullable|string|max:120',
             'purchase_price' => 'sometimes|nullable|numeric|min:0',
             'selling_price' => 'sometimes|nullable|numeric|min:0',
@@ -636,7 +731,9 @@ class StockAuditController extends Controller
 
             if (array_key_exists('selling_price', $validated) || array_key_exists('price', $validated)) {
                 $sellPrice = $validated['selling_price'] ?? $validated['price'];
-                $updates['selling_price'] = $sellPrice;
+                if (Schema::hasColumn('products', 'selling_price')) {
+                    $updates['selling_price'] = $sellPrice;
+                }
                 $updates['price'] = $sellPrice;
             }
 
@@ -725,6 +822,10 @@ class StockAuditController extends Controller
      */
     public function complete(Request $request, $id): JsonResponse
     {
+        if ($denied = $this->access->authorize($request, 'inventory_approve_audit')) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'uncounted_policy' => 'nullable|in:skip,match_system,zero',
             'reconcile_mode' => 'nullable|in:snapshot,delta',
@@ -733,6 +834,12 @@ class StockAuditController extends Controller
             'confirm_zero_uncounted' => 'nullable|boolean',
             'manager_password' => 'nullable|string',
         ]);
+
+        if (($validated['uncounted_policy'] ?? 'skip') === 'zero') {
+            if ($denied = $this->access->authorize($request, 'inventory_zero_audit')) {
+                return $denied;
+            }
+        }
 
         $user = $request->user();
         if (!empty($validated['manager_password']) && $user && !Hash::check($validated['manager_password'], $user->password)) {
@@ -786,7 +893,8 @@ class StockAuditController extends Controller
             $auditVoucherNotes = "عجز جرد تلقائي من جلسة رقم {$audit->audit_number}";
             $createdWasteRows = [];
 
-            foreach ($audit->items as $item) {
+            $orderedItems = $audit->items->sortBy('product_id')->values();
+            foreach ($orderedItems as $item) {
                 $isUncounted = $item->counted_quantity === null;
 
                 if ($isUncounted) {
@@ -982,10 +1090,10 @@ class StockAuditController extends Controller
                 'تاريخ الاعتماد',
             ]);
             fputcsv($out, [
-                $audit->audit_number,
-                $audit->warehouse?->name ?? '',
+                $this->csvCell($audit->audit_number),
+                $this->csvCell($audit->warehouse?->name ?? ''),
                 $audit->type === 'blind' ? 'جرد أعمى' : 'جرد موجه',
-                $audit->status,
+                $this->csvCell($audit->status),
                 optional($audit->created_at)->format('Y-m-d H:i'),
                 optional($audit->completed_at)->format('Y-m-d H:i') ?? '',
             ]);
@@ -1014,20 +1122,20 @@ class StockAuditController extends Controller
                     default => 'لوحة التحكم',
                 };
                 fputcsv($out, [
-                    $item->product?->name ?? '',
-                    $item->product?->barcode ?? '',
-                    $item->product?->category ?? '',
-                    $item->product?->unit ?? 'قطعة',
-                    $item->location_bin ?? '',
+                    $this->csvCell($item->product?->name ?? ''),
+                    $this->csvCell($item->product?->barcode ?? ''),
+                    $this->csvCell($item->product?->category ?? ''),
+                    $this->csvCell($item->product?->unit ?? 'قطعة'),
+                    $this->csvCell($item->location_bin ?? ''),
                     $maskBlind ? 'مخفي' : (string) $item->system_quantity,
                     $item->counted_quantity === null ? 'غير مجرود' : (string) $item->counted_quantity,
                     $maskBlind ? 'مخفي' : ($item->variance === null ? '' : (string) $item->variance),
                     $maskBlind ? 'مخفي' : (string) $item->unit_cost,
                     $maskBlind ? 'مخفي' : ($item->variance_value === null ? '' : (string) $item->variance_value),
-                    $item->counted_by_name ?: ($item->counter?->name ?? ''),
+                    $this->csvCell($item->counted_by_name ?: ($item->counter?->name ?? '')),
                     $item->counted_quantity === null ? '' : $via,
                     optional($item->counted_at)->format('Y-m-d H:i') ?? '',
-                    $item->notes ?? '',
+                    $this->csvCell($item->notes ?? ''),
                 ]);
             }
 
@@ -1213,5 +1321,31 @@ class StockAuditController extends Controller
             'created_at' => optional($item->created_at)->toISOString(),
             'updated_at' => optional($item->updated_at)->toISOString(),
         ];
+    }
+
+    private function resolveTenantId(Request $request): ?int
+    {
+        if (app()->bound('current_tenant_id') && app('current_tenant_id') !== null) {
+            return (int) app('current_tenant_id');
+        }
+
+        return $request->user()?->tenant_id !== null ? (int) $request->user()->tenant_id : null;
+    }
+
+    private function escapeLikePattern(string $raw): string
+    {
+        $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower(trim($raw)));
+
+        return "%{$escaped}%";
+    }
+
+    private function csvCell(mixed $value): string
+    {
+        $str = (string) ($value ?? '');
+        if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'" . $str;
+        }
+
+        return $str;
     }
 }

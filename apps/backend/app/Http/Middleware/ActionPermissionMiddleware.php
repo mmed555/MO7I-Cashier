@@ -84,6 +84,13 @@ class ActionPermissionMiddleware
             'delete_transaction' => 'حذف حركة مالية',
             'change_sale_price' => 'تغيير سعر البيع',
             'void_invoice' => 'إلغاء فاتورة مبيعات',
+            'inventory_create_transfer' => 'إنشاء طلب تحويل مخزني',
+            'inventory_approve_transfer' => 'اعتماد واستلام ورفض التحويلات المخزنية',
+            'inventory_create_audit' => 'بدء جلسة جرد وتحديث العدّ',
+            'inventory_approve_audit' => 'اعتماد وتسوية الجرد مالياً',
+            'inventory_zero_audit' => 'تصفير الأصناف غير المجرودة أثناء الجرد',
+            'inventory_record_waste' => 'تسجيل واعتماد وعكس الهالك والتالف',
+            'inventory_manage_batches' => 'إدارة الدُفعات وتواريخ الصلاحية والجرد الدوري',
         ];
 
         $nameAr = $actionNames[$actionCode] ?? $actionCode;

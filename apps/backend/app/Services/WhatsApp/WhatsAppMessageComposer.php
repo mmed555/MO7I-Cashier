@@ -186,8 +186,8 @@ class WhatsAppMessageComposer
         $defaultStoreUrl = '';
         $hasStoreSettingsUrl = false;
 
-        if (! empty($tenant->custom_domain) && ! empty($tenant->domain_verified_at)) {
-            $defaultStoreUrl = 'https://'.ltrim((string) $tenant->custom_domain, '/');
+        if (! empty($tenant->domain) && ! empty($tenant->domain_verified_at)) {
+            $defaultStoreUrl = 'https://'.ltrim((string) $tenant->domain, '/');
             $hasStoreSettingsUrl = true;
         }
         if ($defaultStoreUrl === '' && trim((string) ($theme['website'] ?? '')) !== '') {
