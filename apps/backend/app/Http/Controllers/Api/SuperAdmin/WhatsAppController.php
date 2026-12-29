@@ -91,7 +91,7 @@ class WhatsAppController extends Controller
 
         $tenants = Tenant::with('plan')->orderBy('name')->get(['id', 'name', 'slug', 'plan_id']);
         foreach ($tenants as $tenant) {
-            $status = $this->planGate->status((int) $tenant->id);
+            $status = $this->planGate->status((int) $tenant->id, ignoreSuperAdminBypass: true);
             $failedCount = Schema::hasTable('whatsapp_message_logs')
                 ? WhatsAppMessageLog::withoutGlobalScopes()
                     ->where('tenant_id', $tenant->id)
@@ -257,7 +257,7 @@ class WhatsAppController extends Controller
             'message' => $validated['enabled']
                 ? "تم تفعيل الواتساب للمتجر {$tenant->name}"
                 : "تم إيقاف الواتساب للمتجر {$tenant->name}",
-            'data' => $this->planGate->status($tenant->id),
+            'data' => $this->planGate->status($tenant->id, ignoreSuperAdminBypass: true),
         ]);
     }
 
@@ -318,7 +318,7 @@ class WhatsAppController extends Controller
 
         $isDefault = (bool) ($validated['is_default'] ?? true);
 
-        $session = WhatsAppSession::withoutGlobalScopes()->create([
+        $session = WhatsAppSession::withoutEvents(fn () => WhatsAppSession::withoutGlobalScopes()->create([
             'tenant_id' => null,
             'session_name' => $validated['session_name'],
             'phone_number' => $normalizedPhone,
@@ -326,7 +326,7 @@ class WhatsAppController extends Controller
             'provider_meta' => $providerMeta,
             'status' => 'disconnected',
             'is_default' => $isDefault,
-        ]);
+        ]));
 
         try {
             $session = $this->providers->forSession($session)->provision($session);

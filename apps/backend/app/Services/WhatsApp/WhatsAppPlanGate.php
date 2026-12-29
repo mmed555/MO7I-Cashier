@@ -34,13 +34,13 @@ final class WhatsAppPlanGate
      *   sessions_count: int
      * }
      */
-    public function status(int $tenantId): array
+    public function status(int $tenantId, bool $ignoreSuperAdminBypass = false): array
     {
         $globalEnabled = $this->config->isGlobalEnabled();
         $used = $this->monthlyOutboundMessageCount($tenantId);
         $sessionsCount = $this->sessionsCount($tenantId);
 
-        if ($this->isDirectSuperAdmin()) {
+        if (! $ignoreSuperAdminBypass && $this->isDirectSuperAdmin()) {
             return [
                 'global_enabled' => $globalEnabled,
                 'enabled' => true,

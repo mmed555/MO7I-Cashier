@@ -176,14 +176,14 @@ class WhatsAppPhase3And4Test extends TestCase
     public function test_meta_cloud_session_provision_send_and_webhook_verification(): void
     {
         Http::fake([
+            'graph.facebook.com/v21.0/1090011223344/messages' => Http::response([
+                'messages' => [['id' => 'wamid.HBgM2010']],
+            ], 200),
             'graph.facebook.com/v21.0/1090011223344*' => Http::response([
                 'id' => '1090011223344',
                 'display_phone_number' => '+20 100 123 4567',
                 'verified_name' => 'Phase3 Store',
                 'quality_rating' => 'GREEN',
-            ], 200),
-            'graph.facebook.com/v21.0/1090011223344/messages' => Http::response([
-                'messages' => [['id' => 'wamid.HBgM2010']],
             ], 200),
         ]);
 
@@ -284,13 +284,13 @@ class WhatsAppPhase3And4Test extends TestCase
 
     public function test_session_disconnect_webhook_triggers_central_saas_alert(): void
     {
-        $central = WhatsAppSession::withoutGlobalScopes()->create([
+        $central = WhatsAppSession::withoutEvents(fn () => WhatsAppSession::withoutGlobalScopes()->create([
             'tenant_id' => null,
             'session_name' => 'Central Alerts',
             'provider' => 'baileys',
             'status' => 'connected',
             'is_default' => true,
-        ]);
+        ]));
 
         $tenantSession = WhatsAppSession::create([
             'tenant_id' => $this->tenant->id,
