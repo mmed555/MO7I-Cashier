@@ -156,38 +156,177 @@ class WasenderWebhookController extends Controller
      */
     private function handleIncomingMessage(WhatsAppSession $session, string $event, array $data): void
     {
-        $remoteJid = (string) (data_get($data, 'messages.key.remoteJid') ?? data_get($data, 'key.remoteJid') ?? '');
-        $messageId = data_get($data, 'messages.key.id') ?? data_get($data, 'key.id');
-        $pushName = data_get($data, 'messages.pushName') ?? data_get($data, 'pushName');
-        $text = (string) (
-            data_get($data, 'messages.message.conversation')
-            ?? data_get($data, 'messages.message.extendedTextMessage.text')
-            ?? data_get($data, 'message.conversation')
-            ?? data_get($data, 'message.extendedTextMessage.text')
-            ?? data_get($data, 'text')
-            ?? ''
-        );
+        $rawMessages = $data['messages'] ?? null;
+
+        if (is_array($rawMessages) && array_is_list($rawMessages)) {
+            foreach ($rawMessages as $item) {
+                if (is_array($item)) {
+                    $this->processSingleIncomingMessage($session, $event, $item, $data);
+                }
+            }
+
+            return;
+        }
+
+        $msg = is_array($rawMessages) ? $rawMessages : $data;
+        $this->processSingleIncomingMessage($session, $event, $msg, $data);
+    }
+
+    /**
+     * @param  array<string, mixed>  $msg
+     * @param  array<string, mixed>  $rootData
+     */
+    private function processSingleIncomingMessage(
+        WhatsAppSession $session,
+        string $event,
+        array $msg,
+        array $rootData,
+    ): void {
+        $key = is_array($msg['key'] ?? null)
+            ? $msg['key']
+            : (is_array($rootData['key'] ?? null) ? $rootData['key'] : []);
+
+        // Ignore our own outbound echoes so they don't appear as unread customer messages.
+        if (! empty($key['fromMe'])) {
+            return;
+        }
+
+        $remoteJid = trim((string) ($key['remoteJid'] ?? ''));
+        if ($remoteJid === '') {
+            return;
+        }
+
+        $remoteLower = strtolower($remoteJid);
+        if (
+            $remoteLower === 'status@broadcast'
+            || str_ends_with($remoteLower, '@broadcast')
+            || str_ends_with($remoteLower, '@newsletter')
+            || str_ends_with($remoteLower, '@g.us')
+        ) {
+            return;
+        }
+
+        $messageId = $key['id'] ?? null;
+        $pushName = $msg['pushName'] ?? $rootData['pushName'] ?? null;
+        $senderLid = trim((string) (
+            $key['senderLid']
+            ?? (str_ends_with($remoteLower, '@lid') ? $remoteJid : '')
+        ));
+
+        $rawPhone = $this->resolveSenderPhone($session, $key, $remoteJid);
+        $text = $this->extractMessageText($msg, $rootData);
 
         Log::info('Wasender incoming message event received', [
             'tenant_id' => $session->tenant_id,
             'session_id' => $session->id,
             'event' => $event,
             'from' => $remoteJid,
+            'sender_lid' => $senderLid !== '' ? $senderLid : null,
+            'resolved_phone' => $rawPhone,
+            'addressing_mode' => $key['addressingMode'] ?? null,
             'message_id' => $messageId,
         ]);
 
-        if ($remoteJid === '') {
+        if ($rawPhone === '') {
             return;
         }
 
-        $rawPhone = preg_replace('/@.*$/', '', $remoteJid) ?: '';
+        $meta = [
+            'provider' => 'wasender',
+            'event' => $event,
+            'remote_jid' => $remoteJid,
+        ];
+        if ($senderLid !== '') {
+            $meta['sender_lid'] = $senderLid;
+        }
+        if (isset($key['addressingMode']) && is_string($key['addressingMode'])) {
+            $meta['addressing_mode'] = $key['addressingMode'];
+        }
+        if (str_ends_with($remoteLower, '@lid') && $rawPhone === (preg_replace('/@.*$/', '', $remoteJid) ?: '')) {
+            $meta['is_unresolved_lid'] = true;
+        }
+
         $this->automation->handleInboundMessage(
             session: $session,
             rawPhone: $rawPhone,
             text: $text,
             externalMessageId: is_scalar($messageId) ? (string) $messageId : null,
             contactName: is_string($pushName) && trim($pushName) !== '' ? trim($pushName) : null,
-            meta: ['provider' => 'wasender', 'event' => $event, 'remote_jid' => $remoteJid],
+            meta: $meta,
         );
+    }
+
+    /**
+     * Prefer real phone-number fields from WasenderAPI over remoteJid (which may be a @lid).
+     *
+     * @param  array<string, mixed>  $key
+     */
+    private function resolveSenderPhone(WhatsAppSession $session, array $key, string $remoteJid): string
+    {
+        $candidates = [
+            $key['cleanedSenderPn'] ?? null,
+            $key['senderPn'] ?? null,
+            $key['cleanedParticipantPn'] ?? null,
+            $key['participantPn'] ?? null,
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (! is_string($candidate) && ! is_numeric($candidate)) {
+                continue;
+            }
+            $value = trim((string) $candidate);
+            if ($value === '') {
+                continue;
+            }
+            if (str_ends_with(strtolower($value), '@lid')) {
+                continue;
+            }
+            $stripped = preg_replace('/@.*$/', '', $value) ?: '';
+            $digits = preg_replace('/\D+/', '', $stripped) ?: '';
+            if (strlen($digits) >= 7) {
+                return $digits;
+            }
+        }
+
+        $remoteLower = strtolower($remoteJid);
+        if (str_ends_with($remoteLower, '@lid')) {
+            $resolved = $this->wasender->resolvePhoneFromLid($session, $remoteJid);
+            if ($resolved !== null) {
+                return $resolved;
+            }
+        }
+
+        // Fallback to the local part of remoteJid so the message is still captured in the inbox.
+        return preg_replace('/@.*$/', '', $remoteJid) ?: '';
+    }
+
+    /**
+     * @param  array<string, mixed>  $msg
+     * @param  array<string, mixed>  $rootData
+     */
+    private function extractMessageText(array $msg, array $rootData): string
+    {
+        $candidates = [
+            $msg['messageBody'] ?? null,
+            data_get($msg, 'message.conversation'),
+            data_get($msg, 'message.extendedTextMessage.text'),
+            data_get($msg, 'message.imageMessage.caption'),
+            data_get($msg, 'message.videoMessage.caption'),
+            data_get($msg, 'message.documentMessage.caption'),
+            data_get($msg, 'message.buttonsResponseMessage.selectedDisplayText'),
+            data_get($msg, 'message.listResponseMessage.title'),
+            $rootData['messageBody'] ?? null,
+            data_get($rootData, 'message.conversation'),
+            data_get($rootData, 'message.extendedTextMessage.text'),
+            $rootData['text'] ?? null,
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (is_string($candidate) && trim($candidate) !== '') {
+                return $candidate;
+            }
+        }
+
+        return '';
     }
 }

@@ -508,4 +508,110 @@ class WhatsAppPhase3And4Test extends TestCase
         $this->assertStringContainsString('{store_url}', $upgraded->message_body);
         $this->assertStringContainsString('{support_phone}', $upgraded->message_body);
     }
+
+    public function test_wasender_lid_resolution_message_body_and_auto_heal_on_reply(): void
+    {
+        $session = WhatsAppSession::create([
+            'tenant_id' => $this->tenant->id,
+            'session_name' => 'LID Session',
+            'provider' => 'wasender',
+            'status' => 'connected',
+            'provider_meta' => [
+                'api_key' => Crypt::encryptString('session-lid-key'),
+                'webhook_secret' => Crypt::encryptString('lid-secret'),
+            ],
+        ]);
+
+        // 1. Incoming webhook with @lid remoteJid + cleanedSenderPn + messageBody.
+        $this->postJson("/api/webhooks/wasender/{$session->id}", [
+            'event' => 'messages-personal.received',
+            'data' => [
+                'messages' => [
+                    'key' => [
+                        'id' => 'WAM-LID-1',
+                        'fromMe' => false,
+                        'remoteJid' => '24812546199794@lid',
+                        'addressingMode' => 'lid',
+                        'senderPn' => '201066667777@s.whatsapp.net',
+                        'cleanedSenderPn' => '201066667777',
+                        'senderLid' => '24812546199794@lid',
+                    ],
+                    'pushName' => 'Mmmmm',
+                    'messageBody' => 'رسالة من عميل بخاصية LID',
+                ],
+            ],
+        ], [
+            'X-Webhook-Signature' => 'lid-secret',
+        ])->assertStatus(200);
+
+        // Outgoing echo (fromMe = true) must be ignored.
+        $this->postJson("/api/webhooks/wasender/{$session->id}", [
+            'event' => 'messages.upsert',
+            'data' => [
+                'messages' => [
+                    [
+                        'key' => [
+                            'id' => 'WAM-ECHO-1',
+                            'fromMe' => true,
+                            'remoteJid' => '201066667777@s.whatsapp.net',
+                        ],
+                        'messageBody' => 'صدى رسالة صادرة',
+                    ],
+                ],
+            ],
+        ], [
+            'X-Webhook-Signature' => 'lid-secret',
+        ])->assertStatus(200);
+
+        $this->assertDatabaseHas('whatsapp_conversations', [
+            'tenant_id' => $this->tenant->id,
+            'contact_phone' => '+201066667777',
+        ]);
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'external_message_id' => 'WAM-LID-1',
+            'body' => 'رسالة من عميل بخاصية LID',
+        ]);
+        $this->assertDatabaseMissing('whatsapp_messages', [
+            'external_message_id' => 'WAM-ECHO-1',
+        ]);
+
+        // 2. Existing broken @lid conversation auto-heals via GET /api/pn-from-lid/{lid} on reply.
+        $legacyConv = WhatsAppConversation::create([
+            'tenant_id' => $this->tenant->id,
+            'session_id' => $session->id,
+            'contact_phone' => '+99112233445566',
+            'contact_name' => 'Legacy LID User',
+            'status' => 'open',
+        ]);
+        WhatsAppMessage::create([
+            'tenant_id' => $this->tenant->id,
+            'conversation_id' => $legacyConv->id,
+            'session_id' => $session->id,
+            'direction' => 'inbound',
+            'sender_type' => 'customer',
+            'external_message_id' => 'WAM-LEG-1',
+            'body' => 'مرحبا',
+            'status' => 'received',
+            'meta' => ['provider' => 'wasender', 'remote_jid' => '99112233445566@lid'],
+        ]);
+
+        Http::fake([
+            'www.wasenderapi.com/api/pn-from-lid/*' => Http::response([
+                'success' => true,
+                'data' => ['pn' => '201088889999@s.whatsapp.net'],
+            ], 200),
+            'www.wasenderapi.com/api/send-message' => Http::response([
+                'success' => true,
+                'data' => ['msgId' => 888999, 'status' => 'in_progress'],
+            ], 200),
+        ]);
+
+        $this->postJson("/api/whatsapp/inbox/conversations/{$legacyConv->id}/reply", [
+            'body' => 'أهلاً بك، تم الرد!',
+        ])->assertStatus(201)
+            ->assertJsonPath('conversation.contact_phone', '+201088889999');
+
+        Http::assertSent(fn ($req) => $req->url() === 'https://www.wasenderapi.com/api/send-message'
+            && ($req['to'] ?? null) === '+201088889999');
+    }
 }

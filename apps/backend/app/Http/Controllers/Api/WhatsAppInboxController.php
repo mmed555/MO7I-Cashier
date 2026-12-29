@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use App\Models\WhatsAppConversation;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppMessageLog;
 use App\Models\WhatsAppSession;
+use App\Services\WhatsApp\Providers\WasenderProvider;
 use App\Services\WhatsApp\WhatsAppAutomationService;
 use App\Services\WhatsApp\WhatsAppPlanGate;
 use App\Services\WhatsApp\WhatsAppProviderException;
 use App\Services\WhatsApp\WhatsAppProviderFactory;
+use App\Support\PhoneNormalizer;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,6 +31,7 @@ class WhatsAppInboxController extends Controller
         private readonly WhatsAppAutomationService $automation,
         private readonly WhatsAppProviderFactory $providers,
         private readonly WhatsAppPlanGate $planGate,
+        private readonly WasenderProvider $wasender,
     ) {}
 
     public function listConversations(Request $request): JsonResponse
@@ -139,6 +143,17 @@ class WhatsAppInboxController extends Controller
             ], 422);
         }
 
+        // Auto-heal older conversations that were stored using a WhatsApp Privacy LID (@lid)
+        // instead of the customer's real phone number.
+        $unresolvedLid = $this->findUnresolvedLidForConversation($conversation);
+        if ($unresolvedLid !== null && $session->provider === 'wasender') {
+            $resolvedDigits = $this->wasender->resolvePhoneFromLid($session, $unresolvedLid);
+            if ($resolvedDigits !== null) {
+                $conversation = $this->reassignConversationPhone($conversation, $resolvedDigits, $tenantId);
+                $unresolvedLid = null;
+            }
+        }
+
         try {
             $dispatch = $this->providers->forSession($session)->sendText(
                 $session,
@@ -147,9 +162,17 @@ class WhatsAppInboxController extends Controller
                 $validated['media_url'] ?? null,
             );
         } catch (WhatsAppProviderException $e) {
+            $msg = $e->getMessage();
+            $lowerMsg = strtolower($msg);
+            if (str_contains($lowerMsg, 'does not exist on whatsapp') || str_contains($lowerMsg, 'invalid jid')) {
+                $msg = $unresolvedLid !== null
+                    ? "هذا الرقم ({$conversation->contact_phone}) مخزّن كمعرّف خصوصية واتساب (LID) وليس رقم هاتف فعلي. تعذر تحويله تلقائياً — عدّل رقم العميل الصحيح من زر تعديل الرقم أو اطلب منه إرسال رسالة جديدة."
+                    : "الرقم ({$conversation->contact_phone}) غير مسجّل على واتساب أو غير صالح. تأكد من الرقم الصحيح بكود الدولة ثم أعد المحاولة.";
+            }
+
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => $msg,
             ], $e->statusCode >= 400 && $e->statusCode < 600 ? $e->statusCode : 422);
         }
 
@@ -189,27 +212,128 @@ class WhatsAppInboxController extends Controller
             'success' => true,
             'message' => 'تم إرسال الرد بنجاح',
             'data' => $message,
+            'conversation' => $conversation->fresh(['customer:id,name,phone_1,current_balance', 'session:id,session_name,status,provider']),
         ], 201);
     }
 
     public function updateConversation(Request $request, int $id): JsonResponse
     {
-        $this->ensureTenantBound($request);
+        $tenantId = $this->ensureTenantBound($request);
         $conversation = WhatsAppConversation::findOrFail($id);
 
         $validated = $request->validate([
             'status' => 'nullable|in:open,resolved,bot',
             'ai_auto_reply_enabled' => 'nullable|boolean',
             'contact_name' => 'nullable|string|max:150',
+            'contact_phone' => 'nullable|string|max:32',
         ]);
 
-        $conversation->update(array_filter($validated, fn ($v) => $v !== null));
+        if (! empty($validated['contact_phone'])) {
+            $normalized = PhoneNormalizer::toE164($validated['contact_phone'], $tenantId);
+            if ($normalized === '') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'رقم الهاتف غير صالح.',
+                ], 422);
+            }
+            $conversation = $this->reassignConversationPhone($conversation, $normalized, $tenantId);
+            unset($validated['contact_phone']);
+        }
+
+        $patch = array_filter($validated, fn ($v) => $v !== null);
+        if (! empty($patch)) {
+            $conversation->update($patch);
+        }
 
         return response()->json([
             'success' => true,
-            'message' => 'تم تحديث حالة المحادثة',
-            'data' => $conversation->fresh(),
+            'message' => 'تم تحديث بيانات المحادثة',
+            'data' => $conversation->fresh(['customer:id,name,phone_1,current_balance', 'session:id,session_name,status,provider']),
         ]);
+    }
+
+    private function findUnresolvedLidForConversation(WhatsAppConversation $conversation): ?string
+    {
+        $contactDigits = preg_replace('/\D+/', '', (string) $conversation->contact_phone) ?: '';
+        if ($contactDigits === '') {
+            return null;
+        }
+
+        $recentInbound = WhatsAppMessage::where('conversation_id', $conversation->id)
+            ->where('direction', 'inbound')
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get(['meta']);
+
+        foreach ($recentInbound as $msg) {
+            $meta = is_array($msg->meta) ? $msg->meta : [];
+            foreach (['sender_lid', 'remote_jid'] as $field) {
+                $candidate = isset($meta[$field]) && is_string($meta[$field]) ? trim($meta[$field]) : '';
+                if ($candidate === '' || ! str_ends_with(strtolower($candidate), '@lid')) {
+                    continue;
+                }
+                $lidDigits = preg_replace('/\D+/', '', preg_replace('/@.*$/', '', $candidate) ?: '') ?: '';
+                if ($lidDigits !== '' && $lidDigits === $contactDigits) {
+                    return $candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function reassignConversationPhone(
+        WhatsAppConversation $conversation,
+        string $rawPhone,
+        int $tenantId,
+    ): WhatsAppConversation {
+        $realPhone = PhoneNormalizer::toE164($rawPhone, $tenantId);
+        if ($realPhone === '' || $realPhone === $conversation->contact_phone) {
+            return $conversation;
+        }
+
+        $existing = WhatsAppConversation::where('tenant_id', $tenantId)
+            ->where('contact_phone', $realPhone)
+            ->where('id', '!=', $conversation->id)
+            ->first();
+
+        if ($existing) {
+            WhatsAppMessage::where('conversation_id', $conversation->id)
+                ->update(['conversation_id' => $existing->id]);
+
+            $existing->update([
+                'contact_name' => $existing->contact_name ?: $conversation->contact_name,
+                'customer_id' => $existing->customer_id ?: $conversation->customer_id,
+                'session_id' => $existing->session_id ?: $conversation->session_id,
+                'last_message_preview' => $conversation->last_message_preview ?: $existing->last_message_preview,
+                'last_message_at' => $existing->last_message_at && $conversation->last_message_at
+                    ? ($existing->last_message_at->gt($conversation->last_message_at) ? $existing->last_message_at : $conversation->last_message_at)
+                    : ($conversation->last_message_at ?: $existing->last_message_at),
+            ]);
+
+            $conversation->delete();
+
+            return $existing;
+        }
+
+        $digits = preg_replace('/\D+/', '', $realPhone) ?: '';
+        $suffix = strlen($digits) >= 9 ? substr($digits, -9) : $digits;
+        $customerId = $conversation->customer_id;
+        if (! $customerId && $suffix !== '') {
+            $customerId = Customer::where('tenant_id', $tenantId)
+                ->where(function ($q) use ($suffix): void {
+                    $q->where('phone_1', 'like', "%{$suffix}")
+                        ->orWhere('phone_2', 'like', "%{$suffix}");
+                })
+                ->value('id');
+        }
+
+        $conversation->update([
+            'contact_phone' => $realPhone,
+            'customer_id' => $customerId,
+        ]);
+
+        return $conversation->fresh();
     }
 
     public function getAutomationSettings(Request $request): JsonResponse

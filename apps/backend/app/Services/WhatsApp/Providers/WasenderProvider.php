@@ -289,6 +289,60 @@ class WasenderProvider implements WhatsAppProvider
         ];
     }
 
+    /**
+     * Resolve a WhatsApp Privacy Link ID (@lid) to its real phone number digits
+     * via WasenderAPI GET /api/pn-from-lid/{lid}. Returns null if unavailable.
+     */
+    public function resolvePhoneFromLid(WhatsAppSession $session, string $lid): ?string
+    {
+        $apiKey = $this->decryptMeta($session, 'api_key');
+        if ($apiKey === null) {
+            return null;
+        }
+
+        $trimmed = trim($lid);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $lidJid = str_contains($trimmed, '@') ? $trimmed : $trimmed.'@lid';
+        if (! str_ends_with(strtolower($lidJid), '@lid')) {
+            return null;
+        }
+
+        try {
+            $response = $this->sessionClient($apiKey)->get('/api/pn-from-lid/'.rawurlencode($lidJid));
+            if ($response->failed()) {
+                return null;
+            }
+
+            $json = $response->json();
+            if (! is_array($json)) {
+                return null;
+            }
+
+            if (array_key_exists('success', $json) && $json['success'] === false) {
+                return null;
+            }
+
+            $pn = data_get($json, 'data.pn')
+                ?? data_get($json, 'pn')
+                ?? data_get($json, 'data.phone_number')
+                ?? data_get($json, 'data.jid');
+
+            if (! is_string($pn) || trim($pn) === '') {
+                return null;
+            }
+
+            $clean = preg_replace('/@.*$/', '', trim($pn)) ?? '';
+            $digits = preg_replace('/\D+/', '', $clean) ?? '';
+
+            return strlen($digits) >= 7 ? $digits : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     public function decryptMeta(WhatsAppSession $session, string $key): ?string
     {
         $meta = $session->provider_meta ?? [];
