@@ -49,6 +49,8 @@ export default function CustomerMonthlyPaymentsPage() {
   // WhatsApp Reminder Modal
   const [whatsAppTarget, setWhatsAppTarget] = useState<any | null>(null);
   const [reminderType, setReminderType] = useState<"due" | "overdue">("due");
+  const [sendingWhatsAppApi, setSendingWhatsAppApi] = useState(false);
+  const [whatsAppNotice, setWhatsAppNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [actionError, setActionError] = useState("");
 
   const fetchPayments = async () => {
@@ -612,24 +614,79 @@ export default function CustomerMonthlyPaymentsPage() {
               className="w-full bg-slate-50 border border-border rounded-xl p-3 text-xs font-mono leading-relaxed"
             />
 
-            <div className="flex gap-2 pt-2">
+            {whatsAppNotice && (
+              <div
+                className={`p-2.5 rounded-xl text-[11px] font-bold ${
+                  whatsAppNotice.type === "success"
+                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                    : "bg-amber-50 text-amber-800 border border-amber-200"
+                }`}
+              >
+                {whatsAppNotice.text}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setWhatsAppTarget(null)}
-                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-xs"
+                onClick={() => {
+                  setWhatsAppTarget(null);
+                  setWhatsAppNotice(null);
+                }}
+                className="px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-xs"
               >
                 إغلاق
               </button>
               <button
                 type="button"
+                disabled={sendingWhatsAppApi}
+                onClick={async () => {
+                  setSendingWhatsAppApi(true);
+                  setWhatsAppNotice(null);
+                  try {
+                    const res = await fetch(`${API_BASE}/whatsapp/send`, {
+                      method: "POST",
+                      headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        phone: whatsAppTarget.phone_1 || whatsAppTarget.phone_2 || "",
+                        recipient_name: whatsAppTarget.name,
+                        message: generateReminderText(whatsAppTarget, reminderType),
+                        message_type: "reminder",
+                      }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok && data.success) {
+                      setWhatsAppNotice({ type: "success", text: "تم إرسال التذكير مباشرة عبر الواتساب!" });
+                    } else {
+                      setWhatsAppNotice({
+                        type: "error",
+                        text: data.message || "تعذر الإرسال عبر API — يمكنك استخدام زر wa.me بالأسفل.",
+                      });
+                    }
+                  } catch {
+                    setWhatsAppNotice({
+                      type: "error",
+                      text: "تعذر الاتصال بالخادم — يمكنك استخدام زر wa.me.",
+                    });
+                  } finally {
+                    setSendingWhatsAppApi(false);
+                  }
+                }}
+                className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1 disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+                {sendingWhatsAppApi ? "جاري الإرسال..." : "إرسال مباشر (API)"}
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   handleOpenWhatsApp(whatsAppTarget, reminderType);
-                  setWhatsAppTarget(null);
                 }}
-                className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1"
+                className="px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1"
+                title="بديل يدوي عبر رابط wa.me"
               >
                 <ExternalLink className="w-4 h-4" />
-                إرسال عبر WhatsApp
+                wa.me
               </button>
             </div>
           </div>

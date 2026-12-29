@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\Tenant;
+use App\Models\TenantOverride;
+use App\Models\User;
 use App\Models\WhatsAppMessageLog;
+use App\Models\WhatsAppOptOut;
 use App\Models\WhatsAppSession;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
@@ -15,6 +18,7 @@ class WasenderWhatsAppProviderTest extends TestCase
     use RefreshDatabase;
 
     protected Tenant $tenant;
+    protected User $admin;
 
     protected function setUp(): void
     {
@@ -37,7 +41,23 @@ class WasenderWhatsAppProviderTest extends TestCase
             'plan_id' => 1,
         ]);
 
+        TenantOverride::withoutGlobalScopes()->create([
+            'tenant_id' => $this->tenant->id,
+            'key' => 'whatsapp_enabled',
+            'value' => 'true',
+        ]);
+
+        $this->admin = User::create([
+            'name' => 'Store Admin',
+            'email' => 'admin@wasender.test',
+            'password' => bcrypt('password123'),
+            'tenant_id' => $this->tenant->id,
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->admin, 'sanctum');
     }
 
     public function test_wasender_session_create_provisions_remote_and_stores_encrypted_meta(): void
@@ -65,6 +85,7 @@ class WasenderWhatsAppProviderTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.provider', 'wasender')
             ->assertJsonPath('data.external_session_id', '42')
+            ->assertJsonPath('data.is_byo_key', false)
             ->assertJsonMissingPath('data.provider_meta');
 
         $session = WhatsAppSession::findOrFail($response->json('data.id'));
@@ -84,7 +105,34 @@ class WasenderWhatsAppProviderTest extends TestCase
         });
     }
 
-    public function test_wasender_requires_phone_number_on_create(): void
+    public function test_wasender_byo_session_key_verifies_status_without_pat(): void
+    {
+        config(['whatsapp.wasender.personal_access_token' => null]);
+
+        Http::fake([
+            'www.wasenderapi.com/api/status' => Http::response([
+                'status' => 'connected',
+            ], 200),
+        ]);
+
+        $response = $this->postJson('/api/whatsapp/sessions', [
+            'session_name' => 'جلسة جاهزة',
+            'provider' => 'wasender',
+            'api_key' => 'byo-session-key-123',
+            'webhook_secret' => 'byo-whsec',
+            'is_default' => true,
+        ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('data.status', 'connected')
+            ->assertJsonPath('data.is_byo_key', true)
+            ->assertJsonMissingPath('data.provider_meta');
+
+        $session = WhatsAppSession::findOrFail($response->json('data.id'));
+        $this->assertEquals('byo-session-key-123', Crypt::decryptString($session->provider_meta['api_key']));
+    }
+
+    public function test_wasender_requires_phone_number_or_api_key_on_create(): void
     {
         $response = $this->postJson('/api/whatsapp/sessions', [
             'session_name' => 'بدون رقم',
@@ -129,7 +177,7 @@ class WasenderWhatsAppProviderTest extends TestCase
         $this->assertEquals('qr_ready', WhatsAppSession::find($sessionId)->status);
     }
 
-    public function test_wasender_send_uses_session_api_key(): void
+    public function test_wasender_send_uses_session_api_key_and_maps_in_progress_response(): void
     {
         $session = WhatsAppSession::create([
             'tenant_id' => $this->tenant->id,
@@ -147,7 +195,7 @@ class WasenderWhatsAppProviderTest extends TestCase
         Http::fake([
             'www.wasenderapi.com/api/send-message' => Http::response([
                 'success' => true,
-                'data' => ['msgId' => 'MSG-WASENDER-1'],
+                'data' => ['msgId' => 111334855, 'jid' => '+201099988877', 'status' => 'in_progress'],
             ], 200),
         ]);
 
@@ -158,7 +206,7 @@ class WasenderWhatsAppProviderTest extends TestCase
         ]);
 
         $response->assertStatus(201)
-            ->assertJsonPath('data.external_message_id', 'MSG-WASENDER-1')
+            ->assertJsonPath('data.external_message_id', '111334855')
             ->assertJsonPath('data.status', 'sent');
 
         Http::assertSent(function ($request) {
@@ -166,6 +214,73 @@ class WasenderWhatsAppProviderTest extends TestCase
                 && $request->hasHeader('Authorization', 'Bearer session-send-key')
                 && $request['to'] === '+201099988877'
                 && $request['text'] === 'مرحبا من مقتصرين';
+        });
+    }
+
+    public function test_wasender_send_records_failed_log_on_rate_limit(): void
+    {
+        $session = WhatsAppSession::create([
+            'tenant_id' => $this->tenant->id,
+            'session_name' => 'Rate Limited Session',
+            'provider' => 'wasender',
+            'status' => 'connected',
+            'provider_meta' => [
+                'api_key' => Crypt::encryptString('session-send-key'),
+            ],
+        ]);
+
+        Http::fake([
+            'www.wasenderapi.com/api/send-message' => Http::response([
+                'message' => 'You have account protection enabled. You can only send 1 message every 5 seconds.',
+                'retry_after' => 0,
+            ], 429),
+        ]);
+
+        $response = $this->postJson('/api/whatsapp/send', [
+            'phone' => '01099988877',
+            'message' => 'اختبار حد المعدل',
+            'session_id' => $session->id,
+        ]);
+
+        $response->assertStatus(429)->assertJsonPath('success', false);
+
+        $this->assertDatabaseHas('whatsapp_message_logs', [
+            'tenant_id' => $this->tenant->id,
+            'session_id' => $session->id,
+            'recipient_phone' => '+201099988877',
+            'status' => 'failed',
+        ]);
+    }
+
+    public function test_wasender_send_uses_image_url_for_image_media(): void
+    {
+        $session = WhatsAppSession::create([
+            'tenant_id' => $this->tenant->id,
+            'session_name' => 'Media Session',
+            'provider' => 'wasender',
+            'status' => 'connected',
+            'provider_meta' => [
+                'api_key' => Crypt::encryptString('session-media-key'),
+            ],
+        ]);
+
+        Http::fake([
+            'www.wasenderapi.com/api/send-message' => Http::response([
+                'success' => true,
+                'data' => ['msgId' => 222],
+            ], 200),
+        ]);
+
+        $this->postJson('/api/whatsapp/send', [
+            'phone' => '+201099988877',
+            'message' => 'صورة العرض',
+            'media_url' => 'https://cdn.example.com/offer.png',
+            'session_id' => $session->id,
+        ])->assertStatus(201);
+
+        Http::assertSent(function ($request) {
+            return $request['imageUrl'] === 'https://cdn.example.com/offer.png'
+                && ! isset($request['documentUrl']);
         });
     }
 
@@ -205,7 +320,7 @@ class WasenderWhatsAppProviderTest extends TestCase
         $this->assertNull($session->qr_code);
     }
 
-    public function test_wasender_webhook_updates_message_delivery_status(): void
+    public function test_wasender_webhook_updates_message_delivery_status_without_downgrades(): void
     {
         $session = WhatsAppSession::create([
             'tenant_id' => $this->tenant->id,
@@ -231,13 +346,26 @@ class WasenderWhatsAppProviderTest extends TestCase
             'event' => 'messages.update',
             'data' => [
                 'key' => ['id' => 'MSG-DEL-1'],
+                'status' => 'read',
+            ],
+        ], [
+            'X-Webhook-Signature' => 'del-secret',
+        ])->assertStatus(200);
+
+        $this->assertEquals('read', $log->fresh()->status);
+
+        // Out-of-order delivered event must NOT downgrade read back to delivered.
+        $this->postJson("/api/webhooks/wasender/{$session->id}", [
+            'event' => 'messages.update',
+            'data' => [
+                'key' => ['id' => 'MSG-DEL-1'],
                 'status' => 'delivered',
             ],
         ], [
             'X-Webhook-Signature' => 'del-secret',
         ])->assertStatus(200);
 
-        $this->assertEquals('delivered', $log->fresh()->status);
+        $this->assertEquals('read', $log->fresh()->status);
     }
 
     public function test_stub_provider_still_generates_local_qr(): void
@@ -252,5 +380,42 @@ class WasenderWhatsAppProviderTest extends TestCase
         $qr = $this->postJson("/api/whatsapp/sessions/{$sessionId}/qr");
         $qr->assertStatus(200)->assertJsonPath('data.status', 'qr_ready');
         $this->assertNotNull($qr->json('data.qr_code'));
+    }
+
+    public function test_wasender_webhook_auto_registers_opt_out_on_arabic_stop_keyword(): void
+    {
+        $session = WhatsAppSession::create([
+            'tenant_id' => $this->tenant->id,
+            'session_name' => 'OptOut Session',
+            'provider' => 'wasender',
+            'status' => 'connected',
+            'provider_meta' => [
+                'webhook_secret' => Crypt::encryptString('optout-secret'),
+            ],
+        ]);
+
+        $this->postJson("/api/webhooks/wasender/{$session->id}", [
+            'event' => 'messages.received',
+            'data' => [
+                'messages' => [
+                    'key' => [
+                        'id' => 'IN-1',
+                        'remoteJid' => '201055512345@s.whatsapp.net',
+                    ],
+                    'message' => [
+                        'conversation' => 'إيقاف',
+                    ],
+                ],
+            ],
+        ], [
+            'X-Webhook-Signature' => 'optout-secret',
+        ])->assertStatus(200)->assertJsonPath('received', true);
+
+        $this->assertTrue(WhatsAppOptOut::isOptedOut($this->tenant->id, '+201055512345'));
+        $this->assertDatabaseHas('whatsapp_opt_outs', [
+            'tenant_id' => $this->tenant->id,
+            'phone' => '+201055512345',
+            'source' => 'webhook_keyword',
+        ]);
     }
 }

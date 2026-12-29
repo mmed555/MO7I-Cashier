@@ -305,6 +305,8 @@ export interface CustomDomainVerificationResponse {
 
 export interface PlanFeaturesMap {
   whatsapp?: boolean;
+  whatsapp_monthly_messages?: number | null;
+  whatsapp_max_sessions?: number | null;
   ai?: boolean;
   saqr_live_voice?: boolean;
   kds?: boolean;
@@ -1131,7 +1133,154 @@ export const superAdminApi = {
       body: form,
     });
   },
+
+  // -------------------------------------------------------------------------
+  // Central WhatsApp Control Plane
+  // -------------------------------------------------------------------------
+
+  async getWhatsAppOverview() {
+    return apiFetch<{ success: boolean; data: SuperAdminWhatsAppOverview }>('/super-admin/whatsapp/overview');
+  },
+
+  async updateWhatsAppSettings(payload: Record<string, unknown>) {
+    return apiFetch<{ success: boolean; message: string; data: SuperAdminWhatsAppConfig }>('/super-admin/whatsapp/settings', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async testWhatsAppSettings(payload: {
+    wasender_base_url?: string;
+    personal_access_token?: string;
+    session_api_key?: string;
+  }) {
+    return apiFetch<{ success: boolean; mode: string; status: number; message: string }>('/super-admin/whatsapp/settings/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async toggleTenantWhatsApp(tenantId: number, enabled: boolean, reason?: string) {
+    return apiFetch<{ success: boolean; message: string }>(`/super-admin/whatsapp/tenants/${tenantId}/toggle`, {
+      method: 'POST',
+      body: JSON.stringify({ enabled, reason }),
+    });
+  },
+
+  async listCentralWhatsAppSessions() {
+    return apiFetch<{ success: boolean; data: SuperAdminWhatsAppSession[] }>('/super-admin/whatsapp/sessions');
+  },
+
+  async createCentralWhatsAppSession(payload: {
+    session_name: string;
+    phone_number?: string;
+    provider?: string;
+    is_default?: boolean;
+    api_key?: string;
+    webhook_secret?: string;
+  }) {
+    return apiFetch<{ success: boolean; message: string; data: SuperAdminWhatsAppSession }>('/super-admin/whatsapp/sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async generateCentralWhatsAppQr(sessionId: number) {
+    return apiFetch<{ success: boolean; data: { session_id: number; qr_code: string | null; status: string } }>(
+      `/super-admin/whatsapp/sessions/${sessionId}/qr`,
+      { method: 'POST' },
+    );
+  },
+
+  async syncCentralWhatsAppSessionStatus(sessionId: number) {
+    return apiFetch<{ success: boolean; data: SuperAdminWhatsAppSession }>(
+      `/super-admin/whatsapp/sessions/${sessionId}/sync-status`,
+      { method: 'POST' },
+    );
+  },
+
+  async disconnectCentralWhatsAppSession(sessionId: number) {
+    return apiFetch<{ success: boolean; message: string; data: SuperAdminWhatsAppSession }>(
+      `/super-admin/whatsapp/sessions/${sessionId}/disconnect`,
+      { method: 'POST' },
+    );
+  },
+
+  async deleteCentralWhatsAppSession(sessionId: number, force = false) {
+    return apiFetch<{ success: boolean; message: string }>(
+      `/super-admin/whatsapp/sessions/${sessionId}${force ? '?force=1' : ''}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  async testCentralWhatsAppSend(payload: { phone: string; message?: string; session_id?: number }) {
+    return apiFetch<{ success: boolean; message: string }>('/super-admin/whatsapp/test-send', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 };
+
+export interface SuperAdminWhatsAppConfig {
+  global_enabled: boolean;
+  default_provider: string;
+  wasender_base_url: string;
+  wasender_pat_configured: boolean;
+  wasender_pat_source: 'database' | 'env' | 'none';
+  wasender_pat_masked: string | null;
+  wasender_account_protection: boolean;
+  wasender_campaign_min_interval_seconds: number;
+  quiet_hours_enabled: boolean;
+  quiet_hours_start: string;
+  quiet_hours_end: string;
+  app_url: string;
+  app_url_is_local: boolean;
+}
+
+export interface SuperAdminWhatsAppSession {
+  id: number;
+  session_name: string;
+  phone_number?: string | null;
+  status: 'connected' | 'connecting' | 'disconnected' | 'qr_ready';
+  qr_code?: string | null;
+  provider: string;
+  is_byo_key?: boolean;
+  is_default: boolean;
+  last_active_at?: string | null;
+  logs_count?: number;
+}
+
+export interface SuperAdminWhatsAppTenantStat {
+  tenant_id: number;
+  name: string;
+  slug: string;
+  plan_name?: string | null;
+  enabled: boolean;
+  disabled_reason: string | null;
+  sessions_count: number;
+  connected_sessions_count: number;
+  max_sessions: number | null;
+  monthly_messages_used: number;
+  monthly_message_limit: number | null;
+  failed_this_month: number;
+}
+
+export interface SuperAdminWhatsAppOverview {
+  config: SuperAdminWhatsAppConfig;
+  totals: {
+    total_sessions: number;
+    connected_sessions: number;
+    disconnected_sessions: number;
+    central_connected: boolean;
+    messages_this_month: number;
+    sent_this_month: number;
+    delivered_this_month: number;
+    read_this_month: number;
+    failed_this_month: number;
+  };
+  top_errors: Array<{ error_message: string; occurrences: number }>;
+  tenants: SuperAdminWhatsAppTenantStat[];
+}
 
 export interface CatalogThemeRecord {
   id: number;

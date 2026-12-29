@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { CompletedReceiptSnapshot } from "@/components/pos/PosThermalReceipt";
 import { PdfPrintModal } from "@/components/printing/PdfPrintModal";
+import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { downloadPdfDocument, printPdfDocument } from "@/lib/pdf-print";
 import { getPaymentMethodLabelAr } from "@/lib/pos-helpers";
 
@@ -40,12 +41,45 @@ export function PosReceiptModal({
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [printingPdf, setPrintingPdf] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [sendingWhatsapp, setSendingWhatsapp] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   if (!open || !receipt) return null;
 
   const hasServerInvoice = invoiceId !== null && invoiceId !== undefined;
   const pdfFilename = `${receipt.invoice_number || `${documentType}-${invoiceId}`}.pdf`;
+
+  const handleSendWhatsApp = async () => {
+    if (!hasServerInvoice || invoiceId === null || invoiceId === undefined) return;
+    setSendingWhatsapp(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const res = await fetch(`${API_BASE}/whatsapp/send-invoice`, {
+        method: "POST",
+        headers: {
+          ...getAuthHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ invoice_id: invoiceId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(
+          typeof json?.message === "string"
+            ? json.message
+            : "تعذر إرسال الفاتورة عبر الواتساب",
+        );
+      } else {
+        setActionSuccess(json?.message || "تم إرسال الفاتورة عبر الواتساب بنجاح");
+      }
+    } catch {
+      setActionError("تعذر الاتصال بخدمة الواتساب حالياً");
+    } finally {
+      setSendingWhatsapp(false);
+    }
+  };
 
   const handlePrintPdf = async () => {
     if (!hasServerInvoice && !onPrintPdf) {
@@ -144,6 +178,13 @@ export function PosReceiptModal({
             )}
           </div>
 
+          {actionSuccess && (
+            <div className="flex items-start gap-2 text-right text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg px-3 py-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{actionSuccess}</span>
+            </div>
+          )}
+
           {actionError && (
             <div className="flex items-start gap-2 text-right text-[11px] text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 rounded-lg px-3 py-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -233,6 +274,8 @@ export function PosReceiptModal({
           documentType={documentType}
           documentId={invoiceId}
           filename={pdfFilename}
+          onSendWhatsApp={handleSendWhatsApp}
+          whatsappLoading={sendingWhatsapp}
         />
       )}
     </>

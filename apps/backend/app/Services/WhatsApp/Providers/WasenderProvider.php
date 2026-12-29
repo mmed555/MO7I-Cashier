@@ -6,6 +6,7 @@ namespace App\Services\WhatsApp\Providers;
 
 use App\Models\WhatsAppSession;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
+use App\Services\WhatsApp\WhatsAppConfigService;
 use App\Services\WhatsApp\WhatsAppProviderException;
 use Carbon\Carbon;
 use Illuminate\Http\Client\PendingRequest;
@@ -16,10 +17,45 @@ use Illuminate\Support\Str;
 
 class WasenderProvider implements WhatsAppProvider
 {
+    public function __construct(
+        private readonly WhatsAppConfigService $config,
+    ) {}
+
+    public static function mapRemoteStatus(?string $remoteStatus): ?string
+    {
+        return match (strtolower(trim((string) $remoteStatus))) {
+            'connected' => 'connected',
+            'connecting' => 'connecting',
+            'need_scan', 'need_passkey' => 'qr_ready',
+            'disconnected', 'logged_out', 'expired' => 'disconnected',
+            default => null,
+        };
+    }
+
     public function provision(WhatsAppSession $session): WhatsAppSession
     {
         if (! empty($session->external_session_id)) {
             return $session;
+        }
+
+        // BYO Session API Key flow: verify an existing WasenderAPI session via GET /api/status
+        // without requiring a global Personal Access Token.
+        $existingApiKey = $this->decryptMeta($session, 'api_key');
+        if ($existingApiKey !== null) {
+            $status = $this->fetchRemoteStatus($existingApiKey);
+            $mapped = self::mapRemoteStatus($status) ?? 'disconnected';
+            $meta = $session->provider_meta ?? [];
+            $meta['remote_status'] = $status;
+            $meta['is_byo_key'] = true;
+
+            $session->update([
+                'webhook_url' => $session->webhook_url ?: $this->webhookUrlFor($session),
+                'provider_meta' => $meta,
+                'status' => $mapped,
+                'last_active_at' => $mapped === 'connected' ? Carbon::now() : $session->last_active_at,
+            ]);
+
+            return $session->fresh();
         }
 
         $phone = $session->phone_number;
@@ -35,7 +71,7 @@ class WasenderProvider implements WhatsAppProvider
         $response = $this->personalClient()->post('/api/whatsapp-sessions', [
             'name' => $session->session_name,
             'phone_number' => $phone,
-            'account_protection' => (bool) config('whatsapp.wasender.account_protection', true),
+            'account_protection' => $this->config->wasenderAccountProtection(),
             'log_messages' => (bool) config('whatsapp.wasender.log_messages', true),
             'webhook_url' => $webhookUrl,
             'webhook_enabled' => true,
@@ -49,19 +85,32 @@ class WasenderProvider implements WhatsAppProvider
 
         $data = $this->unwrapData($response, 'فشل إنشاء جلسة WasenderAPI');
 
+        $remoteId = (string) ($data['id'] ?? '');
         $apiKey = isset($data['api_key']) ? (string) $data['api_key'] : null;
         $webhookSecret = isset($data['webhook_secret']) ? (string) $data['webhook_secret'] : null;
 
-        $session->update([
-            'external_session_id' => (string) ($data['id'] ?? ''),
-            'webhook_url' => $webhookUrl,
-            'provider_meta' => [
-                'api_key' => $apiKey ? Crypt::encryptString($apiKey) : null,
-                'webhook_secret' => $webhookSecret ? Crypt::encryptString($webhookSecret) : null,
-                'remote_status' => $data['status'] ?? null,
-            ],
-            'status' => 'disconnected',
-        ]);
+        try {
+            $session->update([
+                'external_session_id' => $remoteId,
+                'webhook_url' => $webhookUrl,
+                'provider_meta' => [
+                    'api_key' => $apiKey ? Crypt::encryptString($apiKey) : null,
+                    'webhook_secret' => $webhookSecret ? Crypt::encryptString($webhookSecret) : null,
+                    'remote_status' => $data['status'] ?? null,
+                    'is_byo_key' => false,
+                ],
+                'status' => self::mapRemoteStatus($data['status'] ?? null) ?? 'disconnected',
+            ]);
+        } catch (\Throwable $e) {
+            if ($remoteId !== '') {
+                try {
+                    $this->personalClient()->delete("/api/whatsapp-sessions/{$remoteId}");
+                } catch (\Throwable) {
+                    // Best-effort cleanup of orphaned remote session.
+                }
+            }
+            throw $e;
+        }
 
         return $session->fresh();
     }
@@ -69,6 +118,18 @@ class WasenderProvider implements WhatsAppProvider
     public function generateQr(WhatsAppSession $session): array
     {
         $session = $this->provision($session);
+
+        if (empty($session->external_session_id) && $this->decryptMeta($session, 'api_key') !== null) {
+            $status = $this->checkStatus($session);
+            if ($status['status'] === 'connected') {
+                throw new WhatsAppProviderException('الجلسة متصلة بالفعل عبر مفتاح API المباشر.', 422);
+            }
+            throw new WhatsAppProviderException(
+                'جلسة المفتاح المباشر (BYO API Key) تُدار من لوحة تحكم WasenderAPI. اربط الرقم هناك ثم اضغط تحديث الحالة.',
+                422,
+            );
+        }
+
         $remoteId = $this->requireExternalId($session);
 
         $connect = $this->personalClient()->post("/api/whatsapp-sessions/{$remoteId}/connect", [
@@ -138,6 +199,40 @@ class WasenderProvider implements WhatsAppProvider
         }
     }
 
+    public function checkStatus(WhatsAppSession $session): array
+    {
+        $apiKey = $this->decryptMeta($session, 'api_key');
+        if ($apiKey === null) {
+            throw new WhatsAppProviderException(
+                'مفتاح جلسة WasenderAPI غير متوفر. أعد إنشاء الجلسة أو أضف مفتاح API الخاص بها.',
+                422,
+            );
+        }
+
+        $remoteStatus = $this->fetchRemoteStatus($apiKey);
+        $mapped = self::mapRemoteStatus($remoteStatus) ?? $session->status;
+
+        $meta = $session->provider_meta ?? [];
+        $meta['remote_status'] = $remoteStatus;
+
+        $updates = [
+            'status' => $mapped,
+            'provider_meta' => $meta,
+            'last_active_at' => Carbon::now(),
+        ];
+
+        if ($mapped === 'connected' || $mapped === 'disconnected') {
+            $updates['qr_code'] = null;
+        }
+
+        $session->update($updates);
+
+        return [
+            'status' => $mapped,
+            'remote_status' => $remoteStatus,
+        ];
+    }
+
     public function sendText(
         WhatsAppSession $session,
         string $to,
@@ -158,8 +253,14 @@ class WasenderProvider implements WhatsAppProvider
         ];
 
         if ($mediaUrl) {
-            $payload['documentUrl'] = $mediaUrl;
-            $payload['fileName'] = basename(parse_url($mediaUrl, PHP_URL_PATH) ?: 'document.pdf');
+            $path = parse_url($mediaUrl, PHP_URL_PATH) ?: '';
+            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+                $payload['imageUrl'] = $mediaUrl;
+            } else {
+                $payload['documentUrl'] = $mediaUrl;
+                $payload['fileName'] = basename($path ?: 'document.pdf');
+            }
         }
 
         $response = $this->sessionClient($apiKey)->post('/api/send-message', $payload);
@@ -173,9 +274,18 @@ class WasenderProvider implements WhatsAppProvider
             ?? ('WAM-'.strtoupper(Str::random(12)))
         );
 
+        // WasenderAPI returns "in_progress" on accepted sends; our log enum stores sent/delivered/read/failed.
+        $rawStatus = strtolower((string) ($data['status'] ?? 'sent'));
+        $status = match ($rawStatus) {
+            'delivered' => 'delivered',
+            'read' => 'read',
+            'failed', 'error' => 'failed',
+            default => 'sent',
+        };
+
         return [
             'external_message_id' => $externalId,
-            'status' => 'sent',
+            'status' => $status,
         ];
     }
 
@@ -194,17 +304,107 @@ class WasenderProvider implements WhatsAppProvider
         }
     }
 
+    private function fetchRemoteStatus(string $apiKey): ?string
+    {
+        $response = $this->sessionClient($apiKey)->get('/api/status');
+
+        if ($response->failed()) {
+            $this->throwFromResponse($response, 'تعذر التحقق من حالة جلسة WasenderAPI');
+        }
+
+        $json = $response->json();
+        if (! is_array($json)) {
+            throw new WhatsAppProviderException('استجابة غير صالحة من WasenderAPI', 502);
+        }
+
+        $status = $json['status'] ?? data_get($json, 'data.status');
+
+        return is_string($status) ? $status : null;
+    }
+
+    /**
+     * Test either a Personal Access Token (lists sessions) or a Session API Key (GET /api/status).
+     *
+     * @return array{success: bool, mode: string, status: int, message: string, data?: array<string, mixed>}
+     */
+    public function testCredentials(?string $pat = null, ?string $sessionApiKey = null, ?string $baseUrl = null): array
+    {
+        $url = rtrim(trim((string) ($baseUrl ?: $this->config->wasenderBaseUrl())), '/');
+        $timeout = (int) config('whatsapp.wasender.timeout_seconds', 30);
+
+        if ($sessionApiKey !== null && trim($sessionApiKey) !== '') {
+            $response = Http::baseUrl($url)
+                ->timeout($timeout)
+                ->acceptJson()
+                ->withToken(trim($sessionApiKey))
+                ->get('/api/status');
+
+            if ($response->successful()) {
+                $remoteStatus = (string) ($response->json('status') ?? data_get($response->json(), 'data.status') ?? 'unknown');
+                return [
+                    'success' => true,
+                    'mode' => 'session_api_key',
+                    'status' => $response->status(),
+                    'message' => "مفتاح الجلسة يعمل بنجاح. الحالة الحالية: {$remoteStatus}",
+                    'data' => ['remote_status' => $remoteStatus],
+                ];
+            }
+
+            return [
+                'success' => false,
+                'mode' => 'session_api_key',
+                'status' => $response->status(),
+                'message' => (string) ($response->json('message') ?? 'فشل التحقق من مفتاح الجلسة'),
+            ];
+        }
+
+        $token = trim((string) ($pat ?: $this->config->wasenderPersonalAccessToken()));
+        if ($token === '') {
+            return [
+                'success' => false,
+                'mode' => 'personal_access_token',
+                'status' => 422,
+                'message' => 'لا يوجد Personal Access Token مضبوط للاختبار.',
+            ];
+        }
+
+        $response = Http::baseUrl($url)
+            ->timeout($timeout)
+            ->acceptJson()
+            ->withToken($token)
+            ->get('/api/whatsapp-sessions');
+
+        if ($response->successful()) {
+            $sessions = $response->json('data') ?? $response->json();
+            $count = is_array($sessions) ? count($sessions) : 0;
+            return [
+                'success' => true,
+                'mode' => 'personal_access_token',
+                'status' => $response->status(),
+                'message' => "تم الاتصال بنجاح عبر PAT. عدد الجلسات الموجودة: {$count}",
+                'data' => ['sessions_count' => $count],
+            ];
+        }
+
+        return [
+            'success' => false,
+            'mode' => 'personal_access_token',
+            'status' => $response->status(),
+            'message' => (string) ($response->json('message') ?? 'رفض WasenderAPI المفتاح (تأكد أنه Personal Access Token وليس Session API Key)'),
+        ];
+    }
+
     private function personalClient(): PendingRequest
     {
-        $token = config('whatsapp.wasender.personal_access_token');
-        if (! is_string($token) || trim($token) === '') {
+        $token = $this->config->wasenderPersonalAccessToken();
+        if ($token === '') {
             throw new WhatsAppProviderException(
-                'لم يتم ضبط WASENDER_PERSONAL_ACCESS_TOKEN في إعدادات الخادم',
+                'لم يتم ضبط WASENDER_PERSONAL_ACCESS_TOKEN في إعدادات المنصة أو الخادم. يمكنك بدلاً من ذلك إدخال مفتاح API الخاص بالجلسة مباشرة.',
                 503,
             );
         }
 
-        return Http::baseUrl((string) config('whatsapp.wasender.base_url'))
+        return Http::baseUrl($this->config->wasenderBaseUrl())
             ->timeout((int) config('whatsapp.wasender.timeout_seconds', 30))
             ->acceptJson()
             ->withToken($token);
@@ -212,7 +412,7 @@ class WasenderProvider implements WhatsAppProvider
 
     private function sessionClient(string $apiKey): PendingRequest
     {
-        return Http::baseUrl((string) config('whatsapp.wasender.base_url'))
+        return Http::baseUrl($this->config->wasenderBaseUrl())
             ->timeout((int) config('whatsapp.wasender.timeout_seconds', 30))
             ->acceptJson()
             ->withToken($apiKey);
@@ -262,10 +462,22 @@ class WasenderProvider implements WhatsAppProvider
             ? (string) ($json['error'] ?? $json['message'] ?? $fallbackMessage)
             : $fallbackMessage;
 
+        $retryAfter = null;
+        if ($response->status() === 429) {
+            $headerRetry = $response->header('Retry-After');
+            $bodyRetry = is_array($json) && isset($json['retry_after']) ? (int) $json['retry_after'] : 0;
+            $retryAfter = max(
+                $headerRetry !== '' ? (int) $headerRetry : 0,
+                $bodyRetry,
+                $this->config->wasenderMinIntervalSeconds(),
+            );
+        }
+
         throw new WhatsAppProviderException(
             $message,
             $response->status() >= 400 ? $response->status() : 502,
             is_array($json) ? $json : null,
+            $retryAfter,
         );
     }
 }

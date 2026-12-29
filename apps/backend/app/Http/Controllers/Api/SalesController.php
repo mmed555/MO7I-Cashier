@@ -508,6 +508,14 @@ class SalesController extends Controller
                     $customer->increment('current_balance', $remaining);
                 }
 
+                DB::afterCommit(static function () use ($invoice): void {
+                    try {
+                        app(\App\Services\WhatsApp\WhatsAppAutomationService::class)->sendInvoiceReceiptIfEnabled($invoice);
+                    } catch (\Throwable) {
+                        // Never fail a completed POS sale due to WhatsApp notification errors.
+                    }
+                });
+
                 $warehouse = $this->resolveSaleWarehouse($request);
 
                 foreach ($normalizedItems as $entry) {

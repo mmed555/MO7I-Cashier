@@ -52,6 +52,14 @@ class LocalStubProvider implements WhatsAppProvider
         // No remote resource for stub providers.
     }
 
+    public function checkStatus(WhatsAppSession $session): array
+    {
+        return [
+            'status' => $session->status,
+            'remote_status' => $session->status,
+        ];
+    }
+
     public function sendText(
         WhatsAppSession $session,
         string $to,

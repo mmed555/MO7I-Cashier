@@ -138,6 +138,7 @@ export default function SalesDirectoryPage() {
   const [selectedInvoice, setSelectedInvoice] = useState<SalesInvoiceRecord | null>(null);
   const [viewModalOpen, setViewModalOpen] = useState(false);
   const [pdfOpen, setPdfOpen] = useState(false);
+  const [sendingWhatsapp, setSendingWhatsapp] = useState(false);
 
   const [voidTarget, setVoidTarget] = useState<SalesInvoiceRecord | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -799,6 +800,43 @@ export default function SalesDirectoryPage() {
           documentId={selectedInvoice.rawId}
           title={`فاتورة مبيعات ${selectedInvoice.id}`}
           filename={`invoice-${selectedInvoice.id}.pdf`}
+          whatsappLoading={sendingWhatsapp}
+          onSendWhatsApp={async () => {
+            setSendingWhatsapp(true);
+            setStatusBanner(null);
+            try {
+              const res = await fetch(`${API_BASE}/whatsapp/send-invoice`, {
+                method: "POST",
+                headers: {
+                  ...getAuthHeaders(),
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  invoice_id: selectedInvoice.rawId,
+                  phone: selectedInvoice.customerPhone || undefined,
+                }),
+              });
+              const json = await res.json().catch(() => ({}));
+              if (res.ok) {
+                setStatusBanner({
+                  type: "success",
+                  text: json?.message || "تم إرسال الفاتورة عبر الواتساب بنجاح.",
+                });
+              } else {
+                setStatusBanner({
+                  type: "error",
+                  text: json?.message || "تعذر إرسال الفاتورة عبر الواتساب.",
+                });
+              }
+            } catch {
+              setStatusBanner({
+                type: "error",
+                text: "تعذر الاتصال بخدمة الواتساب.",
+              });
+            } finally {
+              setSendingWhatsapp(false);
+            }
+          }}
         />
       )}
     </div>

@@ -325,16 +325,28 @@ class MaintenanceTicketController extends Controller
 
             $ticket->recalculateTotals();
 
+            $freshTicket = $ticket->fresh([
+                'customer',
+                'partsUsed.product',
+                'partsUsed.warehouse',
+                'technician:id,name',
+                'warranties',
+            ]);
+
+            DB::afterCommit(static function () use ($freshTicket): void {
+                try {
+                    if ($freshTicket) {
+                        app(\App\Services\WhatsApp\WhatsAppAutomationService::class)->sendMaintenanceStatusUpdate($freshTicket);
+                    }
+                } catch (\Throwable) {
+                    // Never fail ticket status update due to WhatsApp notification errors.
+                }
+            });
+
             return response()->json([
                 'success' => true,
                 'message' => "تم تحديث حالة تذكرة الصيانة إلى ({$targetStatus}) بنجاح",
-                'data' => $ticket->fresh([
-                    'customer',
-                    'partsUsed.product',
-                    'partsUsed.warehouse',
-                    'technician:id,name',
-                    'warranties',
-                ]),
+                'data' => $freshTicket,
             ]);
         });
     }

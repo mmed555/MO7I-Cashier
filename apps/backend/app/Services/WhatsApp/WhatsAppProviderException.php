@@ -12,7 +12,13 @@ class WhatsAppProviderException extends RuntimeException
         string $message,
         public readonly int $statusCode = 422,
         public readonly ?array $context = null,
+        public readonly ?int $retryAfter = null,
     ) {
         parent::__construct($message);
+    }
+
+    public function isRateLimited(): bool
+    {
+        return $this->statusCode === 429;
     }
 }

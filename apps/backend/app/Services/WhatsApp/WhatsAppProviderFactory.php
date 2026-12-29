@@ -7,6 +7,7 @@ namespace App\Services\WhatsApp;
 use App\Models\WhatsAppSession;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
 use App\Services\WhatsApp\Providers\LocalStubProvider;
+use App\Services\WhatsApp\Providers\MetaCloudProvider;
 use App\Services\WhatsApp\Providers\WasenderProvider;
 
 class WhatsAppProviderFactory
@@ -15,6 +16,7 @@ class WhatsAppProviderFactory
     {
         return match ($provider) {
             'wasender' => app(WasenderProvider::class),
+            'meta_cloud' => app(MetaCloudProvider::class),
             default => app(LocalStubProvider::class),
         };
     }

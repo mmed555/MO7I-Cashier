@@ -19,12 +19,21 @@ class WhatsAppSession extends Model
         'provider_meta',
     ];
 
+    protected $appends = [
+        'is_byo_key',
+    ];
+
     protected $casts = [
         'is_default' => 'boolean',
         'battery_level' => 'integer',
         'last_active_at' => 'datetime',
         'provider_meta' => 'array',
     ];
+
+    public function getIsByoKeyAttribute(): bool
+    {
+        return (bool) data_get($this->provider_meta, 'is_byo_key', false);
+    }
 
     public function campaigns(): HasMany
     {

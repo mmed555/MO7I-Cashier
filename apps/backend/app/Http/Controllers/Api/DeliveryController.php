@@ -521,6 +521,14 @@ class DeliveryController extends Controller
             $order->save();
             $order->load(['agent', 'invoice']);
 
+            DB::afterCommit(static function () use ($order): void {
+                try {
+                    app(\App\Services\WhatsApp\WhatsAppAutomationService::class)->sendOrderStatusUpdate($order);
+                } catch (\Throwable) {
+                    // Never fail delivery status update due to WhatsApp notification errors.
+                }
+            });
+
             return response()->json([
                 'success' => true,
                 'message' => 'تم تحديث حالة أمر التوصيل بنجاح',

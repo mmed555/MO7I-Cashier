@@ -51,6 +51,8 @@ export default function CustomerStatementPage() {
   // WhatsApp Share Modal
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [sendingWhatsAppApi, setSendingWhatsAppApi] = useState(false);
+  const [whatsAppNotice, setWhatsAppNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const fetchStatement = async () => {
     if (!id) return;
@@ -457,23 +459,82 @@ export default function CustomerStatementPage() {
               />
             </div>
 
+            {whatsAppNotice && (
+              <div
+                className={`p-2.5 rounded-xl text-[11px] font-bold ${
+                  whatsAppNotice.type === "success"
+                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                    : "bg-amber-50 text-amber-800 border border-amber-200"
+                }`}
+              >
+                {whatsAppNotice.text}
+              </div>
+            )}
+
             {/* Actions */}
-            <div className="flex gap-2 pt-2">
+            <div className="flex flex-wrap gap-2 pt-2">
               <button
                 type="button"
                 onClick={handleCopyWhatsApp}
-                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="px-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Copy className="w-4 h-4" />
-                <span>{copied ? "تم النسخ بنجاح!" : "نسخ النص"}</span>
+                <span>{copied ? "تم النسخ!" : "نسخ"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={sendingWhatsAppApi}
+                onClick={async () => {
+                  const cust = statementData?.customer;
+                  const phone = cust?.phone_1 || cust?.phone_2 || "";
+                  if (!phone) {
+                    setWhatsAppNotice({ type: "error", text: "لا يوجد رقم هاتف مسجل للعميل." });
+                    return;
+                  }
+                  setSendingWhatsAppApi(true);
+                  setWhatsAppNotice(null);
+                  try {
+                    const res = await fetch(`${API_BASE}/whatsapp/send`, {
+                      method: "POST",
+                      headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        phone,
+                        recipient_name: cust?.name,
+                        message: generateWhatsAppMessage(),
+                        message_type: "statement",
+                      }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok && data.success) {
+                      setWhatsAppNotice({ type: "success", text: "تم إرسال كشف الحساب مباشرة عبر الواتساب!" });
+                    } else {
+                      setWhatsAppNotice({
+                        type: "error",
+                        text: data.message || "تعذر الإرسال عبر API — يمكنك استخدام زر wa.me.",
+                      });
+                    }
+                  } catch {
+                    setWhatsAppNotice({
+                      type: "error",
+                      text: "تعذر الاتصال بالخادم — يمكنك استخدام زر wa.me.",
+                    });
+                  } finally {
+                    setSendingWhatsAppApi(false);
+                  }
+                }}
+                className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+                <span>{sendingWhatsAppApi ? "جاري الإرسال..." : "إرسال مباشر (API)"}</span>
               </button>
               <button
                 type="button"
                 onClick={handleOpenWhatsAppWeb}
-                className="flex-1 bg-primary hover:bg-[#0A3A2C] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                className="px-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                title="بديل يدوي عبر رابط wa.me"
               >
                 <ExternalLink className="w-4 h-4" />
-                <span>فتح محادثة WhatsApp</span>
+                <span>wa.me</span>
               </button>
             </div>
           </div>

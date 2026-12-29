@@ -193,6 +193,19 @@ class _Marketing implements MarketingApi {
   Future<void> deleteWhatsAppTemplate(int id) async {}
 
   @override
+  Future<void> deleteWhatsAppSession(int sessionId, {bool force = false}) async {}
+
+  @override
+  Future<WhatsAppSessionRecord> syncWhatsAppSessionStatus(int sessionId) async {
+    return WhatsAppSessionRecord(
+      id: sessionId,
+      sessionName: 'المتجر',
+      status: 'connected',
+      provider: 'wasender',
+    );
+  }
+
+  @override
   Future<WhatsAppSessionRecord> disconnectWhatsAppSession(int sessionId) async {
     return WhatsAppSessionRecord(
       id: sessionId,
@@ -200,6 +213,32 @@ class _Marketing implements MarketingApi {
       status: 'disconnected',
     );
   }
+
+  @override
+  Future<WhatsAppConfigStatusRecord> whatsAppConfigStatus() async {
+    return const WhatsAppConfigStatusRecord();
+  }
+
+  @override
+  Future<List<WhatsAppTemplateRecord>> seedDefaultWhatsAppTemplates() async {
+    return const [];
+  }
+
+  @override
+  Future<List<WhatsAppOptOutRecord>> listWhatsAppOptOuts() async {
+    return const [];
+  }
+
+  @override
+  Future<WhatsAppOptOutRecord> addWhatsAppOptOut({
+    required String phone,
+    String? reason,
+  }) async {
+    return WhatsAppOptOutRecord(id: 1, phone: phone, reason: reason);
+  }
+
+  @override
+  Future<void> deleteWhatsAppOptOut(int id) async {}
 
   @override
   Future<LoyaltyMutation> earnLoyalty({

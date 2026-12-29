@@ -9,8 +9,27 @@ String whatsAppSessionStatus(String status) {
   switch (status) {
     case 'connected':
       return 'متصلة';
+    case 'connecting':
+      return 'جاري الاتصال';
+    case 'qr_ready':
+      return 'بانتظار مسح QR';
     case 'disconnected':
       return 'غير متصلة';
+    default:
+      return status;
+  }
+}
+
+String whatsAppLogStatus(String status) {
+  switch (status) {
+    case 'sent':
+      return 'تم الإرسال';
+    case 'delivered':
+      return 'تم التسليم';
+    case 'read':
+      return 'مقروءة';
+    case 'failed':
+      return 'فشلت';
     default:
       return status;
   }
@@ -20,10 +39,16 @@ String whatsAppSegmentLabel(String segment) {
   switch (segment) {
     case 'debtors':
       return 'المدينون';
+    case 'high_balance':
+      return 'مديونية مرتفعة (1000+)';
     case 'vip':
       return 'كبار العملاء';
     case 'inactive_30_days':
       return 'خاملون ٣٠ يوماً';
+    case 'inactive_60_days':
+      return 'خاملون ٦٠ يوماً';
+    case 'top_spenders':
+      return 'الأكثر إنفاقاً';
     default:
       return 'كل العملاء';
   }
@@ -41,6 +66,8 @@ class WhatsAppAdminPage extends StatefulWidget {
 class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
   final _sessionName = TextEditingController();
   final _sessionPhone = TextEditingController();
+  final _sessionApiKey = TextEditingController();
+  final _sessionWebhookSecret = TextEditingController();
   final _connectPhone = TextEditingController();
   final _sendPhone = TextEditingController();
   final _sendMessage = TextEditingController();
@@ -50,12 +77,16 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
   final _templateBody = TextEditingController();
   final _campaignName = TextEditingController();
   final _campaignBody = TextEditingController();
-  String _provider = 'baileys';
+  final _optOutPhone = TextEditingController();
+  final _optOutReason = TextEditingController();
+  String _provider = 'wasender';
   String _segment = 'all';
+  WhatsAppConfigStatusRecord _configStatus = const WhatsAppConfigStatusRecord();
   WhatsAppStats _stats = const WhatsAppStats();
   List<WhatsAppSessionRecord> _sessions = [];
   List<WhatsAppTemplateRecord> _templates = [];
   List<WhatsAppCampaignRecord> _campaigns = [];
+  List<WhatsAppOptOutRecord> _optOuts = [];
   List<WhatsAppLogRecord> _logs = [];
   String? _qr;
   bool _loading = true;
@@ -72,6 +103,8 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
   void dispose() {
     _sessionName.dispose();
     _sessionPhone.dispose();
+    _sessionApiKey.dispose();
+    _sessionWebhookSecret.dispose();
     _connectPhone.dispose();
     _sendPhone.dispose();
     _sendMessage.dispose();
@@ -81,6 +114,8 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
     _templateBody.dispose();
     _campaignName.dispose();
     _campaignBody.dispose();
+    _optOutPhone.dispose();
+    _optOutReason.dispose();
     super.dispose();
   }
 
@@ -90,17 +125,21 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
       _failure = null;
     });
     try {
+      final configStatus = await widget.api.whatsAppConfigStatus();
       final stats = await widget.api.whatsAppStats();
       final sessions = await widget.api.listWhatsAppSessions();
       final templates = await widget.api.listWhatsAppTemplates();
       final campaigns = await widget.api.listWhatsAppCampaigns();
+      final optOuts = await widget.api.listWhatsAppOptOuts();
       final logs = await widget.api.listWhatsAppLogs();
       if (!mounted) return;
       setState(() {
+        _configStatus = configStatus;
         _stats = stats;
         _sessions = sessions;
         _templates = templates;
         _campaigns = campaigns;
+        _optOuts = optOuts;
         _logs = logs;
         _loading = false;
       });
@@ -128,8 +167,10 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
       showAdminMessage(context, 'أدخل اسم الجلسة');
       return;
     }
-    if (_provider == 'wasender' && _sessionPhone.text.trim().isEmpty) {
-      showAdminMessage(context, 'رقم الهاتف مطلوب لجلسة Wasender');
+    if (_provider == 'wasender' &&
+        _sessionPhone.text.trim().isEmpty &&
+        _sessionApiKey.text.trim().isEmpty) {
+      showAdminMessage(context, 'أدخل رقم الهاتف أو مفتاح API للجلسة الجاهزة');
       return;
     }
     await _run(() async {
@@ -137,8 +178,12 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
         sessionName: name,
         phoneNumber: _sessionPhone.text,
         provider: _provider,
+        apiKey: _sessionApiKey.text,
+        webhookSecret: _sessionWebhookSecret.text,
       );
       _sessionName.clear();
+      _sessionApiKey.clear();
+      _sessionWebhookSecret.clear();
     }, 'تم إنشاء الجلسة');
   }
 
@@ -256,13 +301,29 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
               initialValue: _provider,
               decoration: const InputDecoration(labelText: 'مزود الواتساب'),
               items: const [
-                DropdownMenuItem(value: 'baileys', child: Text('Baileys')),
-                DropdownMenuItem(value: 'wasender', child: Text('Wasender')),
+                DropdownMenuItem(value: 'wasender', child: Text('WasenderAPI')),
+                DropdownMenuItem(value: 'baileys', child: Text('Baileys (محاكاة)')),
               ],
               onChanged: (value) {
                 if (value != null) setState(() => _provider = value);
               },
             ),
+            if (_provider == 'wasender') ...[
+              TextField(
+                controller: _sessionApiKey,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'مفتاح API للجلسة (اختياري للجلسات الجاهزة)',
+                ),
+              ),
+              TextField(
+                controller: _sessionWebhookSecret,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Webhook Secret (اختياري)',
+                ),
+              ),
+            ],
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: FilledButton(
@@ -270,10 +331,11 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
                 child: const Text('إنشاء جلسة'),
               ),
             ),
-            TextField(
-              controller: _connectPhone,
-              decoration: const InputDecoration(labelText: 'رقم الربط'),
-            ),
+            if (_provider != 'wasender')
+              TextField(
+                controller: _connectPhone,
+                decoration: const InputDecoration(labelText: 'رقم الربط (محاكاة)'),
+              ),
             TextField(
               controller: _sendPhone,
               decoration: const InputDecoration(labelText: 'رقم المستلم'),
@@ -296,14 +358,26 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
           MarketingActionCard(
             title: row.sessionName,
             subtitle:
-                '${whatsAppSessionStatus(row.status)} · ${row.provider} · ${row.phoneNumber ?? 'بدون رقم'}',
+                '${whatsAppSessionStatus(row.status)} · ${row.provider} · ${row.phoneNumber ?? (row.isByoKey ? 'مفتاح مباشر' : 'بدون رقم')}',
             actions: [
-              OutlinedButton(
-                style: marketingActionStyle,
-                onPressed: _saving ? null : () => _qrFor(row),
-                child: const Text('رمز الربط'),
-              ),
-              if (row.status != 'connected')
+              if (!row.isByoKey && row.status != 'connected')
+                OutlinedButton(
+                  style: marketingActionStyle,
+                  onPressed: _saving ? null : () => _qrFor(row),
+                  child: const Text('رمز الربط'),
+                ),
+              if (row.provider == 'wasender')
+                OutlinedButton(
+                  style: marketingActionStyle,
+                  onPressed: _saving
+                      ? null
+                      : () => _run(
+                            () => widget.api.syncWhatsAppSessionStatus(row.id),
+                            'تم تحديث حالة الجلسة',
+                          ),
+                  child: const Text('تحديث الحالة'),
+                ),
+              if (row.provider != 'wasender' && row.status != 'connected')
                 OutlinedButton(
                   style: marketingActionStyle,
                   onPressed: _saving ? null : () => _connect(row),
@@ -320,6 +394,16 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
                           ),
                   child: const Text('فصل الجلسة'),
                 ),
+              OutlinedButton(
+                style: marketingActionStyle,
+                onPressed: _saving
+                    ? null
+                    : () => _run(
+                          () => widget.api.deleteWhatsAppSession(row.id),
+                          'تم حذف الجلسة',
+                        ),
+                child: const Text('حذف'),
+              ),
             ],
           ),
       ],
@@ -350,12 +434,27 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
               controller: _templateBody,
               decoration: const InputDecoration(labelText: 'نص القالب'),
             ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: FilledButton(
-                onPressed: _saving ? null : _createTemplate,
-                child: const Text('إنشاء قالب'),
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  onPressed: _saving ? null : _createTemplate,
+                  child: const Text('إنشاء قالب'),
+                ),
+                OutlinedButton(
+                  style: marketingActionStyle,
+                  onPressed: _saving
+                      ? null
+                      : () => _run(
+                            () async {
+                              await widget.api.seedDefaultWhatsAppTemplates();
+                            },
+                            'تمت إضافة القوالب العربية الجاهزة',
+                          ),
+                  child: const Text('إضافة قوالب عربية جاهزة'),
+                ),
+              ],
             ),
       ],
       cards: [
@@ -400,10 +499,22 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
               items: const [
                 DropdownMenuItem(value: 'all', child: Text('كل العملاء')),
                 DropdownMenuItem(value: 'debtors', child: Text('المدينون')),
+                DropdownMenuItem(
+                  value: 'high_balance',
+                  child: Text('مديونية مرتفعة (1000+)'),
+                ),
                 DropdownMenuItem(value: 'vip', child: Text('كبار العملاء')),
                 DropdownMenuItem(
                   value: 'inactive_30_days',
                   child: Text('خاملون ٣٠ يوماً'),
+                ),
+                DropdownMenuItem(
+                  value: 'inactive_60_days',
+                  child: Text('خاملون ٦٠ يوماً'),
+                ),
+                DropdownMenuItem(
+                  value: 'top_spenders',
+                  child: Text('الأكثر إنفاقاً'),
                 ),
               ],
               onChanged: (value) {
@@ -442,6 +553,80 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
     );
   }
 
+  Future<void> _addOptOut() async {
+    final phone = _optOutPhone.text.trim();
+    if (phone.isEmpty) {
+      showAdminMessage(context, 'أدخل رقم الهاتف لإضافته لقائمة عدم الإزعاج');
+      return;
+    }
+    await _run(() async {
+      await widget.api.addWhatsAppOptOut(
+        phone: phone,
+        reason: _optOutReason.text,
+      );
+      _optOutPhone.clear();
+      _optOutReason.clear();
+    }, 'تمت إضافة الرقم لقائمة عدم الإزعاج');
+  }
+
+  Widget _optOutsTab() {
+    return MarketingScroll(
+      loading: _loading,
+      failure: _failure,
+      empty: _optOuts.isEmpty,
+      emptyTitle: 'قائمة عدم الإزعاج فارغة',
+      onRetry: _load,
+      header: [
+        if (!_configStatus.planEnabled)
+          const MarketingActionCard(
+            title: 'خدمة الواتساب غير مفعّلة',
+            subtitle: 'يرجى ترقية الباقة أو التواصل مع إدارة المنصة لتفعيل الإرسال.',
+          ),
+        if (_configStatus.monthlyMessageLimit != null)
+          MarketingActionCard(
+            title: 'حصة رسائل الشهر',
+            subtitle:
+                '${_configStatus.monthlyMessagesUsed} / ${_configStatus.monthlyMessageLimit}',
+          ),
+        TextField(
+          controller: _optOutPhone,
+          decoration: const InputDecoration(labelText: 'رقم الهاتف (+2010...)'),
+        ),
+        TextField(
+          controller: _optOutReason,
+          decoration: const InputDecoration(labelText: 'السبب (اختياري)'),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilledButton(
+            onPressed: _saving ? null : _addOptOut,
+            child: const Text('إضافة للقائمة'),
+          ),
+        ),
+      ],
+      cards: [
+        for (final row in _optOuts)
+          MarketingActionCard(
+            title: row.phone,
+            subtitle:
+                '${row.source == 'webhook_keyword' ? 'إلغاء تلقائي' : 'يدوي'}${row.reason != null && row.reason!.isNotEmpty ? ' · ${row.reason}' : ''}',
+            actions: [
+              OutlinedButton(
+                style: marketingActionStyle,
+                onPressed: _saving
+                    ? null
+                    : () => _run(
+                          () => widget.api.deleteWhatsAppOptOut(row.id),
+                          'تمت إزالة الرقم من القائمة',
+                        ),
+                child: const Text('إزالة'),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
   Widget _logsTab() {
     return MarketingScroll(
       loading: _loading,
@@ -455,7 +640,7 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
           MarketingActionCard(
             title: row.recipientPhone,
             subtitle:
-                '${row.recipientName ?? 'مستلم'} · ${row.status} · ${row.messageType} · ${row.messageBody}',
+                '${row.recipientName ?? 'مستلم'} · ${whatsAppLogStatus(row.status)} · ${row.messageType} · ${row.messageBody}',
           ),
       ],
     );
@@ -464,7 +649,7 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Column(
         children: [
           const TabBar(
@@ -474,6 +659,7 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
               Tab(text: 'الإعدادات'),
               Tab(text: 'الحملات'),
               Tab(text: 'القوالب'),
+              Tab(text: 'عدم الإزعاج'),
               Tab(text: 'السجل'),
             ],
           ),
@@ -483,6 +669,7 @@ class _WhatsAppAdminPageState extends State<WhatsAppAdminPage> {
                 _settings(),
                 _campaignsTab(),
                 _templatesTab(),
+                _optOutsTab(),
                 _logsTab(),
               ],
             ),

@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
 import {
   MessageSquare,
   QrCode,
@@ -18,41 +17,114 @@ import {
   Battery,
   Wifi,
   WifiOff,
-  Copy,
-  ExternalLink,
   Search,
-  Filter,
+  Trash2,
+  Pencil,
+  Ban,
+  ChevronRight,
+  ChevronLeft,
   X,
-  Layers,
+  KeyRound,
   Sparkles,
-  ShieldCheck,
-  Zap,
+  Inbox,
+  Bot,
 } from "lucide-react";
+import Link from "next/link";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
+import { formatArDate } from "@/lib/store-currency";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { QrCodeDisplay } from "@/components/whatsapp/QrCodeDisplay";
 import {
+  WhatsAppConfigStatus,
   WhatsAppSession,
   WhatsAppTemplate,
   WhatsAppCampaign,
   WhatsAppMessageLog,
   WhatsAppStats,
+  WhatsAppAutomationSettings,
 } from "@mo7i/shared-types";
+
+const SEGMENT_LABELS: Record<string, string> = {
+  all: "كل العملاء",
+  debtors: "العملاء المدينون",
+  high_balance: "مديونية مرتفعة (1000+)",
+  vip: "كبار العملاء (VIP)",
+  inactive_30_days: "خاملون 30 يوماً",
+  inactive_60_days: "خاملون 60 يوماً",
+  top_spenders: "الأكثر إنفاقاً (Top 50)",
+};
+
+const CAMPAIGN_STATUS_MAP: Record<string, { label: string; className: string }> = {
+  completed: {
+    label: "مكتملة",
+    className: "bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#22C55E]",
+  },
+  running: {
+    label: "جاري الإرسال",
+    className: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 animate-pulse",
+  },
+  scheduled: {
+    label: "مجدولة",
+    className: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+  },
+  cancelled: {
+    label: "ملغاة",
+    className: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
+  },
+  draft: {
+    label: "مسودة",
+    className: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+  },
+};
+
+const LOG_STATUS_MAP: Record<string, { label: string; className: string }> = {
+  sent: {
+    label: "تم الإرسال",
+    className: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
+  },
+  delivered: {
+    label: "تم التسليم",
+    className: "bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#86EFAC]",
+  },
+  read: {
+    label: "مقروءة",
+    className: "bg-emerald-200 text-emerald-900 dark:bg-emerald-900/60 dark:text-emerald-200",
+  },
+  failed: {
+    label: "فشلت",
+    className: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
+  },
+};
+
+function readApiError(payload: unknown, fallback: string): string {
+  if (payload && typeof payload === "object" && "message" in payload) {
+    const msg = (payload as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim()) return msg;
+  }
+  return fallback;
+}
 
 export default function WhatsAppHubPage({
   initialTab = "settings",
 }: {
   initialTab?: "settings" | "campaigns" | "templates" | "logs";
 }) {
-  const { symbol } = useStoreCurrency();
   const [activeTab, setActiveTab] = useState<"settings" | "campaigns" | "templates" | "logs">(initialTab);
+  const [configStatus, setConfigStatus] = useState<WhatsAppConfigStatus | null>(null);
   const [stats, setStats] = useState<WhatsAppStats | null>(null);
   const [sessions, setSessions] = useState<WhatsAppSession[]>([]);
   const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
   const [campaigns, setCampaigns] = useState<WhatsAppCampaign[]>([]);
+  const [optOuts, setOptOuts] = useState<Array<{ id: number; phone: string; reason?: string | null; source?: string }>>([]);
+  const [newOptOutPhone, setNewOptOutPhone] = useState("");
+  const [newOptOutReason, setNewOptOutReason] = useState("");
+  const [seedingTemplates, setSeedingTemplates] = useState(false);
   const [logs, setLogs] = useState<WhatsAppMessageLog[]>([]);
+  const [logsPagination, setLogsPagination] = useState({ total: 0, current_page: 1, last_page: 1 });
+  const [logFilters, setLogFilters] = useState({ search: "", status: "all", message_type: "all", page: 1 });
   const [isLoading, setIsLoading] = useState(true);
+  const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // QR Modal
   const [qrModalSession, setQrModalSession] = useState<WhatsAppSession | null>(null);
@@ -64,25 +136,43 @@ export default function WhatsAppHubPage({
   const [newSessionName, setNewSessionName] = useState("");
   const [newSessionProvider, setNewSessionProvider] = useState("wasender");
   const [newSessionPhone, setNewSessionPhone] = useState("");
+  const [newSessionMode, setNewSessionMode] = useState<"pat" | "byo">("pat");
+  const [newSessionApiKey, setNewSessionApiKey] = useState("");
+  const [newSessionWebhookSecret, setNewSessionWebhookSecret] = useState("");
+  const [newSessionPhoneNumberId, setNewSessionPhoneNumberId] = useState("");
   const [sessionCreateError, setSessionCreateError] = useState<string | null>(null);
+  const [automationSettings, setAutomationSettings] = useState<WhatsAppAutomationSettings>({
+    auto_invoice_receipt: false,
+    auto_maintenance_updates: false,
+    auto_order_updates: false,
+    auto_debt_reminders: false,
+    debt_reminder_min_balance: 100,
+    ai_auto_reply_enabled: false,
+  });
+  const [savingAutomation, setSavingAutomation] = useState(false);
 
-  // New Template Modal
-  const [isNewTemplateModalOpen, setIsNewTemplateModalOpen] = useState(false);
+  // Template Modal (create/edit)
+  const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
+  const [editingTemplateId, setEditingTemplateId] = useState<number | null>(null);
   const [templateForm, setTemplateForm] = useState({
     name: "",
     code: "",
     category: "transactional",
     message_body: "مرحباً {client_name}، شكراً لتعاملك معنا. فاتورتك برقم #{invoice_no} بمبلغ {amount} جاهزة.",
     media_type: "pdf" as "none" | "pdf" | "image" | "document",
+    is_active: true,
   });
 
-  // New Campaign Modal
+  // Campaign Modal
   const [isNewCampaignModalOpen, setIsNewCampaignModalOpen] = useState(false);
   const [campaignForm, setCampaignForm] = useState({
     name: "",
+    session_id: "",
+    template_id: "",
     target_segment: "all",
     message_body: "مرحباً {client_name}! عروض خاصة وحصرية بانتظارك اليوم في متجرنا. خصم 15% على جميع المشتريات.",
-    rate_limit_per_minute: 30,
+    rate_limit_per_minute: 12,
+    scheduled_at: "",
   });
 
   // Direct Quick Message Modal
@@ -91,53 +181,234 @@ export default function WhatsAppHubPage({
     phone: "",
     recipient_name: "",
     message: "",
+    session_id: "",
   });
+
+  const notify = useCallback((type: "success" | "error", text: string) => {
+    setBanner({ type, text });
+  }, []);
+
+  const fetchLogs = useCallback(async (filters = logFilters) => {
+    try {
+      const params = new URLSearchParams();
+      params.set("page", String(filters.page));
+      params.set("per_page", "25");
+      if (filters.status !== "all") params.set("status", filters.status);
+      if (filters.message_type !== "all") params.set("message_type", filters.message_type);
+      if (filters.search.trim()) params.set("search", filters.search.trim());
+
+      const res = await fetch(`${API_BASE}/whatsapp/logs?${params.toString()}`, {
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setLogs(json.data || []);
+        setLogsPagination(json.pagination || { total: 0, current_page: 1, last_page: 1 });
+      } else {
+        notify("error", readApiError(json, "تعذر تحميل سجل الرسائل."));
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم لتحميل السجل.");
+    }
+  }, [logFilters, notify]);
 
   const fetchData = useCallback(async () => {
     try {
       setIsLoading(true);
-      const [statsRes, sessRes, tmplRes, campRes, logsRes] = await Promise.all([
+      const [cfgRes, statsRes, sessRes, tmplRes, campRes, optRes, autoRes] = await Promise.all([
+        fetch(`${API_BASE}/whatsapp/config-status`, { headers: getAuthHeaders() }),
         fetch(`${API_BASE}/whatsapp/stats`, { headers: getAuthHeaders() }),
         fetch(`${API_BASE}/whatsapp/sessions`, { headers: getAuthHeaders() }),
         fetch(`${API_BASE}/whatsapp/templates`, { headers: getAuthHeaders() }),
         fetch(`${API_BASE}/whatsapp/campaigns`, { headers: getAuthHeaders() }),
-        fetch(`${API_BASE}/whatsapp/logs`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE}/whatsapp/opt-outs`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE}/whatsapp/automation-settings`, { headers: getAuthHeaders() }),
       ]);
 
+      if (cfgRes.ok) {
+        const cfg: WhatsAppConfigStatus | null = (await cfgRes.json()).data || null;
+        setConfigStatus(cfg);
+        if (cfg && !cfg.wasender_pat_configured) {
+          setNewSessionMode("byo");
+        }
+        if (cfg?.recommended_rate_limit_per_minute) {
+          setCampaignForm((prev) => ({
+            ...prev,
+            rate_limit_per_minute: cfg.recommended_rate_limit_per_minute,
+          }));
+        }
+      }
       if (statsRes.ok) setStats((await statsRes.json()).data || null);
       if (sessRes.ok) setSessions((await sessRes.json()).data || []);
       if (tmplRes.ok) setTemplates((await tmplRes.json()).data || []);
       if (campRes.ok) setCampaigns((await campRes.json()).data || []);
-      if (logsRes.ok) setLogs((await logsRes.json()).data || []);
-    } catch (err) {
-      console.error("Failed to fetch WhatsApp data:", err);
+      if (optRes.ok) setOptOuts((await optRes.json()).data || []);
+      if (autoRes.ok) {
+        const autoData = (await autoRes.json()).data;
+        if (autoData) setAutomationSettings(autoData);
+      }
+      await fetchLogs();
+    } catch {
+      notify("error", "تعذر تحميل بيانات الواتساب. تأكد من اتصالك وصلاحيات الحساب.");
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [fetchLogs, notify]);
+
+  const handleSaveAutomationSettings = async (patch: Partial<WhatsAppAutomationSettings>) => {
+    const next = { ...automationSettings, ...patch };
+    setAutomationSettings(next);
+    setSavingAutomation(true);
+    try {
+      const res = await fetch(`${API_BASE}/whatsapp/automation-settings`, {
+        method: "POST",
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        setAutomationSettings(json.data || next);
+        notify("success", json.message || "تم حفظ إعدادات الأتمتة بنجاح");
+      } else {
+        notify("error", json.message || "تعذر حفظ إعدادات الأتمتة");
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم لحفظ إعدادات الأتمتة");
+    } finally {
+      setSavingAutomation(false);
+    }
+  };
+
+  const handleSeedDefaultTemplates = async () => {
+    setSeedingTemplates(true);
+    try {
+      const res = await fetch(`${API_BASE}/whatsapp/templates/seed-defaults`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        setTemplates(json.data || []);
+        notify("success", json.message || "تمت إضافة القوالب الجاهزة");
+      } else {
+        notify("error", json.message || "تعذر إضافة القوالب الافتراضية");
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم لإضافة القوالب");
+    } finally {
+      setSeedingTemplates(false);
+    }
+  };
+
+  const handleAddOptOut = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newOptOutPhone.trim()) return;
+    try {
+      const res = await fetch(`${API_BASE}/whatsapp/opt-outs`, {
+        method: "POST",
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: newOptOutPhone.trim(),
+          reason: newOptOutReason.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        setNewOptOutPhone("");
+        setNewOptOutReason("");
+        notify("success", json.message || "تمت الإضافة لقائمة عدم الإزعاج");
+        await fetchData();
+      } else {
+        notify("error", json.message || "فشل إضافة الرقم");
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم");
+    }
+  };
+
+  const handleDeleteOptOut = async (id: number) => {
+    try {
+      const res = await fetch(`${API_BASE}/whatsapp/opt-outs/${id}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        setOptOuts((prev) => prev.filter((item) => item.id !== id));
+        notify("success", "تمت إزالة الرقم من قائمة إلغاء الاشتراك");
+      } else {
+        notify("error", "تعذر حذف الرقم من القائمة");
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم");
+    }
+  };
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
-  // Request QR code for pairing
+  // Poll session status every 3s while QR modal is open for a real WasenderAPI session.
+  useEffect(() => {
+    if (!qrModalSession || qrModalSession.provider !== "wasender") return;
+
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/whatsapp/sessions/${qrModalSession.id}/sync-status`, {
+          method: "POST",
+          headers: getAuthHeaders(),
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json?.data?.status === "connected") {
+          setQrModalSession(null);
+          setQrCodeData(null);
+          notify("success", `تم ربط جلسة "${qrModalSession.session_name}" بنجاح!`);
+          fetchData();
+        }
+      } catch {
+        // Ignore transient polling failures
+      }
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [qrModalSession, fetchData, notify]);
+
   const handleRequestQr = async (session: WhatsAppSession) => {
     try {
       const res = await fetch(`${API_BASE}/whatsapp/sessions/${session.id}/qr`, {
         method: "POST",
         headers: getAuthHeaders(),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
-        const json = await res.json();
         setQrModalSession(session);
-        setQrCodeData(json.data.qr_code);
+        setQrCodeData(json.data?.qr_code || null);
+      } else {
+        notify("error", readApiError(json, "تعذر توليد رمز QR للجلسة."));
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم لتوليد رمز QR.");
     }
   };
 
-  // Simulate or confirm pairing
+  const handleSyncStatus = async (session: WhatsAppSession) => {
+    try {
+      const res = await fetch(`${API_BASE}/whatsapp/sessions/${session.id}/sync-status`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify("success", `تم تحديث حالة "${session.session_name}": ${json.data?.status === "connected" ? "متصلة" : json.data?.status}`);
+        fetchData();
+      } else {
+        notify("error", readApiError(json, "تعذر تحديث حالة الجلسة."));
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم.");
+    }
+  };
+
   const handleConfirmPairing = async (sessionId: number) => {
     setIsSimulatingConnect(true);
     try {
@@ -152,90 +423,195 @@ export default function WhatsAppHubPage({
           battery_level: 92,
         }),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
         setQrModalSession(null);
+        notify("success", "تم محاكاة اقتران الجلسة بنجاح.");
         fetchData();
+      } else {
+        notify("error", readApiError(json, "تعذر ربط الجلسة."));
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم.");
     } finally {
       setIsSimulatingConnect(false);
     }
   };
 
-  // Disconnect session
   const handleDisconnect = async (sessionId: number) => {
     try {
-      await fetch(`${API_BASE}/whatsapp/sessions/${sessionId}/disconnect`, {
+      const res = await fetch(`${API_BASE}/whatsapp/sessions/${sessionId}/disconnect`, {
         method: "POST",
         headers: getAuthHeaders(),
       });
-      fetchData();
-    } catch (e) {
-      console.error(e);
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify("success", "تم فصل الجلسة بنجاح.");
+        fetchData();
+      } else {
+        notify("error", readApiError(json, "تعذر فصل الجلسة."));
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم.");
     }
   };
 
-  // Create new session
+  const handleDeleteSession = async (session: WhatsAppSession) => {
+    if (!window.confirm(`هل تريد حذف الجلسة "${session.session_name}" نهائياً؟`)) return;
+    try {
+      let res = await fetch(`${API_BASE}/whatsapp/sessions/${session.id}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        const force = window.confirm(
+          `${readApiError(errJson, "فشل حذف الجلسة لدى المزود الخارجي.")}\nهل تريد حذفها محلياً على أي حال؟`,
+        );
+        if (!force) return;
+        res = await fetch(`${API_BASE}/whatsapp/sessions/${session.id}?force=1`, {
+          method: "DELETE",
+          headers: getAuthHeaders(),
+        });
+      }
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify("success", "تم حذف الجلسة بنجاح.");
+        fetchData();
+      } else {
+        notify("error", readApiError(json, "تعذر حذف الجلسة."));
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم.");
+    }
+  };
+
   const handleCreateSession = async (e: React.FormEvent) => {
     e.preventDefault();
     setSessionCreateError(null);
     try {
+      const body: Record<string, unknown> = {
+        session_name: newSessionName,
+        provider: newSessionProvider,
+        phone_number: newSessionPhone || undefined,
+        is_default: sessions.length === 0,
+      };
+      if (newSessionProvider === "wasender" && newSessionMode === "byo") {
+        body.api_key = newSessionApiKey.trim();
+        if (newSessionWebhookSecret.trim()) {
+          body.webhook_secret = newSessionWebhookSecret.trim();
+        }
+      } else if (newSessionProvider === "meta_cloud") {
+        body.phone_number_id = newSessionPhoneNumberId.trim();
+        body.access_token = newSessionApiKey.trim();
+        if (newSessionWebhookSecret.trim()) {
+          body.webhook_secret = newSessionWebhookSecret.trim();
+        }
+      }
+
       const res = await fetch(`${API_BASE}/whatsapp/sessions`, {
         method: "POST",
         headers: {
           ...getAuthHeaders(),
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          session_name: newSessionName,
-          provider: newSessionProvider,
-          phone_number: newSessionPhone || undefined,
-          is_default: sessions.length === 0,
-        }),
+        body: JSON.stringify(body),
       });
       const payload = await res.json().catch(() => ({}));
       if (res.ok) {
         setIsNewSessionModalOpen(false);
         setNewSessionName("");
         setNewSessionPhone("");
+        setNewSessionApiKey("");
+        setNewSessionWebhookSecret("");
+        setNewSessionPhoneNumberId("");
         setNewSessionProvider("wasender");
+        notify("success", payload.message || "تم إنشاء الجلسة بنجاح.");
         fetchData();
       } else {
         setSessionCreateError(
-          typeof payload?.message === "string"
-            ? payload.message
-            : "تعذر إنشاء الجلسة. تحقق من الإعدادات وحاول مجدداً.",
+          readApiError(payload, "تعذر إنشاء الجلسة. تحقق من الإعدادات وحاول مجدداً."),
         );
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
       setSessionCreateError("تعذر الاتصال بالخادم.");
     }
   };
 
-  // Create Template
-  const handleCreateTemplate = async (e: React.FormEvent) => {
+  const openNewTemplateModal = () => {
+    setEditingTemplateId(null);
+    setTemplateForm({
+      name: "",
+      code: "",
+      category: "transactional",
+      message_body: "مرحباً {client_name}، شكراً لتعاملك معنا. فاتورتك برقم #{invoice_no} بمبلغ {amount} جاهزة.",
+      media_type: "pdf",
+      is_active: true,
+    });
+    setIsTemplateModalOpen(true);
+  };
+
+  const openEditTemplateModal = (tpl: WhatsAppTemplate) => {
+    setEditingTemplateId(tpl.id);
+    setTemplateForm({
+      name: tpl.name,
+      code: tpl.code,
+      category: tpl.category,
+      message_body: tpl.message_body,
+      media_type: tpl.media_type,
+      is_active: tpl.is_active,
+    });
+    setIsTemplateModalOpen(true);
+  };
+
+  const handleSaveTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch(`${API_BASE}/whatsapp/templates`, {
-        method: "POST",
+      const url = editingTemplateId
+        ? `${API_BASE}/whatsapp/templates/${editingTemplateId}`
+        : `${API_BASE}/whatsapp/templates`;
+      const method = editingTemplateId ? "PUT" : "POST";
+
+      const res = await fetch(url, {
+        method,
         headers: {
           ...getAuthHeaders(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(templateForm),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
-        setIsNewTemplateModalOpen(false);
+        setIsTemplateModalOpen(false);
+        notify("success", editingTemplateId ? "تم تحديث القالب بنجاح." : "تم إنشاء القالب بنجاح.");
         fetchData();
+      } else {
+        notify("error", readApiError(json, "تعذر حفظ القالب."));
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم.");
     }
   };
 
-  // Create Campaign
+  const handleDeleteTemplate = async (tpl: WhatsAppTemplate) => {
+    if (!window.confirm(`هل تريد حذف القالب "${tpl.name}"؟`)) return;
+    try {
+      const res = await fetch(`${API_BASE}/whatsapp/templates/${tpl.id}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify("success", "تم حذف القالب بنجاح.");
+        fetchData();
+      } else {
+        notify("error", readApiError(json, "تعذر حذف القالب."));
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم.");
+    }
+  };
+
   const handleCreateCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -245,33 +621,66 @@ export default function WhatsAppHubPage({
           ...getAuthHeaders(),
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(campaignForm),
+        body: JSON.stringify({
+          name: campaignForm.name,
+          session_id: campaignForm.session_id ? Number(campaignForm.session_id) : undefined,
+          template_id: campaignForm.template_id ? Number(campaignForm.template_id) : undefined,
+          target_segment: campaignForm.target_segment,
+          message_body: campaignForm.message_body,
+          rate_limit_per_minute: Number(campaignForm.rate_limit_per_minute) || 12,
+          scheduled_at: campaignForm.scheduled_at || undefined,
+        }),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
         setIsNewCampaignModalOpen(false);
+        notify("success", json.message || "تم إنشاء الحملة بنجاح.");
         fetchData();
+      } else {
+        notify("error", readApiError(json, "تعذر إنشاء الحملة."));
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم.");
     }
   };
 
-  // Launch Campaign
   const handleLaunchCampaign = async (campaignId: number) => {
     try {
       const res = await fetch(`${API_BASE}/whatsapp/campaigns/${campaignId}/launch`, {
         method: "POST",
         headers: getAuthHeaders(),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
+        notify("success", json.message || "تم إطلاق الحملة بنجاح.");
         fetchData();
+      } else {
+        notify("error", readApiError(json, "تعذر إطلاق الحملة."));
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم.");
     }
   };
 
-  // Send Direct Message
+  const handleCancelCampaign = async (campaignId: number) => {
+    if (!window.confirm("هل تريد إلغاء هذه الحملة؟")) return;
+    try {
+      const res = await fetch(`${API_BASE}/whatsapp/campaigns/${campaignId}/cancel`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify("success", "تم إلغاء الحملة.");
+        fetchData();
+      } else {
+        notify("error", readApiError(json, "تعذر إلغاء الحملة."));
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم.");
+    }
+  };
+
   const handleSendQuickMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -281,16 +690,31 @@ export default function WhatsAppHubPage({
           ...getAuthHeaders(),
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(quickSendForm),
+        body: JSON.stringify({
+          phone: quickSendForm.phone,
+          recipient_name: quickSendForm.recipient_name || undefined,
+          message: quickSendForm.message,
+          session_id: quickSendForm.session_id ? Number(quickSendForm.session_id) : undefined,
+        }),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
         setIsQuickSendModalOpen(false);
-        setQuickSendForm({ phone: "", recipient_name: "", message: "" });
+        setQuickSendForm({ phone: "", recipient_name: "", message: "", session_id: "" });
+        notify("success", "تم إرسال الرسالة بنجاح.");
         fetchData();
+      } else {
+        notify("error", readApiError(json, "فشل إرسال الرسالة."));
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم.");
     }
+  };
+
+  const applyLogFilters = (patch: Partial<typeof logFilters>) => {
+    const next = { ...logFilters, ...patch };
+    setLogFilters(next);
+    fetchLogs(next);
   };
 
   return (
@@ -302,18 +726,23 @@ export default function WhatsAppHubPage({
             <MessageSquare className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-black text-slate-900 dark:text-white">
-                أتمتة الواتساب والتواصل الذكي مع العملاء
-              </h1>
-            </div>
+            <h1 className="text-xl font-black text-slate-900 dark:text-white">
+              أتمتة الواتساب والتواصل الذكي مع العملاء
+            </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               ربط جلسات واتساب، إرسال الفواتير الإلكترونية تلقائياً، تذكير الديون، وحملات البث الترويجي المقسمة
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <Link
+            href="/admin/whatsapp/inbox"
+            className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-200 text-xs font-bold border border-indigo-200 dark:border-indigo-800 flex items-center justify-center gap-2 transition-all"
+          >
+            <Inbox className="w-4 h-4" />
+            صندوق الوارد
+          </Link>
           <button
             onClick={() => setIsQuickSendModalOpen(true)}
             className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-300 dark:border-slate-700 flex items-center justify-center gap-2 transition-all"
@@ -331,17 +760,87 @@ export default function WhatsAppHubPage({
         </div>
       </div>
 
+      {/* Feedback Banner */}
+      {banner && (
+        <div
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs font-bold ${
+            banner.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200"
+              : "bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-200"
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {banner.type === "success" ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+            {banner.text}
+          </span>
+          <button onClick={() => setBanner(null)} className="opacity-70 hover:opacity-100">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Diagnostics Warnings */}
+      {configStatus?.app_url_is_local && (
+        <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div>
+            <strong>تنبيه رابط الخادم (APP_URL):</strong> القيمة الحالية{" "}
+            <code className="font-mono bg-amber-100 dark:bg-amber-900/60 px-1 rounded">{configStatus.app_url}</code>{" "}
+            محلية، لذا لن تتمكن WasenderAPI من إرسال تحديثات الـ Webhook أو تحميل ملفات PDF تلقائياً. استخدم رابطاً عاماً HTTPS في الإنتاج.
+          </div>
+        </div>
+      )}
+
+      {configStatus?.plan_status && !configStatus.plan_status.enabled && (
+        <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/30 dark:border-red-800 text-red-900 dark:text-red-200 text-xs font-bold">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div>
+            {configStatus.plan_status.disabled_reason === "global_kill_switch"
+              ? "خدمة الواتساب متوقفة مؤقتاً على مستوى المنصة من قبل إدارة النظام."
+              : "ميزة الواتساب غير مفعّلة في باقتك الحالية أو تم إيقافها إدارياً. يرجى الترقية أو التواصل مع الدعم."}
+          </div>
+        </div>
+      )}
+
+      {configStatus?.plan_status && (configStatus.plan_status.monthly_message_limit != null || configStatus.plan_status.max_sessions != null || configStatus.quiet_hours_enabled) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs">
+          <div className="flex flex-wrap items-center gap-4">
+            {configStatus.plan_status.monthly_message_limit != null && (
+              <div>
+                <span className="text-slate-500">حصة رسائل الشهر: </span>
+                <strong className="text-slate-900 dark:text-white">
+                  {configStatus.plan_status.monthly_messages_used} / {configStatus.plan_status.monthly_message_limit}
+                </strong>
+              </div>
+            )}
+            {configStatus.plan_status.max_sessions != null && (
+              <div>
+                <span className="text-slate-500">حد الجلسات: </span>
+                <strong className="text-slate-900 dark:text-white">
+                  {configStatus.plan_status.sessions_count} / {configStatus.plan_status.max_sessions}
+                </strong>
+              </div>
+            )}
+          </div>
+          {configStatus.quiet_hours_enabled && (
+            <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200 font-bold text-[11px]">
+              ساعات الهدوء للحملات: {configStatus.quiet_hours_start} ← {configStatus.quiet_hours_end}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Stats Cards */}
       {stats && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
             <div>
-              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">إجمالي الرسائل المرسلة</span>
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">إجمالي الرسائل</span>
               <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                 {stats.total_messages_sent.toLocaleString()}
               </h3>
               <span className="text-[11px] text-primary dark:text-[#22C55E] font-bold mt-1 inline-block">
-                معدل التسليم: {stats.delivery_rate}%
+                تسليم فعلي: {stats.delivered_count} ({stats.delivery_rate}%)
               </span>
             </div>
             <div className="w-12 h-12 rounded-xl bg-[#ECFDF5] dark:bg-[#052E1C]/40 border border-[#BBF7D0] dark:border-[#166534]/60 flex items-center justify-center text-primary dark:text-[#22C55E]">
@@ -355,9 +854,7 @@ export default function WhatsAppHubPage({
               <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                 {stats.active_sessions_count}
               </h3>
-              <span className="text-[11px] text-slate-400 mt-1 inline-block">
-                جاهزة للإرسال اللحظي
-              </span>
+              <span className="text-[11px] text-slate-400 mt-1 inline-block">جاهزة للإرسال اللحظي</span>
             </div>
             <div className="w-12 h-12 rounded-xl bg-[#ECFDF5] dark:bg-[#052E1C]/40 border border-[#BBF7D0] dark:border-[#166534]/60 flex items-center justify-center text-primary dark:text-[#22C55E]">
               <Smartphone className="w-6 h-6" />
@@ -370,7 +867,9 @@ export default function WhatsAppHubPage({
               <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                 {stats.total_campaigns_count}
               </h3>
-              <span className="text-[11px] text-slate-400 mt-1 inline-block">حملات بث مسجلة</span>
+              <span className="text-[11px] text-slate-400 mt-1 inline-block">
+                بانتظار تأكيد التسليم: {stats.sent_only_count ?? 0}
+              </span>
             </div>
             <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
               <Users className="w-6 h-6" />
@@ -383,7 +882,7 @@ export default function WhatsAppHubPage({
               <h3 className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">
                 {stats.failed_count}
               </h3>
-              <span className="text-[11px] text-slate-400 mt-1 inline-block">أرقام غير صحيحة أو محظورة</span>
+              <span className="text-[11px] text-slate-400 mt-1 inline-block">أرقام غير صحيحة أو حدود معدل</span>
             </div>
             <div className="w-12 h-12 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 flex items-center justify-center text-rose-600 dark:text-rose-400">
               <AlertTriangle className="w-6 h-6" />
@@ -394,53 +893,28 @@ export default function WhatsAppHubPage({
 
       {/* Tabs Navigation */}
       <div className="flex border-b border-slate-200 dark:border-slate-800 overflow-x-auto hide-scrollbar">
-        <button
-          onClick={() => setActiveTab("settings")}
-          className={`py-3 px-4 sm:px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
-            activeTab === "settings"
-              ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
-              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-          }`}
-        >
-          <QrCode className="w-4 h-4" />
-          جلسات الربط ورمز الاستجابة ({sessions.length})
-        </button>
-        <button
-          onClick={() => setActiveTab("campaigns")}
-          className={`py-3 px-4 sm:px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
-            activeTab === "campaigns"
-              ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
-              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          حملات البث الجماعي ({campaigns.length})
-        </button>
-        <button
-          onClick={() => setActiveTab("templates")}
-          className={`py-3 px-4 sm:px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
-            activeTab === "templates"
-              ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
-              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          قوالب الرسائل ({templates.length})
-        </button>
-        <button
-          onClick={() => setActiveTab("logs")}
-          className={`py-3 px-4 sm:px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
-            activeTab === "logs"
-              ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
-              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-          }`}
-        >
-          <History className="w-4 h-4" />
-          سجل التسليم والعمليات ({logs.length})
-        </button>
+        {[
+          { key: "settings", label: `جلسات الربط ورمز الاستجابة (${sessions.length})`, icon: QrCode },
+          { key: "campaigns", label: `حملات البث الجماعي (${campaigns.length})`, icon: Users },
+          { key: "templates", label: `قوالب الرسائل (${templates.length})`, icon: FileText },
+          { key: "logs", label: `سجل التسليم والعمليات (${logsPagination.total || logs.length})`, icon: History },
+        ].map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            onClick={() => setActiveTab(key as typeof activeTab)}
+            className={`py-3 px-4 sm:px-6 font-bold text-xs border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
+              activeTab === key
+                ? "border-[#22C55E] text-primary dark:text-[#22C55E]"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+            }`}
+          >
+            <Icon className="w-4 h-4" />
+            {label}
+          </button>
+        ))}
       </div>
 
-      {/* TAB 1: SESSIONS & QR PAIRING */}
+      {/* TAB 1: SESSIONS */}
       {activeTab === "settings" && (
         <div className="space-y-4">
           <div className="flex justify-between items-center">
@@ -455,14 +929,13 @@ export default function WhatsAppHubPage({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {isLoading &&
-              [1, 2, 3].map((i) => <Skeleton key={i} className="h-44 w-full rounded-2xl" />)}
+            {isLoading && [1, 2, 3].map((i) => <Skeleton key={i} className="h-44 w-full rounded-2xl" />)}
             {!isLoading && sessions.length === 0 && (
-              <div className="col-span-full border border-dashed border-slate-200 rounded-2xl bg-white">
+              <div className="col-span-full border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900">
                 <EmptyState
                   icon={MessageSquare}
                   title="لا توجد جلسات واتساب"
-                  description="أضف جلسة رقم وامسح رمز الاستجابة لربط الحساب، ثم أنشئ قوالب وحملات للإرسال."
+                  description="أضف جلسة جديدة عبر WasenderAPI (بمسح QR أو بلصق مفتاح API مباشر للجلسة) لبدء الإرسال."
                   actionLabel="إضافة جلسة"
                   onAction={() => setIsNewSessionModalOpen(true)}
                 />
@@ -470,87 +943,237 @@ export default function WhatsAppHubPage({
             )}
             {!isLoading &&
               sessions.map((session) => {
-              const isConnected = session.status === "connected";
-              return (
-                <div
-                  key={session.id}
-                  className={`bg-white dark:bg-slate-900 rounded-2xl border p-5 shadow-sm flex flex-col justify-between ${
-                    isConnected ? "border-[#22C55E]/40 ring-1 ring-[#22C55E]/20" : "border-slate-200 dark:border-slate-800"
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                const isConnected = session.status === "connected";
+                const isStub = session.provider !== "wasender";
+                return (
+                  <div
+                    key={session.id}
+                    className={`bg-white dark:bg-slate-900 rounded-2xl border p-5 shadow-sm flex flex-col justify-between ${
+                      isConnected
+                        ? "border-[#22C55E]/40 ring-1 ring-[#22C55E]/20"
+                        : "border-slate-200 dark:border-slate-800"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                              isConnected
+                                ? "bg-[#ECFDF5] dark:bg-[#052E1C]/60 text-primary dark:text-[#22C55E] border border-[#BBF7D0] dark:border-[#166534]"
+                                : "bg-slate-100 dark:bg-slate-800 text-slate-400"
+                            }`}
+                          >
+                            <Smartphone className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                              {session.session_name}
+                              {session.is_default && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                  افتراضية
+                                </span>
+                              )}
+                            </h4>
+                            <span className="text-[11px] text-slate-400 font-mono" dir="ltr">
+                              {session.phone_number || (session.is_byo_key ? "مفتاح API مباشر" : "غير مقترن بعد")}
+                            </span>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 shrink-0 ${
                             isConnected
-                              ? "bg-[#ECFDF5] dark:bg-[#052E1C]/60 text-primary dark:text-[#22C55E] border border-[#BBF7D0] dark:border-[#166534]"
-                              : "bg-slate-100 dark:bg-slate-800 text-slate-400"
+                              ? "bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#86EFAC]"
+                              : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                           }`}
                         >
-                          <Smartphone className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <h4 className="text-sm font-black text-slate-900 dark:text-white">{session.session_name}</h4>
-                          <span className="text-[11px] text-slate-400 font-mono">
-                            {session.phone_number || "غير مقترن بعد"}
-                          </span>
-                        </div>
+                          {isConnected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+                          {isConnected ? "متصل" : "غير متصل"}
+                        </span>
                       </div>
 
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 ${
-                          isConnected
-                            ? "bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#86EFAC]"
-                            : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                        }`}
-                      >
-                        {isConnected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                        {isConnected ? "متصل الآن" : "غير متصل"}
-                      </span>
+                      <div className="my-4 space-y-1.5 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-3">
+                        <div className="flex justify-between">
+                          <span>المحرك:</span>
+                          <span className="font-mono font-bold uppercase text-slate-800 dark:text-slate-200 flex items-center gap-1">
+                            {session.provider}
+                            {isStub && (
+                              <span className="text-[9px] font-sans font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                محاكاة
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        {session.battery_level && (
+                          <div className="flex justify-between items-center">
+                            <span>شحن البطارية:</span>
+                            <span className="font-mono text-primary font-bold flex items-center gap-1">
+                              <Battery className="w-3.5 h-3.5" /> {session.battery_level}%
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between">
+                          <span>الرسائل المسجلة:</span>
+                          <span className="font-mono font-bold">{session.logs_count ?? 0} رسالة</span>
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="my-4 space-y-1.5 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-3">
-                      <div className="flex justify-between">
-                        <span>المحرك:</span>
-                        <span className="font-mono font-bold uppercase text-slate-800 dark:text-slate-200">{session.provider}</span>
-                      </div>
-                      {session.battery_level && (
-                        <div className="flex justify-between items-center">
-                          <span>شحن البطارية:</span>
-                          <span className="font-mono text-primary font-bold flex items-center gap-1">
-                            <Battery className="w-3.5 h-3.5" /> {session.battery_level}%
-                          </span>
-                        </div>
+                    <div className="pt-2 flex items-center gap-2">
+                      {isConnected ? (
+                        <button
+                          onClick={() => handleDisconnect(session.id)}
+                          className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 dark:bg-slate-800 dark:hover:bg-rose-950/40 text-xs font-bold border border-slate-200 dark:border-slate-700 transition-all"
+                        >
+                          فصل الجلسة
+                        </button>
+                      ) : session.is_byo_key ? (
+                        <button
+                          onClick={() => handleSyncStatus(session)}
+                          className="flex-1 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          تحديث الحالة
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleRequestQr(session)}
+                          className="flex-1 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm"
+                        >
+                          <QrCode className="w-4 h-4" />
+                          مسح QR
+                        </button>
                       )}
-                      <div className="flex justify-between">
-                        <span>الرسائل المرسلة:</span>
-                        <span className="font-mono font-bold">{session.logs_count ?? 0} رسالة</span>
-                      </div>
+                      {session.provider === "wasender" && (
+                        <button
+                          onClick={() => handleSyncStatus(session)}
+                          title="مزامنة الحالة من WasenderAPI"
+                          className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-primary hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                          <RefreshCw className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDeleteSession(session)}
+                        title="حذف الجلسة"
+                        className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
+                );
+              })}
+          </div>
 
-                  <div className="pt-2 flex items-center gap-2">
-                    {isConnected ? (
-                      <button
-                        onClick={() => handleDisconnect(session.id)}
-                        className="w-full py-2 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 dark:bg-slate-800 dark:hover:bg-rose-950/40 text-xs font-bold border border-slate-200 dark:border-slate-700 transition-all"
-                      >
-                        فصل الجلسة
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => handleRequestQr(session)}
-                        className="w-full py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
-                      >
-                        <QrCode className="w-4 h-4" />
-                        مسح رمز الاستجابة للاقتران
-                      </button>
-                    )}
+          {/* Opt-Out / DND List */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+            <div>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                قائمة إلغاء الاشتراك وعدم الإزعاج (Opt-out / DND)
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                الأرقام المدرجة هنا تُستبعد تلقائياً من جميع الحملات التسويقية، كما يُضاف أي عميل يرد بكلمة &quot;إيقاف&quot; أو &quot;STOP&quot; تلقائياً عبر الـ Webhook.
+              </p>
+            </div>
+            <form onSubmit={handleAddOptOut} className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                required
+                value={newOptOutPhone}
+                onChange={(e) => setNewOptOutPhone(e.target.value)}
+                placeholder="رقم الهاتف (مثال: 01012345678)"
+                className="flex-1 px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-white dark:bg-slate-950"
+              />
+              <input
+                type="text"
+                value={newOptOutReason}
+                onChange={(e) => setNewOptOutReason(e.target.value)}
+                placeholder="السبب (اختياري)"
+                className="flex-1 px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-white dark:bg-slate-950"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold hover:opacity-90"
+              >
+                إضافة للقائمة
+              </button>
+            </form>
+            {optOuts.length > 0 ? (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-100 dark:border-slate-800 rounded-xl overflow-hidden">
+                {optOuts.map((item) => (
+                  <div key={item.id} className="px-4 py-2.5 flex items-center justify-between text-xs">
+                    <div>
+                      <span className="font-mono font-bold text-slate-800 dark:text-slate-100">{item.phone}</span>
+                      {item.reason && <span className="text-slate-400 mr-2">— {item.reason}</span>}
+                      {item.source === "webhook_keyword" && (
+                        <span className="mr-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                          تلقائي
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteOptOut(item.id)}
+                      className="text-rose-600 hover:underline text-[11px] font-bold"
+                    >
+                      إزالة
+                    </button>
                   </div>
-                </div>
-              );
-            })}
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-400">لا توجد أرقام في قائمة إلغاء الاشتراك حالياً.</p>
+            )}
+          </div>
+
+          {/* Automation Triggers & NOVA AI Auto-Reply */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <Bot className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  الأتمتة التلقائية والرد الذكي (NOVA AI)
+                </h4>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  تعمل الإشعارات تلقائياً في الخلفية عبر جلستك المتصلة بعد إتمام العمليات بنجاح.
+                </p>
+              </div>
+              <Link
+                href="/admin/whatsapp/inbox"
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Inbox className="w-3.5 h-3.5" />
+                فتح صندوق الوارد
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              {(
+                [
+                  { key: "auto_invoice_receipt", label: "إيصال فاتورة تلقائي بعد البيع" },
+                  { key: "auto_maintenance_updates", label: "تحديث حالة تذاكر الصيانة تلقائياً" },
+                  { key: "auto_order_updates", label: "تحديث حالة طلبات التوصيل تلقائياً" },
+                  { key: "auto_debt_reminders", label: "تذكير يومي مجدول بالمديونيات" },
+                  { key: "ai_auto_reply_enabled", label: "تفعيل الرد الذكي NOVA AI افتراضياً" },
+                ] as const
+              ).map((item) => (
+                <label
+                  key={item.key}
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 cursor-pointer"
+                >
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{item.label}</span>
+                  <input
+                    type="checkbox"
+                    disabled={savingAutomation}
+                    checked={Boolean(automationSettings[item.key])}
+                    onChange={(e) => handleSaveAutomationSettings({ [item.key]: e.target.checked })}
+                    className="w-4 h-4 accent-[#0F4C3A]"
+                  />
+                </label>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -570,58 +1193,74 @@ export default function WhatsAppHubPage({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {campaigns.map((camp) => (
-              <div
-                key={camp.id}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-start justify-between mb-2">
-                    <h4 className="text-sm font-black text-slate-900 dark:text-white">{camp.name}</h4>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        camp.status === "completed"
-                          ? "bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#22C55E]"
-                          : camp.status === "running"
-                          ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-400 animate-pulse"
-                          : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                      }`}
-                    >
-                      {camp.status === "completed" ? "مكتملة" : camp.status === "running" ? "جاري الإرسال" : "مسودة"}
-                    </span>
+            {campaigns.map((camp) => {
+              const badge = CAMPAIGN_STATUS_MAP[camp.status] || CAMPAIGN_STATUS_MAP.draft;
+              return (
+                <div
+                  key={camp.id}
+                  className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-start justify-between mb-2">
+                      <h4 className="text-sm font-black text-slate-900 dark:text-white">{camp.name}</h4>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${badge.className}`}>
+                        {badge.label}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-950/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 line-clamp-3">
+                      {camp.message_body}
+                    </p>
+
+                    <div className="mt-3 space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                      <div className="flex justify-between">
+                        <span>الشريحة المستهدفة:</span>
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          {SEGMENT_LABELS[camp.target_segment] || camp.target_segment}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>الجمهور المستهدف:</span>
+                        <span className="font-mono font-bold text-primary">{camp.total_recipients} عميل</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>المرسل / الفاشل:</span>
+                        <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                          <span className="text-emerald-600">{camp.sent_count}</span>
+                          {" / "}
+                          <span className="text-rose-600">{camp.failed_count}</span>
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>معدل الإرسال:</span>
+                        <span className="font-mono">{camp.rate_limit_per_minute} رسالة/دقيقة</span>
+                      </div>
+                    </div>
                   </div>
 
-                  <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-950/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 line-clamp-3">
-                    {camp.message_body}
-                  </p>
-
-                  <div className="mt-3 space-y-1 text-xs text-slate-500 dark:text-slate-400">
-                    <div className="flex justify-between">
-                      <span>الشريحة المستهدفة:</span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200 uppercase">{camp.target_segment}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>الجمهور المستهدف:</span>
-                      <span className="font-mono font-bold text-primary">{camp.total_recipients} عميل</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>المرسل بنجاح:</span>
-                      <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{camp.sent_count}</span>
-                    </div>
+                  <div className="mt-4 flex items-center gap-2">
+                    {(camp.status === "draft" || camp.status === "scheduled") && (
+                      <button
+                        onClick={() => handleLaunchCampaign(camp.id)}
+                        className="flex-1 py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        إطلاق الآن
+                      </button>
+                    )}
+                    {(camp.status === "draft" || camp.status === "scheduled" || camp.status === "running") && (
+                      <button
+                        onClick={() => handleCancelCampaign(camp.id)}
+                        className="px-3 py-2.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/40 font-bold text-xs flex items-center justify-center gap-1"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        إلغاء
+                      </button>
+                    )}
                   </div>
                 </div>
-
-                {camp.status !== "completed" && (
-                  <button
-                    onClick={() => handleLaunchCampaign(camp.id)}
-                    className="mt-4 w-full py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    إطلاق الحملة الآن
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -629,15 +1268,30 @@ export default function WhatsAppHubPage({
       {/* TAB 3: TEMPLATES */}
       {activeTab === "templates" && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-wrap justify-between items-center gap-2">
             <h3 className="text-sm font-black text-slate-900 dark:text-white">قوالب الرسائل الجاهزة</h3>
-            <button
-              onClick={() => setIsNewTemplateModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center gap-2 shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              إضافة قالب جديد
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSeedDefaultTemplates}
+                disabled={seedingTemplates}
+                className="px-3.5 py-2 rounded-xl border border-primary/30 bg-primary/5 hover:bg-primary/10 text-primary dark:text-emerald-300 font-bold text-xs flex items-center gap-2 disabled:opacity-60"
+              >
+                {seedingTemplates ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
+                إضافة قوالب عربية جاهزة
+              </button>
+              <button
+                onClick={openNewTemplateModal}
+                className="px-3.5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center gap-2 shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                إضافة قالب جديد
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -659,8 +1313,28 @@ export default function WhatsAppHubPage({
                 </div>
 
                 <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>المرفقات: {tpl.media_type}</span>
-                  <span className="text-[#16A34A] font-bold">نشط</span>
+                  <div className="flex items-center gap-2">
+                    <span>المرفق: {tpl.media_type}</span>
+                    <span className={tpl.is_active ? "text-[#16A34A] font-bold" : "text-slate-400 font-bold"}>
+                      {tpl.is_active ? "نشط" : "معطل"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => openEditTemplateModal(tpl)}
+                      title="تعديل"
+                      className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteTemplate(tpl)}
+                      title="حذف"
+                      className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-500"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -671,46 +1345,126 @@ export default function WhatsAppHubPage({
       {/* TAB 4: LOGS */}
       {activeTab === "logs" && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+          <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap gap-2 items-center">
+            <div className="relative flex-1 min-w-[180px]">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="بحث برقم الهاتف أو الاسم أو نص الرسالة..."
+                value={logFilters.search}
+                onChange={(e) => applyLogFilters({ search: e.target.value, page: 1 })}
+                className="w-full pr-9 pl-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700"
+              />
+            </div>
+            <select
+              value={logFilters.status}
+              onChange={(e) => applyLogFilters({ status: e.target.value, page: 1 })}
+              className="px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700"
+            >
+              <option value="all">كل الحالات</option>
+              <option value="sent">تم الإرسال</option>
+              <option value="delivered">تم التسليم</option>
+              <option value="read">مقروءة</option>
+              <option value="failed">فشلت</option>
+            </select>
+            <select
+              value={logFilters.message_type}
+              onChange={(e) => applyLogFilters({ message_type: e.target.value, page: 1 })}
+              className="px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700"
+            >
+              <option value="all">كل الأنواع</option>
+              <option value="invoice">فواتير</option>
+              <option value="reminder">تذكيرات ديون</option>
+              <option value="campaign">حملات</option>
+              <option value="otp">OTP</option>
+              <option value="catalog">كتالوج</option>
+              <option value="custom">مخصصة</option>
+            </select>
+          </div>
+
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="py-3 px-4 font-bold">رقم المستلم</th>
                   <th className="py-3 px-4 font-bold">اسم المستلم</th>
-                  <th className="py-3 px-4 font-bold">نوع الرسالة</th>
+                  <th className="py-3 px-4 font-bold">النوع</th>
                   <th className="py-3 px-4 font-bold">نص الرسالة</th>
-                  <th className="py-3 px-4 font-bold">الحالة</th>
+                  <th className="py-3 px-4 font-bold">الحالة / الخطأ</th>
                   <th className="py-3 px-4 font-bold">وقت الإرسال</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                    <td className="py-3 px-4 font-mono font-bold text-slate-800 dark:text-slate-200">
-                      {log.recipient_phone}
-                    </td>
-                    <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
-                      {log.recipient_name || "-"}
-                    </td>
-                    <td className="py-3 px-4 text-slate-500 uppercase font-mono text-[11px]">
-                      {log.message_type}
-                    </td>
-                    <td className="py-3 px-4 max-w-xs truncate text-slate-600 dark:text-slate-300">
-                      {log.message_body}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#DCFCE7] text-[#0F4C3A] dark:bg-[#052E1C] dark:text-[#22C55E]">
-                        {log.status === "sent" ? "تم الإرسال" : log.status === "delivered" ? "تم التسليم" : "مقروءة"}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-slate-400 font-mono text-[11px]">
-                      {log.created_at ? formatArDate(log.created_at, true) : "-"}
+                {logs.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-slate-400 font-bold">
+                      لا توجد سجلات مطابقة للفلاتر الحالية
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  logs.map((log) => {
+                    const statusBadge = LOG_STATUS_MAP[log.status] || {
+                      label: log.status,
+                      className: "bg-slate-100 text-slate-700",
+                    };
+                    return (
+                      <tr key={log.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                        <td className="py-3 px-4 font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
+                          {log.recipient_phone}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
+                          {log.recipient_name || "-"}
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 uppercase font-mono text-[11px]">
+                          {log.message_type}
+                        </td>
+                        <td className="py-3 px-4 max-w-xs truncate text-slate-600 dark:text-slate-300">
+                          {log.message_body}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={`px-2 py-0.5 rounded text-[11px] font-bold inline-block ${statusBadge.className}`}>
+                            {statusBadge.label}
+                          </span>
+                          {log.status === "failed" && log.error_message && (
+                            <p className="text-[10px] text-rose-600 dark:text-rose-400 mt-1 max-w-xs truncate" title={log.error_message}>
+                              {log.error_message}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-400 font-mono text-[11px]">
+                          {log.created_at ? formatArDate(log.created_at, true) : "-"}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
+
+          {logsPagination.last_page > 1 && (
+            <div className="p-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+              <span className="text-slate-500">
+                صفحة {logsPagination.current_page} من {logsPagination.last_page} ({logsPagination.total} رسالة)
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  disabled={logsPagination.current_page <= 1}
+                  onClick={() => applyLogFilters({ page: logsPagination.current_page - 1 })}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  disabled={logsPagination.current_page >= logsPagination.last_page}
+                  onClick={() => applyLogFilters({ page: logsPagination.current_page + 1 })}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -722,20 +1476,26 @@ export default function WhatsAppHubPage({
               اقتران الواتساب برمز الاستجابة
             </h3>
             <p className="text-xs text-slate-500">
-              افتح تطبيق واتساب على هاتفك ➔ الأجهزة المرتبطة ➔ ربط جهاز، ثم وجه الكاميرا للشاشة
+              افتح تطبيق واتساب على هاتفك ← الأجهزة المرتبطة ← ربط جهاز، ثم امسح الرمز التالي
             </p>
 
-            {/* Visual Baileys QR Code Pattern Box */}
-            <div className="w-56 h-56 mx-auto bg-white p-3 rounded-2xl border-4 border-[#22C55E] flex flex-col items-center justify-center shadow-lg relative overflow-hidden group">
-              <div className="w-full h-full bg-slate-950 rounded-xl p-3 flex flex-col items-center justify-center text-white">
-                <QrCode className="w-32 h-32 text-[#22C55E]" />
-                <span className="text-[10px] font-bold text-[#86EFAC] mt-1">الربط نشط الآن</span>
-              </div>
+            <div className="w-56 h-56 mx-auto bg-white p-3 rounded-2xl border-4 border-[#22C55E] flex items-center justify-center shadow-lg overflow-hidden">
+              <QrCodeDisplay value={qrCodeData} size={200} />
             </div>
+
+            {qrModalSession.provider === "wasender" && (
+              <p className="text-[11px] text-slate-500 font-bold flex items-center justify-center gap-1.5">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#16A34A]" />
+                جاري انتظار مسح الرمز وتحديث الحالة تلقائياً...
+              </p>
+            )}
 
             <div className="flex items-center justify-center gap-2 pt-2">
               <button
-                onClick={() => setQrModalSession(null)}
+                onClick={() => {
+                  setQrModalSession(null);
+                  setQrCodeData(null);
+                }}
                 className="px-4 py-2 rounded-xl text-xs font-bold text-slate-500"
               >
                 إغلاق
@@ -744,15 +1504,19 @@ export default function WhatsAppHubPage({
                 <button
                   onClick={() => handleConfirmPairing(qrModalSession.id)}
                   disabled={isSimulatingConnect}
-                  className="px-5 py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-[#0F4C3A]/20"
+                  className="px-5 py-2.5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs flex items-center gap-2 shadow-md"
                 >
                   {isSimulatingConnect ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                   محاكاة اكتمال الاقتران
                 </button>
               ) : (
-                <p className="text-[11px] text-slate-500 font-bold">
-                  بعد المسح ستتحدث الحالة تلقائياً عبر WasenderAPI
-                </p>
+                <button
+                  onClick={() => handleRequestQr(qrModalSession)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  تحديث الرمز
+                </button>
               )}
             </div>
           </div>
@@ -770,17 +1534,32 @@ export default function WhatsAppHubPage({
 
             <form onSubmit={handleSendQuickMessage} className="space-y-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">رقم هاتف المستلم (مع كود الدولة)</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">الجلسة</label>
+                <select
+                  value={quickSendForm.session_id}
+                  onChange={(e) => setQuickSendForm({ ...quickSendForm, session_id: e.target.value })}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                >
+                  <option value="">الجلسة الافتراضية المتصلة</option>
+                  {sessions.filter((s) => s.status === "connected").map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.session_name} ({s.provider})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">رقم هاتف المستلم</label>
                 <input
                   type="text"
                   required
-                  placeholder="مثال: +966500000000"
+                  dir="ltr"
+                  placeholder="مثال: +201012345678 أو 01012345678"
                   value={quickSendForm.phone}
                   onChange={(e) => setQuickSendForm({ ...quickSendForm, phone: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
                 />
               </div>
-
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">اسم المستلم (اختياري)</label>
                 <input
@@ -791,7 +1570,6 @@ export default function WhatsAppHubPage({
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                 />
               </div>
-
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">نص الرسالة</label>
                 <textarea
@@ -801,7 +1579,7 @@ export default function WhatsAppHubPage({
                   value={quickSendForm.message}
                   onChange={(e) => setQuickSendForm({ ...quickSendForm, message: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
-                ></textarea>
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -827,7 +1605,7 @@ export default function WhatsAppHubPage({
       {/* NEW SESSION MODAL */}
       {isNewSessionModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm shadow-2xl p-6">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6">
             <h3 className="font-black text-sm text-slate-900 dark:text-white mb-4">إضافة جلسة رقم جديد</h3>
             <form onSubmit={handleCreateSession} className="space-y-3">
               <div>
@@ -849,28 +1627,141 @@ export default function WhatsAppHubPage({
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                 >
                   <option value="wasender">WasenderAPI (موصى به)</option>
+                  <option value="meta_cloud">Meta Cloud API (الرسمي)</option>
                   <option value="baileys">Baileys (محاكاة محلية)</option>
                   <option value="evolution">Evolution (محاكاة محلية)</option>
-                  <option value="meta_cloud">Meta Cloud (محاكاة محلية)</option>
                 </select>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  رقم الهاتف {newSessionProvider === "wasender" ? "(مطلوب)" : "(اختياري)"}
-                </label>
-                <input
-                  type="tel"
-                  required={newSessionProvider === "wasender"}
-                  placeholder="+2010xxxxxxx"
-                  value={newSessionPhone}
-                  onChange={(e) => setNewSessionPhone(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
-                  dir="ltr"
-                />
-              </div>
+
+              {newSessionProvider === "wasender" && (
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setNewSessionMode("pat")}
+                    className={`py-2 px-3 rounded-xl border font-bold ${
+                      newSessionMode === "pat"
+                        ? "border-[#22C55E] bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                        : "border-slate-200 dark:border-slate-700 text-slate-500"
+                    }`}
+                  >
+                    إنشاء جلسة جديدة (PAT)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewSessionMode("byo")}
+                    className={`py-2 px-3 rounded-xl border font-bold flex items-center justify-center gap-1 ${
+                      newSessionMode === "byo"
+                        ? "border-[#22C55E] bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                        : "border-slate-200 dark:border-slate-700 text-slate-500"
+                    }`}
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    مفتاح جلسة جاهز
+                  </button>
+                </div>
+              )}
+
+              {newSessionProvider === "meta_cloud" ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Phone Number ID (مطلوب)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      dir="ltr"
+                      placeholder="109xxxxxxxxxxxx"
+                      value={newSessionPhoneNumberId}
+                      onChange={(e) => setNewSessionPhoneNumberId(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Permanent Access Token (مطلوب)
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      dir="ltr"
+                      placeholder="EAAG..."
+                      value={newSessionApiKey}
+                      onChange={(e) => setNewSessionApiKey(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Webhook Verify Token (اختياري)
+                    </label>
+                    <input
+                      type="password"
+                      dir="ltr"
+                      placeholder="يُنشأ تلقائياً إن تُرك فارغاً"
+                      value={newSessionWebhookSecret}
+                      onChange={(e) => setNewSessionWebhookSecret(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </>
+              ) : newSessionProvider === "wasender" && newSessionMode === "byo" ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      مفتاح API للجلسة (مطلوب)
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      dir="ltr"
+                      placeholder="Session API Key من WasenderAPI"
+                      value={newSessionApiKey}
+                      onChange={(e) => setNewSessionApiKey(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Webhook Secret (اختياري)
+                    </label>
+                    <input
+                      type="password"
+                      dir="ltr"
+                      placeholder="لتأكيد توقيع تحديثات التسليم"
+                      value={newSessionWebhookSecret}
+                      onChange={(e) => setNewSessionWebhookSecret(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    رقم الهاتف {newSessionProvider === "wasender" ? "(مطلوب)" : "(اختياري)"}
+                  </label>
+                  <input
+                    type="tel"
+                    required={newSessionProvider === "wasender" && newSessionMode === "pat"}
+                    placeholder="+2010xxxxxxx"
+                    value={newSessionPhone}
+                    onChange={(e) => setNewSessionPhone(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-mono"
+                    dir="ltr"
+                  />
+                </div>
+              )}
+
+              {newSessionProvider === "wasender" && newSessionMode === "pat" && configStatus && !configStatus.wasender_pat_configured && (
+                <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 p-2 rounded-lg">
+                  متغير WASENDER_PERSONAL_ACCESS_TOKEN غير مضبوط على الخادم. اختر "مفتاح جلسة جاهز" لإلصاق مفتاح الجلسة مباشرة.
+                </p>
+              )}
+
               {sessionCreateError && (
                 <p className="text-[11px] font-bold text-red-600 dark:text-red-400">{sessionCreateError}</p>
               )}
+
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -886,7 +1777,7 @@ export default function WhatsAppHubPage({
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white font-bold text-xs"
                 >
-                  إنشاء
+                  حفظ وإنشاء
                 </button>
               </div>
             </form>
@@ -894,18 +1785,20 @@ export default function WhatsAppHubPage({
         </div>
       )}
 
-      {/* NEW TEMPLATE MODAL */}
-      {isNewTemplateModalOpen && (
+      {/* TEMPLATE MODAL */}
+      {isTemplateModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6">
-            <h3 className="font-black text-sm text-slate-900 dark:text-white mb-4">إنشاء قالب رسالة واتساب</h3>
-            <form onSubmit={handleCreateTemplate} className="space-y-3">
+            <h3 className="font-black text-sm text-slate-900 dark:text-white mb-4">
+              {editingTemplateId ? "تعديل قالب رسالة واتساب" : "إنشاء قالب رسالة واتساب"}
+            </h3>
+            <form onSubmit={handleSaveTemplate} className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">اسم القالب</label>
                 <input
                   type="text"
                   required
-                  placeholder="مثال: تذكير بسداد فاتورة"
+                  placeholder="مثال: فاتورة مبيعات إلكترونية"
                   value={templateForm.name}
                   onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
@@ -917,7 +1810,8 @@ export default function WhatsAppHubPage({
                   <input
                     type="text"
                     required
-                    placeholder="مثال: invoice_reminder"
+                    dir="ltr"
+                    placeholder="invoice_receipt"
                     value={templateForm.code}
                     onChange={(e) => setTemplateForm({ ...templateForm, code: e.target.value })}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
@@ -933,12 +1827,13 @@ export default function WhatsAppHubPage({
                     <option value="transactional">فواتير ومعاملات</option>
                     <option value="reminder">تذكير ديون وأقساط</option>
                     <option value="marketing">تسويق وعروض</option>
+                    <option value="otp">رموز تحقق OTP</option>
                   </select>
                 </div>
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  نص الرسالة (المتغيرات المدعومة: client_name, invoice_no, amount)
+                  نص الرسالة (المتغيرات: client_name, invoice_no, amount, date, pdf_url, otp_code)
                 </label>
                 <textarea
                   rows={4}
@@ -946,13 +1841,21 @@ export default function WhatsAppHubPage({
                   value={templateForm.message_body}
                   onChange={(e) => setTemplateForm({ ...templateForm, message_body: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
-                ></textarea>
+                />
               </div>
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={templateForm.is_active}
+                  onChange={(e) => setTemplateForm({ ...templateForm, is_active: e.target.checked })}
+                />
+                قالب نشط
+              </label>
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsNewTemplateModalOpen(false)}
+                  onClick={() => setIsTemplateModalOpen(false)}
                   className="px-4 py-2 rounded-xl text-xs font-bold text-slate-500"
                 >
                   إلغاء
@@ -987,28 +1890,67 @@ export default function WhatsAppHubPage({
                 />
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">الشريحة</label>
+                  <select
+                    value={campaignForm.target_segment}
+                    onChange={(e) => setCampaignForm({ ...campaignForm, target_segment: e.target.value })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  >
+                    <option value="all">جميع العملاء</option>
+                    <option value="debtors">العملاء المدينين</option>
+                    <option value="high_balance">مديونية مرتفعة (1000+)</option>
+                    <option value="vip">العملاء المميزين (VIP)</option>
+                    <option value="inactive_30_days">خاملون 30 يوماً</option>
+                    <option value="inactive_60_days">خاملون 60 يوماً</option>
+                    <option value="top_spenders">الأكثر إنفاقاً (Top 50)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">الحد (رسالة/دقيقة)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={campaignForm.rate_limit_per_minute}
+                    onChange={(e) => setCampaignForm({ ...campaignForm, rate_limit_per_minute: Number(e.target.value) })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">الشريحة المستهدفة</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">استخدام قالب (اختياري)</label>
                 <select
-                  value={campaignForm.target_segment}
-                  onChange={(e) => setCampaignForm({ ...campaignForm, target_segment: e.target.value })}
+                  value={campaignForm.template_id}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    const tpl = templates.find((t) => String(t.id) === id);
+                    setCampaignForm({
+                      ...campaignForm,
+                      template_id: id,
+                      message_body: tpl ? tpl.message_body : campaignForm.message_body,
+                    });
+                  }}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                 >
-                  <option value="all">جميع العملاء المسجلين</option>
-                  <option value="debtors">العملاء المدينين (أصحاب المديونيات)</option>
-                  <option value="vip">العملاء المميزين</option>
+                  <option value="">كتابة نص مخصص</option>
+                  {templates.filter((t) => t.is_active).map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">نص الرسالة</label>
                 <textarea
-                  rows={4}
+                  rows={3}
                   required
                   value={campaignForm.message_body}
                   onChange={(e) => setCampaignForm({ ...campaignForm, message_body: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
-                ></textarea>
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
