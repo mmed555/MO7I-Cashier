@@ -18,6 +18,8 @@ class WarehouseInventory extends Model
     protected $casts = [
         'quantity' => 'decimal:2',
         'reserved_quantity' => 'decimal:2',
+        'min_stock_level' => 'decimal:3',
+        'reorder_point' => 'decimal:3',
         'warehouse_id' => 'integer',
         'product_id' => 'integer',
     ];

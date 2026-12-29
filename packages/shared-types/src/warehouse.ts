@@ -1,4 +1,5 @@
 export type WarehouseStatus = 'active' | 'suspended' | 'archived';
+export type WarehouseType = 'regular' | 'display' | 'branch';
 
 export interface Warehouse {
   id: number;
@@ -10,16 +11,89 @@ export interface Warehouse {
   keeper_id?: number | null;
   branch_id?: number | null;
   status: WarehouseStatus;
+  warehouse_type?: WarehouseType;
+  is_default_display?: boolean;
   notes?: string | null;
   total_stock?: number;
+  reserved_stock?: number;
+  available_stock?: number;
+  total_value?: number;
+  low_stock_count?: number;
   inventory_count?: number;
+  transfers_count?: number;
+  open_transfers_count?: number;
+  stock_transactions_count?: number;
+  stock_audits_count?: number;
+  damaged_goods_count?: number;
+  has_history?: boolean;
   keeper?: {
     id: number;
     name: string;
-    email: string;
+    email?: string;
   } | null;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface WarehouseSummaryStats {
+  total_warehouses: number;
+  active_warehouses: number;
+  suspended_warehouses: number;
+  archived_warehouses: number;
+  regular_warehouses: number;
+  display_warehouses: number;
+  branch_warehouses: number;
+  default_display_warehouse: {
+    id: number;
+    code: string;
+    name: string;
+  } | null;
+  total_stock: number;
+  total_reserved: number;
+  total_available: number;
+  total_value: number;
+  display_gap_count: number;
+}
+
+export interface DisplayGapSourceWarehouse {
+  warehouse_id: number;
+  code: string;
+  name: string;
+  warehouse_type: WarehouseType;
+  available_stock: number;
+}
+
+export interface DisplayGapAlertItem {
+  product: {
+    id: number;
+    name: string;
+    barcode?: string | null;
+    unit: string;
+    price: number;
+    purchase_price: number;
+  };
+  display_quantity: number;
+  display_reserved: number;
+  display_available: number;
+  source_available: number;
+  source_total: number;
+  effective_min_stock_level: number;
+  effective_reorder_point: number;
+  custom_min_stock_level?: number | null;
+  custom_reorder_point?: number | null;
+  location_bin?: string | null;
+  gap_type: 'missing' | 'low' | 'reorder';
+  suggested_transfer_qty: number;
+  source_warehouses: DisplayGapSourceWarehouse[];
+  primary_source_warehouse: DisplayGapSourceWarehouse | null;
+}
+
+export interface DisplayGapAlertSummary {
+  total_gaps: number;
+  missing_count: number;
+  low_count: number;
+  reorder_count: number;
+  total_suggested_units: number;
 }
 
 export interface WarehouseInventory {
@@ -31,6 +105,12 @@ export interface WarehouseInventory {
   reserved_quantity: number;
   available_quantity?: number;
   location_bin?: string | null;
+  min_stock_level?: number | null;
+  reorder_point?: number | null;
+  effective_min_stock_level?: number;
+  effective_reorder_point?: number;
+  stock_status?: 'out' | 'low' | 'reorder' | 'ok';
+  stock_value?: number;
   warehouse?: Warehouse;
   product?: {
     id: number;
@@ -40,6 +120,7 @@ export interface WarehouseInventory {
     selling_price?: number;
     purchase_price?: number;
     min_stock_level?: number;
+    reorder_point?: number | null;
     unit?: string;
   };
   created_at?: string;
