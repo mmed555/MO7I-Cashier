@@ -13,6 +13,7 @@ use App\Services\Inventory\InventoryLedgerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class StockTransferController extends Controller
 {
@@ -61,17 +62,39 @@ class StockTransferController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $tenantId = (app()->bound('current_tenant_id') && app('current_tenant_id') !== null)
+            ? (int) app('current_tenant_id')
+            : ($request->user()?->tenant_id ? (int) $request->user()->tenant_id : null);
+
+        $tenantScope = fn ($q) => $tenantId !== null
+            ? $q->where('tenant_id', $tenantId)
+            : $q->whereNull('tenant_id');
+
         $validated = $request->validate([
-            'from_warehouse_id' => 'required|integer|exists:warehouses,id|different:to_warehouse_id',
-            'to_warehouse_id' => 'required|integer|exists:warehouses,id',
+            'from_warehouse_id' => [
+                'required',
+                'integer',
+                'different:to_warehouse_id',
+                Rule::exists('warehouses', 'id')->where($tenantScope),
+            ],
+            'to_warehouse_id' => [
+                'required',
+                'integer',
+                Rule::exists('warehouses', 'id')->where($tenantScope),
+            ],
             'notes' => 'nullable|string',
             'items' => 'required|array|min:1',
-            'items.*.product_id' => 'required|integer|exists:products,id',
+            'items.*.product_id' => [
+                'required',
+                'integer',
+                Rule::exists('products', 'id')->where($tenantScope),
+            ],
             'items.*.quantity' => 'required|numeric|min:0.01',
             'items.*.notes' => 'nullable|string',
+            'auto_complete' => 'nullable|boolean',
         ]);
 
-        return DB::transaction(function () use ($validated, $request) {
+        return DB::transaction(function () use ($validated, $request, $tenantId) {
             $fromWarehouse = Warehouse::findOrFail($validated['from_warehouse_id']);
             $toWarehouse = Warehouse::findOrFail($validated['to_warehouse_id']);
 
@@ -89,7 +112,7 @@ class StockTransferController extends Controller
                 ], 422);
             }
 
-            $tenantId = (int) ($fromWarehouse->tenant_id ?? $request->user()?->tenant_id ?? app('current_tenant_id'));
+            $tenantId = (int) ($fromWarehouse->tenant_id ?? $tenantId ?? 0);
 
             // Aggregate quantities per product to avoid double-reserving bypasses
             $requestedByProduct = [];
@@ -97,11 +120,12 @@ class StockTransferController extends Controller
                 $pid = (int) $item['product_id'];
                 $requestedByProduct[$pid] = ($requestedByProduct[$pid] ?? 0.0) + (float) $item['quantity'];
             }
+            ksort($requestedByProduct);
 
-            // Verify stock availability under row locks
+            // Verify stock availability under row locks in ascending product_id order
             $lockedInventories = [];
             foreach ($requestedByProduct as $pid => $totalRequested) {
-                $product = Product::findOrFail($pid);
+                $product = Product::lockForUpdate()->findOrFail($pid);
                 $inv = WarehouseInventory::where('warehouse_id', $fromWarehouse->id)
                     ->where('product_id', $pid)
                     ->lockForUpdate()
@@ -130,12 +154,16 @@ class StockTransferController extends Controller
                 'created_by' => $request->user()?->id,
             ]);
 
+            $autoComplete = filter_var($validated['auto_complete'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $userId = $request->user()?->id;
+
             // Save items and reserve quantity
+            $createdItems = [];
             foreach ($validated['items'] as $item) {
                 $pid = (int) $item['product_id'];
                 $requested = (float) $item['quantity'];
 
-                WarehouseTransferItem::create([
+                $createdItems[] = WarehouseTransferItem::create([
                     'warehouse_transfer_id' => $transfer->id,
                     'product_id' => $pid,
                     'quantity' => $requested,
@@ -149,6 +177,48 @@ class StockTransferController extends Controller
                     $inv->reserved_quantity = round((float) $inv->reserved_quantity + $totalRequested, 4);
                     $inv->save();
                 }
+            }
+
+            if ($autoComplete) {
+                $now = now();
+                foreach ($createdItems as $transferItem) {
+                    $qty = (float) $transferItem->quantity;
+                    $transferItem->received_quantity = $qty;
+                    $transferItem->save();
+
+                    $this->inventoryLedger->applyTransfer(
+                        tenantId: $tenantId,
+                        productId: (int) $transferItem->product_id,
+                        fromWarehouse: $fromWarehouse,
+                        toWarehouse: $toWarehouse,
+                        receivedQuantity: $qty,
+                        reservedToRelease: $qty,
+                        transferId: (int) $transfer->id,
+                        userId: $userId,
+                        outNotes: 'تحويل فوري منصرف إلى ' . $toWarehouse->name,
+                        inNotes: 'استلام فوري وارد من ' . $fromWarehouse->name,
+                    );
+                }
+
+                $transfer->update([
+                    'status' => 'received',
+                    'approved_by' => $userId,
+                    'approved_at' => $now,
+                    'received_by' => $userId,
+                    'received_at' => $now,
+                ]);
+
+                return response()->json([
+                    'status' => 'success',
+                    'message' => 'تم إنشاء التحويل واعتماده واستلامه فوراً ونقل الأرصدة بين المخزنين بنجاح',
+                    'data' => $transfer->fresh([
+                        'fromWarehouse:id,code,name',
+                        'toWarehouse:id,code,name',
+                        'items.product:id,name,barcode,unit',
+                        'approver:id,name',
+                        'receiver:id,name',
+                    ]),
+                ], 201);
             }
 
             return response()->json([

@@ -103,6 +103,7 @@ export default function NewProductPage() {
   const [productType, setProductType] = useState<"standard" | "weighted" | "expiry" | "weighted_expiry" | "service">("standard");
   const [initialStock, setInitialStock] = useState(0);
   const [minStockLimit, setMinStockLimit] = useState(0);
+  const [reorderPoint, setReorderPoint] = useState(0);
   const [reorderQuantity, setReorderQuantity] = useState(0);
   const [status, setStatus] = useState<"active" | "inactive" | "archived">("active");
   const [productImages, setProductImages] = useState<UploadedGalleryImage[]>([]);
@@ -354,6 +355,7 @@ export default function NewProductPage() {
         min_price: Number(saleUnit?.minSalePrice) || undefined,
         stock_quantity: Number(initialStock) || 0,
         min_stock_level: Number(minStockLimit) || 0,
+        reorder_point: Number(reorderPoint) || 0,
         reorder_quantity: Number(reorderQuantity) || 0,
         unit: saleUnit?.name?.trim() || "قطعة",
         expiry_date: expiryDate || undefined,
@@ -1085,7 +1087,7 @@ export default function NewProductPage() {
               <Boxes className="w-4 h-4 text-[#0F4C3A] dark:text-[#22C55E]" /> حدود المخزون والتنبيهات
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
               <div>
                 <label className="block text-xs font-bold mb-1 text-foreground dark:text-slate-200">
                   الرصيد الافتتاحي ({units[0]?.name || "قطعة"})
@@ -1111,6 +1113,20 @@ export default function NewProductPage() {
                   onChange={(val) => setMinStockLimit(val)}
                   aria-label="الحد الأدنى للتنبيه"
                   className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-bold tabular-nums text-amber-700 outline-none focus:border-amber-500 dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-amber-300"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold mb-1 text-foreground dark:text-slate-200">
+                  نقطة إعادة الطلب (تنبيه مبكر)
+                </label>
+                <DecimalInput
+                  value={reorderPoint}
+                  min={0}
+                  placeholder="0"
+                  onChange={(val) => setReorderPoint(val)}
+                  aria-label="نقطة إعادة الطلب"
+                  className="w-full bg-gray-50 border border-border rounded-xl p-2.5 text-xs font-bold tabular-nums text-sky-700 outline-none focus:border-sky-500 dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-sky-300"
                 />
               </div>
 

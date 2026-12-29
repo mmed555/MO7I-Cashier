@@ -10,6 +10,7 @@ import {
   WarehouseFormModal,
   StockViewerModal,
   QuickTransferModal,
+  BulkQuickTransferModal,
   DeleteWarehouseModal,
 } from "@/components/inventory/warehouses/WarehouseModals";
 import type {
@@ -92,6 +93,12 @@ export default function WarehousesPage() {
 
   const [quickTransferItem, setQuickTransferItem] = useState<DisplayGapAlertItem | null>(null);
   const [quickTransferTarget, setQuickTransferTarget] = useState<{
+    id: number;
+    code: string;
+    name: string;
+  } | null>(null);
+  const [bulkTransferItems, setBulkTransferItems] = useState<DisplayGapAlertItem[]>([]);
+  const [bulkTransferTarget, setBulkTransferTarget] = useState<{
     id: number;
     code: string;
     name: string;
@@ -521,6 +528,10 @@ export default function WarehousesPage() {
           onQuickTransfer={(item, dw) => {
             setQuickTransferItem(item);
             setQuickTransferTarget(dw);
+          }}
+          onBulkTransfer={(items, dw) => {
+            setBulkTransferItems(items);
+            setBulkTransferTarget(dw);
           }}
         />
       ) : (
@@ -963,6 +974,20 @@ export default function WarehousesPage() {
         onClose={() => {
           setQuickTransferItem(null);
           setQuickTransferTarget(null);
+        }}
+        onTransferred={(msg) => {
+          showFeedback(msg);
+          fetchWarehouses();
+          setAlertsRefreshSignal((s) => s + 1);
+        }}
+      />
+
+      <BulkQuickTransferModal
+        items={bulkTransferItems}
+        displayWarehouse={bulkTransferTarget}
+        onClose={() => {
+          setBulkTransferItems([]);
+          setBulkTransferTarget(null);
         }}
         onTransferred={(msg) => {
           showFeedback(msg);

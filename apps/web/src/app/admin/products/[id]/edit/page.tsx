@@ -97,6 +97,7 @@ export default function EditProductPage() {
   const [productType, setProductType] = useState<"standard" | "weighted" | "expiry" | "weighted_expiry" | "service">("standard");
   const [stockQuantity, setStockQuantity] = useState(0);
   const [minStockLimit, setMinStockLimit] = useState(0);
+  const [reorderPoint, setReorderPoint] = useState(0);
   const [expiryDate, setExpiryDate] = useState("");
   const [isScaleItem, setIsScaleItem] = useState(false);
   const [isTaxable, setIsTaxable] = useState(true);
@@ -182,6 +183,7 @@ export default function EditProductPage() {
       setBrand(resolvedBrandName);
       setStockQuantity(Number(p.stock_quantity ?? 0));
       setMinStockLimit(Number(p.min_stock_level ?? 0));
+      setReorderPoint(Number(p.reorder_point ?? 0));
       setExpiryDate(p.expiry_date ? String(p.expiry_date).slice(0, 10) : "");
       setIsScaleItem(Boolean(p.is_scale_item));
       setIsTaxable(p.is_taxable !== false);
@@ -437,6 +439,7 @@ export default function EditProductPage() {
         min_price: baseUnit?.minSalePrice !== "" ? Number(baseUnit.minSalePrice) : null,
         stock_quantity: Number(stockQuantity) || 0,
         min_stock_level: Number(minStockLimit) || 0,
+        reorder_point: Number(reorderPoint) || 0,
         unit: baseUnit?.name?.trim() || "قطعة",
         expiry_date: expiryDate || null,
         is_scale_item: productType === "weighted" || productType === "weighted_expiry" || isScaleItem,
@@ -1094,7 +1097,7 @@ export default function EditProductPage() {
           <h3 className="text-sm font-bold text-foreground dark:text-white flex items-center gap-2 pb-2 border-b border-border dark:border-emerald-900/40">
             <Boxes className="w-4 h-4 text-[#0F4C3A] dark:text-[#22C55E]" /> الرصيد الحالي وحدود التنبيه
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold text-foreground dark:text-slate-200 mb-1">
                 الرصيد الحالي في المخزن ({units.find((u) => u.type === "base")?.name || "قطعة"})
@@ -1119,6 +1122,19 @@ export default function EditProductPage() {
                 onChange={(val) => setMinStockLimit(val)}
                 aria-label="الحد الأدنى للتنبيه بالنواقص"
                 className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-bold tabular-nums text-foreground outline-none focus:border-primary dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-foreground dark:text-slate-200 mb-1">
+                نقطة إعادة الطلب (تنبيه مبكر)
+              </label>
+              <DecimalInput
+                value={reorderPoint}
+                min={0}
+                placeholder="0"
+                onChange={(val) => setReorderPoint(val)}
+                aria-label="نقطة إعادة الطلب"
+                className="w-full bg-gray-50 border border-border rounded-xl p-3 text-xs font-bold tabular-nums text-sky-700 outline-none focus:border-sky-500 dark:bg-[#081b14] dark:border-emerald-900/50 dark:text-sky-300"
               />
             </div>
           </div>

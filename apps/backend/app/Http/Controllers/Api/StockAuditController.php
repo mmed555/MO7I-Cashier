@@ -782,6 +782,9 @@ class StockAuditController extends Controller
             $shortageValue = 0.0;
             $surplusValue = 0.0;
             $wasteCreatedCount = 0;
+            $auditVoucherNumber = null;
+            $auditVoucherNotes = "عجز جرد تلقائي من جلسة رقم {$audit->audit_number}";
+            $createdWasteRows = [];
 
             foreach ($audit->items as $item) {
                 $isUncounted = $item->counted_quantity === null;
@@ -867,17 +870,29 @@ class StockAuditController extends Controller
                     $shortageValue += $itemShortageVal;
 
                     if ($autoCreateWaste) {
-                        $trackingNumber = $this->documentSequence->nextNumber($tenantId ?: null, 'DMG');
-                        DamagedGoods::create([
+                        if ($auditVoucherNumber === null) {
+                            $auditVoucherNumber = $this->documentSequence->nextNumber($tenantId ?: null, 'DMG');
+                        }
+                        $lineIndex = count($createdWasteRows) + 1;
+                        $trackingNumber = sprintf('%s-%02d', $auditVoucherNumber, $lineIndex);
+                        $shortageQty = abs($variance);
+
+                        $createdWasteRows[] = DamagedGoods::create([
+                            'voucher_number' => $auditVoucherNumber,
+                            'voucher_notes' => $auditVoucherNotes,
                             'tracking_number' => $trackingNumber,
                             'warehouse_id' => $audit->warehouse_id,
                             'product_id' => $item->product_id,
-                            'quantity' => abs($variance),
+                            'unit_name' => $item->product?->unit ?: 'وحدة',
+                            'conversion_factor' => 1.0,
+                            'quantity' => $shortageQty,
+                            'base_quantity' => $shortageQty,
                             'cost_value' => round($unitCost, 2),
                             'total_cost' => $itemShortageVal,
                             'reason' => 'lost',
                             'disposal_status' => 'written_off',
-                            'notes' => "عجز جرد تلقائي من جلسة رقم {$audit->audit_number}",
+                            'stock_deducted' => true,
+                            'notes' => $auditVoucherNotes,
                             'recorded_by' => $user?->id,
                             'source_audit_id' => $audit->id,
                             'disposed_at' => now(),
@@ -887,6 +902,10 @@ class StockAuditController extends Controller
                 } elseif ($variance > 0) {
                     $surplusValue += round($variance * $unitCost, 2);
                 }
+            }
+
+            if (count($createdWasteRows) === 1 && $auditVoucherNumber !== null) {
+                $createdWasteRows[0]->update(['tracking_number' => $auditVoucherNumber]);
             }
 
             $this->recalculateAuditTotals($audit);

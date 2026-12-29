@@ -7,6 +7,7 @@ import { formatArDate, formatArNumber } from "@/lib/store-currency";
 import type { DamagedGoods, DisposalStatus } from "@/lib/domain-types";
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   ExternalLink,
   FileText,
@@ -28,6 +29,7 @@ interface WasteDetailsModalProps {
   currencySymbol: string;
   onClose: () => void;
   onUpdated: (message: string) => void;
+  onBackToVoucher?: () => void;
 }
 
 export function WasteDetailsModal({
@@ -35,6 +37,7 @@ export function WasteDetailsModal({
   currencySymbol,
   onClose,
   onUpdated,
+  onBackToVoucher,
 }: WasteDetailsModalProps) {
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -109,7 +112,11 @@ export function WasteDetailsModal({
 
   const handlePrint = () => {
     const win = window.open("", "_blank", "width=760,height=640");
-    if (!win) return;
+    if (!win) {
+      setActionError("تم حظر نافذة الطباعة من المتصفح. يرجى السماح بالنوافذ المنبثقة لهذا الموقع ثم المحاولة مجدداً.");
+      return;
+    }
+    setActionError(null);
     const html = `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -214,6 +221,9 @@ export function WasteDetailsModal({
 
         <div className="space-y-3 text-xs">
           <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50 p-3.5 dark:border-slate-700/70 dark:bg-[#133327]/70">
+            {item.voucher_number && item.voucher_number !== item.tracking_number && (
+              <Row label="رقم الفاتورة" value={item.voucher_number} mono bold />
+            )}
             <Row label="المستودع" value={item.warehouse?.name || "—"} bold />
             <Row
               label="الصنف"
@@ -265,6 +275,25 @@ export function WasteDetailsModal({
               <p className="whitespace-pre-wrap leading-relaxed text-slate-600 dark:text-slate-300">
                 {item.notes}
               </p>
+            </div>
+          )}
+
+          {item.image_url && (
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50 p-3 dark:border-slate-700/70 dark:bg-[#133327]/70">
+              <span className="mb-2 block font-bold text-slate-800 dark:text-slate-100">صورة إثبات التلف:</span>
+              <a
+                href={item.image_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={item.image_url}
+                  alt={`صورة إثبات التلف ${item.tracking_number}`}
+                  className="max-h-56 w-full object-contain bg-white dark:bg-[#081b14]"
+                />
+              </a>
             </div>
           )}
 
@@ -379,15 +408,28 @@ export function WasteDetailsModal({
           )}
         </div>
 
-        <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-700/80">
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-[#133327] dark:text-slate-200 dark:hover:bg-[#164233]"
-          >
-            <Printer className="size-4" />
-            <span>طباعة المحضر</span>
-          </button>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 dark:border-slate-700/80">
+          <div className="flex flex-wrap items-center gap-2">
+            {onBackToVoucher && (
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={onBackToVoucher}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-bold text-[#0F4C3A] hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/70"
+              >
+                <ArrowRight className="size-4" />
+                <span>العودة للفاتورة</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-[#133327] dark:text-slate-200 dark:hover:bg-[#164233]"
+            >
+              <Printer className="size-4" />
+              <span>طباعة المحضر</span>
+            </button>
+          </div>
           <button
             type="button"
             onClick={onClose}

@@ -1,7 +1,42 @@
 import type { DamagedGoods, DamagedGoodsReason, DisposalStatus } from "@/lib/domain-types";
 
+export type WasteVoucherStatus =
+  | "pending"
+  | "disposed"
+  | "written_off"
+  | "repaired"
+  | "mixed"
+  | "reversed";
+
+export interface WasteVoucher {
+  voucher_number: string;
+  warehouse_id: number;
+  warehouse?: { id: number; code?: string | null; name: string } | null;
+  recorder?: { id: number; name: string } | null;
+  source_audit?: { id: number; audit_number: string } | null;
+  created_at?: string | null;
+  disposed_at?: string | null;
+  items_count: number;
+  active_items_count: number;
+  pending_count: number;
+  disposed_count: number;
+  written_off_count: number;
+  repaired_count: number;
+  reversed_count: number;
+  has_audit_items: boolean;
+  status_summary: WasteVoucherStatus;
+  all_reversed: boolean;
+  reasons: DamagedGoodsReason[];
+  total_quantity: number;
+  total_base_quantity: number;
+  total_cost: number;
+  notes?: string | null;
+  items: DamagedGoods[];
+}
+
 export interface WasteStatsData {
   total_records: number;
+  total_vouchers: number;
   total_financial_loss: number;
   total_units_lost: number;
   pending_count: number;
@@ -116,6 +151,35 @@ export function getStatusBadgeClass(item: Pick<DamagedGoods, "disposal_status" |
   }
 }
 
+export function getVoucherStatusLabel(status: WasteVoucherStatus | string): string {
+  switch (status) {
+    case "reversed":
+      return "ملغى ومسترجع";
+    case "mixed":
+      return "حالات متعددة";
+    case "disposed":
+      return "تم الإعدام";
+    case "written_off":
+      return "شطب دفتري";
+    case "repaired":
+      return "تم الاسترداد";
+    case "pending":
+      return "قيد المراجعة";
+    default:
+      return status || "غير محدد";
+  }
+}
+
+export function getVoucherStatusBadgeClass(status: WasteVoucherStatus | string): string {
+  if (status === "reversed") {
+    return "bg-slate-100 text-slate-600 border border-slate-200 line-through dark:bg-slate-800/70 dark:text-slate-400 dark:border-slate-700";
+  }
+  if (status === "mixed") {
+    return "bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/60";
+  }
+  return getStatusBadgeClass({ disposal_status: status as DisposalStatus, reversed_at: null });
+}
+
 export function isRecordDeductedStatus(status: DisposalStatus): boolean {
   return status === "disposed" || status === "written_off";
 }
@@ -131,6 +195,7 @@ export function escapeHtml(value: string): string {
 
 export const EMPTY_WASTE_STATS: WasteStatsData = {
   total_records: 0,
+  total_vouchers: 0,
   total_financial_loss: 0,
   total_units_lost: 0,
   pending_count: 0,

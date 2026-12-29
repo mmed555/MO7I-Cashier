@@ -742,13 +742,8 @@ class WarehouseController extends Controller
         ]);
     }
 
-    /**
-     * Paginated, searchable, filterable stock items for a specific warehouse.
-     */
-    public function stock(Request $request, $id): JsonResponse
+    private function buildWarehouseStockQuery(Warehouse $warehouse, Request $request)
     {
-        $warehouse = Warehouse::findOrFail($id);
-        $perPage = min(100, max(1, (int) $request->input('per_page', 25)));
         $availExpr = $this->availableExpr('warehouse_inventory');
 
         $query = WarehouseInventory::query()
@@ -784,14 +779,25 @@ class WarehouseController extends Controller
 
         $sort = (string) $request->input('sort', 'latest');
         match ($sort) {
-            'name' => $query->orderBy('products.name'),
-            'qty_asc' => $query->orderBy('warehouse_inventory.quantity', 'asc'),
-            'qty_desc' => $query->orderBy('warehouse_inventory.quantity', 'desc'),
-            'value_desc' => $query->orderByRaw('warehouse_inventory.quantity * COALESCE(products.purchase_price, products.price, 0) DESC'),
+            'name' => $query->orderBy('products.name')->orderBy('warehouse_inventory.id'),
+            'qty_asc' => $query->orderBy('warehouse_inventory.quantity', 'asc')->orderBy('warehouse_inventory.id'),
+            'qty_desc' => $query->orderBy('warehouse_inventory.quantity', 'desc')->orderBy('warehouse_inventory.id'),
+            'value_desc' => $query->orderByRaw('warehouse_inventory.quantity * COALESCE(products.purchase_price, products.price, 0) DESC')->orderBy('warehouse_inventory.id'),
             default => $query->latest('warehouse_inventory.id'),
         };
 
-        $paginated = $query->paginate($perPage);
+        return $query;
+    }
+
+    /**
+     * Paginated, searchable, filterable stock items for a specific warehouse.
+     */
+    public function stock(Request $request, $id): JsonResponse
+    {
+        $warehouse = Warehouse::findOrFail($id);
+        $perPage = min(100, max(1, (int) $request->input('per_page', 25)));
+
+        $paginated = $this->buildWarehouseStockQuery($warehouse, $request)->paginate($perPage);
 
         $items = collect($paginated->items())->map(function (WarehouseInventory $inv) {
             $product = $inv->product;
@@ -851,12 +857,105 @@ class WarehouseController extends Controller
     }
 
     /**
+     * Stream full filtered stock balances for a warehouse as UTF-8 CSV (formula-injection safe).
+     */
+    public function exportStock(Request $request, $id)
+    {
+        $warehouse = Warehouse::findOrFail($id);
+        $query = $this->buildWarehouseStockQuery($warehouse, $request);
+
+        $safeCode = preg_replace('/[^A-Za-z0-9_-]/', '-', (string) $warehouse->code) ?: (string) $warehouse->id;
+        $filename = "stock-{$safeCode}-" . date('Ymd-His') . '.csv';
+
+        $safeCell = static function (mixed $value): string {
+            $str = (string) ($value ?? '');
+            if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                return "'" . $str;
+            }
+            return $str;
+        };
+
+        return response()->streamDownload(function () use ($query, $safeCell) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+
+            fputcsv($out, [
+                'الصنف',
+                'الباركود',
+                'الوحدة',
+                'الرف',
+                'الرصيد الكلي',
+                'المحجوز',
+                'المتاح',
+                'حد التنبيه',
+                'حد إعادة الطلب',
+                'الحالة',
+                'القيمة',
+            ]);
+
+            $statusLabels = [
+                'out' => 'نفد',
+                'low' => 'تحت التنبيه',
+                'reorder' => 'إعادة طلب',
+                'ok' => 'كافٍ',
+            ];
+
+            $query->chunk(500, function ($rows) use ($out, $safeCell, $statusLabels) {
+                foreach ($rows as $inv) {
+                    /** @var WarehouseInventory $inv */
+                    $product = $inv->product;
+                    $qty = (float) $inv->quantity;
+                    $reserved = (float) $inv->reserved_quantity;
+                    $available = max(0.0, $qty - $reserved);
+                    $unitCost = (float) ($product?->purchase_price ?? $product?->price ?? 0);
+                    $effMin = (float) ($inv->min_stock_level ?? $product?->min_stock_level ?? 0);
+                    $effReorder = (float) ($inv->reorder_point ?? $product?->reorder_point ?? 0);
+
+                    $statusKey = 'ok';
+                    if ($available <= 0) {
+                        $statusKey = 'out';
+                    } elseif ($effMin > 0 && $available <= $effMin) {
+                        $statusKey = 'low';
+                    } elseif ($effReorder > 0 && $available <= $effReorder) {
+                        $statusKey = 'reorder';
+                    }
+
+                    fputcsv($out, [
+                        $safeCell($product?->name),
+                        $safeCell($product?->barcode),
+                        $safeCell($product?->unit),
+                        $safeCell($inv->location_bin),
+                        $qty,
+                        $reserved,
+                        $available,
+                        $effMin,
+                        $effReorder,
+                        $statusLabels[$statusKey],
+                        round($qty * $unitCost, 2),
+                    ]);
+                }
+            });
+
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
      * Update per-warehouse alert thresholds (min_stock_level / reorder_point) and location_bin.
      */
     public function updateThresholds(Request $request, $id): JsonResponse
     {
         $tenantId = $this->resolveTenantId($request);
         $warehouse = Warehouse::findOrFail($id);
+
+        if ($warehouse->status !== 'active') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'لا يمكن تعديل حدود التنبيه أو موقع الرف لمخزن موقوف أو مؤرشف.',
+            ], 422);
+        }
 
         $validated = $request->validate([
             'product_id' => [
@@ -1197,12 +1296,17 @@ class WarehouseController extends Controller
             });
         }
 
+        $targetExpr = 'CASE WHEN effective_reorder > 0 THEN effective_reorder WHEN effective_min > 0 THEN effective_min ELSE 1.0 END';
+        $deficitExpr = "CASE WHEN (({$targetExpr}) - display_available) > 1.0 THEN (({$targetExpr}) - display_available) ELSE 1.0 END";
+        $suggestedExpr = "CASE WHEN source_available < ({$deficitExpr}) THEN source_available ELSE ({$deficitExpr}) END";
+
         $summaryRow = (clone $allGapsQuery)
             ->selectRaw(
                 'COUNT(*) as total_gaps, '
                 . 'SUM(CASE WHEN display_available <= 0 THEN 1 ELSE 0 END) as missing_count, '
                 . 'SUM(CASE WHEN display_available > 0 AND effective_min > 0 AND display_available <= effective_min THEN 1 ELSE 0 END) as low_count, '
-                . 'SUM(CASE WHEN display_available > 0 AND NOT (effective_min > 0 AND display_available <= effective_min) AND effective_reorder > 0 AND display_available <= effective_reorder THEN 1 ELSE 0 END) as reorder_count'
+                . 'SUM(CASE WHEN display_available > 0 AND NOT (effective_min > 0 AND display_available <= effective_min) AND effective_reorder > 0 AND display_available <= effective_reorder THEN 1 ELSE 0 END) as reorder_count, '
+                . "COALESCE(SUM({$suggestedExpr}), 0) as total_suggested_units"
             )
             ->first();
 
@@ -1266,8 +1370,7 @@ class WarehouseController extends Controller
             unset($list);
         }
 
-        $totalSuggestedUnits = 0.0;
-        $items = $rows->map(function ($row) use ($sourceWarehousesByProduct, &$totalSuggestedUnits) {
+        $items = $rows->map(function ($row) use ($sourceWarehousesByProduct) {
             $pid = (int) $row->product_id;
             $dispAvailable = (float) $row->display_available;
             $srcAvailable = (float) $row->source_available;
@@ -1284,7 +1387,6 @@ class WarehouseController extends Controller
             $targetQty = $effReorder > 0 ? $effReorder : ($effMin > 0 ? $effMin : 1.0);
             $suggested = min($srcAvailable, max(1.0, $targetQty - $dispAvailable));
             $suggested = round($suggested, 2);
-            $totalSuggestedUnits += $suggested;
 
             $sources = $sourceWarehousesByProduct[$pid] ?? [];
 
@@ -1331,7 +1433,7 @@ class WarehouseController extends Controller
                 'missing_count' => (int) ($summaryRow->missing_count ?? 0),
                 'low_count' => (int) ($summaryRow->low_count ?? 0),
                 'reorder_count' => (int) ($summaryRow->reorder_count ?? 0),
-                'total_suggested_units' => round($totalSuggestedUnits, 2),
+                'total_suggested_units' => round((float) ($summaryRow->total_suggested_units ?? 0), 2),
             ],
         ]);
     }
@@ -1367,7 +1469,20 @@ class WarehouseController extends Controller
         $warehouseMap = $warehouses->keyBy('id');
 
         // 1. Cross active warehouses with products carrying a global threshold, left-joining warehouse_inventory.
+        // 2. Union with warehouse_inventory rows carrying custom per-warehouse thresholds when product has no global threshold.
         $availExpr = 'CASE WHEN (COALESCE(wi.quantity, 0) - COALESCE(wi.reserved_quantity, 0)) > 0 THEN (COALESCE(wi.quantity, 0) - COALESCE(wi.reserved_quantity, 0)) ELSE 0 END';
+        $selectColumns = 'wi.id as inv_id, '
+            . 'w.id as warehouse_id, '
+            . 'p.id as product_id, '
+            . 'p.name as product_name, '
+            . 'p.barcode as product_barcode, '
+            . 'p.unit as product_unit, '
+            . 'p.price as product_price, '
+            . 'COALESCE(wi.quantity, 0) as current_stock, '
+            . 'COALESCE(wi.reserved_quantity, 0) as reserved_stock, '
+            . "{$availExpr} as available_stock, "
+            . 'COALESCE(wi.min_stock_level, p.min_stock_level, 0) as effective_min, '
+            . 'COALESCE(wi.reorder_point, p.reorder_point, 0) as effective_reorder';
 
         $globalBase = DB::table('warehouses as w')
             ->crossJoin('products as p')
@@ -1378,32 +1493,35 @@ class WarehouseController extends Controller
             ->whereIn('w.id', $warehouseIds)
             ->when(
                 $tenantId !== null,
-                fn ($q) => $q->where('p.tenant_id', $tenantId),
-                fn ($q) => $q->whereNull('p.tenant_id'),
+                fn ($q) => $q->where('w.tenant_id', $tenantId)->where('p.tenant_id', $tenantId),
+                fn ($q) => $q->whereNull('w.tenant_id')->whereNull('p.tenant_id'),
             )
             ->where(function ($q) {
                 $q->where('p.min_stock_level', '>', 0)
-                    ->orWhere('p.reorder_point', '>', 0)
-                    ->orWhere('wi.min_stock_level', '>', 0)
+                    ->orWhere('p.reorder_point', '>', 0);
+            })
+            ->selectRaw($selectColumns);
+
+        $overrideBase = DB::table('warehouse_inventory as wi')
+            ->join('warehouses as w', 'w.id', '=', 'wi.warehouse_id')
+            ->join('products as p', 'p.id', '=', 'wi.product_id')
+            ->whereIn('w.id', $warehouseIds)
+            ->when(
+                $tenantId !== null,
+                fn ($q) => $q->where('w.tenant_id', $tenantId)->where('p.tenant_id', $tenantId),
+                fn ($q) => $q->whereNull('w.tenant_id')->whereNull('p.tenant_id'),
+            )
+            ->whereRaw('COALESCE(p.min_stock_level, 0) <= 0 AND COALESCE(p.reorder_point, 0) <= 0')
+            ->where(function ($q) {
+                $q->where('wi.min_stock_level', '>', 0)
                     ->orWhere('wi.reorder_point', '>', 0);
             })
-            ->selectRaw(
-                'wi.id as inv_id, '
-                . 'w.id as warehouse_id, '
-                . 'p.id as product_id, '
-                . 'p.name as product_name, '
-                . 'p.barcode as product_barcode, '
-                . 'p.unit as product_unit, '
-                . 'p.price as product_price, '
-                . 'COALESCE(wi.quantity, 0) as current_stock, '
-                . 'COALESCE(wi.reserved_quantity, 0) as reserved_stock, '
-                . "{$availExpr} as available_stock, "
-                . 'COALESCE(wi.min_stock_level, p.min_stock_level, 0) as effective_min, '
-                . 'COALESCE(wi.reorder_point, p.reorder_point, 0) as effective_reorder'
-            );
+            ->selectRaw($selectColumns);
+
+        $combinedAlerts = $globalBase->unionAll($overrideBase);
 
         $rows = DB::query()
-            ->fromSub($globalBase, 'alerts')
+            ->fromSub($combinedAlerts, 'alerts')
             ->where(function ($q) {
                 $q->where(function ($q1) {
                     $q1->where('effective_min', '>', 0)
