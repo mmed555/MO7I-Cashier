@@ -414,7 +414,7 @@ export default function CycleCountsPage() {
       )}
 
       {/* ABC Summary Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div data-tour="cycle-abc-cards" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {(["A", "B", "C"] as const).map((cls) => {
           const info = abcSummary[cls];
           const meta =
@@ -453,7 +453,7 @@ export default function CycleCountsPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 w-fit dark:border-slate-700/80 dark:bg-[#0e261d]">
+      <div data-tour="cycle-tabs" className="flex items-center gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 w-fit dark:border-slate-700/80 dark:bg-[#0e261d]">
         <button
           type="button"
           onClick={() => setActiveTab("schedules")}

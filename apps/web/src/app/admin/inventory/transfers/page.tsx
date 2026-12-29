@@ -65,6 +65,12 @@ const EMPTY_SUMMARY: TransferSummary = {
   total_received_units: 0,
 };
 
+const getFromWarehouse = (tr: WarehouseTransfer | null | undefined) =>
+  tr?.from_warehouse ?? tr?.fromWarehouse;
+
+const getToWarehouse = (tr: WarehouseTransfer | null | undefined) =>
+  tr?.to_warehouse ?? tr?.toWarehouse;
+
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   received: {
     label: "تم الاستلام",
@@ -818,15 +824,15 @@ export default function TransfersPage() {
                         )}
                       </td>
                       <td className="py-3 px-4">
-                        <span className="font-bold text-slate-900 dark:text-slate-100">{tr.fromWarehouse?.name || "—"}</span>
+                        <span className="font-bold text-slate-900 dark:text-slate-100">{getFromWarehouse(tr)?.name || "—"}</span>
                         <span className="block text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                          {tr.fromWarehouse?.code || "—"}
+                          {getFromWarehouse(tr)?.code || "—"}
                         </span>
                       </td>
                       <td className="py-3 px-4">
-                        <span className="font-bold text-slate-900 dark:text-slate-100">{tr.toWarehouse?.name || "—"}</span>
+                        <span className="font-bold text-slate-900 dark:text-slate-100">{getToWarehouse(tr)?.name || "—"}</span>
                         <span className="block text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                          {tr.toWarehouse?.code || "—"}
+                          {getToWarehouse(tr)?.code || "—"}
                         </span>
                       </td>
                       <td className="py-3 px-4 tabular-nums">
@@ -945,8 +951,8 @@ export default function TransfersPage() {
                   </span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  من <strong className="text-slate-900 dark:text-slate-100">{selectedTransfer.fromWarehouse?.name}</strong> إلى{" "}
-                  <strong className="text-slate-900 dark:text-slate-100">{selectedTransfer.toWarehouse?.name}</strong>
+                  من <strong className="text-slate-900 dark:text-slate-100">{getFromWarehouse(selectedTransfer)?.name || "—"}</strong> إلى{" "}
+                  <strong className="text-slate-900 dark:text-slate-100">{getToWarehouse(selectedTransfer)?.name || "—"}</strong>
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1517,7 +1523,7 @@ export default function TransfersPage() {
 
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
                 سيؤدي رفض هذا الإذن إلى تحرير جميع الكميات المحجوزة وإعادتها للرصيد المتاح في المخزن المصدر (
-                <strong className="text-slate-900 dark:text-slate-100">{rejectTarget.fromWarehouse?.name}</strong>).
+                <strong className="text-slate-900 dark:text-slate-100">{getFromWarehouse(rejectTarget)?.name || "—"}</strong>).
               </p>
 
               <div>

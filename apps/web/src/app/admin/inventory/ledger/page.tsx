@@ -265,7 +265,7 @@ export default function InventoryLedgerPage() {
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div data-tour="ledger-kpis" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700/80 dark:bg-[#0e261d]">
           <div className="text-xs font-bold text-slate-500 dark:text-slate-400">إجمالي الحركات</div>
           <div className="mt-1.5 text-2xl font-black tabular-nums text-slate-900 dark:text-white">
@@ -302,7 +302,7 @@ export default function InventoryLedgerPage() {
       </div>
 
       {/* Filters */}
-      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700/80 dark:bg-[#0e261d] sm:grid-cols-2 lg:grid-cols-4">
+      <div data-tour="ledger-filters" className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700/80 dark:bg-[#0e261d] sm:grid-cols-2 lg:grid-cols-4">
         <div className="relative lg:col-span-2">
           <Search className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -412,7 +412,7 @@ export default function InventoryLedgerPage() {
       </div>
 
       {/* Table */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-slate-700/80 dark:bg-[#0e261d]">
+      <div data-tour="ledger-table" className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-slate-700/80 dark:bg-[#0e261d]">
         {loadError ? (
           <div className="flex flex-col items-center gap-3 p-10 text-center">
             <AlertCircle className="size-8 text-rose-500" />

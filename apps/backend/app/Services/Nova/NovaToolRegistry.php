@@ -80,6 +80,7 @@ final class NovaToolRegistry
                 $this->insights->lowStock($tenantId, min(20, max(1, (int) ($arguments['limit'] ?? 6)))),
                 ['low_stock_products' => fn (array $d) => $d['low_stock_products'] ?? []],
                 [
+                    ['label' => 'عرض مصفوفة أرصدة المستودعات', 'route' => '/admin/inventory/matrix'],
                     ['label' => 'عرض مقترحات التوريد الذكي', 'route' => '/admin/nova?tab=replenishment'],
                     ['label' => 'إنشاء فاتورة شراء جديدة', 'route' => '/admin/purchases/invoices/new'],
                 ],
@@ -90,6 +91,7 @@ final class NovaToolRegistry
                 ['dead_products' => fn (array $d) => $d['dead_products'] ?? []],
                 [
                     ['label' => 'إنشاء عرض ترويجي لتصريف الراكد', 'route' => '/admin/promotions'],
+                    ['label' => 'جدولة الجرد الدوري وتحليل ABC', 'route' => '/admin/inventory/cycle-counts'],
                     ['label' => 'تقرير تحليل ABC للمخزون', 'route' => '/admin/reports/inventory'],
                 ],
             ),

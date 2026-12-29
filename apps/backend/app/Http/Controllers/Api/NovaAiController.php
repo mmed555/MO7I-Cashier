@@ -195,6 +195,27 @@ class NovaAiController extends Controller
             if ($this->matchesKeywords($target, ['كاشير', 'بيع', 'مبيعات', 'pos', 'cashier'])) {
                 $route = '/admin/pos';
                 $screenName = 'شاشة الكاشير والمبيعات';
+            } elseif ($this->matchesKeywords($target, ['مصفوفة', 'مصفوفه', 'توزيع الأرصدة', 'توزيع الارصدة', 'matrix'])) {
+                $route = '/admin/inventory/matrix';
+                $screenName = 'مصفوفة أرصدة المستودعات';
+            } elseif ($this->matchesKeywords($target, ['تحويلات', 'تحويل مخزني', 'إذن تحويل', 'اذن تحويل', 'transfers'])) {
+                $route = '/admin/inventory/transfers';
+                $screenName = 'التحويلات المخزنية';
+            } elseif ($this->matchesKeywords($target, ['جرد دوري', 'تحليل abc', 'abc', 'cycle count', 'cycle-count'])) {
+                $route = '/admin/inventory/cycle-counts';
+                $screenName = 'الجرد الدوري وتحليل ABC';
+            } elseif ($this->matchesKeywords($target, ['دفعات', 'تشغيلات', 'صلاحية', 'صلاحيه', 'قرب الانتهاء', 'batch', 'expiry', 'expiries'])) {
+                $route = '/admin/inventory/batches';
+                $screenName = 'الدُفعات وتواريخ الصلاحية';
+            } elseif ($this->matchesKeywords($target, ['سجل الحركات', 'حركات المخزون', 'دفتر المخزون', 'ledger', 'stock movements'])) {
+                $route = '/admin/inventory/ledger';
+                $screenName = 'سجل حركات المخزون الموحّد';
+            } elseif ($this->matchesKeywords($target, ['هالك', 'تالف', 'waste', 'damaged'])) {
+                $route = '/admin/inventory/waste';
+                $screenName = 'سجل الهالك والتالف';
+            } elseif ($this->matchesKeywords($target, ['جرد', 'audit', 'audits'])) {
+                $route = '/admin/inventory/audits';
+                $screenName = 'الجرد الفعلي والتسويات';
             } elseif ($this->matchesKeywords($target, ['مخازن', 'مستودعات', 'مخزن', 'inventory', 'warehouse'])) {
                 $route = '/admin/inventory/warehouses';
                 $screenName = 'إدارة المخازن والمستودعات';

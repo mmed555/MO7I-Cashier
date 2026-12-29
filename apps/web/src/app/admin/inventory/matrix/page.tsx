@@ -326,7 +326,7 @@ export default function StockMatrixPage() {
       )}
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div data-tour="matrix-kpis" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700/80 dark:bg-[#0e261d]">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
             <Boxes className="size-4 text-[#0F4C3A] dark:text-emerald-400" />
@@ -366,7 +366,7 @@ export default function StockMatrixPage() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-700/80 dark:bg-[#0e261d]">
+      <div data-tour="matrix-filters" className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-700/80 dark:bg-[#0e261d]">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -422,7 +422,7 @@ export default function StockMatrixPage() {
       </div>
 
       {/* Table */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-slate-700/80 dark:bg-[#0e261d]">
+      <div data-tour="matrix-table" className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-slate-700/80 dark:bg-[#0e261d]">
         {loadError ? (
           <div className="flex flex-col items-center justify-center gap-3 p-10 text-center">
             <AlertCircle className="size-8 text-rose-500" />
