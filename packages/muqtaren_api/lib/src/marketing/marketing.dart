@@ -369,8 +369,9 @@ class WhatsAppSessionRecord {
     required this.sessionName,
     required this.status,
     this.phoneNumber,
-    this.provider = 'baileys',
+    this.provider = 'wasender',
     this.isDefault = false,
+    this.isByoKey = false,
   });
 
   final int id;
@@ -379,6 +380,7 @@ class WhatsAppSessionRecord {
   final String? phoneNumber;
   final String provider;
   final bool isDefault;
+  final bool isByoKey;
 
   factory WhatsAppSessionRecord.fromJson(Map<String, dynamic> json) {
     return WhatsAppSessionRecord(
@@ -388,6 +390,7 @@ class WhatsAppSessionRecord {
       phoneNumber: json['phone_number']?.toString(),
       provider: (json['provider'] ?? 'baileys').toString(),
       isDefault: asBool(json['is_default']),
+      isByoKey: asBool(json['is_byo_key']),
     );
   }
 }
@@ -590,6 +593,64 @@ class WhatsAppStats {
   }
 }
 
+class WhatsAppOptOutRecord {
+  const WhatsAppOptOutRecord({
+    required this.id,
+    required this.phone,
+    this.reason,
+    this.source = 'manual',
+  });
+
+  final int id;
+  final String phone;
+  final String? reason;
+  final String source;
+
+  factory WhatsAppOptOutRecord.fromJson(Map<String, dynamic> json) {
+    return WhatsAppOptOutRecord(
+      id: asInt(json['id']) ?? 0,
+      phone: (json['phone'] ?? '').toString(),
+      reason: json['reason']?.toString(),
+      source: (json['source'] ?? 'manual').toString(),
+    );
+  }
+}
+
+class WhatsAppConfigStatusRecord {
+  const WhatsAppConfigStatusRecord({
+    this.planEnabled = true,
+    this.disabledReason,
+    this.monthlyMessagesUsed = 0,
+    this.monthlyMessageLimit,
+    this.sessionsCount = 0,
+    this.maxSessions,
+    this.quietHoursEnabled = false,
+  });
+
+  final bool planEnabled;
+  final String? disabledReason;
+  final int monthlyMessagesUsed;
+  final int? monthlyMessageLimit;
+  final int sessionsCount;
+  final int? maxSessions;
+  final bool quietHoursEnabled;
+
+  factory WhatsAppConfigStatusRecord.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const WhatsAppConfigStatusRecord();
+    final planRaw = json['plan_status'];
+    final plan = planRaw is Map ? Map<String, dynamic>.from(planRaw) : null;
+    return WhatsAppConfigStatusRecord(
+      planEnabled: plan == null ? true : asBool(plan['enabled'], fallback: true),
+      disabledReason: plan?['disabled_reason']?.toString(),
+      monthlyMessagesUsed: asInt(plan?['monthly_messages_used']) ?? 0,
+      monthlyMessageLimit: asInt(plan?['monthly_message_limit']),
+      sessionsCount: asInt(plan?['sessions_count']) ?? 0,
+      maxSessions: asInt(plan?['max_sessions']),
+      quietHoursEnabled: asBool(json['quiet_hours_enabled']),
+    );
+  }
+}
+
 /// Coupons, loyalty, quotations, and WhatsApp admin on existing Laravel routes.
 abstract class MarketingApi {
   Future<List<Coupon>> listCoupons({String? search});
@@ -629,25 +690,37 @@ abstract class MarketingApi {
   Future<QuotationConversion> convertQuotation(int id);
   Future<void> deleteQuotation(int id);
 
+  Future<WhatsAppConfigStatusRecord> whatsAppConfigStatus();
   Future<WhatsAppStats> whatsAppStats();
   Future<List<WhatsAppSessionRecord>> listWhatsAppSessions();
   Future<WhatsAppSessionRecord> createWhatsAppSession({
     required String sessionName,
     String? phoneNumber,
-    String provider = 'baileys',
+    String provider = 'wasender',
     bool isDefault = false,
+    String? apiKey,
+    String? webhookSecret,
   });
   Future<WhatsAppQr> whatsAppQr(int sessionId);
+  Future<WhatsAppSessionRecord> syncWhatsAppSessionStatus(int sessionId);
   Future<WhatsAppSessionRecord> connectWhatsAppSession({
     required int sessionId,
     required String phoneNumber,
   });
   Future<WhatsAppSessionRecord> disconnectWhatsAppSession(int sessionId);
+  Future<void> deleteWhatsAppSession(int sessionId, {bool force = false});
   Future<List<WhatsAppTemplateRecord>> listWhatsAppTemplates();
+  Future<List<WhatsAppTemplateRecord>> seedDefaultWhatsAppTemplates();
   Future<WhatsAppTemplateRecord> createWhatsAppTemplate(
     WhatsAppTemplateDraft draft,
   );
   Future<void> deleteWhatsAppTemplate(int id);
+  Future<List<WhatsAppOptOutRecord>> listWhatsAppOptOuts();
+  Future<WhatsAppOptOutRecord> addWhatsAppOptOut({
+    required String phone,
+    String? reason,
+  });
+  Future<void> deleteWhatsAppOptOut(int id);
   Future<List<WhatsAppCampaignRecord>> listWhatsAppCampaigns();
   Future<WhatsAppCampaignRecord> createWhatsAppCampaign(
     WhatsAppCampaignDraft draft,
@@ -905,8 +978,10 @@ class MarketingClient implements MarketingApi {
   Future<WhatsAppSessionRecord> createWhatsAppSession({
     required String sessionName,
     String? phoneNumber,
-    String provider = 'baileys',
+    String provider = 'wasender',
     bool isDefault = false,
+    String? apiKey,
+    String? webhookSecret,
   }) async {
     final decoded = await http.sendJson(
       'POST',
@@ -917,6 +992,10 @@ class MarketingClient implements MarketingApi {
         'is_default': isDefault,
         if (phoneNumber != null && phoneNumber.trim().isNotEmpty)
           'phone_number': phoneNumber.trim(),
+        if (apiKey != null && apiKey.trim().isNotEmpty)
+          'api_key': apiKey.trim(),
+        if (webhookSecret != null && webhookSecret.trim().isNotEmpty)
+          'webhook_secret': webhookSecret.trim(),
       },
     );
     return WhatsAppSessionRecord.fromJson(
@@ -931,6 +1010,17 @@ class MarketingClient implements MarketingApi {
       '/whatsapp/sessions/$sessionId/qr',
     );
     return WhatsAppQr.fromJson(_requireMap(decoded, 'Malformed WhatsApp QR'));
+  }
+
+  @override
+  Future<WhatsAppSessionRecord> syncWhatsAppSessionStatus(int sessionId) async {
+    final decoded = await http.sendJson(
+      'POST',
+      '/whatsapp/sessions/$sessionId/sync-status',
+    );
+    return WhatsAppSessionRecord.fromJson(
+      _requireMap(decoded, 'Malformed WhatsApp session'),
+    );
   }
 
   @override
@@ -957,6 +1047,14 @@ class MarketingClient implements MarketingApi {
     return WhatsAppSessionRecord.fromJson(
       _requireMap(decoded, 'Malformed WhatsApp session'),
     );
+  }
+
+  @override
+  Future<void> deleteWhatsAppSession(int sessionId, {bool force = false}) async {
+    final path = force
+        ? '/whatsapp/sessions/$sessionId?force=1'
+        : '/whatsapp/sessions/$sessionId';
+    await http.sendJson('DELETE', path);
   }
 
   @override
@@ -1024,6 +1122,51 @@ class MarketingClient implements MarketingApi {
     }
     final decoded = await http.getJson('/whatsapp/logs', query: query);
     return unwrapObjectList(decoded).map(WhatsAppLogRecord.fromJson).toList();
+  }
+
+  @override
+  Future<WhatsAppConfigStatusRecord> whatsAppConfigStatus() async {
+    final decoded = await http.getJson('/whatsapp/config-status');
+    return WhatsAppConfigStatusRecord.fromJson(unwrapObject(decoded));
+  }
+
+  @override
+  Future<List<WhatsAppTemplateRecord>> seedDefaultWhatsAppTemplates() async {
+    final decoded = await http.sendJson('POST', '/whatsapp/templates/seed-defaults');
+    return unwrapObjectList(decoded)
+        .map(WhatsAppTemplateRecord.fromJson)
+        .toList();
+  }
+
+  @override
+  Future<List<WhatsAppOptOutRecord>> listWhatsAppOptOuts() async {
+    final decoded = await http.getJson('/whatsapp/opt-outs');
+    return unwrapObjectList(decoded)
+        .map(WhatsAppOptOutRecord.fromJson)
+        .toList();
+  }
+
+  @override
+  Future<WhatsAppOptOutRecord> addWhatsAppOptOut({
+    required String phone,
+    String? reason,
+  }) async {
+    final decoded = await http.sendJson(
+      'POST',
+      '/whatsapp/opt-outs',
+      jsonBody: {
+        'phone': phone.trim(),
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      },
+    );
+    return WhatsAppOptOutRecord.fromJson(
+      _requireMap(decoded, 'Malformed WhatsApp opt-out'),
+    );
+  }
+
+  @override
+  Future<void> deleteWhatsAppOptOut(int id) async {
+    await http.sendJson('DELETE', '/whatsapp/opt-outs/$id');
   }
 
   @override

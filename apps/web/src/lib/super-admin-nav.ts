@@ -116,6 +116,12 @@ export const SUPER_ADMIN_NAV_GROUPS: SuperAdminNavGroup[] = [
         icon: ImageIcon,
         roles: ["owner"],
       },
+      {
+        href: "/super-admin/whatsapp",
+        label: "إدارة الواتساب",
+        icon: MessageSquare,
+        roles: ["owner", "support"],
+      },
     ],
   },
 ];

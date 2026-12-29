@@ -61,16 +61,76 @@ export default function CustomerAnalyticsPage() {
     fetchCreditRisks();
   }, [dormantDays]);
 
-  const handleSendOffer = (customer: any) => {
-    const phone = customer.phone_1?.replace(/[^0-9]/g, "") || "";
-    const msg = encodeURIComponent(
-      `*🎁 اشتقنا لك يا ${customer.name}!* \nيسعدنا زيارتك لسوبرماركت كاشير مجدداً، استخدم كود الخصم *WELCOME10* للحصول على خصم 10% على إجمالي مشترياتك القادمة!`
-    );
-    window.open(`https://wa.me/${phone}?text=${msg}`, "_blank");
+  const [sendingOfferId, setSendingOfferId] = useState<number | null>(null);
+  const [offerNotice, setOfferNotice] = useState<{ type: "success" | "error"; text: string; fallbackUrl?: string } | null>(null);
+
+  const handleSendOffer = async (customer: any) => {
+    const rawPhone = customer.phone_1 || customer.phone_2 || "";
+    const cleanDigits = String(rawPhone).replace(/[^0-9]/g, "");
+    const message = `*🎁 اشتقنا لك يا ${customer.name}!* \nيسعدنا زيارتك مجدداً، استخدم كود الخصم *WELCOME10* للحصول على خصم 10% على إجمالي مشترياتك القادمة!\nلإلغاء الرسائل الترويجية أرسل: إيقاف`;
+    const fallbackUrl = `https://wa.me/${cleanDigits}?text=${encodeURIComponent(message)}`;
+
+    setSendingOfferId(customer.id);
+    setOfferNotice(null);
+    try {
+      const res = await fetch(`${API_BASE}/whatsapp/send`, {
+        method: "POST",
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: rawPhone,
+          recipient_name: customer.name,
+          message,
+          message_type: "marketing",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setOfferNotice({ type: "success", text: `تم إرسال الكوبون مباشرة إلى ${customer.name} عبر الواتساب` });
+      } else {
+        setOfferNotice({
+          type: "error",
+          text: data.message || "تعذر الإرسال عبر API — يمكنك فتح WhatsApp يدوياً.",
+          fallbackUrl,
+        });
+      }
+    } catch {
+      setOfferNotice({
+        type: "error",
+        text: "تعذر الاتصال بخادم الواتساب — يمكنك فتح WhatsApp يدوياً.",
+        fallbackUrl,
+      });
+    } finally {
+      setSendingOfferId(null);
+    }
   };
 
   return (
     <div className="space-y-6 pb-12">
+      {offerNotice && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-bold flex flex-wrap items-center justify-between gap-2 ${
+            offerNotice.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-amber-50 border-amber-200 text-amber-800"
+          }`}
+        >
+          <span>{offerNotice.text}</span>
+          <div className="flex items-center gap-2">
+            {offerNotice.fallbackUrl && (
+              <button
+                type="button"
+                onClick={() => window.open(offerNotice.fallbackUrl, "_blank")}
+                className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-[11px]"
+              >
+                فتح wa.me
+              </button>
+            )}
+            <button type="button" onClick={() => setOfferNotice(null)} className="text-[11px] underline">
+              إغلاق
+            </button>
+          </div>
+        </div>
+      )}
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-xs">
         <div className="flex items-center gap-3">
@@ -217,11 +277,12 @@ export default function CustomerAnalyticsPage() {
                     <td className="p-3.5 text-center">
                       <button
                         type="button"
+                        disabled={sendingOfferId === c.id}
                         onClick={() => handleSendOffer(c)}
-                        className="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-3 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-3 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                       >
                         <Gift className="w-3.5 h-3.5" />
-                        إرسال كوبون ترحيبي عبر WhatsApp
+                        {sendingOfferId === c.id ? "جاري الإرسال..." : "إرسال كوبون ترحيبي عبر WhatsApp"}
                       </button>
                     </td>
                   </tr>

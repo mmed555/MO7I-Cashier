@@ -64,6 +64,8 @@ export default function PlansPage() {
     max_invoices: 1000,
     features: {
       whatsapp: false,
+      whatsapp_monthly_messages: null,
+      whatsapp_max_sessions: 1,
       ai: false,
       saqr_live_voice: false,
       saqr_live_voice_monthly_minutes: 0,
@@ -110,6 +112,8 @@ export default function PlansPage() {
       max_invoices: 1000,
       features: {
         whatsapp: false,
+        whatsapp_monthly_messages: null,
+        whatsapp_max_sessions: 1,
         ai: false,
         saqr_live_voice: false,
         saqr_live_voice_monthly_minutes: 0,
@@ -143,6 +147,14 @@ export default function PlansPage() {
       features: {
         ...(p.features_json ?? {}),
         whatsapp: !!p.features_json?.whatsapp,
+        whatsapp_monthly_messages:
+          p.features_json?.whatsapp_monthly_messages === undefined
+            ? null
+            : p.features_json.whatsapp_monthly_messages,
+        whatsapp_max_sessions:
+          p.features_json?.whatsapp_max_sessions === undefined
+            ? 1
+            : p.features_json.whatsapp_max_sessions,
         ai: !!p.features_json?.ai,
         saqr_live_voice: !!p.features_json?.saqr_live_voice,
         saqr_live_voice_monthly_minutes:
@@ -647,6 +659,69 @@ export default function PlansPage() {
                         });
                       }}
                       className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* WhatsApp Quota Controls */}
+              <div className="bg-emerald-50/60 border border-emerald-100 p-4 rounded-2xl space-y-3">
+                <span className="font-bold text-emerald-900 block text-xs">
+                  حصص وحدود الواتساب (WhatsApp Quotas):
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      حد الرسائل الشهرية (اتركه فارغاً = غير محدود)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="مثال: 500 أو 2000 أو فارغ"
+                      value={
+                        formData.features.whatsapp_monthly_messages == null
+                          ? ""
+                          : String(formData.features.whatsapp_monthly_messages)
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        setFormData({
+                          ...formData,
+                          features: {
+                            ...formData.features,
+                            whatsapp_monthly_messages:
+                              raw === "" ? null : Math.max(0, Number(raw)),
+                          },
+                        });
+                      }}
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      الحد الأقصى للجلسات (اتركه فارغاً = غير محدود)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="مثال: 1 أو 3"
+                      value={
+                        formData.features.whatsapp_max_sessions == null
+                          ? ""
+                          : String(formData.features.whatsapp_max_sessions)
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        setFormData({
+                          ...formData,
+                          features: {
+                            ...formData.features,
+                            whatsapp_max_sessions:
+                              raw === "" ? null : Math.max(0, Number(raw)),
+                          },
+                        });
+                      }}
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white text-xs"
                     />
                   </div>
                 </div>

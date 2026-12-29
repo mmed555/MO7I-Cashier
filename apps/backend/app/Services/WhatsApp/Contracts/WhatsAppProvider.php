@@ -26,6 +26,13 @@ interface WhatsAppProvider
     public function destroyRemote(WhatsAppSession $session): void;
 
     /**
+     * Check and sync the remote session status.
+     *
+     * @return array{status: string, remote_status: ?string}
+     */
+    public function checkStatus(WhatsAppSession $session): array;
+
+    /**
      * Send a text (optionally with a document/image URL) through the provider.
      *
      * @return array{external_message_id: string, status: string}

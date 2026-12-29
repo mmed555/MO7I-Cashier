@@ -1,0 +1,628 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\WhatsApp;
+
+use App\Models\Customer;
+use App\Models\DeliveryOrder;
+use App\Models\MaintenanceTicket;
+use App\Models\SalesInvoice;
+use App\Models\Tenant;
+use App\Models\WhatsAppConversation;
+use App\Models\WhatsAppMessage;
+use App\Models\WhatsAppMessageLog;
+use App\Models\WhatsAppOptOut;
+use App\Models\WhatsAppSession;
+use App\Models\WhatsAppTemplate;
+use App\Services\Nova\NovaChatService;
+use App\Support\PhoneNormalizer;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+
+/**
+ * Handles Two-Way Inbox persistence, optional NOVA AI auto-replies,
+ * tenant automation preferences, event-driven WhatsApp triggers,
+ * and central platform SaaS alerts.
+ */
+class WhatsAppAutomationService
+{
+    public const DEFAULT_TENANT_SETTINGS = [
+        'auto_invoice_receipt' => false,
+        'auto_maintenance_updates' => false,
+        'auto_order_updates' => false,
+        'auto_debt_reminders' => false,
+        'debt_reminder_min_balance' => 100.0,
+        'ai_auto_reply_enabled' => false,
+    ];
+
+    private const OPT_OUT_KEYWORDS = [
+        'stop',
+        'unsubscribe',
+        'optout',
+        'opt-out',
+        'إيقاف',
+        'ايقاف',
+        'إلغاء',
+        'الغاء',
+        'وقف',
+    ];
+
+    public function __construct(
+        private readonly WhatsAppProviderFactory $providers,
+        private readonly WhatsAppPlanGate $planGate,
+        private readonly WhatsAppConfigService $config,
+    ) {}
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getTenantSettings(int $tenantId): array
+    {
+        $tenant = Tenant::find($tenantId);
+        $saved = $tenant && is_array($tenant->whatsapp_settings ?? null)
+            ? $tenant->whatsapp_settings
+            : [];
+
+        return array_merge(self::DEFAULT_TENANT_SETTINGS, $saved);
+    }
+
+    /**
+     * @param  array<string, mixed>  $updates
+     * @return array<string, mixed>
+     */
+    public function updateTenantSettings(int $tenantId, array $updates): array
+    {
+        $tenant = Tenant::findOrFail($tenantId);
+        $current = $this->getTenantSettings($tenantId);
+
+        $merged = [
+            'auto_invoice_receipt' => array_key_exists('auto_invoice_receipt', $updates)
+                ? (bool) $updates['auto_invoice_receipt']
+                : (bool) $current['auto_invoice_receipt'],
+            'auto_maintenance_updates' => array_key_exists('auto_maintenance_updates', $updates)
+                ? (bool) $updates['auto_maintenance_updates']
+                : (bool) $current['auto_maintenance_updates'],
+            'auto_order_updates' => array_key_exists('auto_order_updates', $updates)
+                ? (bool) $updates['auto_order_updates']
+                : (bool) $current['auto_order_updates'],
+            'auto_debt_reminders' => array_key_exists('auto_debt_reminders', $updates)
+                ? (bool) $updates['auto_debt_reminders']
+                : (bool) $current['auto_debt_reminders'],
+            'debt_reminder_min_balance' => array_key_exists('debt_reminder_min_balance', $updates)
+                ? max(0.0, (float) $updates['debt_reminder_min_balance'])
+                : (float) $current['debt_reminder_min_balance'],
+            'ai_auto_reply_enabled' => array_key_exists('ai_auto_reply_enabled', $updates)
+                ? (bool) $updates['ai_auto_reply_enabled']
+                : (bool) $current['ai_auto_reply_enabled'],
+        ];
+
+        $tenant->update(['whatsapp_settings' => $merged]);
+
+        return $merged;
+    }
+
+    /**
+     * Persist an incoming message, check opt-out keywords, and optionally run NOVA AI reply.
+     */
+    public function handleInboundMessage(
+        WhatsAppSession $session,
+        string $rawPhone,
+        string $text,
+        ?string $externalMessageId = null,
+        ?string $contactName = null,
+        ?string $mediaUrl = null,
+        array $meta = [],
+    ): ?WhatsAppMessage {
+        $tenantId = $session->tenant_id ? (int) $session->tenant_id : null;
+        $phone = PhoneNormalizer::toE164($rawPhone, $tenantId);
+        if ($phone === '') {
+            return null;
+        }
+
+        $trimmed = trim($text);
+        $normalizedText = mb_strtolower($trimmed);
+        $isOptOut = $normalizedText !== '' && in_array($normalizedText, self::OPT_OUT_KEYWORDS, true);
+
+        if ($isOptOut && Schema::hasTable('whatsapp_opt_outs')) {
+            WhatsAppOptOut::withoutGlobalScopes()->updateOrCreate(
+                [
+                    'tenant_id' => $tenantId,
+                    'phone' => $phone,
+                ],
+                [
+                    'reason' => "طلب إلغاء تلقائي عبر رسالة: {$trimmed}",
+                    'source' => 'webhook_keyword',
+                ],
+            );
+        }
+
+        if ($tenantId === null || ! Schema::hasTable('whatsapp_conversations') || ! Schema::hasTable('whatsapp_messages')) {
+            return null;
+        }
+
+        // Deduplicate retried webhook deliveries by external_message_id.
+        if ($externalMessageId !== null && $externalMessageId !== '') {
+            $existing = WhatsAppMessage::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('external_message_id', $externalMessageId)
+                ->first();
+            if ($existing) {
+                return $existing;
+            }
+        }
+
+        $customer = $this->findCustomerByPhone($tenantId, $phone);
+        $resolvedName = $contactName ?: $customer?->name;
+
+        $conversation = WhatsAppConversation::withoutGlobalScopes()->firstOrCreate(
+            [
+                'tenant_id' => $tenantId,
+                'contact_phone' => $phone,
+            ],
+            [
+                'session_id' => $session->id,
+                'customer_id' => $customer?->id,
+                'contact_name' => $resolvedName,
+                'status' => 'open',
+                'ai_auto_reply_enabled' => false,
+                'unread_count' => 0,
+            ],
+        );
+
+        $preview = Str::limit($trimmed !== '' ? $trimmed : '[مرفق]', 240);
+        $conversation->update([
+            'session_id' => $session->id,
+            'customer_id' => $conversation->customer_id ?: $customer?->id,
+            'contact_name' => $conversation->contact_name ?: $resolvedName,
+            'last_message_preview' => $preview,
+            'last_message_at' => Carbon::now(),
+            'unread_count' => ((int) $conversation->unread_count) + 1,
+            'status' => $conversation->status === 'resolved' ? 'open' : $conversation->status,
+        ]);
+
+        $message = WhatsAppMessage::withoutGlobalScopes()->create([
+            'tenant_id' => $tenantId,
+            'conversation_id' => $conversation->id,
+            'session_id' => $session->id,
+            'direction' => 'inbound',
+            'sender_type' => 'customer',
+            'external_message_id' => $externalMessageId,
+            'body' => $trimmed !== '' ? $trimmed : '[مرفق]',
+            'media_url' => $mediaUrl,
+            'status' => 'received',
+            'meta' => $meta ?: null,
+        ]);
+
+        if (! $isOptOut && $trimmed !== '') {
+            $this->tryNovaAutoReply($session, $conversation, $trimmed);
+        }
+
+        return $message;
+    }
+
+    /**
+     * Sync message delivery/read status onto both logs and inbox messages.
+     */
+    public function syncMessageStatus(int $sessionId, string $externalMessageId, string $mappedStatus): void
+    {
+        $rank = ['sent' => 1, 'delivered' => 2, 'read' => 3];
+
+        $logs = WhatsAppMessageLog::withoutGlobalScopes()
+            ->where('session_id', $sessionId)
+            ->where('external_message_id', $externalMessageId)
+            ->get();
+
+        foreach ($logs as $log) {
+            $current = (string) $log->status;
+            if ($mappedStatus === 'failed' && in_array($current, ['delivered', 'read'], true)) {
+                continue;
+            }
+            if (isset($rank[$mappedStatus], $rank[$current]) && $rank[$mappedStatus] <= $rank[$current]) {
+                continue;
+            }
+            $log->update(['status' => $mappedStatus]);
+        }
+
+        if (! Schema::hasTable('whatsapp_messages')) {
+            return;
+        }
+
+        $messages = WhatsAppMessage::withoutGlobalScopes()
+            ->where('session_id', $sessionId)
+            ->where('external_message_id', $externalMessageId)
+            ->get();
+
+        foreach ($messages as $message) {
+            $current = (string) $message->status;
+            if ($mappedStatus === 'failed' && in_array($current, ['delivered', 'read'], true)) {
+                continue;
+            }
+            if (isset($rank[$mappedStatus], $rank[$current]) && $rank[$mappedStatus] <= $rank[$current]) {
+                continue;
+            }
+            $message->update(['status' => $mappedStatus]);
+        }
+    }
+
+    /**
+     * Optional NOVA AI auto-reply for incoming customer messages.
+     */
+    public function tryNovaAutoReply(
+        WhatsAppSession $session,
+        WhatsAppConversation $conversation,
+        string $inboundText,
+    ): bool {
+        $tenantId = (int) $conversation->tenant_id;
+        $settings = $this->getTenantSettings($tenantId);
+
+        $aiEnabled = (bool) $conversation->ai_auto_reply_enabled || (bool) ($settings['ai_auto_reply_enabled'] ?? false);
+        if (! $aiEnabled) {
+            return false;
+        }
+
+        if (! $this->planGate->canSendInBackground($tenantId)) {
+            return false;
+        }
+
+        if ($session->status !== 'connected') {
+            return false;
+        }
+
+        try {
+            $nova = app(NovaChatService::class);
+            $prompt = "رسالة عميل واردة عبر واتساب المتجر (أجب باختصار ولطف باللغة العربية بدون كشف بيانات داخلية أو أرباح المتجر): {$inboundText}";
+            $result = $nova->run($tenantId, $prompt, "wa_conv_{$conversation->id}");
+            $replyText = trim((string) ($result['response_text'] ?? ''));
+
+            if ($replyText === '') {
+                return false;
+            }
+
+            $dispatch = $this->providers->forSession($session)->sendText(
+                $session,
+                $conversation->contact_phone,
+                $replyText,
+            );
+
+            WhatsAppMessage::withoutGlobalScopes()->create([
+                'tenant_id' => $tenantId,
+                'conversation_id' => $conversation->id,
+                'session_id' => $session->id,
+                'direction' => 'outbound',
+                'sender_type' => 'ai',
+                'external_message_id' => $dispatch['external_message_id'] ?? null,
+                'body' => $replyText,
+                'status' => $dispatch['status'] ?? 'sent',
+                'meta' => ['provider_source' => $result['provider_source'] ?? null],
+            ]);
+
+            WhatsAppMessageLog::withoutGlobalScopes()->create([
+                'tenant_id' => $tenantId,
+                'session_id' => $session->id,
+                'recipient_phone' => $conversation->contact_phone,
+                'recipient_name' => $conversation->contact_name,
+                'message_body' => $replyText,
+                'message_type' => 'inbox_ai',
+                'status' => $dispatch['status'] ?? 'sent',
+                'external_message_id' => $dispatch['external_message_id'] ?? null,
+                'sent_at' => Carbon::now(),
+            ]);
+
+            $conversation->update([
+                'last_message_preview' => Str::limit($replyText, 240),
+                'last_message_at' => Carbon::now(),
+                'status' => 'bot',
+            ]);
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::info('WhatsApp NOVA AI auto-reply skipped', [
+                'tenant_id' => $tenantId,
+                'conversation_id' => $conversation->id,
+                'reason' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * Event-driven: send sales invoice receipt if merchant enabled auto_invoice_receipt.
+     */
+    public function sendInvoiceReceiptIfEnabled(SalesInvoice $invoice): bool
+    {
+        $tenantId = $invoice->tenant_id ? (int) $invoice->tenant_id : null;
+        if (! $tenantId) {
+            return false;
+        }
+
+        $settings = $this->getTenantSettings($tenantId);
+        if (empty($settings['auto_invoice_receipt'])) {
+            return false;
+        }
+
+        $phone = PhoneNormalizer::toE164($invoice->client_phone, $tenantId);
+        if ($phone === '') {
+            return false;
+        }
+
+        $body = $this->renderTemplateOrDefault(
+            $tenantId,
+            'invoice_receipt',
+            [
+                'client_name' => (string) ($invoice->client_name ?? 'عميلنا العزيز'),
+                'invoice_no' => (string) ($invoice->invoice_no ?? $invoice->id),
+                'amount' => number_format((float) ($invoice->total_net ?? 0), 2),
+                'date' => Carbon::now()->format('Y-m-d'),
+                'pdf_url' => '',
+            ],
+            "مرحباً {client_name}، شكراً لتعاملك معنا! فاتورة رقم #{invoice_no} بمبلغ {amount}.",
+        );
+
+        return $this->sendTenantSystemMessage($tenantId, $phone, $invoice->client_name, $body, 'invoice');
+    }
+
+    /**
+     * Event-driven: notify customer when maintenance ticket status updates.
+     */
+    public function sendMaintenanceStatusUpdate(MaintenanceTicket $ticket): bool
+    {
+        $tenantId = $ticket->tenant_id ? (int) $ticket->tenant_id : null;
+        if (! $tenantId) {
+            return false;
+        }
+
+        $settings = $this->getTenantSettings($tenantId);
+        if (empty($settings['auto_maintenance_updates'])) {
+            return false;
+        }
+
+        $rawPhone = $ticket->customer_phone ?? $ticket->customer?->phone_1 ?? null;
+        $phone = PhoneNormalizer::toE164($rawPhone, $tenantId);
+        if ($phone === '') {
+            return false;
+        }
+
+        $clientName = (string) ($ticket->customer_name ?? $ticket->customer?->name ?? 'عميلنا العزيز');
+        $body = $this->renderTemplateOrDefault(
+            $tenantId,
+            'maintenance_update',
+            [
+                'client_name' => $clientName,
+                'invoice_no' => (string) ($ticket->ticket_number ?? $ticket->id),
+                'status' => (string) ($ticket->status ?? ''),
+                'date' => Carbon::now()->format('Y-m-d'),
+            ],
+            "مرحباً {client_name}، تم تحديث حالة تذكرة الصيانة #{invoice_no} إلى: {status}.",
+        );
+
+        return $this->sendTenantSystemMessage($tenantId, $phone, $clientName, $body, 'maintenance');
+    }
+
+    /**
+     * Event-driven: notify customer when storefront/delivery order status updates.
+     */
+    public function sendOrderStatusUpdate(DeliveryOrder $order): bool
+    {
+        $tenantId = $order->tenant_id ? (int) $order->tenant_id : null;
+        if (! $tenantId) {
+            return false;
+        }
+
+        $settings = $this->getTenantSettings($tenantId);
+        if (empty($settings['auto_order_updates'])) {
+            return false;
+        }
+
+        $rawPhone = $order->customer_phone ?? $order->phone ?? null;
+        $phone = PhoneNormalizer::toE164($rawPhone, $tenantId);
+        if ($phone === '') {
+            return false;
+        }
+
+        $clientName = (string) ($order->customer_name ?? 'عميلنا العزيز');
+        $body = $this->renderTemplateOrDefault(
+            $tenantId,
+            'order_ready',
+            [
+                'client_name' => $clientName,
+                'invoice_no' => (string) ($order->delivery_order_number ?? $order->id),
+                'amount' => number_format((float) ($order->total_to_collect ?? $order->order_amount ?? 0), 2),
+                'status' => (string) ($order->status ?? ''),
+                'date' => Carbon::now()->format('Y-m-d'),
+            ],
+            "مرحباً {client_name}، تحديث على طلبك رقم #{invoice_no}: الطلب جاهز الآن للمتابعة.",
+        );
+
+        return $this->sendTenantSystemMessage($tenantId, $phone, $clientName, $body, 'order');
+    }
+
+    /**
+     * Scheduled reminder for customer debt balance.
+     */
+    public function sendDebtReminder(Customer $customer, float $amountDue, ?string $dueDate = null): bool
+    {
+        $tenantId = $customer->tenant_id ? (int) $customer->tenant_id : null;
+        if (! $tenantId) {
+            return false;
+        }
+
+        $phone = PhoneNormalizer::toE164($customer->phone_1 ?: $customer->phone_2, $tenantId);
+        if ($phone === '') {
+            return false;
+        }
+
+        if (Schema::hasTable('whatsapp_opt_outs') && WhatsAppOptOut::isOptedOut($tenantId, $phone)) {
+            return false;
+        }
+
+        $body = $this->renderTemplateOrDefault(
+            $tenantId,
+            'debt_reminder',
+            [
+                'client_name' => (string) ($customer->name ?? 'عميلنا العزيز'),
+                'amount' => number_format($amountDue, 2),
+                'date' => $dueDate ?: Carbon::now()->format('Y-m-d'),
+            ],
+            "عزيزنا {client_name}، نود تذكيركم بموعد سداد المبلغ المستحق وقدره {amount} بتاريخ {date}.",
+        );
+
+        return $this->sendTenantSystemMessage($tenantId, $phone, $customer->name, $body, 'reminder');
+    }
+
+    /**
+     * Send SaaS operational alerts (subscription expiry, session disconnect, billing notice)
+     * through the central platform WhatsApp session (tenant_id = null).
+     */
+    public function sendSaasAlertToTenant(Tenant $tenant, string $alertType, string $message): bool
+    {
+        if (! $this->config->isGlobalEnabled()) {
+            return false;
+        }
+
+        // Throttle identical alerts per tenant to max 1 per 12 hours.
+        $cacheKey = "wa_saas_alert:{$tenant->id}:{$alertType}";
+        if (! Cache::add($cacheKey, 1, now()->addHours(12))) {
+            return false;
+        }
+
+        $phone = PhoneNormalizer::toE164($tenant->phone, $tenant->id);
+        if ($phone === '') {
+            return false;
+        }
+
+        $centralSession = WhatsAppSession::withoutGlobalScopes()
+            ->whereNull('tenant_id')
+            ->where('status', 'connected')
+            ->orderByDesc('is_default')
+            ->orderByDesc('last_active_at')
+            ->first();
+
+        if (! $centralSession) {
+            return false;
+        }
+
+        try {
+            $dispatch = $this->providers->forSession($centralSession)->sendText(
+                $centralSession,
+                $phone,
+                $message,
+            );
+
+            WhatsAppMessageLog::withoutGlobalScopes()->create([
+                'tenant_id' => $tenant->id,
+                'session_id' => $centralSession->id,
+                'recipient_phone' => $phone,
+                'recipient_name' => $tenant->owner_name ?: $tenant->name,
+                'message_body' => $message,
+                'message_type' => "saas_{$alertType}",
+                'status' => $dispatch['status'] ?? 'sent',
+                'external_message_id' => $dispatch['external_message_id'] ?? null,
+                'sent_at' => Carbon::now(),
+            ]);
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning('Failed to send central SaaS WhatsApp alert', [
+                'tenant_id' => $tenant->id,
+                'alert_type' => $alertType,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    private function sendTenantSystemMessage(
+        int $tenantId,
+        string $phone,
+        ?string $recipientName,
+        string $body,
+        string $messageType,
+    ): bool {
+        if (! $this->planGate->canSendInBackground($tenantId)) {
+            return false;
+        }
+
+        $session = WhatsAppSession::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('status', 'connected')
+            ->orderByDesc('is_default')
+            ->orderByDesc('last_active_at')
+            ->first();
+
+        if (! $session) {
+            return false;
+        }
+
+        try {
+            $dispatch = $this->providers->forSession($session)->sendText($session, $phone, $body);
+
+            WhatsAppMessageLog::withoutGlobalScopes()->create([
+                'tenant_id' => $tenantId,
+                'session_id' => $session->id,
+                'recipient_phone' => $phone,
+                'recipient_name' => $recipientName,
+                'message_body' => $body,
+                'message_type' => $messageType,
+                'status' => $dispatch['status'] ?? 'sent',
+                'external_message_id' => $dispatch['external_message_id'] ?? null,
+                'sent_at' => Carbon::now(),
+            ]);
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning('Automated WhatsApp dispatch failed', [
+                'tenant_id' => $tenantId,
+                'message_type' => $messageType,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * @param  array<string, string>  $vars
+     */
+    private function renderTemplateOrDefault(int $tenantId, string $code, array $vars, string $fallback): string
+    {
+        $template = WhatsAppTemplate::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('code', $code)
+            ->where('is_active', true)
+            ->first();
+
+        if ($template) {
+            return $template->render($vars);
+        }
+
+        $replacements = [];
+        foreach ($vars as $k => $v) {
+            $replacements["{{$k}}"] = $v;
+        }
+
+        return strtr($fallback, $replacements);
+    }
+
+    private function findCustomerByPhone(int $tenantId, string $normalizedPhone): ?Customer
+    {
+        $digits = preg_replace('/\D+/', '', $normalizedPhone) ?: '';
+        $suffix = strlen($digits) >= 9 ? substr($digits, -9) : $digits;
+        if ($suffix === '') {
+            return null;
+        }
+
+        return Customer::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where(function ($q) use ($suffix): void {
+                $q->where('phone_1', 'like', "%{$suffix}")
+                    ->orWhere('phone_2', 'like', "%{$suffix}");
+            })
+            ->first();
+    }
+}

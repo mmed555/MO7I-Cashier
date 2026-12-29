@@ -1,0 +1,140 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Jobs;
+
+use App\Models\WhatsAppCampaign;
+use App\Models\WhatsAppMessageLog;
+use App\Models\WhatsAppSession;
+use App\Services\WhatsApp\WhatsAppProviderException;
+use App\Services\WhatsApp\WhatsAppProviderFactory;
+use Carbon\Carbon;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Jobs\SyncJob;
+use Illuminate\Queue\SerializesModels;
+
+class SendWhatsAppCampaignMessageJob implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public int $tries = 4;
+
+    public function __construct(
+        public readonly int $campaignId,
+        public readonly int $sessionId,
+        public readonly ?int $tenantId,
+        public readonly string $recipientPhone,
+        public readonly ?string $recipientName,
+        public readonly string $messageBody,
+    ) {}
+
+    public function handle(WhatsAppProviderFactory $providers): void
+    {
+        if ($this->tenantId) {
+            app()->instance('current_tenant_id', $this->tenantId);
+        }
+
+        $campaign = WhatsAppCampaign::withoutGlobalScopes()->find($this->campaignId);
+        if (! $campaign || $campaign->status === 'cancelled') {
+            return;
+        }
+
+        $session = WhatsAppSession::withoutGlobalScopes()->find($this->sessionId);
+        if (! $session || $session->status !== 'connected') {
+            $this->recordFailure($campaign, $session?->id, 'الجلسة غير متصلة أثناء تنفيذ الحملة');
+
+            return;
+        }
+
+        $planGate = app(\App\Services\WhatsApp\WhatsAppPlanGate::class);
+        if (! $planGate->canSendInBackground($campaign->tenant_id)) {
+            $this->recordFailure($campaign, $session->id, 'تم إيقاف الإرسال: تجاوز الحصة أو تعطيل الخدمة إدارياً');
+
+            return;
+        }
+
+        if ($this->recipientPhone === '') {
+            $this->recordFailure($campaign, $session->id, 'رقم الهاتف غير صالح');
+
+            return;
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('whatsapp_opt_outs')
+            && \App\Models\WhatsAppOptOut::isOptedOut($campaign->tenant_id, $this->recipientPhone)
+        ) {
+            $this->recordFailure($campaign, $session->id, 'العميل ضمن قائمة إلغاء الاشتراك (Opt-out)');
+
+            return;
+        }
+
+        try {
+            $dispatch = $providers->forSession($session)->sendText(
+                $session,
+                $this->recipientPhone,
+                $this->messageBody,
+            );
+
+            WhatsAppMessageLog::withoutGlobalScopes()->create([
+                'tenant_id' => $campaign->tenant_id,
+                'session_id' => $session->id,
+                'campaign_id' => $campaign->id,
+                'recipient_phone' => $this->recipientPhone,
+                'recipient_name' => $this->recipientName,
+                'message_body' => $this->messageBody,
+                'message_type' => 'campaign',
+                'status' => $dispatch['status'],
+                'external_message_id' => $dispatch['external_message_id'],
+                'sent_at' => Carbon::now(),
+            ]);
+
+            $campaign->increment('sent_count');
+            $this->markCompletedIfDone($campaign);
+        } catch (WhatsAppProviderException $e) {
+            // Re-queue rate-limited messages on real async queues instead of failing immediately.
+            if ($e->isRateLimited() && $this->job && ! ($this->job instanceof SyncJob) && $this->attempts() < $this->tries) {
+                $minInterval = app(\App\Services\WhatsApp\WhatsAppConfigService::class)->wasenderMinIntervalSeconds();
+                $delay = max(5, (int) ($e->retryAfter ?? $minInterval));
+                $this->release($delay);
+
+                return;
+            }
+
+            $this->recordFailure($campaign, $session->id, $e->getMessage());
+        }
+    }
+
+    private function recordFailure(WhatsAppCampaign $campaign, ?int $sessionId, string $error): void
+    {
+        WhatsAppMessageLog::withoutGlobalScopes()->create([
+            'tenant_id' => $campaign->tenant_id,
+            'session_id' => $sessionId,
+            'campaign_id' => $campaign->id,
+            'recipient_phone' => $this->recipientPhone,
+            'recipient_name' => $this->recipientName,
+            'message_body' => $this->messageBody,
+            'message_type' => 'campaign',
+            'status' => 'failed',
+            'error_message' => $error,
+            'sent_at' => Carbon::now(),
+        ]);
+
+        $campaign->increment('failed_count');
+        $this->markCompletedIfDone($campaign);
+    }
+
+    private function markCompletedIfDone(WhatsAppCampaign $campaign): void
+    {
+        $fresh = $campaign->fresh();
+        if (! $fresh || $fresh->status === 'cancelled') {
+            return;
+        }
+
+        if (($fresh->sent_count + $fresh->failed_count) >= $fresh->total_recipients) {
+            $fresh->update(['status' => 'completed']);
+        }
+    }
+}

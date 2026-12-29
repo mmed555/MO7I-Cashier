@@ -87,8 +87,9 @@ class OtpDispatcher
         }
 
         if (in_array($normalized, ['whatsapp', 'both'], true)) {
-            $this->sendWhatsApp($user, $otpCode, $purpose, $ttlMinutes);
-            $dispatched[] = 'whatsapp';
+            if ($this->sendWhatsApp($user, $otpCode, $purpose, $ttlMinutes)) {
+                $dispatched[] = 'whatsapp';
+            }
         }
 
         return $dispatched;
@@ -108,19 +109,40 @@ class OtpDispatcher
         ]);
     }
 
-    protected function sendWhatsApp(User $user, string $otpCode, string $purpose, int $ttlMinutes): void
+    protected function sendWhatsApp(User $user, string $otpCode, string $purpose, int $ttlMinutes): bool
     {
         $recipient = $user->whatsapp_number ?: $user->phone;
 
-        if (self::$whatsappHook !== null) {
-            (self::$whatsappHook)($user, $otpCode, $purpose, $ttlMinutes, $recipient);
+        if (self::$whatsappHook === null) {
+            Log::warning('OTP whatsapp hook is not configured; message was not sent', [
+                'user_id' => $user->id,
+                'recipient' => $recipient,
+                'purpose' => $purpose,
+                'channel' => 'whatsapp',
+            ]);
+
+            return false;
         }
 
-        Log::info('OTP whatsapp dispatched', [
-            'user_id' => $user->id,
-            'recipient' => $recipient,
-            'purpose' => $purpose,
-            'channel' => 'whatsapp',
-        ]);
+        $result = (self::$whatsappHook)($user, $otpCode, $purpose, $ttlMinutes, $recipient);
+        $sent = $result !== false;
+
+        if ($sent) {
+            Log::info('OTP whatsapp dispatched', [
+                'user_id' => $user->id,
+                'recipient' => $recipient,
+                'purpose' => $purpose,
+                'channel' => 'whatsapp',
+            ]);
+        } else {
+            Log::warning('OTP whatsapp dispatch returned false', [
+                'user_id' => $user->id,
+                'recipient' => $recipient,
+                'purpose' => $purpose,
+                'channel' => 'whatsapp',
+            ]);
+        }
+
+        return $sent;
     }
 }

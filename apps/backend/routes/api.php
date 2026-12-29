@@ -155,6 +155,10 @@ Route::post('webhooks/stripe', [\App\Http\Controllers\Api\BillingWebhookControll
 Route::post('webhooks/paymob', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handlePaymob']);
 Route::post('webhooks/wasender/{sessionId}', [\App\Http\Controllers\Api\WasenderWebhookController::class, '__invoke'])
     ->whereNumber('sessionId');
+Route::get('webhooks/meta/{sessionId}', [\App\Http\Controllers\Api\MetaWebhookController::class, 'verify'])
+    ->whereNumber('sessionId');
+Route::post('webhooks/meta/{sessionId}', [\App\Http\Controllers\Api\MetaWebhookController::class, 'handle'])
+    ->whereNumber('sessionId');
 
 // SuperAdmin Control Plane Routes
 require __DIR__ . '/super_admin.php';
@@ -595,11 +599,19 @@ Route::prefix('digital-services')->group(function () {
 });
 
 // Ticket 16: WhatsApp Automation & Customer Engagement APIs
-Route::prefix('whatsapp')->group(function () {
+Route::middleware(['auth:sanctum'])->prefix('whatsapp')->group(function () {
+    Route::post('send-invoice', [\App\Http\Controllers\Api\WhatsAppController::class, 'sendInvoiceReceipt']);
+});
+
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('whatsapp')->group(function () {
+    // Config diagnostics (no secrets returned)
+    Route::get('config-status', [\App\Http\Controllers\Api\WhatsAppController::class, 'configStatus']);
+
     // Sessions & QR Pairing
     Route::get('sessions', [\App\Http\Controllers\Api\WhatsAppController::class, 'listSessions']);
     Route::post('sessions', [\App\Http\Controllers\Api\WhatsAppController::class, 'storeSession']);
     Route::post('sessions/{id}/qr', [\App\Http\Controllers\Api\WhatsAppController::class, 'generateQr']);
+    Route::post('sessions/{id}/sync-status', [\App\Http\Controllers\Api\WhatsAppController::class, 'syncSessionStatus']);
     Route::post('sessions/{id}/connect', [\App\Http\Controllers\Api\WhatsAppController::class, 'connectSession']);
     Route::post('sessions/{id}/disconnect', [\App\Http\Controllers\Api\WhatsAppController::class, 'disconnectSession']);
     Route::delete('sessions/{id}', [\App\Http\Controllers\Api\WhatsAppController::class, 'destroySession']);
@@ -607,18 +619,34 @@ Route::prefix('whatsapp')->group(function () {
     // Templates
     Route::get('templates', [\App\Http\Controllers\Api\WhatsAppController::class, 'listTemplates']);
     Route::post('templates', [\App\Http\Controllers\Api\WhatsAppController::class, 'storeTemplate']);
+    Route::post('templates/seed-defaults', [\App\Http\Controllers\Api\WhatsAppController::class, 'seedDefaultTemplates']);
     Route::put('templates/{id}', [\App\Http\Controllers\Api\WhatsAppController::class, 'updateTemplate']);
     Route::delete('templates/{id}', [\App\Http\Controllers\Api\WhatsAppController::class, 'destroyTemplate']);
 
+    // Opt-out / DND List
+    Route::get('opt-outs', [\App\Http\Controllers\Api\WhatsAppController::class, 'listOptOuts']);
+    Route::post('opt-outs', [\App\Http\Controllers\Api\WhatsAppController::class, 'storeOptOut']);
+    Route::delete('opt-outs/{id}', [\App\Http\Controllers\Api\WhatsAppController::class, 'destroyOptOut']);
+
+    // Two-Way Inbox & AI Auto-Reply
+    Route::get('inbox/conversations', [\App\Http\Controllers\Api\WhatsAppInboxController::class, 'listConversations']);
+    Route::get('inbox/conversations/{id}', [\App\Http\Controllers\Api\WhatsAppInboxController::class, 'showConversation'])->whereNumber('id');
+    Route::post('inbox/conversations/{id}/reply', [\App\Http\Controllers\Api\WhatsAppInboxController::class, 'replyToConversation'])->whereNumber('id');
+    Route::patch('inbox/conversations/{id}', [\App\Http\Controllers\Api\WhatsAppInboxController::class, 'updateConversation'])->whereNumber('id');
+
+    // Tenant Automation Settings
+    Route::get('automation-settings', [\App\Http\Controllers\Api\WhatsAppInboxController::class, 'getAutomationSettings']);
+    Route::post('automation-settings', [\App\Http\Controllers\Api\WhatsAppInboxController::class, 'updateAutomationSettings']);
+
     // Direct Messages & Triggers
     Route::post('send', [\App\Http\Controllers\Api\WhatsAppController::class, 'sendMessage']);
-    Route::post('send-invoice', [\App\Http\Controllers\Api\WhatsAppController::class, 'sendInvoiceReceipt']);
     Route::post('send-debt-reminder', [\App\Http\Controllers\Api\WhatsAppController::class, 'sendDebtReminder']);
 
     // Campaigns & Broadcasts
     Route::get('campaigns', [\App\Http\Controllers\Api\WhatsAppController::class, 'listCampaigns']);
     Route::post('campaigns', [\App\Http\Controllers\Api\WhatsAppController::class, 'storeCampaign']);
     Route::post('campaigns/{id}/launch', [\App\Http\Controllers\Api\WhatsAppController::class, 'launchCampaign']);
+    Route::post('campaigns/{id}/cancel', [\App\Http\Controllers\Api\WhatsAppController::class, 'cancelCampaign']);
 
     // Delivery Logs & Stats
     Route::get('logs', [\App\Http\Controllers\Api\WhatsAppController::class, 'listLogs']);

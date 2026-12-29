@@ -1,3 +1,36 @@
+export interface WhatsAppPlanStatus {
+  global_enabled: boolean;
+  enabled: boolean;
+  disabled_reason: 'global_kill_switch' | 'plan_or_override' | null;
+  monthly_message_limit: number | null;
+  monthly_messages_used: number;
+  max_sessions: number | null;
+  sessions_count: number;
+}
+
+export interface WhatsAppConfigStatus {
+  default_provider: string;
+  wasender_pat_configured: boolean;
+  wasender_account_protection: boolean;
+  recommended_rate_limit_per_minute: number;
+  quiet_hours_enabled?: boolean;
+  quiet_hours_start?: string;
+  quiet_hours_end?: string;
+  app_url: string;
+  app_url_is_local: boolean;
+  plan_status?: WhatsAppPlanStatus;
+}
+
+export interface WhatsAppOptOut {
+  id: number;
+  tenant_id?: number | null;
+  phone: string;
+  reason?: string | null;
+  source: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface WhatsAppSession {
   id: number;
   tenant_id?: number | null;
@@ -7,6 +40,7 @@ export interface WhatsAppSession {
   qr_code?: string | null;
   provider: string;
   external_session_id?: string | null;
+  is_byo_key?: boolean;
   webhook_url?: string | null;
   battery_level?: number | null;
   is_default: boolean;
@@ -70,9 +104,64 @@ export interface WhatsAppMessageLog {
 
 export interface WhatsAppStats {
   total_messages_sent: number;
+  sent_only_count?: number;
   delivered_count: number;
+  read_count?: number;
   failed_count: number;
   delivery_rate: number;
   active_sessions_count: number;
   total_campaigns_count: number;
+}
+
+export interface WhatsAppConversation {
+  id: number;
+  tenant_id?: number | null;
+  session_id?: number | null;
+  customer_id?: number | null;
+  contact_phone: string;
+  contact_name?: string | null;
+  last_message_preview?: string | null;
+  last_message_at?: string | null;
+  unread_count: number;
+  status: 'open' | 'resolved' | 'bot';
+  ai_auto_reply_enabled: boolean;
+  customer?: {
+    id: number;
+    name: string;
+    phone_1?: string | null;
+    current_balance?: number;
+  } | null;
+  session?: {
+    id: number;
+    session_name: string;
+    status: string;
+    provider: string;
+  } | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface WhatsAppMessage {
+  id: number;
+  tenant_id?: number | null;
+  conversation_id: number;
+  session_id?: number | null;
+  direction: 'inbound' | 'outbound';
+  sender_type: 'customer' | 'staff' | 'ai' | 'system';
+  external_message_id?: string | null;
+  body: string;
+  media_url?: string | null;
+  status: 'received' | 'sent' | 'delivered' | 'read' | 'failed';
+  meta?: Record<string, unknown> | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface WhatsAppAutomationSettings {
+  auto_invoice_receipt: boolean;
+  auto_maintenance_updates: boolean;
+  auto_order_updates: boolean;
+  auto_debt_reminders: boolean;
+  debt_reminder_min_balance: number;
+  ai_auto_reply_enabled: boolean;
 }

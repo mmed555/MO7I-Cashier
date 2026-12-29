@@ -18,6 +18,7 @@ class Tenant extends Model
         'theme_settings' => 'array',
         'nova_settings' => 'array',
         'media_search_settings' => 'array',
+        'whatsapp_settings' => 'array',
         'is_active' => 'boolean',
         'is_demo' => 'boolean',
         'demo_expires_at' => 'datetime',
