@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
 use App\Models\WarehouseTransfer;
+use App\Services\Inventory\InventoryAccessService;
 use App\Services\Inventory\InventoryLedgerService;
 use App\Services\QuotaGuardService;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -24,6 +25,7 @@ class WarehouseController extends Controller
     public function __construct(
         private readonly QuotaGuardService $quotaGuard,
         private readonly InventoryLedgerService $inventoryLedger,
+        private readonly InventoryAccessService $access,
     ) {
     }
 
@@ -1078,25 +1080,416 @@ class WarehouseController extends Controller
     }
 
     /**
-     * All stock transactions across warehouses.
+     * Build a filtered StockTransaction query for ledger listing and CSV export.
      */
-    public function allTransactions(Request $request): JsonResponse
+    private function buildTransactionQuery(Request $request)
     {
-        $query = StockTransaction::with(['warehouse:id,code,name', 'product:id,name,barcode', 'creator:id,name']);
+        $query = StockTransaction::with([
+            'warehouse:id,code,name',
+            'product:id,name,barcode,unit',
+            'creator:id,name',
+        ]);
 
-        if ($request->filled('warehouse_id')) {
+        if ($request->filled('warehouse_id') && $request->warehouse_id !== 'all') {
             $query->where('warehouse_id', (int) $request->warehouse_id);
         }
 
-        if ($request->filled('type')) {
-            $query->where('type', $request->type);
+        if ($request->filled('product_id')) {
+            $query->where('product_id', (int) $request->product_id);
         }
 
-        $transactions = $query->latest('id')->limit(150)->get();
+        if ($request->filled('type') && $request->type !== 'all') {
+            $query->where('type', (string) $request->type);
+        }
+
+        if ($request->filled('reference_type') && $request->reference_type !== 'all') {
+            $query->where('reference_type', (string) $request->reference_type);
+        }
+
+        if ($request->filled('created_by') && $request->created_by !== 'all') {
+            $query->where('created_by', (int) $request->created_by);
+        }
+
+        if ($request->filled('date_from')) {
+            $query->whereDate('created_at', '>=', (string) $request->date_from);
+        }
+
+        if ($request->filled('date_to')) {
+            $query->whereDate('created_at', '<=', (string) $request->date_to);
+        }
+
+        $search = trim((string) $request->query('search', ''));
+        if ($search !== '') {
+            $term = $this->escapeLike($search);
+            $numericId = ctype_digit($search) ? (int) $search : null;
+            $query->where(function ($q) use ($term, $numericId) {
+                $q->whereRaw("LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("LOWER(COALESCE(reference_type, '')) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereHas('product', function ($pq) use ($term) {
+                        $pq->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$term])
+                            ->orWhereRaw("LOWER(COALESCE(barcode, '')) LIKE ? ESCAPE '!'", [$term]);
+                    });
+
+                if ($numericId !== null) {
+                    $q->orWhere('reference_id', $numericId);
+                }
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * All stock transactions across warehouses with pagination, full filters, and summary stats.
+     */
+    public function allTransactions(Request $request): JsonResponse
+    {
+        $tenantId = $this->resolveTenantId($request);
+        $baseQuery = $this->buildTransactionQuery($request);
+
+        $summaryRow = (clone $baseQuery)
+            ->selectRaw(
+                "COUNT(*) as total_count, "
+                . "SUM(CASE WHEN type = 'in' THEN 1 ELSE 0 END) as in_count, "
+                . "SUM(CASE WHEN type = 'out' THEN 1 ELSE 0 END) as out_count, "
+                . "SUM(CASE WHEN type = 'adjust' THEN 1 ELSE 0 END) as adjust_count, "
+                . "COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE 0 END), 0) as total_in_qty, "
+                . "COALESCE(SUM(CASE WHEN type = 'out' THEN quantity ELSE 0 END), 0) as total_out_qty, "
+                . "COALESCE(SUM(CASE WHEN type = 'adjust' THEN quantity ELSE 0 END), 0) as total_adjust_qty"
+            )
+            ->first();
+
+        $perPage = min(200, max(1, (int) $request->input('per_page', 50)));
+        $paginated = (clone $baseQuery)->latest('id')->paginate($perPage);
+
+        $creators = User::query()
+            ->when(
+                $tenantId !== null,
+                fn ($q) => $q->where('tenant_id', $tenantId),
+                fn ($q) => $q->whereNull('tenant_id')
+            )
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
         return response()->json([
             'status' => 'success',
-            'data' => $transactions,
+            'data' => $paginated->items(),
+            'meta' => [
+                'current_page' => $paginated->currentPage(),
+                'last_page' => $paginated->lastPage(),
+                'per_page' => $paginated->perPage(),
+                'total' => $paginated->total(),
+            ],
+            'summary' => [
+                'total_count' => (int) ($summaryRow->total_count ?? 0),
+                'in_count' => (int) ($summaryRow->in_count ?? 0),
+                'out_count' => (int) ($summaryRow->out_count ?? 0),
+                'adjust_count' => (int) ($summaryRow->adjust_count ?? 0),
+                'total_in_qty' => round((float) ($summaryRow->total_in_qty ?? 0), 2),
+                'total_out_qty' => round((float) ($summaryRow->total_out_qty ?? 0), 2),
+                'total_adjust_qty' => round((float) ($summaryRow->total_adjust_qty ?? 0), 2),
+            ],
+            'creators' => $creators,
+        ]);
+    }
+
+    /**
+     * Export filtered stock ledger transactions as formula-injection-safe UTF-8 CSV.
+     */
+    public function exportTransactions(Request $request)
+    {
+        $query = $this->buildTransactionQuery($request)->latest('id');
+        $filename = 'stock_ledger_' . date('Ymd_His') . '.csv';
+
+        $safeCell = static function ($value): string {
+            $str = (string) ($value ?? '');
+            if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                return "'" . $str;
+            }
+            return $str;
+        };
+
+        $typeLabels = [
+            'in' => 'وارد',
+            'out' => 'منصرف',
+            'adjust' => 'تسوية',
+        ];
+
+        return response()->streamDownload(function () use ($query, $safeCell, $typeLabels) {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, [
+                'رقم الحركة',
+                'التاريخ والوقت',
+                'المستودع',
+                'الصنف',
+                'الباركود',
+                'النوع',
+                'الكمية',
+                'الرصيد بعد الحركة',
+                'نوع المرجع',
+                'رقم المرجع',
+                'المستخدم',
+                'ملاحظات',
+            ]);
+
+            $query->chunk(500, function ($rows) use ($out, $safeCell, $typeLabels) {
+                foreach ($rows as $tx) {
+                    fputcsv($out, [
+                        $tx->id,
+                        $tx->created_at?->format('Y-m-d H:i:s'),
+                        $safeCell($tx->warehouse?->name),
+                        $safeCell($tx->product?->name),
+                        $safeCell($tx->product?->barcode),
+                        $typeLabels[$tx->type] ?? $tx->type,
+                        (float) $tx->quantity,
+                        (float) $tx->balance_after,
+                        $safeCell($tx->reference_type),
+                        $tx->reference_id ?? '',
+                        $safeCell($tx->creator?->name),
+                        $safeCell($tx->notes),
+                    ]);
+                }
+            });
+
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * Cross-warehouse Stock Matrix: side-by-side stock per product across all active warehouses
+     * with surplus/shortage flags and one-click transfer suggestions.
+     */
+    public function stockMatrix(Request $request): JsonResponse
+    {
+        $tenantId = $this->resolveTenantId($request);
+
+        $warehouses = Warehouse::query()
+            ->when(!$request->boolean('include_inactive'), fn ($q) => $q->active())
+            ->orderByDesc('is_default_display')
+            ->orderBy('id')
+            ->get(['id', 'code', 'name', 'warehouse_type', 'is_default_display', 'status']);
+
+        $warehouseIds = $warehouses->pluck('id')->all();
+
+        $categories = Product::query()
+            ->whereNotNull('category')
+            ->where('category', '!=', '')
+            ->distinct()
+            ->orderBy('category')
+            ->pluck('category')
+            ->values();
+
+        $productsQuery = Product::query();
+        if ($request->filled('category') && $request->category !== 'all') {
+            $productsQuery->where('category', (string) $request->category);
+        }
+        if ($request->filled('search')) {
+            $term = $this->escapeLike((string) $request->search);
+            $productsQuery->where(function ($q) use ($term) {
+                $q->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("LOWER(COALESCE(barcode, '')) LIKE ? ESCAPE '!'", [$term]);
+            });
+        }
+
+        $allProducts = (clone $productsQuery)
+            ->orderBy('name')
+            ->limit(2500)
+            ->get(['id', 'name', 'barcode', 'unit', 'category', 'price', 'purchase_price', 'min_stock_level', 'reorder_point']);
+
+        $productIds = $allProducts->pluck('id')->all();
+
+        $inventoryMap = [];
+        if (!empty($productIds) && !empty($warehouseIds)) {
+            $invRows = WarehouseInventory::query()
+                ->whereIn('product_id', $productIds)
+                ->whereIn('warehouse_id', $warehouseIds)
+                ->get(['product_id', 'warehouse_id', 'quantity', 'reserved_quantity', 'location_bin', 'min_stock_level', 'reorder_point']);
+
+            foreach ($invRows as $inv) {
+                $inventoryMap[(int) $inv->product_id][(int) $inv->warehouse_id] = $inv;
+            }
+        }
+
+        $rows = [];
+        $imbalancedCount = 0;
+        $outEverywhereCount = 0;
+        $totalUnits = 0.0;
+
+        foreach ($allProducts as $product) {
+            $pid = (int) $product->id;
+            $cells = [];
+            $totalQty = 0.0;
+            $totalReserved = 0.0;
+            $totalAvailable = 0.0;
+            $bestSurplus = null;
+            $worstShortage = null;
+
+            foreach ($warehouses as $wh) {
+                $wid = (int) $wh->id;
+                $inv = $inventoryMap[$pid][$wid] ?? null;
+                $qty = $inv ? (float) $inv->quantity : 0.0;
+                $reserved = $inv ? (float) $inv->reserved_quantity : 0.0;
+                $available = max(0.0, $qty - $reserved);
+                $effMin = (float) ($inv?->min_stock_level ?? $product->min_stock_level ?? 0);
+                $effReorder = (float) ($inv?->reorder_point ?? $product->reorder_point ?? 0);
+
+                $status = 'ok';
+                if ($available <= 0.0001) {
+                    $status = 'out';
+                } elseif ($effMin > 0 && $available <= $effMin) {
+                    $status = 'low';
+                } elseif ($effReorder > 0 && $available <= $effReorder) {
+                    $status = 'reorder';
+                }
+
+                $cells[$wid] = [
+                    'quantity' => round($qty, 2),
+                    'reserved' => round($reserved, 2),
+                    'available' => round($available, 2),
+                    'min_stock' => $effMin,
+                    'reorder_point' => $effReorder,
+                    'location_bin' => $inv?->location_bin,
+                    'status' => $status,
+                ];
+
+                $totalQty += $qty;
+                $totalReserved += $reserved;
+                $totalAvailable += $available;
+
+                if ($wh->status === 'active') {
+                    $surplusQty = $effMin > 0 ? max(0.0, $available - $effMin) : ($available > 1 ? $available : 0.0);
+                    if ($surplusQty > 0 && ($bestSurplus === null || $surplusQty > $bestSurplus['surplus'])) {
+                        $bestSurplus = [
+                            'warehouse_id' => $wid,
+                            'warehouse_name' => $wh->name,
+                            'available' => $available,
+                            'surplus' => $surplusQty,
+                        ];
+                    }
+
+                    if ($status === 'out' || $status === 'low' || $status === 'reorder') {
+                        $target = $effReorder > 0 ? $effReorder : ($effMin > 0 ? $effMin : 1.0);
+                        $deficit = max(1.0, $target - $available);
+                        $priority = $status === 'out' ? 3 : ($status === 'low' ? 2 : 1);
+                        if (
+                            $worstShortage === null
+                            || $priority > $worstShortage['priority']
+                            || ($priority === $worstShortage['priority'] && $deficit > $worstShortage['deficit'])
+                        ) {
+                            $worstShortage = [
+                                'warehouse_id' => $wid,
+                                'warehouse_name' => $wh->name,
+                                'deficit' => $deficit,
+                                'priority' => $priority,
+                            ];
+                        }
+                    }
+                }
+            }
+
+            $suggestedTransfer = null;
+            $hasImbalance = false;
+            if ($bestSurplus && $worstShortage && $bestSurplus['warehouse_id'] !== $worstShortage['warehouse_id']) {
+                $moveQty = round(min($bestSurplus['surplus'], $worstShortage['deficit']), 2);
+                if ($moveQty >= 1) {
+                    $hasImbalance = true;
+                    $suggestedTransfer = [
+                        'from_warehouse_id' => $bestSurplus['warehouse_id'],
+                        'from_warehouse_name' => $bestSurplus['warehouse_name'],
+                        'to_warehouse_id' => $worstShortage['warehouse_id'],
+                        'to_warehouse_name' => $worstShortage['warehouse_name'],
+                        'quantity' => $moveQty,
+                    ];
+                }
+            }
+
+            if ($hasImbalance) {
+                $imbalancedCount++;
+            }
+            if ($totalAvailable <= 0.0001) {
+                $outEverywhereCount++;
+            }
+            $totalUnits += $totalQty;
+
+            $rows[] = [
+                'product' => [
+                    'id' => $pid,
+                    'name' => $product->name,
+                    'barcode' => $product->barcode,
+                    'unit' => $product->unit ?: 'وحدة',
+                    'category' => $product->category,
+                    'price' => (float) ($product->price ?? 0),
+                    'purchase_price' => (float) ($product->purchase_price ?? 0),
+                    'min_stock_level' => (float) ($product->min_stock_level ?? 0),
+                    'reorder_point' => (float) ($product->reorder_point ?? 0),
+                ],
+                'cells' => $cells,
+                'total_quantity' => round($totalQty, 2),
+                'total_reserved' => round($totalReserved, 2),
+                'total_available' => round($totalAvailable, 2),
+                'has_imbalance' => $hasImbalance,
+                'suggested_transfer' => $suggestedTransfer,
+            ];
+        }
+
+        $filterMode = (string) $request->query('filter', 'all');
+        $filteredRows = $rows;
+        if ($filterMode === 'imbalanced' || $request->boolean('only_imbalanced')) {
+            $filteredRows = array_values(array_filter($rows, fn ($r) => $r['has_imbalance']));
+        } elseif ($filterMode === 'out') {
+            $filteredRows = array_values(array_filter($rows, fn ($r) => $r['total_available'] <= 0.0001));
+        }
+
+        // Prioritize imbalanced rows first
+        usort($filteredRows, function ($a, $b) {
+            if ($a['has_imbalance'] !== $b['has_imbalance']) {
+                return $b['has_imbalance'] <=> $a['has_imbalance'];
+            }
+            return strcmp((string) $a['product']['name'], (string) $b['product']['name']);
+        });
+
+        $perPage = min(100, max(1, (int) $request->input('per_page', 35)));
+        $page = max(1, (int) $request->input('page', 1));
+        $total = count($filteredRows);
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $pageItems = array_slice($filteredRows, ($page - 1) * $perPage, $perPage);
+
+        return response()->json([
+            'status' => 'success',
+            'warehouses' => $warehouses,
+            'categories' => $categories,
+            'data' => $pageItems,
+            'meta' => [
+                'current_page' => min($page, $lastPage),
+                'last_page' => $lastPage,
+                'per_page' => $perPage,
+                'total' => $total,
+            ],
+            'summary' => [
+                'total_products' => count($rows),
+                'total_warehouses' => $warehouses->count(),
+                'imbalanced_count' => $imbalancedCount,
+                'out_everywhere_count' => $outEverywhereCount,
+                'total_units' => round($totalUnits, 2),
+            ],
+        ]);
+    }
+
+    /**
+     * Return granular inventory permissions map for the authenticated user.
+     */
+    public function myPermissions(Request $request): JsonResponse
+    {
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->access->permissionsMap($request),
+            'labels' => InventoryAccessService::ACTIONS,
         ]);
     }
 
@@ -1520,7 +1913,7 @@ class WarehouseController extends Controller
 
         $combinedAlerts = $globalBase->unionAll($overrideBase);
 
-        $rows = DB::query()
+        $filteredAlerts = DB::query()
             ->fromSub($combinedAlerts, 'alerts')
             ->where(function ($q) {
                 $q->where(function ($q1) {
@@ -1530,7 +1923,11 @@ class WarehouseController extends Controller
                     $q2->where('effective_reorder', '>', 0)
                         ->whereColumn('available_stock', '<=', 'effective_reorder');
                 });
-            })
+            });
+
+        $totalUntruncated = (int) (clone $filteredAlerts)->count();
+
+        $rows = (clone $filteredAlerts)
             ->orderByRaw('CASE WHEN available_stock <= 0 THEN 0 WHEN effective_min > 0 AND available_stock <= effective_min THEN 1 ELSE 2 END ASC')
             ->orderBy('product_name')
             ->limit(300)
@@ -1591,6 +1988,8 @@ class WarehouseController extends Controller
             'data' => $items,
             'summary' => [
                 'total_alerts' => $items->count(),
+                'total_alerts_untruncated' => $totalUntruncated,
+                'truncated' => $totalUntruncated > $items->count(),
                 'critical_count' => $items->where('reorder_urgency', 'critical')->count(),
                 'high_count' => $items->where('reorder_urgency', 'high')->count(),
                 'reorder_count' => $items->where('reorder_urgency', 'reorder')->count(),

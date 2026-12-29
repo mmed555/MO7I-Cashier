@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { formatArDate, formatArNumber } from "@/lib/store-currency";
 import type { StockAudit, StockAuditMobileSession } from "@/lib/domain-types";
@@ -37,11 +37,26 @@ type CreatedQrPayload = {
 };
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-  active: { label: "جاهز للمسح", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  claimed: { label: "نشط على هاتف", cls: "bg-blue-50 text-blue-700 border-blue-200" },
-  submitted: { label: "تم الإرسال", cls: "bg-purple-50 text-purple-700 border-purple-200" },
-  expired: { label: "منتهي الصلاحية", cls: "bg-gray-100 text-gray-600 border-gray-200" },
-  revoked: { label: "ملغى", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  active: {
+    label: "جاهز للمسح",
+    cls: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70",
+  },
+  claimed: {
+    label: "نشط على هاتف",
+    cls: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800/70",
+  },
+  submitted: {
+    label: "تم الإرسال",
+    cls: "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800/70",
+  },
+  expired: {
+    label: "منتهي الصلاحية",
+    cls: "bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700",
+  },
+  revoked: {
+    label: "ملغى",
+    cls: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70",
+  },
 };
 
 function formatDurationAr(minutes: number): string {
@@ -71,6 +86,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
   const [createdQr, setCreatedQr] = useState<CreatedQrPayload | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isInsecureHttp =
     typeof window !== "undefined" &&
@@ -104,6 +120,21 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
       void fetchSessions();
     }
   }, [open, audit, fetchSessions]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isCreating) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, isCreating, onClose]);
 
   if (!open || !audit) return null;
 
@@ -182,9 +213,10 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
     try {
       await navigator.clipboard.writeText(text);
       setCopiedUrl(true);
-      setTimeout(() => setCopiedUrl(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedUrl(false), 2000);
     } catch {
-      // clipboard fallback unavailable
+      setErrorMsg("تعذر النسخ التلقائي — يرجى نسخ الرابط يدوياً.");
     }
   };
 
@@ -192,17 +224,27 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
     typeof window !== "undefined" ? `${window.location.origin}/m/audit?audit_id=${audit.id}` : `/m/audit?audit_id=${audit.id}`;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
-      <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-border max-h-[92vh] flex flex-col overflow-hidden">
+    <div
+      className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !isCreating) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="audit-qr-modal-title"
+        className="bg-white dark:bg-[#0e261d] w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700/80 max-h-[92dvh] flex flex-col overflow-hidden"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-gray-50/70">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-[#133327]/70">
           <div>
-            <h3 className="text-base font-black text-foreground flex items-center gap-2">
-              <QrCode className="w-5 h-5 text-primary" />
+            <h3 id="audit-qr-modal-title" className="text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <QrCode className="w-5 h-5 text-[#0F4C3A] dark:text-emerald-400" />
               <span>جرد بالهاتف عبر QR مشفّر ومؤقت</span>
             </h3>
-            <p className="text-xs text-text-muted mt-0.5">
-              جلسة: <span className="font-mono font-bold text-foreground">{audit.audit_number}</span> |{" "}
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              جلسة: <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">{audit.audit_number}</span> |{" "}
               {audit.warehouse?.name} |{" "}
               <span className="font-bold">{audit.type === "blind" ? "جرد أعمى (الأرصدة مخفية عن الهاتف)" : "جرد موجه"}</span>
             </p>
@@ -210,7 +252,8 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-text-muted hover:text-foreground hover:bg-gray-200/60"
+            aria-label="إغلاق نافذة رمز QR"
+            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60"
           >
             <X className="w-4 h-4" />
           </button>
@@ -218,7 +261,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
 
         <div className="overflow-y-auto p-5 space-y-5 flex-1">
           {isInsecureHttp && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
                 <p className="font-bold">تنبيه بخصوص كاميرا الهاتف:</p>
@@ -228,9 +271,9 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
           )}
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center justify-between">
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center justify-between gap-2">
               <span>{errorMsg}</span>
-              <button type="button" onClick={() => setErrorMsg(null)}>
+              <button type="button" onClick={() => setErrorMsg(null)} aria-label="إغلاق الخطأ">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -238,7 +281,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
 
           {/* Newly Generated QR Display */}
           {createdQr ? (
-            <div className="rounded-2xl border-2 border-primary/30 bg-[#ECFDF5]/60 p-5 flex flex-col sm:flex-row items-center gap-5">
+            <div className="rounded-2xl border-2 border-[#0F4C3A]/30 dark:border-emerald-700/50 bg-[#ECFDF5]/60 dark:bg-emerald-950/30 p-5 flex flex-col sm:flex-row items-center gap-5">
               <div className="bg-white p-3 rounded-2xl border border-emerald-200 shadow-sm shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -248,27 +291,27 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                 />
               </div>
 
-              <div className="space-y-3 flex-1 text-center sm:text-right w-full">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/10 text-primary text-[11px] font-black">
+              <div className="space-y-3 flex-1 text-center sm:text-start w-full">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0F4C3A]/10 dark:bg-emerald-900/50 text-[#0F4C3A] dark:text-emerald-300 text-[11px] font-black">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>يُفتح لمرة واحدة فقط ومشفّر بـ SHA-256</span>
                 </div>
 
-                <p className="text-xs text-foreground leading-relaxed">
+                <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
                   امسح الكود بكاميرا الهاتف لفتح صفحة الجرد فوراً. بمجرد الفتح يُحرق رابط الـ QR تلقائياً وتبدأ جلسة مؤقتة لهذا الهاتف فقط.
                 </p>
 
                 {createdQr.pin && (
-                  <div className="inline-flex items-center gap-2 bg-white border border-amber-300 rounded-xl px-3.5 py-2">
-                    <KeyRound className="w-4 h-4 text-amber-600" />
-                    <span className="text-xs font-bold text-text-muted">رمز PIN (يظهر مرة واحدة):</span>
-                    <span className="font-mono text-lg font-black tracking-[0.25em] text-amber-700">
+                  <div className="inline-flex items-center gap-2 bg-white dark:bg-[#133327] border border-amber-300 dark:border-amber-700/70 rounded-xl px-3.5 py-2">
+                    <KeyRound className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    <span className="text-xs font-bold text-slate-600 dark:text-slate-300">رمز PIN (يظهر مرة واحدة):</span>
+                    <span className="font-mono text-lg font-black tracking-[0.25em] text-amber-700 dark:text-amber-300 tabular-nums" dir="ltr">
                       {createdQr.pin}
                     </span>
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 text-[11px] text-text-muted justify-center sm:justify-start">
+                <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 justify-center sm:justify-start">
                   <Clock className="w-3.5 h-3.5" />
                   <span>ينتهي خلال {formatDurationAr(createdQr.ttl_minutes)} ({formatArDate(createdQr.expires_at, true)})</span>
                 </div>
@@ -277,15 +320,15 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                   <button
                     type="button"
                     onClick={() => void handleCopy(createdQr.url)}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white border border-border hover:bg-gray-50 text-foreground"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white dark:bg-[#133327] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-[#164233] text-slate-900 dark:text-slate-100"
                   >
-                    {copiedUrl ? <Check className="w-3.5 h-3.5 text-primary" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedUrl ? <Check className="w-3.5 h-3.5 text-[#0F4C3A] dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copiedUrl ? "تم النسخ" : "نسخ الرابط"}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setCreatedQr(null)}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-primary text-white hover:bg-primary/90"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#0F4C3A] dark:bg-emerald-600 text-white hover:bg-[#0A3A2C] dark:hover:bg-emerald-500"
                   >
                     <QrCode className="w-3.5 h-3.5" />
                     <span>إنشاء رمز آخر</span>
@@ -293,7 +336,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                   <button
                     type="button"
                     onClick={() => void handleRevoke(createdQr.session.id)}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 hover:bg-rose-100 dark:hover:bg-rose-900/50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>إبطال فوري</span>
@@ -302,24 +345,24 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
               </div>
             </div>
           ) : (
-            <form onSubmit={handleCreate} className="rounded-2xl border border-border bg-gray-50/50 p-4 space-y-4">
+            <form onSubmit={handleCreate} className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/50 dark:bg-[#133327]/50 p-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">وصف / اسم الجهاز (اختياري)</label>
+                  <label className="block text-xs font-bold text-slate-900 dark:text-slate-100 mb-1">وصف / اسم الجهاز (اختياري)</label>
                   <input
                     type="text"
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
                     placeholder="مثال: هاتف أحمد — ممر المشروبات"
-                    className="w-full px-3 py-2 text-xs bg-white border border-border rounded-xl focus:outline-none focus:border-primary"
+                    className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0e261d] border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-[#0F4C3A] dark:focus:border-emerald-500 text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">مدة صلاحية الرابط والجلسة</label>
+                  <label className="block text-xs font-bold text-slate-900 dark:text-slate-100 mb-1">مدة صلاحية الرابط والجلسة</label>
                   <select
                     value={ttlMinutes}
                     onChange={(e) => setTtlMinutes(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs bg-white border border-border rounded-xl focus:outline-none focus:border-primary"
+                    className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0e261d] border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-[#0F4C3A] dark:focus:border-emerald-500 text-slate-900 dark:text-slate-100"
                   >
                     <option value={15}>15 دقيقة</option>
                     <option value={30}>30 دقيقة</option>
@@ -336,15 +379,15 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-border rounded-xl p-3">
-                <label className="flex items-center gap-2 text-xs font-bold text-foreground cursor-pointer">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#0e261d] border border-slate-200 dark:border-slate-700 rounded-xl p-3">
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={usePin}
                     onChange={(e) => setUsePin(e.target.checked)}
-                    className="rounded border-border text-primary focus:ring-primary"
+                    className="rounded border-slate-300 accent-[#0F4C3A]"
                   />
-                  <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                  <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                   <span>حماية إضافية برمز PIN (4-6 أرقام)</span>
                 </label>
 
@@ -352,11 +395,12 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                   <input
                     type="text"
                     inputMode="numeric"
+                    dir="ltr"
                     maxLength={6}
                     value={customPin}
                     onChange={(e) => setCustomPin(e.target.value.replace(/\D/g, ""))}
-                    placeholder="اتركه فارغاً لتوليد تلقائي"
-                    className="w-full sm:w-48 px-3 py-1.5 text-xs font-mono text-center bg-gray-50 border border-border rounded-lg focus:outline-none focus:border-primary"
+                    placeholder="توليد تلقائي"
+                    className="w-full sm:w-48 px-3 py-1.5 text-xs font-mono text-center bg-slate-50 dark:bg-[#133327] border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0F4C3A] dark:focus:border-emerald-500 text-slate-900 dark:text-slate-100 tabular-nums"
                   />
                 )}
               </div>
@@ -366,7 +410,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                   href={directLoginUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F4C3A] dark:text-emerald-400 hover:underline"
                 >
                   <Smartphone className="w-3.5 h-3.5" />
                   <span>أو افتح مباشرة بحسابك المسجّل</span>
@@ -376,7 +420,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                 <button
                   type="submit"
                   disabled={isCreating}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-white text-xs font-bold shadow-sm hover:bg-primary/90 disabled:opacity-60"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F4C3A] dark:bg-emerald-600 text-white text-xs font-bold shadow-sm hover:bg-[#0A3A2C] dark:hover:bg-emerald-500 disabled:opacity-60"
                 >
                   {isCreating ? <Loader2 className="w-4 h-4 animate-spin" /> : <QrCode className="w-4 h-4" />}
                   <span>{isCreating ? "جاري التوليد..." : "توليد رمز QR مؤقت الآن"}</span>
@@ -388,14 +432,14 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
           {/* Existing Sessions List */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <h4 className="text-xs font-black text-foreground flex items-center gap-1.5">
-                <Smartphone className="w-4 h-4 text-primary" />
+              <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4 text-[#0F4C3A] dark:text-emerald-400" />
                 <span>جلسات الهاتف المرتبطة بهذه الجلسة ({formatArNumber(sessions.length)})</span>
               </h4>
               <button
                 type="button"
                 onClick={() => void fetchSessions()}
-                className="flex items-center gap-1 text-[11px] font-bold text-text-muted hover:text-primary"
+                className="flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-[#0F4C3A] dark:hover:text-emerald-300"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingSessions ? "animate-spin" : ""}`} />
                 <span>تحديث</span>
@@ -403,7 +447,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
             </div>
 
             {sessions.length === 0 ? (
-              <p className="text-xs text-text-muted text-center py-6 bg-gray-50 rounded-xl border border-dashed border-border">
+              <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-6 bg-slate-50 dark:bg-[#133327]/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
                 لم يتم إنشاء رموز QR لهذه الجلسة بعد.
               </p>
             ) : (
@@ -414,24 +458,24 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                   return (
                     <div
                       key={s.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl border border-border bg-white text-xs"
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-[#133327]/50 text-xs"
                     >
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-foreground">
+                          <span className="font-bold text-slate-900 dark:text-slate-100">
                             {s.counter_name || s.label || `جلسة هاتف #${s.id}`}
                           </span>
                           <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${badge.cls}`}>
                             {badge.label}
                           </span>
                           {s.requires_pin && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70">
                               PIN
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-text-muted">
-                          تحديثات العد: <span className="font-bold text-foreground">{formatArNumber(s.counted_updates_count)}</span>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          تحديثات العد: <span className="font-bold text-slate-900 dark:text-slate-100">{formatArNumber(s.counted_updates_count)}</span>
                           {" · "}
                           {s.consumed_at
                             ? `فُتح في ${formatArDate(s.consumed_at, true)}${s.status === "claimed" && s.session_expires_at ? ` · ينتهي ${formatArDate(s.session_expires_at, true)}` : ""}`
@@ -443,7 +487,7 @@ export function AuditQrModal({ open, audit, onClose, onSessionChanged }: AuditQr
                         <button
                           type="button"
                           onClick={() => void handleRevoke(s.id)}
-                          className="self-start sm:self-center flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
+                          className="self-start sm:self-center flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 hover:bg-rose-100 dark:hover:bg-rose-900/50"
                         >
                           <Trash2 className="w-3 h-3" />
                           <span>إبطال</span>

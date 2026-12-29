@@ -76,7 +76,12 @@ export function DisplayGapAlertsPanel({
   const [selectedMap, setSelectedMap] = useState<Map<number, DisplayGapAlertItem>>(new Map());
   const abortRef = useRef<AbortController | null>(null);
 
+  const searchDidMountRef = useRef(false);
   useEffect(() => {
+    if (!searchDidMountRef.current) {
+      searchDidMountRef.current = true;
+      return;
+    }
     const t = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
       setPage(1);
@@ -317,6 +322,15 @@ export function DisplayGapAlertsPanel({
             );
           })}
         </div>
+        {summary.reorder_count > 0 && (
+          <p className="text-[11px] text-text-muted">
+            ملاحظة: شارة العدد في التبويب تعرض الحالات العاجلة فقط (مفقود + تحت حد التنبيه:{" "}
+            <strong className="text-foreground tabular-nums">
+              {formatArNumber(summary.missing_count + summary.low_count)}
+            </strong>
+            ) ولا تشمل أصناف حد إعادة الطلب ({formatArNumber(summary.reorder_count)}).
+          </p>
+        )}
       </div>
 
       {errorMsg && (
