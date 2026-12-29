@@ -106,6 +106,56 @@ class AccountingService
     }
 
     /**
+     * Post an idempotent reversing journal entry for a previously posted source document.
+     */
+    public function reverseBySource(
+        string $sourceType,
+        int $sourceId,
+        string $reason,
+        ?int $userId = null,
+    ): ?JournalEntry {
+        $reversalType = $sourceType . 'Reversal';
+
+        $alreadyReversed = JournalEntry::where('source_document_type', $reversalType)
+            ->where('source_document_id', $sourceId)
+            ->exists();
+        if ($alreadyReversed) {
+            return null;
+        }
+
+        $original = JournalEntry::with('lines')
+            ->where('source_document_type', $sourceType)
+            ->where('source_document_id', $sourceId)
+            ->where('status', 'posted')
+            ->latest('id')
+            ->first();
+
+        if (!$original || $original->lines->count() < 2) {
+            return null;
+        }
+
+        $reversedLines = $original->lines->map(function ($line) use ($reason) {
+            return [
+                'account_id' => $line->account_id,
+                'debit' => round((float) $line->credit, 2),
+                'credit' => round((float) $line->debit, 2),
+                'description' => "عكس قيد: {$reason}",
+                'cost_center' => $line->cost_center ?? 'الفرع الرئيسي',
+            ];
+        })->values()->all();
+
+        return $this->postEntry([
+            'entry_date' => date('Y-m-d'),
+            'type' => 'automated',
+            'source_document_type' => $reversalType,
+            'source_document_id' => $sourceId,
+            'source_document_number' => $original->source_document_number,
+            'notes' => "قيد عكسي آلي للقيد [{$original->entry_number}] - {$reason}",
+            'lines' => $reversedLines,
+        ], $userId);
+    }
+
+    /**
      * Trial Balance (ميزان المراجعة)
      */
     public function getTrialBalance(?string $fromDate = null, ?string $toDate = null): array

@@ -6,6 +6,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Barcode,
+  Camera,
   CreditCard,
   Gamepad2,
   RefreshCw,
@@ -52,6 +53,7 @@ interface PosCatalogPanelProps {
   searchQuery: string;
   onSearchChange: (val: string) => void;
   onBarcodeSubmit: (e: React.FormEvent) => void;
+  onOpenCameraScanner?: () => void;
   isBarcodeLookupLoading: boolean;
   isSearchingServer: boolean;
   categories: string[];
@@ -87,6 +89,7 @@ export function PosCatalogPanel({
   searchQuery,
   onSearchChange,
   onBarcodeSubmit,
+  onOpenCameraScanner,
   isBarcodeLookupLoading,
   isSearchingServer,
   categories,
@@ -149,7 +152,7 @@ export function PosCatalogPanel({
   return (
     <div className={`lg:col-span-6 flex flex-col min-h-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden ${className}`}>
       <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/80 space-y-2">
-        <form onSubmit={onBarcodeSubmit} className="flex gap-2">
+        <form onSubmit={onBarcodeSubmit} className="flex items-stretch gap-2">
           <div className="relative flex-1 min-w-0">
             <Barcode className="w-5 h-5 text-slate-400 absolute end-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -159,7 +162,8 @@ export function PosCatalogPanel({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="امسح الباركود أو ابحث ثم Enter..."
-              className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] pe-10 ps-9 py-2 text-base sm:text-xs font-bold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0F4C3A] dark:focus:border-[#22C55E] focus:ring-2 focus:ring-[#0F4C3A]/15 dark:focus:ring-[#22C55E]/20"
+              aria-label="البحث عن صنف أو مسح الباركود"
+              className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] pe-10 ps-9 py-2 text-base sm:text-xs font-bold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-hidden focus-visible:border-[#0F4C3A] dark:focus-visible:border-[#22C55E] focus-visible:ring-2 focus-visible:ring-[#0F4C3A]/15 dark:focus-visible:ring-[#22C55E]/20"
             />
             {searchQuery && (
               <button
@@ -169,12 +173,24 @@ export function PosCatalogPanel({
                   onSearchChange("");
                   barcodeInputRef.current?.focus();
                 }}
-                className="absolute start-2 top-1/2 -translate-y-1/2 p-1.5 rounded-[6px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                className="absolute start-1.5 top-1/2 -translate-y-1/2 size-8 flex items-center justify-center rounded-[6px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
           </div>
+          {onOpenCameraScanner && (
+            <button
+              type="button"
+              onClick={onOpenCameraScanner}
+              aria-label="مسح الباركود بالكاميرا"
+              title="مسح الباركود بكاميرا الهاتف"
+              className="min-h-[44px] min-w-[44px] px-3 rounded-[8px] bg-[#0F4C3A] hover:bg-[#0A3A2C] active:scale-95 text-white font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 transition-all cursor-pointer shadow-xs"
+            >
+              <Camera className="w-5 h-5 shrink-0" />
+              <span className="hidden sm:inline whitespace-nowrap">كاميرا</span>
+            </button>
+          )}
           <button type="submit" className="sr-only" disabled={isBarcodeLookupLoading}>
             إضافة للسلة
           </button>

@@ -37,6 +37,9 @@ interface CameraBarcodeScannerModalProps {
     totalLabel?: string;
   };
   addProductHref?: string;
+  showAddProductLink?: boolean;
+  initialContinuous?: boolean;
+  doneLabel?: string;
   title?: string;
   subtitle?: string;
 }
@@ -68,13 +71,30 @@ const SUPPORTED_FORMATS = [
 
 const DUPLICATE_COOLDOWN_MS = 1800;
 
-function playScanBeep(kind: "success" | "error") {
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext | null {
   try {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (sharedAudioCtx.state === "suspended") {
+      void sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function playScanBeep(kind: "success" | "error") {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain);
@@ -96,10 +116,6 @@ function playScanBeep(kind: "success" | "error") {
       osc.start();
       osc.stop(ctx.currentTime + 0.22);
     }
-
-    osc.onended = () => {
-      void ctx.close().catch(() => {});
-    };
   } catch {
     // Ignore audio errors on locked autoplay contexts
   }
@@ -122,6 +138,9 @@ export function CameraBarcodeScannerModal({
   onRefreshAndRetry,
   summary,
   addProductHref = "/admin/products/new",
+  showAddProductLink = true,
+  initialContinuous = true,
+  doneLabel = "تم — مراجعة الفاتورة",
   title = "مسح الباركود بكاميرا الهاتف",
   subtitle = "وجّه الكاميرا نحو الباركود لإضافة الصنف مباشرة للفاتورة",
 }: CameraBarcodeScannerModalProps) {
@@ -135,7 +154,7 @@ export function CameraBarcodeScannerModal({
 
   const onScanRef = useRef(onScan);
   const onCloseRef = useRef(onClose);
-  const continuousRef = useRef(true);
+  const continuousRef = useRef(initialContinuous);
   const soundEnabledRef = useRef(true);
 
   const [status, setStatus] = useState<"idle" | "starting" | "scanning" | "error">("idle");
@@ -145,7 +164,7 @@ export function CameraBarcodeScannerModal({
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
-  const [continuousMode, setContinuousMode] = useState(true);
+  const [continuousMode, setContinuousMode] = useState(initialContinuous);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [feedback, setFeedback] = useState<CameraScanFeedback | null>(null);
   const [isProcessingCode, setIsProcessingCode] = useState(false);
@@ -215,7 +234,6 @@ export function CameraBarcodeScannerModal({
       return;
     }
 
-    lastScannedRef.current = { code, time: now };
     isHandlingRef.current = true;
     setIsProcessingCode(true);
 
@@ -224,6 +242,9 @@ export function CameraBarcodeScannerModal({
       if (result) {
         setFeedback(result);
         const isSuccess = result.type === "added" || result.type === "updated";
+        if (isSuccess) {
+          lastScannedRef.current = { code, time: Date.now() };
+        }
         vibrateFeedback(isSuccess ? "success" : "error");
         if (soundEnabledRef.current) {
           playScanBeep(isSuccess ? "success" : "error");
@@ -418,16 +439,31 @@ export function CameraBarcodeScannerModal({
 
       // Fallback: pure JS @zxing/browser (works reliably on iOS Safari, Firefox & older browsers)
       try {
-        const { BrowserMultiFormatReader } = await import("@zxing/browser");
+        const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([
+          import("@zxing/browser"),
+          import("@zxing/library"),
+        ]);
         if (sessionSeqRef.current !== mySession) return;
 
-        const reader = new BrowserMultiFormatReader(undefined, {
-          delayBetweenScanAttempts: 180,
+        const hints = new Map();
+        hints.set(DecodeHintType.TRY_HARDER, true);
+        hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+          BarcodeFormat.EAN_13,
+          BarcodeFormat.EAN_8,
+          BarcodeFormat.UPC_A,
+          BarcodeFormat.UPC_E,
+          BarcodeFormat.CODE_128,
+          BarcodeFormat.CODE_39,
+          BarcodeFormat.CODE_93,
+          BarcodeFormat.ITF,
+          BarcodeFormat.CODABAR,
+          BarcodeFormat.QR_CODE,
+        ]);
+
+        const reader = new BrowserMultiFormatReader(hints, {
+          delayBetweenScanAttempts: 160,
           delayBetweenScanSuccess: 300,
         });
-
-        setEngineLabel("zxing");
-        setStatus("scanning");
 
         const controls = await reader.decodeFromStream(stream, videoEl, (result) => {
           if (sessionSeqRef.current !== mySession) return;
@@ -443,6 +479,8 @@ export function CameraBarcodeScannerModal({
           return;
         }
         zxingStopRef.current = () => controls.stop();
+        setEngineLabel("zxing");
+        setStatus("scanning");
       } catch (err) {
         if (sessionSeqRef.current !== mySession) return;
         console.error("ZXing camera decoder error:", err);
@@ -539,11 +577,11 @@ export function CameraBarcodeScannerModal({
       aria-label={title}
       className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-950/90 backdrop-blur-sm"
     >
-      <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-lg bg-slate-950 text-white sm:rounded-3xl border border-slate-800 shadow-2xl flex flex-col overflow-hidden">
+      <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-lg bg-slate-950 text-white sm:rounded-3xl border border-slate-800 shadow-2xl flex flex-col overflow-hidden">
         {/* Top Header */}
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800/80 bg-slate-900/95 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-primary text-white flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#0F4C3A] text-white flex items-center justify-center shrink-0">
               <Camera className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -556,9 +594,9 @@ export function CameraBarcodeScannerModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق الماسح"
-            className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -682,9 +720,9 @@ export function CameraBarcodeScannerModal({
                   type="button"
                   onClick={() => setSoundEnabled((prev) => !prev)}
                   aria-label={soundEnabled ? "كتم الصوت" : "تشغيل الصوت"}
-                  className="w-8 h-8 rounded-full bg-slate-950/70 hover:bg-slate-900 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors"
+                  className="w-10 h-10 rounded-full bg-slate-950/70 hover:bg-slate-900 text-white border border-white/15 backdrop-blur-md flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5 text-slate-400" />}
+                  {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
                 </button>
               </div>
             </div>
@@ -692,7 +730,7 @@ export function CameraBarcodeScannerModal({
 
           {/* Engine indicator */}
           {status === "scanning" && engineLabel && (
-            <span className="pointer-events-none absolute bottom-2 left-3 text-[10px] font-medium text-white/55 bg-slate-950/50 px-2 py-0.5 rounded-full">
+            <span className="pointer-events-none absolute bottom-2 end-3 text-[10px] font-medium text-white/55 bg-slate-950/50 px-2 py-0.5 rounded-full">
               {engineLabel === "native" ? "قارئ النظام السريع" : "قارئ متوافق (ZXing)"}
             </span>
           )}
@@ -722,7 +760,7 @@ export function CameraBarcodeScannerModal({
                 )}
                 <div className="min-w-0">
                   <div className="leading-snug">{feedback.message}</div>
-                  <div dir="ltr" className="text-[10px] opacity-75 font-mono text-right mt-0.5">
+                  <div dir="ltr" className="text-[10px] opacity-75 font-mono text-start mt-0.5">
                     {feedback.code}
                   </div>
                 </div>
@@ -732,7 +770,7 @@ export function CameraBarcodeScannerModal({
                 <button
                   type="button"
                   onClick={() => void handleDecodedCode(feedback.code, true)}
-                  className="shrink-0 bg-white/15 hover:bg-white/25 text-white px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors"
+                  className="shrink-0 min-h-9 bg-white/15 hover:bg-white/25 text-white px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors"
                 >
                   +1
                 </button>
@@ -746,21 +784,23 @@ export function CameraBarcodeScannerModal({
                     type="button"
                     disabled={isRetrying}
                     onClick={() => void handleRetryNotFound(feedback.code)}
-                    className="inline-flex items-center gap-1 bg-white/15 hover:bg-white/25 text-white px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1 min-h-9 bg-white/15 hover:bg-white/25 text-white px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-60"
                   >
                     <RefreshCw className={`w-3 h-3 ${isRetrying ? "animate-spin" : ""}`} />
                     <span>تحديث وإعادة البحث</span>
                   </button>
                 )}
-                <a
-                  href={addProductHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1 rounded-lg text-[11px] font-bold"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>إضافة صنف جديد</span>
-                </a>
+                {showAddProductLink && (
+                  <a
+                    href={addProductHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 min-h-9 bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1 rounded-lg text-[11px] font-bold"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>إضافة صنف جديد</span>
+                  </a>
+                )}
               </div>
             )}
           </div>
@@ -770,7 +810,7 @@ export function CameraBarcodeScannerModal({
         <div className="p-3.5 bg-slate-900 border-t border-slate-800 space-y-3 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 dir="ltr"
@@ -786,14 +826,14 @@ export function CameraBarcodeScannerModal({
                   }
                 }}
                 placeholder="أو اكتب الباركود يدوياً..."
-                className="w-full h-10 bg-slate-950 border border-slate-700 rounded-xl pr-9 pl-3 text-xs font-bold text-white placeholder:text-slate-500 placeholder:text-right focus:outline-none focus:border-emerald-500"
+                className="w-full h-11 bg-slate-950 border border-slate-700 rounded-xl ps-9 pe-3 text-base sm:text-xs font-bold text-white placeholder:text-slate-500 placeholder:text-start focus-visible:outline-2 focus-visible:outline-emerald-500"
               />
             </div>
             <button
               type="button"
               onClick={submitManualCode}
               disabled={!manualCode.trim() || isProcessingCode}
-              className="h-10 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer transition-colors shrink-0"
+              className="h-11 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer transition-colors shrink-0"
             >
               إضافة
             </button>
@@ -809,7 +849,7 @@ export function CameraBarcodeScannerModal({
                   </strong>
                 </div>
                 {summary.totalLabel && (
-                  <div dir="ltr" className="text-emerald-400 font-black tabular-nums text-right truncate">
+                  <div dir="ltr" className="text-emerald-400 font-black tabular-nums text-start truncate">
                     {summary.totalLabel}
                   </div>
                 )}
@@ -821,10 +861,10 @@ export function CameraBarcodeScannerModal({
             <button
               type="button"
               onClick={onClose}
-              className="h-11 px-5 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white text-xs font-black shadow-lg shadow-primary/30 cursor-pointer transition-colors shrink-0 inline-flex items-center gap-2"
+              className="h-11 px-5 rounded-xl bg-[#0F4C3A] hover:bg-[#0A3A2C] text-white text-xs font-black shadow-lg shadow-[#0F4C3A]/30 cursor-pointer transition-colors shrink-0 inline-flex items-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>تم — مراجعة الفاتورة</span>
+              <span>{doneLabel}</span>
             </button>
           </div>
         </div>

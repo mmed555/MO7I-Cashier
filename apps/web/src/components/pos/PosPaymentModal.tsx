@@ -117,6 +117,10 @@ export function PosPaymentModal({
         : totalAmount;
 
   const splitSummary = calculateSplitAmounts(totalAmount, splitCashAmount, splitCardAmount);
+  const selectedCustomer = useMemo(
+    () => (customerId ? customersList.find((c) => c.id === customerId) ?? null : null),
+    [customerId, customersList],
+  );
 
   const effectivePaid =
     paymentMethod === "split" ? splitSummary.totalPaid : numericPaid;
@@ -130,13 +134,42 @@ export function PosPaymentModal({
       : Math.max(0, Number((totalAmount - effectivePaid).toFixed(2)));
 
   const creditMissingCustomer = paymentMethod === "credit" && !customerId;
+  const creditLimitExceeded = useMemo(() => {
+    if (paymentMethod !== "credit" || !selectedCustomer) return false;
+    const limit = Number((selectedCustomer as PosCustomer & { credit_limit?: number }).credit_limit ?? 0);
+    if (!Number.isFinite(limit) || limit <= 0) return false;
+    const currentBalance = Number(
+      (selectedCustomer as PosCustomer & { current_balance?: number }).current_balance ?? 0,
+    );
+    return currentBalance + remainingAmount > limit + 0.009;
+  }, [paymentMethod, selectedCustomer, remainingAmount]);
+  const creditBlocked =
+    paymentMethod === "credit" &&
+    selectedCustomer &&
+    String((selectedCustomer as PosCustomer & { credit_status?: string }).credit_status ?? "")
+      .toLowerCase() === "blocked";
+
+  const cashOrCardUnderpaid =
+    (paymentMethod === "cash" || paymentMethod === "card") &&
+    effectivePaid + 0.009 < totalAmount;
   const splitInvalid =
     paymentMethod === "split" &&
     (splitSummary.totalPaid <= 0 || splitSummary.remaining > 0.009);
+  const splitCardOverpaid =
+    paymentMethod === "split" &&
+    Number.parseFloat(splitCardAmount || "0") > totalAmount + 0.009;
+
+  const isSubmitDisabled =
+    isSubmitting ||
+    creditMissingCustomer ||
+    Boolean(creditBlocked) ||
+    cashOrCardUnderpaid ||
+    splitInvalid ||
+    splitCardOverpaid;
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting || creditMissingCustomer || splitInvalid) return;
+    if (isSubmitDisabled) return;
 
     if (paymentMethod === "split") {
       onSubmit({
@@ -164,13 +197,16 @@ export function PosPaymentModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 print:hidden"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 print:hidden"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="تحصيل قيمة الفاتورة"
     >
       <form
         onSubmit={handleFormSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
+        className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 max-h-[92dvh] overflow-y-auto"
       >
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <div className="flex items-center gap-2">
@@ -183,7 +219,7 @@ export function PosPaymentModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق نافذة التحصيل"
-            className="size-9 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-[8px] cursor-pointer"
+            className="size-11 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-[8px] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -203,7 +239,7 @@ export function PosPaymentModal({
         </div>
 
         {/* Payment Method Selector */}
-        <div className="grid grid-cols-4 gap-1.5 text-xs font-bold">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs font-bold">
           {PAYMENT_TABS.map((m) => {
             const Icon = m.icon;
             const isSelected = paymentMethod === m.id;
@@ -211,8 +247,9 @@ export function PosPaymentModal({
               <button
                 key={m.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => onChangePaymentMethod(m.id)}
-                className={`min-h-[56px] p-2 rounded-[8px] border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                className={`min-h-[52px] p-2 rounded-[8px] border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
                   isSelected
                     ? "border-[#22C55E] bg-[#ECFDF5] dark:bg-[#0F4C3A]/40 text-[#0F4C3A] dark:text-emerald-200 shadow-xs"
                     : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
@@ -239,7 +276,7 @@ export function PosPaymentModal({
                       const rest = Math.max(0, Number((totalAmount - card).toFixed(2)));
                       onChangeSplitCashAmount(String(rest));
                     }}
-                    className="text-[10px] text-[#0F4C3A] dark:text-[#4ADE80] hover:underline cursor-pointer"
+                    className="text-[11px] text-[#0F4C3A] dark:text-[#4ADE80] hover:underline cursor-pointer"
                   >
                     إكمال الباقي
                   </button>
@@ -254,7 +291,7 @@ export function PosPaymentModal({
                   onChange={(e) => {
                     const nextCash = e.target.value;
                     onChangeSplitCashAmount(nextCash);
-                    const cashNum = Number.parseFloat(nextCash) || 0;
+                    const cashNum = Math.max(0, Number.parseFloat(nextCash) || 0);
                     const autoCard = Math.max(0, Number((totalAmount - cashNum).toFixed(2)));
                     onChangeSplitCardAmount(String(autoCard));
                   }}
@@ -273,7 +310,7 @@ export function PosPaymentModal({
                       const rest = Math.max(0, Number((totalAmount - cash).toFixed(2)));
                       onChangeSplitCardAmount(String(rest));
                     }}
-                    className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                   >
                     إكمال الباقي
                   </button>
@@ -283,14 +320,28 @@ export function PosPaymentModal({
                   inputMode="decimal"
                   step="0.01"
                   min="0"
+                  max={totalAmount}
                   value={splitCardAmount}
-                  onChange={(e) => onChangeSplitCardAmount(e.target.value)}
+                  onChange={(e) => {
+                    const nextCard = e.target.value;
+                    onChangeSplitCardAmount(nextCard);
+                    const cardNum = Math.max(0, Number.parseFloat(nextCard) || 0);
+                    if (cardNum <= totalAmount) {
+                      const autoCash = Math.max(0, Number((totalAmount - cardNum).toFixed(2)));
+                      onChangeSplitCashAmount(String(autoCash));
+                    }
+                  }}
                   placeholder={totalAmount.toFixed(2)}
                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-3 py-2 text-center text-base font-black font-mono text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-blue-500"
                 />
               </div>
             </div>
 
+            {splitCardOverpaid && (
+              <p className="text-[11px] text-rose-600 dark:text-rose-400 font-bold">
+                مبلغ الشبكة لا يمكن أن يتجاوز إجمالي الفاتورة ({totalAmount.toFixed(2)} {currencySymbol}).
+              </p>
+            )}
             {splitSummary.remaining > 0.009 && (
               <p className="text-[11px] text-rose-600 dark:text-rose-400 font-bold">
                 مجموع النقدي والشبكة أقل من الإجمالي بمقدار {splitSummary.remaining.toFixed(2)}{" "}
@@ -306,6 +357,18 @@ export function PosPaymentModal({
                   <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-[8px] p-2.5 text-[11px] text-amber-900 dark:text-amber-200">
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <span>البيع الآجل يتطلب اختيار عميل مسجل لتقييد المديونية على حسابه.</span>
+                  </div>
+                )}
+                {creditBlocked && (
+                  <div className="flex items-start gap-2 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-[8px] p-2.5 text-[11px] text-rose-900 dark:text-rose-200">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>حساب هذا العميل موقوف عن البيع الآجل.</span>
+                  </div>
+                )}
+                {!creditBlocked && creditLimitExceeded && (
+                  <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-[8px] p-2.5 text-[11px] text-amber-900 dark:text-amber-200">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>تنبيه: هذه الفاتورة ستتجاوز الحد الائتماني المسموح لهذا العميل.</span>
                   </div>
                 )}
                 <div className="space-y-1">
@@ -350,6 +413,12 @@ export function PosPaymentModal({
                 placeholder={paymentMethod === "credit" ? "0.00" : totalAmount.toFixed(2)}
                 className="w-full min-h-[48px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] px-4 py-2.5 text-center text-xl font-black font-mono text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F4C3A] dark:focus:border-[#22C55E]"
               />
+              {cashOrCardUnderpaid && (
+                <p className="text-[11px] text-rose-600 dark:text-rose-400 font-bold">
+                  المبلغ المدفوع أقل من المطلوب بمقدار {remainingAmount.toFixed(2)} {currencySymbol}.
+                  استخدم طريقة «آجل» لتسجيل مديونية.
+                </p>
+              )}
             </div>
 
             {paymentMethod === "cash" && (
@@ -357,7 +426,7 @@ export function PosPaymentModal({
                 <button
                   type="button"
                   onClick={() => onChangePaidAmount(totalAmount.toFixed(2))}
-                  className="min-h-[38px] py-1.5 px-1 bg-[#ECFDF5] dark:bg-[#0F4C3A]/35 hover:bg-[#DCFCE7] dark:hover:bg-[#0F4C3A]/50 border border-[#22C55E]/40 rounded-[8px] text-[11px] font-bold text-[#0F4C3A] dark:text-emerald-200 transition-colors cursor-pointer"
+                  className="min-h-[44px] py-1.5 px-1 bg-[#ECFDF5] dark:bg-[#0F4C3A]/35 hover:bg-[#DCFCE7] dark:hover:bg-[#0F4C3A]/50 border border-[#22C55E]/40 rounded-[8px] text-[11px] font-bold text-[#0F4C3A] dark:text-emerald-200 transition-colors cursor-pointer"
                 >
                   بالضبط
                 </button>
@@ -366,7 +435,7 @@ export function PosPaymentModal({
                     key={amt}
                     type="button"
                     onClick={() => onChangePaidAmount(String(amt))}
-                    className="min-h-[38px] py-1.5 px-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-[8px] text-[11px] font-bold font-mono text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                    className="min-h-[44px] py-1.5 px-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-[8px] text-[11px] font-bold font-mono text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                   >
                     {amt}
                   </button>
@@ -379,16 +448,25 @@ export function PosPaymentModal({
         {/* Change / Remaining Summary */}
         <div className="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-[8px] border border-slate-200 dark:border-slate-700 flex justify-between items-center text-xs">
           <span className="font-bold text-slate-600 dark:text-slate-300">
-            {paymentMethod === "credit" ? "المتبقي آجل على حساب العميل:" : "المتبقي للعميل (الباقي):"}
+            {paymentMethod === "credit"
+              ? "المتبقي آجل على حساب العميل:"
+              : cashOrCardUnderpaid
+                ? "المبلغ الناقص:"
+                : "المتبقي للعميل (الباقي):"}
           </span>
           <span
             className={`font-black text-sm font-mono ${
               paymentMethod === "credit"
                 ? "text-amber-600 dark:text-amber-400"
-                : "text-rose-600 dark:text-rose-400"
+                : cashOrCardUnderpaid
+                  ? "text-rose-600 dark:text-rose-400"
+                  : "text-[#16A34A] dark:text-[#4ADE80]"
             }`}
           >
-            {(paymentMethod === "credit" ? remainingAmount : changeAmount).toFixed(2)}{" "}
+            {(paymentMethod === "credit" || cashOrCardUnderpaid
+              ? remainingAmount
+              : changeAmount
+            ).toFixed(2)}{" "}
             {currencySymbol}
           </span>
         </div>
@@ -396,8 +474,8 @@ export function PosPaymentModal({
         {/* Submit */}
         <button
           type="submit"
-          disabled={isSubmitting || creditMissingCustomer || splitInvalid}
-          className="w-full min-h-[48px] bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-50 text-white py-3 rounded-[8px] font-bold text-sm shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+          disabled={isSubmitDisabled}
+          className="w-full min-h-[48px] bg-[#0F4C3A] hover:bg-[#0A3A2C] disabled:opacity-50 disabled:cursor-not-allowed text-white py-3 rounded-[8px] font-bold text-sm shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
         >
           {isSubmitting ? (
             <>

@@ -16,7 +16,9 @@ use App\Models\SalesReturnsInvoice;
 use App\Models\SalesReturnItem;
 use App\Models\Product;
 use App\Models\ProductUnit;
+use App\Models\Role;
 use App\Models\Safe;
+use App\Models\SupervisorOverride;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -30,6 +32,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class SalesController extends Controller
 {
@@ -117,21 +120,30 @@ class SalesController extends Controller
         // Calculate shift summary with SQL aggregates (PostgreSQL & SQLite safe)
         $invoiceStats = SalesInvoice::query()
             ->where('shift_id', $shift->id)
-            ->where('status', '!=', 'voided')
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'voided');
+            })
             ->selectRaw('COUNT(*) as invoices_count')
             ->selectRaw('COALESCE(SUM(total_net), 0) as total_sales')
-            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN paid_amount ELSE 0 END), 0) as total_cash")
-            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method IN ('card', 'visa', 'mastercard') THEN paid_amount ELSE 0 END), 0) as total_card")
-            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method = 'credit' THEN total_net ELSE 0 END), 0) as total_credit")
+            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN (CASE WHEN paid_amount < total_net THEN paid_amount ELSE total_net END) ELSE 0 END), 0) as total_cash")
+            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method IN ('card', 'visa', 'mastercard', 'instapay', 'bank_transfer') THEN (CASE WHEN paid_amount < total_net THEN paid_amount ELSE total_net END) ELSE 0 END), 0) as total_card")
+            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method IN ('wallet', 'vodafone_cash') THEN (CASE WHEN paid_amount < total_net THEN paid_amount ELSE total_net END) ELSE 0 END), 0) as total_wallet")
+            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method IN ('mixed', 'split') THEN (CASE WHEN paid_amount < total_net THEN paid_amount ELSE total_net END) ELSE 0 END), 0) as total_split")
+            ->selectRaw("COALESCE(SUM(CASE WHEN payment_method = 'credit' OR remaining_amount > 0 THEN remaining_amount ELSE 0 END), 0) as total_credit")
             ->first();
 
         $totalRefunds = (float) SalesReturnsInvoice::query()
             ->where('shift_id', $shift->id)
             ->where('refund_method', 'cash')
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'voided');
+            })
             ->sum('net_refund');
 
         $totalCash = round((float) ($invoiceStats->total_cash ?? 0), 2);
         $totalCard = round((float) ($invoiceStats->total_card ?? 0), 2);
+        $totalWallet = round((float) ($invoiceStats->total_wallet ?? 0), 2);
+        $totalSplit = round((float) ($invoiceStats->total_split ?? 0), 2);
         $totalCredit = round((float) ($invoiceStats->total_credit ?? 0), 2);
         $totalSales = round((float) ($invoiceStats->total_sales ?? 0), 2);
         $invoicesCount = (int) ($invoiceStats->invoices_count ?? 0);
@@ -147,6 +159,8 @@ class SalesController extends Controller
                     'total_sales' => $totalSales,
                     'total_cash' => $totalCash,
                     'total_card' => $totalCard,
+                    'total_wallet' => $totalWallet,
+                    'total_split' => $totalSplit,
                     'total_credit' => $totalCredit,
                     'total_refunds' => $totalRefunds,
                     'current_drawer_cash' => round((float) $shift->opening_balance + $totalCash - $totalRefunds, 2),
@@ -162,16 +176,28 @@ class SalesController extends Controller
     {
         $query = SalesInvoice::with(['items', 'cashier:id,name'])->latest();
 
-        if ($request->has('shift_id')) {
-            $query->where('shift_id', $request->shift_id);
+        if ($request->filled('shift_id') && ctype_digit((string) $request->shift_id)) {
+            $query->where('shift_id', (int) $request->shift_id);
         }
-        if ($request->has('status') && $request->status !== 'all') {
-            $query->where('status', $request->status);
+        if ($request->filled('status') && $request->status !== 'all') {
+            $query->where('status', (string) $request->status);
         }
-        if ($request->has('payment_method') && $request->payment_method !== 'all') {
-            $query->where('payment_method', $request->payment_method);
+        if ($request->filled('invoice_type') && $request->invoice_type !== 'all') {
+            $query->where('invoice_type', (string) $request->invoice_type);
         }
-        if ($request->has('search') && !empty($request->search)) {
+        if ($request->filled('payment_method') && $request->payment_method !== 'all') {
+            $pm = (string) $request->payment_method;
+            if ($pm === 'wallet') {
+                $query->whereIn('payment_method', ['wallet', 'vodafone_cash', 'instapay']);
+            } elseif ($pm === 'mixed' || $pm === 'split') {
+                $query->whereIn('payment_method', ['mixed', 'split']);
+            } elseif ($pm === 'card') {
+                $query->whereIn('payment_method', ['card', 'visa', 'mastercard']);
+            } else {
+                $query->where('payment_method', $pm);
+            }
+        }
+        if ($request->filled('search')) {
             $term = mb_strtolower(trim((string) $request->search), 'UTF-8');
             $query->where(function ($q) use ($term) {
                 $q->whereRaw('LOWER(COALESCE(invoice_no, \'\')) LIKE ?', ["%{$term}%"])
@@ -180,7 +206,8 @@ class SalesController extends Controller
             });
         }
 
-        $invoices = $query->paginate((int) $request->input('per_page', 25));
+        $perPage = min(200, max(1, (int) $request->input('per_page', 25)));
+        $invoices = $query->paginate($perPage);
 
         return response()->json([
             'status' => 'success',
@@ -193,16 +220,30 @@ class SalesController extends Controller
      */
     public function store(Request $request)
     {
+        $tenantId = app()->bound('current_tenant_id')
+            ? app('current_tenant_id')
+            : $request->user()?->tenant_id;
+
+        $walletExistsRule = Rule::exists('digital_wallets', 'id');
+        if ($tenantId) {
+            $walletExistsRule = $walletExistsRule->where('tenant_id', (int) $tenantId);
+        }
+
         $request->validate([
             'items' => 'required|array|min:1',
             'items.*.item_type' => 'nullable|string|in:product,digital_service',
             'items.*.digital_service_id' => 'nullable|integer',
-            'items.*.digital_wallet_id' => 'nullable|integer|exists:digital_wallets,id',
+            'items.*.digital_wallet_id' => ['nullable', 'integer', $walletExistsRule],
             'items.*.customer_identifier' => 'nullable|string|max:120',
             'items.*.service_amount' => 'nullable|numeric|min:0',
             'items.*.customer_paid' => 'nullable|numeric|min:0',
             'items.*.service_fee' => 'nullable|numeric|min:0',
-            'payment_method' => 'required|string',
+            'items.*.quantity' => 'nullable|numeric|gt:0',
+            'items.*.unit_price' => 'nullable|numeric|gte:0',
+            'items.*.cost_price' => 'nullable|numeric|gte:0',
+            'items.*.discount_amount' => 'nullable|numeric|gte:0',
+            'items.*.conversion_factor' => 'nullable|numeric|gt:0',
+            'payment_method' => 'required|string|in:cash,card,visa,mastercard,credit,mixed,split,wallet,vodafone_cash,instapay,bank_transfer',
             'paid_amount' => 'nullable|numeric|min:0',
             'cash_amount' => 'nullable|numeric|min:0',
             'card_amount' => 'nullable|numeric|min:0',
@@ -212,9 +253,6 @@ class SalesController extends Controller
             'customer_id' => 'nullable|integer',
         ]);
 
-        $tenantId = app()->bound('current_tenant_id')
-            ? app('current_tenant_id')
-            : $request->user()?->tenant_id;
         $this->quotaGuard->ensureWithinLimit($tenantId ? (int) $tenantId : null, 'monthly_invoices');
 
         try {
@@ -224,9 +262,11 @@ class SalesController extends Controller
                 $shift = CashierShift::where('status', 'active')
                     ->when(auth()->id(), fn ($q) => $q->where('user_id', auth()->id()))
                     ->latest('id')
-                    ->first()
-                    ?? CashierShift::where('status', 'active')->latest('id')->first();
-                $invoiceNo = 'INV-' . date('Ymd') . '-' . strtoupper(substr(uniqid(), -4));
+                    ->first();
+                if (!$shift && !auth()->id()) {
+                    $shift = CashierShift::where('status', 'active')->latest('id')->first();
+                }
+                $invoiceNo = 'INV-' . date('Ymd') . '-' . strtoupper(Str::random(5));
 
                 $productIds = collect($request->items)
                     ->filter(fn ($item) => (($item['item_type'] ?? 'product') !== 'digital_service') && empty($item['digital_service_id']))
@@ -374,8 +414,13 @@ class SalesController extends Controller
                     }
 
                     $qty = (float) ($item['quantity'] ?? 1);
-                    $price = (float) ($item['unit_price'] ?? 0);
+                    if ($qty <= 0) {
+                        throw new \InvalidArgumentException('كمية الصنف يجب أن تكون أكبر من صفر.');
+                    }
                     $product = isset($item['product_id']) ? $productsMap->get((int) $item['product_id']) : null;
+                    if (isset($item['product_id']) && $item['product_id'] !== null && $item['product_id'] !== '' && !$product) {
+                        throw new \InvalidArgumentException('أحد الأصناف المرسلة غير موجود أو لا ينتمي لهذا المتجر.');
+                    }
 
                     $matchedUnit = null;
                     if ($product) {
@@ -386,21 +431,28 @@ class SalesController extends Controller
                         }
                     }
 
+                    $price = isset($item['unit_price']) && $item['unit_price'] !== null
+                        ? max(0.0, (float) $item['unit_price'])
+                        : (float) ($matchedUnit?->selling_price ?? $product?->selling_price ?? $product?->sale_price ?? $product?->price ?? 0);
+
                     $baseUnitModel = $product?->units?->firstWhere('unit_type', 'base') ?? $product?->units?->first();
                     $defaultBaseCost = $baseUnitModel && (float) $baseUnitModel->purchase_price > 0
                         ? ((float) $baseUnitModel->purchase_price / max(0.0001, (float) $baseUnitModel->factor))
                         : (float) ($product?->purchase_price ?? $product?->cost_price ?? 0.0);
 
-                    $cost = array_key_exists('cost_price', $item) && $item['cost_price'] !== null
-                        ? (float) $item['cost_price']
-                        : $defaultBaseCost;
+                    $cost = $defaultBaseCost > 0
+                        ? $defaultBaseCost
+                        : (array_key_exists('cost_price', $item) && $item['cost_price'] !== null ? max(0.0, (float) $item['cost_price']) : 0.0);
 
-                    $lineDiscount = (float) ($item['discount_amount'] ?? 0);
-                    $lineTotal = max(0.0, ($qty * $price) - $lineDiscount);
-                    $conversionFactor = $this->inventoryLedger->resolveConversionFactor(
-                        $matchedUnit,
-                        $item['conversion_factor'] ?? null
-                    );
+                    $lineGross = round($qty * $price, 2);
+                    $lineDiscount = min($lineGross, max(0.0, (float) ($item['discount_amount'] ?? 0)));
+                    $lineTotal = max(0.0, round($lineGross - $lineDiscount, 2));
+                    $conversionFactor = $matchedUnit && (float) ($matchedUnit->factor ?? 0) > 0
+                        ? round((float) $matchedUnit->factor, 4)
+                        : $this->inventoryLedger->resolveConversionFactor(
+                            $matchedUnit,
+                            $item['conversion_factor'] ?? null
+                        );
                     $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $conversionFactor);
                     $lineCost = round($baseQty * $cost, 2);
                     $lineProfit = round($lineTotal - $lineCost, 2);
@@ -429,8 +481,8 @@ class SalesController extends Controller
                     ];
                 }
 
-                $discount = (float) ($request->discount_amount ?? 0);
-                $deliveryFee = (float) ($request->delivery_fee ?? 0);
+                $discount = min($subtotal, max(0.0, (float) ($request->discount_amount ?? 0)));
+                $deliveryFee = max(0.0, (float) ($request->delivery_fee ?? 0));
                 $productDiscount = min($productSubtotal, $discount);
                 $remainingDiscount = max(0.0, $discount - $productSubtotal);
                 $taxableBase = max(0.0, (float) $productSubtotal - $productDiscount);
@@ -575,7 +627,7 @@ class SalesController extends Controller
 
                     $item = $entry['raw'];
                     $product = $entry['product'];
-                    $productId = $product?->id ?? (isset($item['product_id']) ? (int) $item['product_id'] : null);
+                    $productId = $product?->id ? (int) $product->id : null;
 
                     SalesInvoiceItem::create([
                         'tenant_id' => $tenantId,
@@ -624,7 +676,7 @@ class SalesController extends Controller
                         'entity_type' => 'customer',
                         'entity_id' => $customer?->id,
                         'entity_name' => $invoice->client_name,
-                        'created_by' => auth()->id() ?? optional(User::first())->id,
+                        'created_by' => auth()->id(),
                     ];
 
                     if ($isSplitMethod && ($splitCashCollected > 0 || $splitCardCollected > 0)) {
@@ -686,8 +738,12 @@ class SalesController extends Controller
                             );
                         }
                     }
-                } catch (\Exception $e) {
-                    Log::warning("Treasury auto-record skipped for invoice {$invoice->invoice_no}: " . $e->getMessage());
+                } catch (\Throwable $e) {
+                    Log::error("Treasury recording failed for invoice {$invoice->invoice_no}: " . $e->getMessage(), [
+                        'invoice_id' => $invoice->id,
+                        'tenant_id' => $tenantId,
+                    ]);
+                    throw $e;
                 }
             }
 
@@ -728,9 +784,10 @@ class SalesController extends Controller
     public function show($id)
     {
         $query = SalesInvoice::with(['items', 'returns.items', 'cashier:id,name']);
-        $invoice = is_numeric($id)
-            ? $query->findOrFail((int) $id)
-            : $query->where('invoice_no', (string) $id)->firstOrFail();
+        $idStr = trim((string) $id);
+        $invoice = (ctype_digit($idStr) && strlen($idStr) <= 18)
+            ? $query->findOrFail((int) $idStr)
+            : $query->where('invoice_no', $idStr)->firstOrFail();
 
         return response()->json([
             'status' => 'success',
@@ -752,6 +809,21 @@ class SalesController extends Controller
                     'message' => 'الفاتورة ملغاة مسبقاً',
                     'data' => $invoice,
                 ]);
+            }
+
+            $tenantId = $invoice->tenant_id
+                ? (int) $invoice->tenant_id
+                : (app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null);
+
+            $denied = $this->authorizeSensitiveAction(
+                $request,
+                ['void_invoice_after_save', 'void_invoice', 'edit_completed_invoice'],
+                $tenantId,
+                'غير مصرح لك بإلغاء فاتورة مبيعات معتمدة. يتطلب موافقة المشرف.',
+                'void_invoice_after_save'
+            );
+            if ($denied) {
+                return $denied;
             }
 
             $warehouse = $this->resolveSaleWarehouse($request);
@@ -795,17 +867,43 @@ class SalesController extends Controller
             }
 
             if ($invoice->customer_id && (float) $invoice->remaining_amount > 0) {
-                $customer = Customer::whereKey($invoice->customer_id)->lockForUpdate()->first();
-                if ($customer) {
-                    $customer->current_balance = max(0.0, round((float) $customer->current_balance - (float) $invoice->remaining_amount, 2));
-                    $customer->save();
+                $alreadyCreditedReturns = (float) SalesReturnsInvoice::query()
+                    ->where('original_invoice_id', $invoice->id)
+                    ->where('refund_method', 'client_credit')
+                    ->where(function ($q) {
+                        $q->whereNull('status')->orWhere('status', '!=', 'voided');
+                    })
+                    ->sum('net_refund');
+                $balanceToReverse = max(0.0, round((float) $invoice->remaining_amount - $alreadyCreditedReturns, 2));
+                if ($balanceToReverse > 0) {
+                    $customer = Customer::whereKey($invoice->customer_id)->lockForUpdate()->first();
+                    if ($customer) {
+                        $customer->current_balance = max(0.0, round((float) $customer->current_balance - $balanceToReverse, 2));
+                        $customer->save();
+                    }
                 }
             }
 
+            $voidReason = $request->reason ?? 'بناءً على طلب المدير';
             $invoice->update([
                 'status' => 'voided',
-                'notes' => ($invoice->notes ? $invoice->notes . ' | ' : '') . 'تم الإلغاء: ' . ($request->reason ?? 'بناءً على طلب المدير'),
+                'notes' => ($invoice->notes ? $invoice->notes . ' | ' : '') . 'تم الإلغاء: ' . $voidReason,
             ]);
+
+            try {
+                $this->accountingService->reverseBySource(
+                    'SalesInvoice',
+                    (int) $invoice->id,
+                    "إلغاء فاتورة مبيعات [{$invoice->invoice_no}] - {$voidReason}",
+                    auth()->id()
+                );
+            } catch (\Throwable $e) {
+                Log::error("GL reversal failed for voided invoice {$invoice->invoice_no}: " . $e->getMessage(), [
+                    'invoice_id' => $invoice->id,
+                    'tenant_id' => $tenantId,
+                ]);
+                throw $e;
+            }
 
             return response()->json([
                 'status' => 'success',
@@ -833,8 +931,14 @@ class SalesController extends Controller
             ? app('current_tenant_id')
             : $request->user()?->tenant_id;
 
-        $shift = CashierShift::where('status', 'active')->latest()->first();
-        $refNo = 'HOLD-' . strtoupper(substr(uniqid(), -4));
+        $shift = CashierShift::where('status', 'active')
+            ->when(auth()->id(), fn ($q) => $q->where('user_id', auth()->id()))
+            ->latest('id')
+            ->first();
+        if (!$shift && !auth()->id()) {
+            $shift = CashierShift::where('status', 'active')->latest('id')->first();
+        }
+        $refNo = 'HOLD-' . strtoupper(Str::random(5));
 
         $rawItems = $request->input('items');
         if ($rawItems === null) {
@@ -846,12 +950,21 @@ class SalesController extends Controller
         }
         $items = is_array($rawItems) ? array_values($rawItems) : [];
 
-        $clientName = $request->input('client_name')
+        if (empty($items)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'لا يمكن تعليق فاتورة فارغة بدون أصناف',
+            ], 422);
+        }
+
+        $clientName = mb_substr((string) ($request->input('client_name')
             ?? $request->input('customer_name')
-            ?? 'عميل يومي';
-        $referenceNote = $request->input('reference_note')
+            ?? 'عميل يومي'), 0, 120);
+        $referenceNote = mb_substr((string) ($request->input('reference_note')
             ?? $request->input('hold_reason')
-            ?? 'فاتورة معلقة';
+            ?? 'فاتورة معلقة'), 0, 255);
+
+        $totalAmount = max(0.0, round((float) $request->input('total_amount', 0), 2));
 
         $suspended = SuspendedInvoice::create([
             'tenant_id' => $tenantId,
@@ -860,7 +973,7 @@ class SalesController extends Controller
             'cashier_id' => auth()->id(),
             'client_name' => $clientName,
             'reference_note' => $referenceNote,
-            'total_amount' => $request->input('total_amount', 0),
+            'total_amount' => $totalAmount,
             'items_count' => count($items),
             'items_payload' => $items,
         ]);
@@ -869,7 +982,7 @@ class SalesController extends Controller
             'status' => 'success',
             'message' => 'تم تعليق الفاتورة بنجاح',
             'data' => $suspended
-        ]);
+        ], 201);
     }
 
     public function deleteSuspended($id)
@@ -892,13 +1005,25 @@ class SalesController extends Controller
         if ($request->filled('search')) {
             $term = mb_strtolower(trim((string) $request->search), 'UTF-8');
             $query->where(function ($q) use ($term) {
-                $q->whereRaw("LOWER(COALESCE(return_no, '')) LIKE ?", ["%{$term}%"])
-                    ->orWhereRaw("LOWER(COALESCE(original_invoice_no, '')) LIKE ?", ["%{$term}%"])
-                    ->orWhereRaw("LOWER(COALESCE(client_name, '')) LIKE ?", ["%{$term}%"]);
+                $q->whereRaw('LOWER(COALESCE(return_no, \'\')) LIKE ?', ["%{$term}%"])
+                  ->orWhereRaw('LOWER(COALESCE(original_invoice_no, \'\')) LIKE ?', ["%{$term}%"])
+                  ->orWhereRaw('LOWER(COALESCE(client_name, \'\')) LIKE ?', ["%{$term}%"]);
             });
         }
+        if ($request->filled('status') && $request->status !== 'all') {
+            $status = (string) $request->status;
+            if ($status === 'completed') {
+                $query->where(function ($q) {
+                    $q->whereNull('status')->orWhere('status', 'completed');
+                });
+            } else {
+                $query->where('status', $status);
+            }
+        }
 
-        $returns = $query->paginate((int) $request->input('per_page', 25));
+        $perPage = min(200, max(1, (int) $request->input('per_page', 25)));
+        $returns = $query->paginate($perPage);
+
         return response()->json([
             'status' => 'success',
             'data' => $returns
@@ -911,202 +1036,313 @@ class SalesController extends Controller
             'items' => 'required|array|min:1',
             'items.*.quantity' => 'required|numeric|gt:0',
             'items.*.unit_price' => 'required_without:original_invoice_id|nullable|numeric|gte:0',
+            'items.*.discount_amount' => 'nullable|numeric|gte:0',
+            'items.*.condition' => 'nullable|string|in:good,damaged,expired',
             'original_invoice_id' => 'nullable|integer',
             'original_invoice_no' => 'nullable|string',
             'customer_id' => 'nullable|integer',
             'discount_reverted' => 'nullable|numeric|gte:0',
+            'refund_method' => 'nullable|string|in:cash,card,credit,client_credit,voucher',
         ]);
 
         $tenantId = app()->bound('current_tenant_id')
             ? app('current_tenant_id')
             : $request->user()?->tenant_id;
 
-        return DB::transaction(function () use ($request, $tenantId) {
-            $shift = CashierShift::where('status', 'active')->latest()->first();
-            $returnNo = 'RET-' . date('Ymd') . '-' . strtoupper(substr(uniqid(), -4));
-
-            $orig = null;
-            if ($request->filled('original_invoice_id')) {
-                $orig = SalesInvoice::with('items')->lockForUpdate()->find($request->original_invoice_id);
-            } elseif ($request->filled('original_invoice_no')) {
-                $orig = SalesInvoice::with('items')->lockForUpdate()
-                    ->where('invoice_no', $request->original_invoice_no)
+        try {
+            return DB::transaction(function () use ($request, $tenantId) {
+                $shift = CashierShift::where('status', 'active')
+                    ->when(auth()->id(), fn ($q) => $q->where('user_id', auth()->id()))
+                    ->latest('id')
                     ->first();
-            }
-
-            $customerId = $request->filled('customer_id')
-                ? (int) $request->customer_id
-                : $orig?->customer_id;
-
-            $resolvedItems = [];
-            $subtotal = 0.0;
-            foreach ($request->items as $item) {
-                $qty = (float) $item['quantity'];
-                $productId = isset($item['product_id']) ? (int) $item['product_id'] : null;
-                $invoiceItem = null;
-                if ($orig) {
-                    $invItemId = $item['invoice_item_id'] ?? $item['original_item_id'] ?? null;
-                    if (!empty($invItemId)) {
-                        $invoiceItem = $orig->items->firstWhere('id', (int) $invItemId);
-                    }
-                    if (!$invoiceItem && $productId) {
-                        $invoiceItem = $orig->items->firstWhere('product_id', $productId);
-                    }
+                if (!$shift && !auth()->id()) {
+                    $shift = CashierShift::where('status', 'active')->latest('id')->first();
                 }
-                $unitPrice = isset($item['unit_price']) && $item['unit_price'] !== null
-                    ? (float) $item['unit_price']
-                    : (float) ($invoiceItem?->unit_price ?? 0);
+                $returnNo = 'RET-' . date('Ymd') . '-' . strtoupper(Str::random(5));
 
-                $subtotal += ($qty * $unitPrice);
-                $resolvedItems[] = [
-                    'raw' => $item,
-                    'qty' => $qty,
-                    'unit_price' => $unitPrice,
-                    'product_id' => $productId,
-                    'invoice_item' => $invoiceItem,
-                ];
-            }
-            $subtotal = round($subtotal, 2);
-
-            $discountReverted = round((float) ($request->discount_reverted ?? 0), 2);
-            $netRefund = max(0.0, round($subtotal - $discountReverted, 2));
-            $rawRefundMethod = (string) ($request->refund_method ?? 'cash');
-            $refundMethod = $rawRefundMethod === 'credit' ? 'client_credit' : $rawRefundMethod;
-            if (!in_array($refundMethod, ['cash', 'card', 'client_credit', 'voucher'], true)) {
-                $refundMethod = 'cash';
-            }
-
-            $returnInvoice = SalesReturnsInvoice::create([
-                'tenant_id' => $tenantId,
-                'return_no' => $returnNo,
-                'original_invoice_id' => $orig?->id ?? $request->original_invoice_id,
-                'original_invoice_no' => $request->original_invoice_no ?? $orig?->invoice_no,
-                'shift_id' => $shift ? $shift->id : null,
-                'cashier_id' => auth()->id(),
-                'customer_id' => $customerId,
-                'client_name' => $request->input('client_name') ?? $request->input('customer_name') ?? $orig?->client_name ?? 'عميل نقدي',
-                'refund_method' => $refundMethod,
-                'subtotal' => $subtotal,
-                'discount_reverted' => $discountReverted,
-                'tax_reverted' => round((float) ($request->input('tax_amount') ?? $request->input('tax_reverted') ?? 0), 2),
-                'net_refund' => $netRefund,
-                'reason' => $request->input('reason') ?? $request->input('cashier_notes') ?? 'إرجاع بضاعة',
-            ]);
-
-            $warehouse = $this->resolveSaleWarehouse($request);
-
-            foreach ($resolvedItems as $resolved) {
-                $item = $resolved['raw'];
-                $qty = $resolved['qty'];
-                $unitPrice = $resolved['unit_price'];
-                $condition = $item['condition'] ?? 'good';
-                $productId = $resolved['product_id'];
-                $invoiceItem = $resolved['invoice_item'];
-
-                $requestedUnitId = $item['product_unit_id'] ?? $invoiceItem?->product_unit_id ?? null;
-                $matchedUnit = null;
-                if ($productId && !empty($requestedUnitId)) {
-                    $matchedUnit = ProductUnit::where('product_id', $productId)->find((int) $requestedUnitId);
-                } elseif ($productId && !empty($item['unit_name'] ?? $item['unit'] ?? null)) {
-                    $matchedUnit = ProductUnit::where('product_id', $productId)
-                        ->where('name', (string) ($item['unit_name'] ?? $item['unit']))
+                $orig = null;
+                if ($request->filled('original_invoice_id')) {
+                    $orig = SalesInvoice::with('items')->lockForUpdate()->find((int) $request->original_invoice_id);
+                    if (!$orig) {
+                        throw new \InvalidArgumentException('الفاتورة الأصلية غير موجودة أو لا تنتمي لهذا المتجر.');
+                    }
+                } elseif ($request->filled('original_invoice_no')) {
+                    $orig = SalesInvoice::with('items')->lockForUpdate()
+                        ->where('invoice_no', (string) $request->original_invoice_no)
                         ->first();
+                    if (!$orig) {
+                        throw new \InvalidArgumentException('الفاتورة الأصلية غير موجودة أو لا تنتمي لهذا المتجر.');
+                    }
                 }
 
-                $factor = $this->inventoryLedger->resolveConversionFactor(
-                    $matchedUnit,
-                    $item['conversion_factor'] ?? $invoiceItem?->conversion_factor
-                );
-                $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $factor);
+                if ($orig && $orig->status === 'voided') {
+                    throw new \InvalidArgumentException('لا يمكن عمل مرتجع على فاتورة ملغاة.');
+                }
 
-                SalesReturnItem::create([
+                $customerId = $request->filled('customer_id')
+                    ? (int) $request->customer_id
+                    : $orig?->customer_id;
+
+                $rawRefundMethod = (string) ($request->refund_method ?? 'cash');
+                $refundMethod = $rawRefundMethod === 'credit' ? 'client_credit' : $rawRefundMethod;
+                if (!in_array($refundMethod, ['cash', 'card', 'client_credit', 'voucher'], true)) {
+                    throw new \InvalidArgumentException('طريقة استرداد المبلغ غير صالحة.');
+                }
+
+                if ($refundMethod === 'client_credit' && !$customerId) {
+                    throw new \InvalidArgumentException('يجب تحديد عميل مسجّل لإضافة المرتجع كرصيد آجل.');
+                }
+
+                $resolvedItems = [];
+                $subtotal = 0.0;
+                $itemLevelDiscountTotal = 0.0;
+                foreach ($request->items as $item) {
+                    $qty = (float) $item['quantity'];
+                    $productId = isset($item['product_id']) ? (int) $item['product_id'] : null;
+                    $invoiceItem = null;
+                    if ($orig) {
+                        $invItemId = $item['invoice_item_id'] ?? $item['original_item_id'] ?? null;
+                        if (!empty($invItemId)) {
+                            $invoiceItem = $orig->items->firstWhere('id', (int) $invItemId);
+                        }
+                        if (!$invoiceItem && $productId) {
+                            $invoiceItem = $orig->items->firstWhere('product_id', $productId);
+                        }
+                        if (!$invoiceItem) {
+                            throw new \InvalidArgumentException('أحد الأصناف المرتجعة غير موجود في الفاتورة الأصلية.');
+                        }
+                        if ($invoiceItem->item_type === 'digital_service') {
+                            throw new \InvalidArgumentException('لا يمكن إرجاع الخدمات الرقمية من شاشة مرتجعات الأصناف.');
+                        }
+                        $alreadyReturned = (float) ($invoiceItem->returned_quantity ?? 0);
+                        $remainingQty = round((float) $invoiceItem->quantity - $alreadyReturned, 4);
+                        if ($qty > $remainingQty + 0.0001) {
+                            throw new \InvalidArgumentException(
+                                "الكمية المطلوب إرجاعها ({$qty}) تتجاوز الكمية المتبقية ({$remainingQty}) للصنف [{$invoiceItem->product_name}]."
+                            );
+                        }
+                    }
+
+                    // For linked returns, lock unit_price to original invoice item price (prevent tampering)
+                    $unitPrice = $orig && $invoiceItem
+                        ? (float) $invoiceItem->unit_price
+                        : (float) ($item['unit_price'] ?? 0);
+
+                    $lineGross = round($qty * $unitPrice, 2);
+                    $lineDiscount = 0.0;
+                    if ($orig && $invoiceItem && (float) $invoiceItem->quantity > 0 && (float) ($invoiceItem->discount_amount ?? 0) > 0) {
+                        $lineDiscount = round(((float) $invoiceItem->discount_amount / (float) $invoiceItem->quantity) * $qty, 2);
+                    } elseif (isset($item['discount_amount']) && $item['discount_amount'] !== null) {
+                        $lineDiscount = min($lineGross, max(0.0, round((float) $item['discount_amount'], 2)));
+                    }
+
+                    $subtotal += $lineGross;
+                    $itemLevelDiscountTotal += $lineDiscount;
+                    $resolvedItems[] = [
+                        'raw' => $item,
+                        'qty' => $qty,
+                        'unit_price' => $unitPrice,
+                        'line_discount' => $lineDiscount,
+                        'product_id' => $productId ?? ($invoiceItem?->product_id ? (int) $invoiceItem->product_id : null),
+                        'invoice_item' => $invoiceItem,
+                    ];
+                }
+                $subtotal = round($subtotal, 2);
+
+                // Compute discount reverted (prorate invoice-level discount for linked returns when not explicitly provided)
+                if ($request->filled('discount_reverted')) {
+                    $discountReverted = min($subtotal, max(0.0, round((float) $request->discount_reverted, 2)));
+                } elseif ($orig && (float) $orig->subtotal > 0 && (float) $orig->discount_amount > 0) {
+                    $origRatio = min(1.0, max(0.0, ($subtotal - $itemLevelDiscountTotal) / (float) $orig->subtotal));
+                    $proratedInvDiscount = round((float) $orig->discount_amount * $origRatio, 2);
+                    $discountReverted = min($subtotal, round($itemLevelDiscountTotal + $proratedInvDiscount, 2));
+                } else {
+                    $discountReverted = min($subtotal, round($itemLevelDiscountTotal, 2));
+                }
+
+                $netBeforeTax = max(0.0, round($subtotal - $discountReverted, 2));
+
+                // Compute VAT cleanly using tenant settings
+                $tenant = $tenantId ? Tenant::find($tenantId) : null;
+                $currency = strtoupper((string) ($tenant?->currency ?: 'SAR'));
+                $vatDefaults = VatCalculator::defaultsForCurrency($currency);
+                $vatRate = $tenant?->vat_rate !== null ? (float) $tenant->vat_rate : $vatDefaults['vat_rate'];
+                $vatMode = in_array($tenant?->vat_mode, ['inclusive', 'exclusive'], true)
+                    ? (string) $tenant->vat_mode
+                    : $vatDefaults['vat_mode'];
+                $vatBreakdown = VatCalculator::breakdown($netBeforeTax, $vatRate, $vatMode);
+                $taxReverted = $vatBreakdown['tax'];
+                $netRefund = $vatBreakdown['gross'];
+
+                $returnInvoice = SalesReturnsInvoice::create([
                     'tenant_id' => $tenantId,
-                    'return_invoice_id' => $returnInvoice->id,
-                    'product_id' => $productId,
-                    'product_unit_id' => $matchedUnit?->id,
-                    'product_name' => $item['product_name'] ?? $invoiceItem?->product_name ?? 'صنف مرتجع',
-                    'unit_name' => $item['unit_name'] ?? $item['unit'] ?? $matchedUnit?->name ?? $invoiceItem?->unit_name ?? 'قطعة',
-                    'conversion_factor' => $factor,
-                    'base_quantity' => $baseQty,
-                    'quantity' => $qty,
-                    'unit_price' => $unitPrice,
-                    'refund_amount' => round($qty * $unitPrice, 2),
-                    'condition' => $condition,
+                    'return_no' => $returnNo,
+                    'original_invoice_id' => $orig?->id,
+                    'original_invoice_no' => $orig?->invoice_no ?? $request->original_invoice_no,
+                    'shift_id' => $shift ? $shift->id : null,
+                    'cashier_id' => auth()->id(),
+                    'customer_id' => $customerId,
+                    'client_name' => $request->input('client_name') ?? $request->input('customer_name') ?? $orig?->client_name ?? 'عميل نقدي',
+                    'refund_method' => $refundMethod,
+                    'subtotal' => $subtotal,
+                    'discount_reverted' => $discountReverted,
+                    'tax_reverted' => $taxReverted,
+                    'net_refund' => $netRefund,
+                    'reason' => $request->input('reason') ?? $request->input('cashier_notes') ?? 'إرجاع بضاعة',
                 ]);
 
-                if ($orig && $invoiceItem) {
-                    $newReturned = min((float) $invoiceItem->quantity, (float) ($invoiceItem->returned_quantity ?? 0) + $qty);
-                    $invoiceItem->update(['returned_quantity' => $newReturned]);
-                }
+                $warehouse = $this->resolveSaleWarehouse($request);
 
-                if ($productId && $condition === 'good') {
-                    $this->incrementStockForAdjustment(
-                        productId: $productId,
-                        quantity: $baseQty,
-                        warehouse: $warehouse,
-                        tenantId: $tenantId ? (int) $tenantId : null,
-                        referenceType: 'sales_return',
-                        referenceId: (int) $returnInvoice->id,
-                        notes: "استرداد مخزون مرتجع مبيعات [{$returnInvoice->return_no}]",
+                $user = auth()->user();
+                $isFreeReturn = !$orig;
+                $requiresOverride = !$user
+                    || (!in_array($user->user_type, ['admin', 'owner', 'super_admin'], true)
+                        && ($isFreeReturn || $netRefund > 500 || $user->user_type === 'cashier'));
+                if ($requiresOverride) {
+                    $denied = $this->authorizeSensitiveAction(
+                        $request,
+                        ['process_sales_return'],
+                        $tenantId ? (int) $tenantId : null,
+                        'غير مصرح لك باعتماد هذا المرتجع بدون موافقة المشرف.',
+                        'process_sales_return'
                     );
+                    if ($denied) {
+                        throw new \Illuminate\Http\Exceptions\HttpResponseException($denied);
+                    }
                 }
-            }
 
-            if ($orig) {
-                $orig->load('items');
-                $allReturned = $orig->items->isNotEmpty() && $orig->items->every(
-                    fn ($invItem) => (float) ($invItem->returned_quantity ?? 0) >= (float) $invItem->quantity
+                $returnedCostTotal = 0.0;
+                foreach ($resolvedItems as $resolved) {
+                    $item = $resolved['raw'];
+                    $qty = $resolved['qty'];
+                    $unitPrice = $resolved['unit_price'];
+                    $lineDiscount = $resolved['line_discount'];
+                    $condition = $item['condition'] ?? 'good';
+                    $productId = $resolved['product_id'];
+                    $invoiceItem = $resolved['invoice_item'];
+
+                    $requestedUnitId = $item['product_unit_id'] ?? $invoiceItem?->product_unit_id ?? null;
+                    $matchedUnit = null;
+                    if ($productId && !empty($requestedUnitId)) {
+                        $matchedUnit = ProductUnit::where('product_id', $productId)->find((int) $requestedUnitId);
+                    } elseif ($productId && !empty($item['unit_name'] ?? $item['unit'] ?? null)) {
+                        $matchedUnit = ProductUnit::where('product_id', $productId)
+                            ->where('name', (string) ($item['unit_name'] ?? $item['unit']))
+                            ->first();
+                    }
+
+                    // Lock conversion factor to original invoice item or matched unit (prevent client tampering)
+                    $factor = ($orig && $invoiceItem && (float) ($invoiceItem->conversion_factor ?? 0) > 0)
+                        ? round((float) $invoiceItem->conversion_factor, 4)
+                        : ($matchedUnit && (float) ($matchedUnit->factor ?? 0) > 0
+                            ? round((float) $matchedUnit->factor, 4)
+                            : $this->inventoryLedger->resolveConversionFactor($matchedUnit, $item['conversion_factor'] ?? null));
+                    $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $factor);
+
+                    SalesReturnItem::create([
+                        'tenant_id' => $tenantId,
+                        'return_invoice_id' => $returnInvoice->id,
+                        'product_id' => $productId,
+                        'product_unit_id' => $matchedUnit?->id ?? $invoiceItem?->product_unit_id,
+                        'product_name' => $item['product_name'] ?? $invoiceItem?->product_name ?? 'صنف مرتجع',
+                        'unit_name' => $item['unit_name'] ?? $item['unit'] ?? $matchedUnit?->name ?? $invoiceItem?->unit_name ?? 'قطعة',
+                        'conversion_factor' => $factor,
+                        'base_quantity' => $baseQty,
+                        'quantity' => $qty,
+                        'unit_price' => $unitPrice,
+                        'refund_amount' => max(0.0, round(($qty * $unitPrice) - $lineDiscount, 2)),
+                        'condition' => $condition,
+                    ]);
+
+                    if ($orig && $invoiceItem) {
+                        $newReturned = min((float) $invoiceItem->quantity, round((float) ($invoiceItem->returned_quantity ?? 0) + $qty, 4));
+                        $invoiceItem->update(['returned_quantity' => $newReturned]);
+                    }
+
+                    if ($productId && $condition === 'good') {
+                        $productModel = Product::find($productId);
+                        if ($productModel) {
+                            $returnedCostTotal += round((float) ($productModel->purchase_price ?? 0) * $baseQty, 2);
+                        }
+                        $this->incrementStockForAdjustment(
+                            productId: $productId,
+                            quantity: $baseQty,
+                            warehouse: $warehouse,
+                            tenantId: $tenantId ? (int) $tenantId : null,
+                            referenceType: 'sales_return',
+                            referenceId: (int) $returnInvoice->id,
+                            notes: "استرداد مخزون مرتجع مبيعات [{$returnInvoice->return_no}]",
+                        );
+                    }
+                }
+
+                if ($orig) {
+                    $orig->load('items');
+                    $allReturned = $orig->items->isNotEmpty() && $orig->items->every(
+                        fn ($invItem) => (float) ($invItem->returned_quantity ?? 0) >= (float) $invItem->quantity
+                    );
+                    $orig->update(['status' => $allReturned ? 'fully_returned' : 'partially_returned']);
+                }
+
+                if ($customerId && $netRefund > 0 && $refundMethod === 'client_credit') {
+                    $customer = Customer::whereKey($customerId)->lockForUpdate()->first();
+                    if ($customer) {
+                        $customer->current_balance = round((float) $customer->current_balance - $netRefund, 2);
+                        $customer->save();
+                    }
+                }
+
+                // Deduct from Drawer Safe if refund method is cash
+                if ($netRefund > 0 && in_array($refundMethod, ['cash'], true)) {
+                    $safe = null;
+                    if ($request->filled('safe_id')) {
+                        $safe = Safe::find($request->safe_id);
+                    }
+                    if (!$safe) {
+                        $safe = Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
+                            ?? Safe::where('status', 'active')->first();
+                    }
+
+                    if ($safe) {
+                        $this->treasuryService->recordTransaction(
+                            $safe->id,
+                            'credit',
+                            'sales_return_cash',
+                            (float) $netRefund,
+                            "صرف نقدية مرتجع مبيعات إشعار [{$returnInvoice->return_no}] للفاتورة [{$returnInvoice->original_invoice_no}]",
+                            [
+                                'allow_overdraft' => true,
+                                'shift_id' => $shift?->id,
+                                'source_document_type' => 'SalesReturnsInvoice',
+                                'source_document_id' => $returnInvoice->id,
+                                'source_document_number' => $returnInvoice->return_no,
+                                'entity_type' => 'customer',
+                                'entity_id' => $customerId,
+                                'entity_name' => $returnInvoice->client_name,
+                                'created_by' => auth()->id(),
+                            ]
+                        );
+                    }
+                }
+
+                $this->postSalesReturnJournalEntry(
+                    $returnInvoice,
+                    $tenantId ? (int) $tenantId : null,
+                    round($returnedCostTotal, 2)
                 );
-                $orig->update(['status' => $allReturned ? 'fully_returned' : 'partially_returned']);
-            }
 
-            if ($customerId && $netRefund > 0 && $refundMethod === 'client_credit') {
-                $customer = Customer::whereKey($customerId)->lockForUpdate()->first();
-                if ($customer) {
-                    $customer->current_balance = round((float) $customer->current_balance - $netRefund, 2);
-                    $customer->save();
-                }
-            }
-
-            // Deduct from Drawer Safe if refund method is cash
-            if ($netRefund > 0 && in_array($refundMethod, ['cash'], true)) {
-                $safe = null;
-                if ($request->filled('safe_id')) {
-                    $safe = Safe::find($request->safe_id);
-                }
-                if (!$safe) {
-                    $safe = Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
-                        ?? Safe::where('status', 'active')->first();
-                }
-
-                if ($safe) {
-                    $this->treasuryService->recordTransaction(
-                        $safe->id,
-                        'credit',
-                        'sales_return_cash',
-                        (float) $netRefund,
-                        "صرف نقدية مرتجع مبيعات إشعار [{$returnInvoice->return_no}] للفاتورة [{$returnInvoice->original_invoice_no}]",
-                        [
-                            'allow_overdraft' => true,
-                            'shift_id' => $shift?->id,
-                            'source_document_type' => 'SalesReturnsInvoice',
-                            'source_document_id' => $returnInvoice->id,
-                            'source_document_number' => $returnInvoice->return_no,
-                            'entity_type' => 'customer',
-                            'entity_id' => $customerId,
-                            'entity_name' => $returnInvoice->client_name,
-                            'created_by' => auth()->id() ?? optional(User::first())->id,
-                        ]
-                    );
-                }
-            }
-
+                return response()->json([
+                    'status' => 'success',
+                    'message' => 'تم اعتماد فاتورة المرتجع واسترداد المخزون والخزينة بنجاح',
+                    'data' => $returnInvoice->load(['items', 'originalInvoice:id,invoice_no', 'cashier:id,name']),
+                ], 201);
+            });
+        } catch (\InvalidArgumentException $e) {
             return response()->json([
-                'status' => 'success',
-                'message' => 'تم اعتماد فاتورة المرتجع واسترداد المخزون والخزينة بنجاح',
-                'data' => $returnInvoice->load(['items', 'originalInvoice:id,invoice_no', 'cashier:id,name']),
-            ], 201);
-        });
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 422);
+        }
     }
 
     public function voidReturn(Request $request, $id)
@@ -1122,12 +1358,47 @@ class SalesController extends Controller
                 ]);
             }
 
+            $tenantId = $returnInvoice->tenant_id
+                ? (int) $returnInvoice->tenant_id
+                : (app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null);
+
+            $denied = $this->authorizeSensitiveAction(
+                $request,
+                ['void_sales_return', 'void_invoice_after_save'],
+                $tenantId,
+                'غير مصرح لك بإلغاء فاتورة مرتجع بدون موافقة المشرف.',
+                'void_sales_return'
+            );
+            if ($denied) {
+                throw new \Illuminate\Http\Exceptions\HttpResponseException($denied);
+            }
+
             $warehouse = $this->resolveSaleWarehouse($request);
             $fallbackTenantId = app()->bound('current_tenant_id')
                 ? (int) app('current_tenant_id')
                 : (int) (auth()->user()?->tenant_id ?? 0);
 
+            $origInvoice = $returnInvoice->originalInvoice;
+
             foreach ($returnInvoice->items as $item) {
+                // Reverse returned_quantity on the original invoice item
+                if ($origInvoice) {
+                    $origItem = null;
+                    if (!empty($item->product_id) && !empty($item->product_unit_id)) {
+                        $origItem = $origInvoice->items->first(
+                            fn ($inv) => (int) $inv->product_id === (int) $item->product_id
+                                && (int) ($inv->product_unit_id ?? 0) === (int) $item->product_unit_id
+                        );
+                    }
+                    if (!$origItem && !empty($item->product_id)) {
+                        $origItem = $origInvoice->items->firstWhere('product_id', (int) $item->product_id);
+                    }
+                    if ($origItem) {
+                        $nextReturned = max(0.0, round((float) ($origItem->returned_quantity ?? 0) - (float) $item->quantity, 4));
+                        $origItem->update(['returned_quantity' => $nextReturned]);
+                    }
+                }
+
                 if (!$item->product_id || ($item->condition ?? 'good') !== 'good') {
                     continue;
                 }
@@ -1144,7 +1415,7 @@ class SalesController extends Controller
                 } else {
                     $conversionFactor = (float) ($item->conversion_factor ?? 0);
                     if ($conversionFactor <= 0) {
-                        $origItems = $returnInvoice->originalInvoice?->items;
+                        $origItems = $origInvoice?->items;
                         $origItem = null;
                         if ($origItems) {
                             if (!empty($item->product_unit_id)) {
@@ -1189,10 +1460,71 @@ class SalesController extends Controller
                 );
             }
 
+            // Recompute original invoice status after reversing returned_quantity
+            if ($origInvoice && $origInvoice->status !== 'voided') {
+                $origInvoice->load('items');
+                $anyReturned = $origInvoice->items->some(fn ($invItem) => (float) ($invItem->returned_quantity ?? 0) > 0);
+                $allReturned = $origInvoice->items->isNotEmpty() && $origInvoice->items->every(
+                    fn ($invItem) => (float) ($invItem->returned_quantity ?? 0) >= (float) $invItem->quantity
+                );
+                $nextStatus = $allReturned ? 'fully_returned' : ($anyReturned ? 'partially_returned' : 'completed');
+                $origInvoice->update(['status' => $nextStatus]);
+            }
+
+            // Reverse customer credit balance if refund was client_credit
+            if ($returnInvoice->customer_id && (float) $returnInvoice->net_refund > 0 && $returnInvoice->refund_method === 'client_credit') {
+                $customer = Customer::whereKey($returnInvoice->customer_id)->lockForUpdate()->first();
+                if ($customer) {
+                    $customer->current_balance = round((float) $customer->current_balance + (float) $returnInvoice->net_refund, 2);
+                    $customer->save();
+                }
+            }
+
+            // Reverse cash safe deduction if refund was cash
+            if ((float) $returnInvoice->net_refund > 0 && $returnInvoice->refund_method === 'cash') {
+                $safe = Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
+                    ?? Safe::where('status', 'active')->first();
+                if ($safe) {
+                    $this->treasuryService->recordTransaction(
+                        $safe->id,
+                        'debit',
+                        'sales_return_void',
+                        (float) $returnInvoice->net_refund,
+                        "استرداد نقدية إلغاء مرتجع مبيعات [{$returnInvoice->return_no}]",
+                        [
+                            'shift_id' => $returnInvoice->shift_id,
+                            'source_document_type' => 'SalesReturnsInvoice',
+                            'source_document_id' => $returnInvoice->id,
+                            'source_document_number' => $returnInvoice->return_no,
+                            'entity_type' => 'customer',
+                            'entity_id' => $returnInvoice->customer_id,
+                            'entity_name' => $returnInvoice->client_name,
+                            'created_by' => auth()->id(),
+                        ]
+                    );
+                }
+            }
+
+            $voidReason = $request->reason ?? 'بواسطة الإدارة';
             $returnInvoice->update([
                 'status' => 'voided',
-                'reason' => ($returnInvoice->reason ? $returnInvoice->reason . ' | ' : '') . 'إلغاء: ' . ($request->reason ?? 'بواسطة الإدارة'),
+                'reason' => ($returnInvoice->reason ? $returnInvoice->reason . ' | ' : '') . 'إلغاء: ' . $voidReason,
             ]);
+
+            try {
+                $this->accountingService->reverseBySource(
+                    'SalesReturnsInvoice',
+                    (int) $returnInvoice->id,
+                    "إلغاء فاتورة مرتجع مبيعات [{$returnInvoice->return_no}] - {$voidReason}",
+                    auth()->id()
+                );
+            } catch (\Throwable $e) {
+                Log::error("GL reversal failed for voided return {$returnInvoice->return_no}: " . $e->getMessage(), [
+                    'return_invoice_id' => $returnInvoice->id,
+                    'tenant_id' => $tenantId,
+                ]);
+                throw $e;
+            }
 
             return response()->json([
                 'status' => 'success',
@@ -1497,8 +1829,178 @@ class SalesController extends Controller
                 ], auth()->id());
             }
         } catch (\Throwable $e) {
-            Log::warning("Accounting auto-post skipped for invoice {$invoice->invoice_no}: " . $e->getMessage());
+            Log::error("Accounting auto-post failed for invoice {$invoice->invoice_no}: " . $e->getMessage(), [
+                'invoice_id' => $invoice->id,
+                'tenant_id' => $tenantId,
+            ]);
+            throw $e;
         }
+    }
+
+    /**
+     * Post a balanced double-entry journal entry for a sales return.
+     */
+    protected function postSalesReturnJournalEntry(
+        SalesReturnsInvoice $returnInvoice,
+        ?int $tenantId,
+        float $returnedCostTotal = 0.0,
+    ): void {
+        try {
+            $netRefund = round((float) $returnInvoice->net_refund, 2);
+            if (!$tenantId || $netRefund <= 0) {
+                return;
+            }
+
+            $refundMethod = (string) ($returnInvoice->refund_method ?? 'cash');
+            if ($refundMethod === 'client_credit') {
+                $creditAccount = ChartOfAccount::where('code', '1130')->first()
+                    ?? ChartOfAccount::where('code', '1112')->first()
+                    ?? ChartOfAccount::where('code', '1111')->first();
+            } elseif (in_array($refundMethod, ['card', 'visa', 'mastercard'], true)) {
+                $creditAccount = ChartOfAccount::where('code', '1120')->first()
+                    ?? ChartOfAccount::where('code', '1111')->first();
+            } else {
+                $creditAccount = ChartOfAccount::where('code', '1112')->first()
+                    ?? ChartOfAccount::where('code', '1111')->first();
+            }
+
+            $returnsAccount = ChartOfAccount::where('code', '4102')->first()
+                ?? ChartOfAccount::where('code', '4101')->first();
+
+            if (!$creditAccount || !$returnsAccount) {
+                return;
+            }
+
+            $tax = round((float) ($returnInvoice->tax_reverted ?? 0), 2);
+            $netRevenue = round(max(0.0, $netRefund - $tax), 2);
+            $lines = [];
+
+            if ($netRevenue > 0) {
+                $lines[] = [
+                    'account_id' => $returnsAccount->id,
+                    'debit' => $netRevenue,
+                    'credit' => 0,
+                    'description' => "مرتجع مبيعات [{$returnInvoice->return_no}]",
+                ];
+            }
+
+            if ($tax > 0) {
+                $vatAccount = ChartOfAccount::where('code', '2120')->first();
+                if ($vatAccount) {
+                    $lines[] = [
+                        'account_id' => $vatAccount->id,
+                        'debit' => $tax,
+                        'credit' => 0,
+                        'description' => "عكس ضريبة القيمة المضافة لمرتجع [{$returnInvoice->return_no}]",
+                    ];
+                } elseif (count($lines) > 0) {
+                    $lines[0]['debit'] = round($lines[0]['debit'] + $tax, 2);
+                }
+            }
+
+            $lines[] = [
+                'account_id' => $creditAccount->id,
+                'debit' => 0,
+                'credit' => $netRefund,
+                'description' => "صرف/عكس رصيد مرتجع مبيعات [{$returnInvoice->return_no}]",
+            ];
+
+            $returnedCostTotal = round($returnedCostTotal, 2);
+            if ($returnedCostTotal > 0) {
+                $cogsAccount = ChartOfAccount::where('code', '5101')->first();
+                $inventoryAccount = ChartOfAccount::where('code', '1210')->first();
+                if ($cogsAccount && $inventoryAccount) {
+                    $lines[] = [
+                        'account_id' => $inventoryAccount->id,
+                        'debit' => $returnedCostTotal,
+                        'credit' => 0,
+                        'description' => "إعادة مخزون مرتجع مبيعات [{$returnInvoice->return_no}]",
+                    ];
+                    $lines[] = [
+                        'account_id' => $cogsAccount->id,
+                        'debit' => 0,
+                        'credit' => $returnedCostTotal,
+                        'description' => "تخفيض تكلفة بضاعة مباعة لمرتجع [{$returnInvoice->return_no}]",
+                    ];
+                }
+            }
+
+            if (count($lines) >= 2) {
+                $this->accountingService->postEntry([
+                    'entry_date' => date('Y-m-d'),
+                    'type' => 'automated',
+                    'source_document_type' => 'SalesReturnsInvoice',
+                    'source_document_id' => $returnInvoice->id,
+                    'source_document_number' => $returnInvoice->return_no,
+                    'notes' => "قيد مرتجع مبيعات آلي [{$returnInvoice->return_no}]",
+                    'lines' => $lines,
+                ], auth()->id());
+            }
+        } catch (\Throwable $e) {
+            Log::error("Accounting auto-post failed for return {$returnInvoice->return_no}: " . $e->getMessage(), [
+                'return_invoice_id' => $returnInvoice->id,
+                'tenant_id' => $tenantId,
+            ]);
+            throw $e;
+        }
+    }
+
+    /**
+     * Authorize a sensitive sales operation via role privilege or single-use supervisor override token.
+     *
+     * @param  array<int, string>  $allowedActions
+     */
+    protected function authorizeSensitiveAction(
+        Request $request,
+        array $allowedActions,
+        ?int $tenantId,
+        string $message,
+        string $primaryActionCode,
+    ): ?\Illuminate\Http\JsonResponse {
+        $user = auth()->user();
+
+        if ($user) {
+            if (in_array($user->user_type, ['admin', 'owner', 'super_admin'], true) || in_array($user->role ?? null, ['super_admin'], true)) {
+                return null;
+            }
+
+            if (!empty($user->role_id)) {
+                $role = Role::find($user->role_id);
+                if ($role) {
+                    foreach ($allowedActions as $code) {
+                        if ($role->hasActionPermission($code)) {
+                            return null;
+                        }
+                    }
+                }
+            }
+        }
+
+        $overrideToken = $request->header('X-Supervisor-Override-Token')
+            ?? $request->input('override_token')
+            ?? $request->input('supervisor_override_token');
+
+        if ($overrideToken) {
+            $override = SupervisorOverride::consumeToken(
+                token: is_string($overrideToken) ? $overrideToken : null,
+                allowedActions: $allowedActions,
+                tenantId: $tenantId,
+                consumedByUserId: $user?->id,
+                consumedAction: $primaryActionCode,
+            );
+            if ($override) {
+                return null;
+            }
+        }
+
+        return response()->json([
+            'status' => 'error',
+            'success' => false,
+            'message' => $message,
+            'code' => 'ACTION_PERMISSION_DENIED',
+            'action_code' => $primaryActionCode,
+            'requires_supervisor_override' => true,
+        ], 403);
     }
 
     /**
@@ -1538,23 +2040,32 @@ class SalesController extends Controller
             $product = Product::with(['images', 'units.images'])->where('barcode', $trimmed)->first();
         }
 
-        // Support PLU for scale items (e.g. 210001000000 or 13-digit scale barcodes starting with 20 or 21)
-        if (!$product && strlen($trimmed) === 13 && (str_starts_with($trimmed, '20') || str_starts_with($trimmed, '21') || str_starts_with($trimmed, '99'))) {
-            $plu = substr($trimmed, 0, 6);
-            $product = Product::with(['images', 'units.images'])->where('barcode', 'like', "{$plu}%")->first();
-        }
-
-        // Also check by ID if numeric
-        if (!$product && is_numeric($trimmed)) {
-            $product = Product::with(['images', 'units.images'])->find((int) $trimmed);
-        }
-
-        // Also check by name partial match (portable across SQLite/MySQL/Postgres)
+        // Exact SKU match (so quick-sample chips using SKU work reliably)
         if (!$product) {
-            $term = mb_strtolower($trimmed, 'UTF-8');
             $product = Product::with(['images', 'units.images'])
-                ->whereRaw("LOWER(COALESCE(name, '')) LIKE ?", ["%{$term}%"])
+                ->whereRaw('LOWER(COALESCE(sku, \'\')) = ?', [mb_strtolower($trimmed, 'UTF-8')])
                 ->first();
+        }
+
+        // Support PLU for 13-digit EAN-13 scale barcodes starting with 20, 21, or 99
+        $scaleWeight = null;
+        if (!$product && strlen($trimmed) === 13 && ctype_digit($trimmed) && (str_starts_with($trimmed, '20') || str_starts_with($trimmed, '21') || str_starts_with($trimmed, '99'))) {
+            $plu6 = substr($trimmed, 0, 6);
+            $plu5 = substr($trimmed, 2, 5);
+            $plu4 = substr($trimmed, 2, 4);
+            $product = Product::with(['images', 'units.images'])
+                ->where(function ($q) use ($plu6, $plu5, $plu4) {
+                    $q->where('barcode', 'like', "{$plu6}%")
+                      ->orWhere('barcode', $plu5)
+                      ->orWhere('barcode', $plu4);
+                })
+                ->first();
+            if ($product && $product->is_scale_item) {
+                $weightGrams = (int) substr($trimmed, 7, 5);
+                if ($weightGrams > 0) {
+                    $scaleWeight = round($weightGrams / 1000, 3);
+                }
+            }
         }
 
         if (!$product) {
@@ -1570,14 +2081,20 @@ class SalesController extends Controller
         $tenant = $tenantId ? Tenant::find($tenantId) : null;
         $currency = strtoupper((string) ($tenant?->currency ?: 'SAR'));
         $vatDefaults = VatCalculator::defaultsForCurrency($currency);
-        $vatRate = $tenant?->vat_rate !== null ? (float) $tenant->vat_rate : $vatDefaults['vat_rate'];
+        $isTaxable = $product->is_taxable === null ? true : (bool) $product->is_taxable;
+        $vatRate = $isTaxable
+            ? ($tenant?->vat_rate !== null ? (float) $tenant->vat_rate : $vatDefaults['vat_rate'])
+            : 0.0;
         $vatMode = in_array($tenant?->vat_mode, ['inclusive', 'exclusive'], true)
             ? (string) $tenant->vat_mode
             : $vatDefaults['vat_mode'];
 
-        $salePrice = $matchedUnit
+        $unitSalePrice = $matchedUnit
             ? (float) $matchedUnit->selling_price
-            : (float) ($product->sale_price ?? $product->price ?? 0);
+            : (float) ($product->selling_price ?? $product->sale_price ?? $product->price ?? 0);
+        $salePrice = ($scaleWeight !== null && $scaleWeight > 0)
+            ? round($unitSalePrice * $scaleWeight, 2)
+            : $unitSalePrice;
         $wholesalePrice = $matchedUnit && $matchedUnit->wholesale_price !== null
             ? (float) $matchedUnit->wholesale_price
             : (float) ($product->wholesale_price ?? 0);

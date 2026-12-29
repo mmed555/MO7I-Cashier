@@ -209,7 +209,7 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
     public function test_middleware_blocks_unauthorized_actions_and_returns_supervisor_override_challenge(): void
     {
         // Cashier attempts void_item_after_print without permission
-        $response = $this->withHeaders([
+        $response = $this->actingAs($this->adminUser, 'sanctum')->withHeaders([
             'X-Tenant-ID' => $this->tenant1->id,
             'X-Employee-ID' => $this->cashier1->id,
         ])->postJson('/api/rbac-test/void-item', [

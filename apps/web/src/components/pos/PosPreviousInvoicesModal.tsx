@@ -57,6 +57,7 @@ function toReceiptSnapshot(
     : [];
 
   return {
+    invoice_id: Number(invoice.id ?? 0) || null,
     invoice_number: invoiceNo,
     invoice_type: normalizeHistoryInvoiceType(invoice.invoice_type),
     payment_method: invoice.payment_method || "cash",
@@ -73,6 +74,8 @@ function toReceiptSnapshot(
     paid_amount: Number(invoice.paid_amount ?? 0),
     change_amount: Number(invoice.change_amount ?? 0),
     remaining_amount: Number(invoice.remaining_amount ?? 0),
+    cash_amount: Number((invoice as PosHistoryInvoice & { cash_amount?: number }).cash_amount ?? 0),
+    card_amount: Number((invoice as PosHistoryInvoice & { card_amount?: number }).card_amount ?? 0),
     items,
   };
 }
@@ -91,10 +94,12 @@ export function PosPreviousInvoicesModal({
   const [search, setSearch] = useState("");
   const [remoteInvoices, setRemoteInvoices] = useState<PosHistoryInvoice[]>([]);
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
 
-  const fetchInvoices = useCallback(async () => {
+  const fetchInvoices = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
+    setFetchError("");
     try {
       const params = new URLSearchParams();
       params.set("per_page", "35");
@@ -106,28 +111,48 @@ export function PosPreviousInvoicesModal({
       }
       const res = await fetch(`${API_BASE}/sales/invoices?${params.toString()}`, {
         headers: getAuthHeaders(),
+        signal,
       });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        if (!signal?.aborted) {
+          setFetchError(errJson?.message || "تعذر تحميل الفواتير من الخادم.");
+          setRemoteInvoices([]);
+        }
+        return;
+      }
       const json = await res.json().catch(() => null);
       const list: PosHistoryInvoice[] = Array.isArray(json?.data?.data)
         ? json.data.data
         : Array.isArray(json?.data)
           ? json.data
           : [];
-      setRemoteInvoices(list);
-      setSelectedIndex(0);
-    } catch {
-      setRemoteInvoices([]);
+      if (!signal?.aborted) {
+        setRemoteInvoices(list);
+        setSelectedIndex(0);
+      }
+    } catch (err: unknown) {
+      if (!(err instanceof Error && err.name === "AbortError") && !signal?.aborted) {
+        setFetchError("تعذر الاتصال بالخادم لتحميل الفواتير.");
+        setRemoteInvoices([]);
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, [scope, search, shiftId]);
 
   useEffect(() => {
     if (!open) return;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void fetchInvoices();
+      void fetchInvoices(controller.signal);
     }, 150);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [open, fetchInvoices]);
 
   const combinedReceipts = useMemo<
@@ -220,6 +245,9 @@ export function PosPreviousInvoicesModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 print:hidden"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="الفواتير السابقة والتنقل السريع"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -249,7 +277,7 @@ export function PosPreviousInvoicesModal({
                   disabled={!canGoNewer}
                   onClick={goNewer}
                   title="الفاتورة الأحدث (سهم يمين)"
-                  className="min-h-[32px] px-2 rounded-[6px] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35 flex items-center gap-1 cursor-pointer"
+                  className="min-h-10 sm:min-h-[32px] px-2 rounded-[6px] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35 flex items-center gap-1 cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                   <span className="hidden sm:inline">الأحدث</span>
@@ -262,7 +290,7 @@ export function PosPreviousInvoicesModal({
                   disabled={!canGoOlder}
                   onClick={goOlder}
                   title="الفاتورة السابقة (سهم يسار)"
-                  className="min-h-[32px] px-2 rounded-[6px] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35 flex items-center gap-1 cursor-pointer"
+                  className="min-h-10 sm:min-h-[32px] px-2 rounded-[6px] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35 flex items-center gap-1 cursor-pointer"
                 >
                   <span className="hidden sm:inline">السابقة</span>
                   <ChevronLeft className="w-4 h-4" />
@@ -274,7 +302,7 @@ export function PosPreviousInvoicesModal({
               type="button"
               onClick={onClose}
               aria-label="إغلاق الفواتير السابقة"
-              className="size-9 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-[8px] cursor-pointer"
+              className="size-11 sm:size-9 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-[8px] cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -290,7 +318,7 @@ export function PosPreviousInvoicesModal({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="ابحث برقم الفاتورة أو اسم العميل أو الهاتف..."
-              className="w-full min-h-[38px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] ps-9 pe-3 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F4C3A] dark:focus:border-[#22C55E]"
+              className="w-full min-h-11 sm:min-h-[38px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[8px] ps-9 pe-3 text-base sm:text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden focus:border-[#0F4C3A] dark:focus:border-[#22C55E]"
             />
           </div>
 
@@ -299,7 +327,7 @@ export function PosPreviousInvoicesModal({
               type="button"
               onClick={() => setScope("shift")}
               disabled={!shiftId}
-              className={`min-h-[32px] px-3 rounded-[6px] text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 ${
+              className={`min-h-10 sm:min-h-[32px] px-3 rounded-[6px] text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 ${
                 scope === "shift"
                   ? "bg-[#0F4C3A] text-white"
                   : "text-slate-600 dark:text-slate-300"
@@ -310,7 +338,7 @@ export function PosPreviousInvoicesModal({
             <button
               type="button"
               onClick={() => setScope("all")}
-              className={`min-h-[32px] px-3 rounded-[6px] text-xs font-bold transition-colors cursor-pointer ${
+              className={`min-h-10 sm:min-h-[32px] px-3 rounded-[6px] text-xs font-bold transition-colors cursor-pointer ${
                 scope === "all"
                   ? "bg-[#0F4C3A] text-white"
                   : "text-slate-600 dark:text-slate-300"
@@ -325,11 +353,24 @@ export function PosPreviousInvoicesModal({
             onClick={() => void fetchInvoices()}
             disabled={loading}
             aria-label="تحديث القائمة"
-            className="min-h-[38px] px-2.5 rounded-[8px] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="min-h-11 min-w-11 sm:min-h-[38px] sm:min-w-[38px] flex items-center justify-center rounded-[8px] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
+
+        {fetchError && (
+          <div className="mx-4 mt-2.5 p-2.5 rounded-[8px] bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-bold flex items-center justify-between gap-2">
+            <span>{fetchError}</span>
+            <button
+              type="button"
+              onClick={() => void fetchInvoices()}
+              className="underline cursor-pointer shrink-0"
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        )}
 
         {/* Body: List + Detail Split */}
         <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 overflow-hidden">
@@ -387,7 +428,7 @@ export function PosPreviousInvoicesModal({
                         • {getPaymentMethodLabelAr(entry.snapshot.payment_method)}
                       </p>
                     </div>
-                    <div className="text-left shrink-0">
+                    <div className="text-end shrink-0">
                       <span className="font-mono font-black text-sm text-[#0F4C3A] dark:text-[#4ADE80] block">
                         {entry.snapshot.total_amount.toFixed(2)}
                       </span>
@@ -433,7 +474,7 @@ export function PosPreviousInvoicesModal({
                       </p>
                     </div>
 
-                    <div className="text-left bg-[#ECFDF5] dark:bg-[#0F4C3A]/35 border border-[#BBF7D0] dark:border-[#22C55E]/30 px-3 py-2 rounded-xl">
+                    <div className="text-end bg-[#ECFDF5] dark:bg-[#0F4C3A]/35 border border-[#BBF7D0] dark:border-[#22C55E]/30 px-3 py-2 rounded-xl">
                       <span className="text-[10px] font-bold text-[#0F4C3A] dark:text-emerald-200 block">
                         الإجمالي النهائي
                       </span>
@@ -464,14 +505,14 @@ export function PosPreviousInvoicesModal({
                   ) : null}
 
                   {/* Items Table */}
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                    <table className="w-full text-xs">
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+                    <table className="w-full min-w-[360px] text-xs">
                       <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">
                         <tr>
                           <th className="py-2 px-3 text-start font-bold">الصنف</th>
                           <th className="py-2 px-2 text-center font-bold">الكمية</th>
                           <th className="py-2 px-2 text-center font-bold">السعر</th>
-                          <th className="py-2 px-3 text-left font-bold">الإجمالي</th>
+                          <th className="py-2 px-3 text-end font-bold">الإجمالي</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
