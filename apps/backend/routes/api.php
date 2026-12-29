@@ -294,10 +294,13 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('inventory')->group
 
     // Damaged & Expired Goods (Waste)
     Route::get('waste/stats', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'stats']);
+    Route::get('waste/products', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'lookupProducts']);
+    Route::get('waste/export', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'export']);
     Route::get('waste', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'index']);
     Route::post('waste', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'store']);
     Route::get('waste/{id}', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'show']);
     Route::put('waste/{id}/status', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'updateStatus']);
+    Route::post('waste/{id}/reverse', [\App\Http\Controllers\Api\DamagedGoodsController::class, 'reverse']);
 });
 
 // Temporary Single-Use Encrypted QR Mobile Stock Audit API (Scoped & Rate-Limited)
