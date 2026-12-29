@@ -51,45 +51,53 @@ final class StockAuditAccountingService
                 ->orderByRaw("CASE code WHEN '5208' THEN 0 WHEN '5100' THEN 1 ELSE 2 END")
                 ->first();
 
-            $surplusIncomeAccount = ChartOfAccount::whereIn('code', ['4200', '4101'])
+            $surplusIncomeAccount = ChartOfAccount::where('code', '4200')
                 ->where('is_leaf', true)
-                ->orderByRaw("CASE code WHEN '4200' THEN 0 ELSE 1 END")
                 ->first();
 
             if (!$inventoryAccount) {
+                Log::warning("Accounting auto-post skipped for stock audit {$audit->audit_number}: inventory account (1201/1210/1200) not found.");
                 return null;
             }
 
             $lines = [];
 
-            if ($shortage > 0 && $shortageExpenseAccount) {
-                $lines[] = [
-                    'account_id' => $shortageExpenseAccount->id,
-                    'debit' => $shortage,
-                    'credit' => 0,
-                    'description' => "عجز جرد مخزني [{$audit->audit_number}]",
-                ];
-                $lines[] = [
-                    'account_id' => $inventoryAccount->id,
-                    'debit' => 0,
-                    'credit' => $shortage,
-                    'description' => "تخفيض المخزون بعجز الجرد [{$audit->audit_number}]",
-                ];
+            if ($shortage > 0) {
+                if ($shortageExpenseAccount) {
+                    $lines[] = [
+                        'account_id' => $shortageExpenseAccount->id,
+                        'debit' => $shortage,
+                        'credit' => 0,
+                        'description' => "عجز جرد مخزني [{$audit->audit_number}]",
+                    ];
+                    $lines[] = [
+                        'account_id' => $inventoryAccount->id,
+                        'debit' => 0,
+                        'credit' => $shortage,
+                        'description' => "تخفيض المخزون بعجز الجرد [{$audit->audit_number}]",
+                    ];
+                } else {
+                    Log::warning("Stock audit shortage entry skipped for {$audit->audit_number}: expense account (5208/5100/5204) not found.");
+                }
             }
 
-            if ($surplus > 0 && $surplusIncomeAccount) {
-                $lines[] = [
-                    'account_id' => $inventoryAccount->id,
-                    'debit' => $surplus,
-                    'credit' => 0,
-                    'description' => "زيادة مخزون من الجرد [{$audit->audit_number}]",
-                ];
-                $lines[] = [
-                    'account_id' => $surplusIncomeAccount->id,
-                    'debit' => 0,
-                    'credit' => $surplus,
-                    'description' => "أرباح تسوية زيادة جرد [{$audit->audit_number}]",
-                ];
+            if ($surplus > 0) {
+                if ($surplusIncomeAccount) {
+                    $lines[] = [
+                        'account_id' => $inventoryAccount->id,
+                        'debit' => $surplus,
+                        'credit' => 0,
+                        'description' => "زيادة مخزون من الجرد [{$audit->audit_number}]",
+                    ];
+                    $lines[] = [
+                        'account_id' => $surplusIncomeAccount->id,
+                        'debit' => 0,
+                        'credit' => $surplus,
+                        'description' => "أرباح تسوية زيادة جرد [{$audit->audit_number}]",
+                    ];
+                } else {
+                    Log::warning("Stock audit surplus entry skipped for {$audit->audit_number}: surplus account (4200) not found (never falls back to sales revenue 4101).");
+                }
             }
 
             if (count($lines) < 2) {
