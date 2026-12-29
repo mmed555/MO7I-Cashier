@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Models\Promotion;
 use App\Models\Tenant;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -15,6 +16,8 @@ class PromotionsTest extends TestCase
 
     protected Tenant $tenant;
     protected Tenant $otherTenant;
+    protected User $user;
+    protected User $otherUser;
 
     protected function setUp(): void
     {
@@ -42,7 +45,26 @@ class PromotionsTest extends TestCase
             'plan_id' => 1,
         ]);
 
+        $this->user = User::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Main Admin',
+            'email' => 'admin1@promotions.test',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $this->otherUser = User::create([
+            'tenant_id' => $this->otherTenant->id,
+            'name' => 'Competitor Admin',
+            'email' => 'admin2@promotions.test',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->user, 'sanctum');
     }
 
     public function test_can_create_and_list_promotions(): void
@@ -214,6 +236,7 @@ class PromotionsTest extends TestCase
 
         // As Tenant 1, should only see Tenant 1 promo
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->user, 'sanctum');
         $res1 = $this->getJson('/api/promotions');
         $res1->assertStatus(200);
         $this->assertEquals(1, count($res1->json('data.data')));
@@ -221,6 +244,7 @@ class PromotionsTest extends TestCase
 
         // As Tenant 2, should only see Tenant 2 promo
         app()->instance('current_tenant_id', $this->otherTenant->id);
+        $this->actingAs($this->otherUser, 'sanctum');
         $res2 = $this->getJson('/api/promotions');
         $res2->assertStatus(200);
         $this->assertEquals(1, count($res2->json('data.data')));

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Customer;
 use App\Models\LoyaltyPoint;
 use App\Models\Tenant;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -14,6 +15,7 @@ class LoyaltyPointsTest extends TestCase
 
     protected Tenant $tenant;
     protected Tenant $otherTenant;
+    protected User $user;
     protected Customer $customer;
 
     protected function setUp(): void
@@ -42,7 +44,17 @@ class LoyaltyPointsTest extends TestCase
             'plan_id' => 1,
         ]);
 
+        $this->user = User::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Store 1 Admin',
+            'email' => 'admin1@loyalty.test',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->user, 'sanctum');
 
         $this->customer = Customer::create([
             'tenant_id' => $this->tenant->id,

@@ -23,6 +23,7 @@ class EmployeesAttendancePayrollTest extends TestCase
     protected Tenant $tenant2;
     protected Safe $safe1;
     protected Safe $safe2;
+    protected User $user1;
 
     protected function setUp(): void
     {
@@ -49,6 +50,17 @@ class EmployeesAttendancePayrollTest extends TestCase
             'is_active' => true,
             'plan_id' => 1,
         ]);
+
+        $this->user1 = User::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'Amal Admin',
+            'email' => 'admin@alamal.example.com',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->user1, 'sanctum');
 
         // Safes
         app()->instance('current_tenant_id', $this->tenant1->id);

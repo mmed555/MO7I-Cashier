@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Coupon;
 use App\Models\Tenant;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -14,6 +15,8 @@ class CouponsTest extends TestCase
 
     protected Tenant $tenant;
     protected Tenant $otherTenant;
+    protected User $user;
+    protected User $otherUser;
 
     protected function setUp(): void
     {
@@ -41,7 +44,26 @@ class CouponsTest extends TestCase
             'plan_id' => 1,
         ]);
 
+        $this->user = User::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Store 1 Admin',
+            'email' => 'admin1@coupons.test',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $this->otherUser = User::create([
+            'tenant_id' => $this->otherTenant->id,
+            'name' => 'Store 2 Admin',
+            'email' => 'admin2@coupons.test',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->user, 'sanctum');
     }
 
     public function test_can_create_coupon_with_uppercase_code(): void
@@ -215,6 +237,7 @@ class CouponsTest extends TestCase
 
         // Validate as Tenant 1
         app()->instance('current_tenant_id', $this->tenant->id);
+        $this->actingAs($this->user, 'sanctum');
         $res1 = $this->postJson('/api/coupons/validate', [
             'code' => 'VIP10',
             'subtotal' => 100,
@@ -223,6 +246,7 @@ class CouponsTest extends TestCase
 
         // Validate as Tenant 2
         app()->instance('current_tenant_id', $this->otherTenant->id);
+        $this->actingAs($this->otherUser, 'sanctum');
         $res2 = $this->postJson('/api/coupons/validate', [
             'code' => 'VIP10',
             'subtotal' => 100,

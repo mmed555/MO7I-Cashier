@@ -274,7 +274,7 @@ export default function SalesDirectoryPage() {
     .filter((i) => i.status !== "voided" && i.remaining > 0)
     .reduce((sum, i) => sum + i.remaining, 0);
 
-  const handleAuthorizedVoid = async (overrideData: { override_token?: string; override?: { reason?: string } }) => {
+  const handleAuthorizedVoid = async (overrideData: { override_token?: string; override?: { reason?: string | null } }) => {
     if (!voidTarget) return;
     try {
       const res = await fetch(`${API_BASE}/sales/invoices/${voidTarget.rawId}/void`, {

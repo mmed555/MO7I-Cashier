@@ -135,7 +135,7 @@ export default function SalesReturnsListPage() {
     return () => abortRef.current?.abort();
   }, [fetchReturns]);
 
-  const handleAuthorizedVoid = async (overrideData: { override_token?: string; override?: { reason?: string } }) => {
+  const handleAuthorizedVoid = async (overrideData: { override_token?: string; override?: { reason?: string | null } }) => {
     if (!voidReturnTarget) return;
     setBanner(null);
     try {
