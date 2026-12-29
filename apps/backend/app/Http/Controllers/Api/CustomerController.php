@@ -352,6 +352,8 @@ class CustomerController extends Controller
         ]);
 
         $amount = (float) $validated['amount'];
+        $paymentMethod = $validated['payment_method'] ?? 'cash';
+        $isWalletPayment = $paymentMethod === 'wallet';
         $receiptNumber = 'REC-' . date('Ymd') . '-' . str_pad(CustomerCollection::count() + 1, 4, '0', STR_PAD_LEFT);
 
         DB::beginTransaction();
@@ -361,8 +363,10 @@ class CustomerController extends Controller
                 'receipt_number' => $receiptNumber,
                 'customer_id' => $customer->id,
                 'amount' => $amount,
-                'payment_method' => $validated['payment_method'] ?? 'cash',
-                'safe_id' => $validated['safe_id'] ?? optional(\App\Models\Safe::first())->id,
+                'payment_method' => $paymentMethod,
+                'safe_id' => $isWalletPayment
+                    ? ($validated['safe_id'] ?? null)
+                    : ($validated['safe_id'] ?? optional(\App\Models\Safe::first())->id),
                 'notes' => $validated['notes'] ?? null,
                 'collected_by' => auth()->id() ?? optional(\App\Models\User::first())->id,
             ]);
@@ -393,38 +397,40 @@ class CustomerController extends Controller
                 $monthlyTracker->save();
             }
 
-            // 4. Record deposit in Treasury Safe
-            try {
-                $safe = null;
-                if (!empty($validated['safe_id'])) {
-                    $safe = \App\Models\Safe::find($validated['safe_id']);
-                }
-                if (!$safe) {
-                    $safe = \App\Models\Safe::where('type', 'main_safe')->where('status', 'active')->first()
-                        ?? \App\Models\Safe::where('status', 'active')->first();
-                }
+            // 4. Record deposit in Treasury Safe (skip for wallet transfers — not physical cash)
+            if (!$isWalletPayment) {
+                try {
+                    $safe = null;
+                    if (!empty($validated['safe_id'])) {
+                        $safe = \App\Models\Safe::find($validated['safe_id']);
+                    }
+                    if (!$safe) {
+                        $safe = \App\Models\Safe::where('type', 'main_safe')->where('status', 'active')->first()
+                            ?? \App\Models\Safe::where('status', 'active')->first();
+                    }
 
-                if ($safe) {
-                    $treasuryService = app(\App\Services\TreasuryService::class);
-                    $treasuryService->recordTransaction(
-                        $safe->id,
-                        'debit',
-                        'receipt_voucher',
-                        $amount,
-                        "تحصيل دفعة نقدية من حساب العميل [{$customer->name}] - إيصال: {$collection->receipt_number}",
-                        [
-                            'source_document_type' => 'CustomerCollection',
-                            'source_document_id' => $collection->id,
-                            'source_document_number' => $collection->receipt_number,
-                            'entity_type' => 'customer',
-                            'entity_id' => $customer->id,
-                            'entity_name' => $customer->name,
-                            'created_by' => auth()->id() ?? optional(\App\Models\User::first())->id,
-                        ]
-                    );
+                    if ($safe) {
+                        $treasuryService = app(\App\Services\TreasuryService::class);
+                        $treasuryService->recordTransaction(
+                            $safe->id,
+                            'debit',
+                            'receipt_voucher',
+                            $amount,
+                            "تحصيل دفعة نقدية من حساب العميل [{$customer->name}] - إيصال: {$collection->receipt_number}",
+                            [
+                                'source_document_type' => 'CustomerCollection',
+                                'source_document_id' => $collection->id,
+                                'source_document_number' => $collection->receipt_number,
+                                'entity_type' => 'customer',
+                                'entity_id' => $customer->id,
+                                'entity_name' => $customer->name,
+                                'created_by' => auth()->id() ?? optional(\App\Models\User::first())->id,
+                            ]
+                        );
+                    }
+                } catch (\Exception $e) {
+                    \Illuminate\Support\Facades\Log::warning("Treasury auto-record skipped for collection {$collection->receipt_number}: " . $e->getMessage());
                 }
-            } catch (\Exception $e) {
-                \Illuminate\Support\Facades\Log::warning("Treasury auto-record skipped for collection {$collection->receipt_number}: " . $e->getMessage());
             }
 
             DB::commit();

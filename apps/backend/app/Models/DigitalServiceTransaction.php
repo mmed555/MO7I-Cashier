@@ -17,6 +17,7 @@ class DigitalServiceTransaction extends Model
         'service_amount' => 'decimal:2',
         'customer_fee' => 'decimal:2',
         'customer_charged' => 'decimal:2',
+        'customer_credit_amount' => 'decimal:2',
         'commission_earned' => 'decimal:2',
     ];
 
@@ -33,6 +34,11 @@ class DigitalServiceTransaction extends Model
     public function safe(): BelongsTo
     {
         return $this->belongsTo(Safe::class, 'safe_id');
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class, 'customer_id');
     }
 
     public function shift(): BelongsTo

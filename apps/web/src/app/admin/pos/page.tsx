@@ -1439,6 +1439,8 @@ function PosPageContent() {
       amount,
       fee,
       cashAmount,
+      customerCreditAmount = 0,
+      customerName,
       transactionRef,
       customerIdentifier,
     }: EWalletTransferSuccessPayload) => {
@@ -1452,10 +1454,21 @@ function PosPageContent() {
       void fetchDrawerStatus();
       const actionLabel = direction === "in" ? "سحب / استقبال" : "إيداع / تحويل";
       const cashLabel = direction === "in" ? "صرف للعميل" : "تحصيل من العميل";
+      const settlementParts: string[] = [];
+      if (direction === "in" && customerCreditAmount > 0) {
+        if (cashAmount > 0) {
+          settlementParts.push(`صرف كاش: ${cashAmount.toFixed(2)} ${currencySymbol}`);
+        }
+        settlementParts.push(
+          `لحساب ${customerName || "العميل"}: ${customerCreditAmount.toFixed(2)} ${currencySymbol}`,
+        );
+      } else {
+        settlementParts.push(`${cashLabel}: ${cashAmount.toFixed(2)} ${currencySymbol}`);
+      }
       pushToast({
         variant: "success",
         title: `تم تسجيل ${actionLabel} (${updatedWallet?.name ?? "المحفظة"})`,
-        description: `${cashLabel}: ${cashAmount.toFixed(2)} ${currencySymbol} • المبلغ: ${amount.toFixed(2)} • ربح: +${fee.toFixed(2)}${customerIdentifier ? ` • رقم: ${customerIdentifier}` : ""}${transactionRef ? ` • مرجع: ${transactionRef}` : ""}`,
+        description: `${settlementParts.join(" • ")} • المبلغ: ${amount.toFixed(2)} • ربح: +${fee.toFixed(2)}${customerIdentifier ? ` • رقم: ${customerIdentifier}` : ""}${transactionRef ? ` • مرجع: ${transactionRef}` : ""}`,
       });
       focusBarcodeInput();
     },

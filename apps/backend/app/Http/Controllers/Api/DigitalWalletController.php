@@ -5,6 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\CashierShift;
 use App\Models\ChartOfAccount;
+use App\Models\Customer;
+use App\Models\CustomerCollection;
+use App\Models\CustomerMonthlyPayment;
 use App\Models\DigitalServiceTransaction;
 use App\Models\DigitalWallet;
 use App\Models\DigitalWalletDeduction;
@@ -23,6 +26,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class DigitalWalletController extends Controller
 {
@@ -428,17 +432,28 @@ class DigitalWalletController extends Controller
 
     /**
      * Direct e-wallet transfer / receive operation treating the wallet as a two-way safe.
-     * direction = 'in'  -> receive into wallet (wallet +amount, safe -(amount - fee), profit +fee)
+     * direction = 'in'  -> receive into wallet (wallet +amount, safe -cashOut, customer -credit, profit +fee)
      * direction = 'out' -> send from wallet (wallet -amount, safe +(amount + fee), profit +fee)
      */
     public function transfer(Request $request, $id): JsonResponse
     {
+        $tenantIdForValidation = $this->resolveTenantId();
         $validated = $request->validate([
             'direction' => 'required|in:in,out',
             'amount' => 'required|numeric|min:1',
             'customer_fee' => 'nullable|numeric|min:0',
             'customer_identifier' => 'nullable|string|max:100',
             'customer_name' => 'nullable|string|max:255',
+            'customer_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('customers', 'id')->where(
+                    fn ($query) => $tenantIdForValidation !== null
+                        ? $query->where('tenant_id', $tenantIdForValidation)
+                        : $query
+                ),
+            ],
+            'cash_out_amount' => 'nullable|numeric|min:0',
             'safe_id' => 'nullable|integer|exists:safes,id',
             'shift_id' => 'nullable|exists:cashier_shifts,id',
             'notes' => 'nullable|string',
@@ -453,6 +468,7 @@ class DigitalWalletController extends Controller
                     throw new \InvalidArgumentException("المحفظة ({$wallet->name}) غير مفعلة حالياً.");
                 }
 
+                $tenantId = $this->resolveTenantId() ?? ($wallet->tenant_id ? (int) $wallet->tenant_id : null);
                 $direction = (string) $validated['direction'];
                 $amount = round((float) $validated['amount'], 2);
 
@@ -468,15 +484,53 @@ class DigitalWalletController extends Controller
                     throw new \InvalidArgumentException("رصيد المحفظة ({$wallet->name}) غير كافٍ لإتمام التحويل. الرصيد الحالي: {$wallet->current_balance} {$wallet->currency}");
                 }
 
-                $explicitSafeId = !empty($validated['safe_id']) ? (int) $validated['safe_id'] : null;
-                $safe = $this->digitalAccountingService->resolveDefaultSafe($explicitSafeId);
-                if ($explicitSafeId && !$safe) {
-                    throw new \InvalidArgumentException('الخزينة المحددة غير متاحة.');
-                }
-
-                $cashAmount = $direction === 'in'
+                $netAmount = $direction === 'in'
                     ? round(max(0.0, $amount - $customerFee), 2)
                     : round($amount + $customerFee, 2);
+
+                $cashAmount = $netAmount;
+                $customerCreditAmount = 0.0;
+                $customer = null;
+                $customerCollection = null;
+
+                if ($direction === 'in' && !empty($validated['customer_id'])) {
+                    $customer = Customer::whereKey((int) $validated['customer_id'])
+                        ->when($tenantId !== null, fn ($q) => $q->where('tenant_id', $tenantId))
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (!$customer) {
+                        throw new \InvalidArgumentException('العميل المحدد غير متاح ضمن هذا المتجر.');
+                    }
+
+                    // Respect explicit 0; default to full net amount only when omitted or null.
+                    if (array_key_exists('cash_out_amount', $validated) && $validated['cash_out_amount'] !== null) {
+                        $requestedCashOut = round((float) $validated['cash_out_amount'], 2);
+                        if ($requestedCashOut > $netAmount + 0.0001) {
+                            throw new \InvalidArgumentException(
+                                "المبلغ المصروف كاش ({$requestedCashOut}) لا يمكن أن يتجاوز صافي قيمة العملية بعد الرسوم ({$netAmount})."
+                            );
+                        }
+                        $cashAmount = round(min($netAmount, max(0.0, $requestedCashOut)), 2);
+                    } else {
+                        $cashAmount = $netAmount;
+                    }
+
+                    $customerCreditAmount = round(max(0.0, $netAmount - $cashAmount), 2);
+                }
+
+                $explicitSafeId = !empty($validated['safe_id']) ? (int) $validated['safe_id'] : null;
+                $safe = null;
+                if ($explicitSafeId !== null) {
+                    $safe = $this->digitalAccountingService->resolveDefaultSafe($explicitSafeId);
+                    if (!$safe) {
+                        throw new \InvalidArgumentException('الخزينة المحددة غير متاحة.');
+                    }
+                } elseif ($cashAmount > 0) {
+                    $safe = $this->digitalAccountingService->resolveDefaultSafe(null);
+                }
+
+                $effectiveSafe = $cashAmount > 0 ? $safe : null;
 
                 $shiftId = $validated['shift_id'] ?? CashierShift::where('status', 'active')
                     ->when(auth()->id(), fn ($q) => $q->where('user_id', auth()->id()))
@@ -485,8 +539,13 @@ class DigitalWalletController extends Controller
 
                 $ref = 'WAL-' . strtoupper(Str::random(10));
                 $externalRef = 'OP-' . rand(10000000, 99999999);
-                $tenantId = $this->resolveTenantId() ?? ($wallet->tenant_id ? (int) $wallet->tenant_id : null);
                 $customerIdentifier = trim((string) ($validated['customer_identifier'] ?? ''));
+                if ($customerIdentifier === '' && $customer) {
+                    $customerIdentifier = (string) ($customer->phone_1 ?? $customer->phone_2 ?? '');
+                }
+                $customerName = isset($validated['customer_name']) && trim((string) $validated['customer_name']) !== ''
+                    ? trim((string) $validated['customer_name'])
+                    : ($customer?->name ?? null);
 
                 if ($direction === 'in') {
                     $wallet->topUpBalance($amount);
@@ -499,27 +558,29 @@ class DigitalWalletController extends Controller
                     'service_id' => null,
                     'wallet_id' => $wallet->id,
                     'direction' => $direction,
-                    'safe_id' => $safe?->id,
+                    'safe_id' => $effectiveSafe?->id,
+                    'customer_id' => $customer?->id,
                     'shift_id' => $shiftId,
                     'cashier_id' => auth()->id() ?? null,
                     'transaction_ref' => $ref,
                     'customer_identifier' => $customerIdentifier,
-                    'customer_name' => $validated['customer_name'] ?? null,
+                    'customer_name' => $customerName,
                     'service_amount' => $amount,
                     'customer_fee' => $customerFee,
                     'customer_charged' => $cashAmount,
+                    'customer_credit_amount' => $customerCreditAmount,
                     'commission_earned' => $customerFee,
                     'status' => 'completed',
                     'external_ref' => $externalRef,
                     'notes' => $validated['notes'] ?? null,
                 ]);
 
-                if ($safe && $cashAmount > 0) {
+                if ($effectiveSafe && $cashAmount > 0) {
                     $partyPart = $customerIdentifier !== ''
                         ? ($direction === 'in' ? " من {$customerIdentifier}" : " إلى {$customerIdentifier}")
                         : '';
                     $this->treasuryService->recordTransaction(
-                        $safe->id,
+                        $effectiveSafe->id,
                         $direction === 'in' ? 'credit' : 'debit',
                         $direction === 'in' ? 'digital_wallet_receive' : 'digital_wallet_send',
                         $cashAmount,
@@ -536,21 +597,68 @@ class DigitalWalletController extends Controller
                     );
                 }
 
+                if ($customer && $customerCreditAmount > 0) {
+                    $customer->current_balance = round((float) $customer->current_balance - $customerCreditAmount, 2);
+                    if ($customer->current_balance <= 0 && $customer->credit_status === 'overdue') {
+                        $customer->credit_status = 'active';
+                    }
+                    $customer->save();
+
+                    $now = Carbon::now();
+                    $monthlyTracker = CustomerMonthlyPayment::where('customer_id', $customer->id)
+                        ->where('year', $now->year)
+                        ->where('month', $now->month)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($monthlyTracker) {
+                        $monthlyTracker->paid_amount = round((float) $monthlyTracker->paid_amount + $customerCreditAmount, 2);
+                        $monthlyTracker->payment_status = $monthlyTracker->paid_amount >= (float) $monthlyTracker->due_amount
+                            ? 'paid'
+                            : 'partially_paid';
+                        $monthlyTracker->save();
+                    }
+
+                    $collectionNotes = "إيداع من استقبال محفظة [{$wallet->name}] مرجع [{$ref}]";
+                    if (!empty($validated['notes'])) {
+                        $collectionNotes .= ' - ' . trim((string) $validated['notes']);
+                    }
+
+                    $customerCollection = CustomerCollection::create([
+                        'tenant_id' => $tenantId,
+                        'receipt_number' => $this->nextCustomerCollectionReceiptNumber(),
+                        'customer_id' => $customer->id,
+                        'amount' => $customerCreditAmount,
+                        'payment_method' => 'wallet',
+                        'safe_id' => null,
+                        'notes' => $collectionNotes,
+                        'collected_by' => auth()->id(),
+                    ]);
+                }
+
                 $this->digitalAccountingService->postTransactionEntry(
                     $transaction,
                     $wallet,
-                    $safe,
+                    $effectiveSafe,
                     $tenantId,
                     $direction,
                     $amount,
                     $customerFee,
                     $cashAmount,
                     auth()->id(),
+                    $customerCreditAmount,
                 );
 
                 return [
                     'wallet' => $wallet->fresh('supplier:id,code,name,phone,current_balance'),
-                    'transaction' => $transaction->fresh(['wallet', 'safe:id,name_ar,type', 'cashier:id,name']),
+                    'transaction' => $transaction->fresh([
+                        'wallet',
+                        'safe:id,name_ar,type',
+                        'cashier:id,name',
+                        'customer:id,name,phone_1,phone_2,current_balance',
+                    ]),
+                    'customer_collection' => $customerCollection?->fresh(),
+                    'customer' => $customer?->fresh(),
                 ];
             });
         } catch (\InvalidArgumentException $e) {
@@ -573,7 +681,42 @@ class DigitalWalletController extends Controller
             'data' => $result['transaction'],
             'wallet' => $result['wallet'],
             'wallet_remaining_balance' => (float) $result['wallet']->current_balance,
+            'customer_collection' => $result['customer_collection'],
+            'customer' => $result['customer'] ? [
+                'id' => $result['customer']->id,
+                'name' => $result['customer']->name,
+                'phone' => $result['customer']->phone,
+                'current_balance' => (float) $result['customer']->current_balance,
+            ] : null,
         ], 201);
+    }
+
+    /**
+     * Generate a collision-safe receipt number across all tenants.
+     */
+    protected function nextCustomerCollectionReceiptNumber(): string
+    {
+        $todayPrefix = 'REC-' . date('Ymd');
+        $latestNumber = CustomerCollection::withoutGlobalScopes()
+            ->where('receipt_number', 'like', "{$todayPrefix}-%")
+            ->lockForUpdate()
+            ->orderByDesc('receipt_number')
+            ->value('receipt_number');
+
+        $nextSeq = 1;
+        if ($latestNumber && preg_match('/-(\d+)$/', (string) $latestNumber, $m)) {
+            $nextSeq = ((int) $m[1]) + 1;
+        }
+
+        do {
+            $candidate = $todayPrefix . '-' . str_pad((string) $nextSeq, 4, '0', STR_PAD_LEFT);
+            $exists = CustomerCollection::withoutGlobalScopes()
+                ->where('receipt_number', $candidate)
+                ->exists();
+            $nextSeq++;
+        } while ($exists);
+
+        return $candidate;
     }
 
     /**
