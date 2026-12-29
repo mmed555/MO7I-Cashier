@@ -1,232 +1,384 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import Link from "next/link";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 import { Skeleton } from "@/components/ui/skeleton";
-import Link from "next/link";
+import { EmptyState } from "@/components/ui/empty-state";
+import { RecordWasteModal } from "@/components/inventory/RecordWasteModal";
+import { WasteDetailsModal } from "@/components/inventory/WasteDetailsModal";
 import {
-  AlertTriangle,
-  PlusCircle,
-  Search,
-  Filter,
-  ArrowRight,
-  Trash2,
-  Coins,
-  Calendar,
-  Eye,
-  X,
-  FileText,
-  AlertCircle,
-} from "lucide-react";
+  EMPTY_WASTE_STATS,
+  REASON_OPTIONS,
+  getReasonBadgeClass,
+  getReasonLabel,
+  getStatusBadgeClass,
+  getStatusLabel,
+  type WastePaginationMeta,
+  type WasteStatsData,
+} from "@/components/inventory/waste-types";
 import type { DamagedGoods, Warehouse } from "@/lib/domain-types";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Coins,
+  Download,
+  Eye,
+  Filter,
+  Loader2,
+  PlusCircle,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 
-type ProductOption = {
-  id: number;
-  name: string;
-  barcode?: string | null;
-  unit?: string | null;
-  price?: number | string | null;
-  purchase_price?: number | string | null;
-};
+type SortKey = "newest" | "oldest" | "highest_loss" | "lowest_loss" | "highest_qty";
 
 export default function WastePage() {
   const { symbol: currencySymbol } = useStoreCurrency();
+
   const [wasteItems, setWasteItems] = useState<DamagedGoods[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [products, setProducts] = useState<ProductOption[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [reasonFilter, setReasonFilter] = useState<string>("all");
-  const [isRecordOpen, setIsRecordOpen] = useState(false);
-  const [selectedItem, setSelectedItem] = useState<DamagedGoods | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [modalError, setModalError] = useState<string | null>(null);
-
-  // Form State
-  const [formData, setFormData] = useState({
-    warehouse_id: "",
-    product_id: "",
-    quantity: "1",
-    cost_value: "",
-    reason: "damaged" as "damaged" | "expired" | "lost" | "other",
-    notes: "",
+  const [stats, setStats] = useState<WasteStatsData>(EMPTY_WASTE_STATS);
+  const [meta, setMeta] = useState<WastePaginationMeta>({
+    current_page: 1,
+    last_page: 1,
+    per_page: 25,
+    total: 0,
   });
 
-  const fetchReferenceData = useCallback(async () => {
+  // Filters & Pagination
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [warehouseFilter, setWarehouseFilter] = useState<string>("all");
+  const [reasonFilter, setReasonFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [dateFrom, setDateFrom] = useState<string>("");
+  const [dateTo, setDateTo] = useState<string>("");
+  const [sortBy, setSortBy] = useState<SortKey>("newest");
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(25);
+
+  // UI & Loading states
+  const [isLoading, setIsLoading] = useState(true);
+  const [isStatsLoading, setIsStatsLoading] = useState(true);
+  const [isExporting, setIsExporting] = useState(false);
+  const [isRecordOpen, setIsRecordOpen] = useState(false);
+  const [selectedItem, setSelectedItem] = useState<DamagedGoods | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [warehouseError, setWarehouseError] = useState<string | null>(null);
+
+  const listAbortRef = useRef<AbortController | null>(null);
+  const statsAbortRef = useRef<AbortController | null>(null);
+  const listSeqRef = useRef(0);
+  const statsSeqRef = useRef(0);
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  const showFeedback = useCallback((msg: string) => {
+    setFeedbackMsg(msg);
+    if (feedbackTimerRef.current != null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedbackMsg(null);
+      feedbackTimerRef.current = null;
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      listAbortRef.current?.abort();
+      statsAbortRef.current?.abort();
+      if (feedbackTimerRef.current != null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Debounce server search
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  // Fetch only lightweight warehouses list on mount (never dump the full product catalog!)
+  const fetchWarehouses = useCallback(async () => {
+    setWarehouseError(null);
     try {
-      const [whRes, prodRes] = await Promise.all([
-        fetch(`${API_BASE}/inventory/warehouses`, { headers: getAuthHeaders() }),
-        fetch(`${API_BASE}/products`, { headers: getAuthHeaders() }),
-      ]);
-      const whJson = await whRes.json().catch(() => null);
-      const prodJson = await prodRes.json().catch(() => null);
-
-      const whList = whJson?.status === "success" && Array.isArray(whJson.data) ? (whJson.data as Warehouse[]) : [];
-      setWarehouses(whList);
-
-      const prodRows = prodJson?.data?.data || prodJson?.data || [];
-      const prodList = Array.isArray(prodRows) ? (prodRows as ProductOption[]) : [];
-      setProducts(prodList);
-
-      setFormData((prev) => ({
-        ...prev,
-        warehouse_id: prev.warehouse_id || (whList[0] ? String(whList[0].id) : ""),
-        product_id: prev.product_id || (prodList[0] ? String(prodList[0].id) : ""),
-        cost_value:
-          prev.cost_value ||
-          (prodList[0] ? String(Number(prodList[0].purchase_price ?? prodList[0].price ?? 0)) : ""),
-      }));
-    } catch {
-      // ignore reference load errors
+      const res = await fetch(`${API_BASE}/inventory/warehouses`, { headers: getAuthHeaders() });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error") {
+        throw new Error(json?.message || "تعذر تحميل قائمة المستودعات");
+      }
+      const list = Array.isArray(json?.data) ? (json.data as Warehouse[]) : [];
+      setWarehouses(list);
+    } catch (err: unknown) {
+      setWarehouseError((err as Error)?.message || "تعذر الاتصال بالخادم لتحميل المستودعات");
+      setWarehouses([]);
     }
   }, []);
 
+  // Fetch SQL-aggregated KPI stats scoped by warehouse & date range (independent of table reason filter)
+  const fetchStats = useCallback(async () => {
+    statsAbortRef.current?.abort();
+    const controller = new AbortController();
+    statsAbortRef.current = controller;
+    const seq = ++statsSeqRef.current;
+
+    setIsStatsLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (warehouseFilter !== "all") params.set("warehouse_id", warehouseFilter);
+      if (dateFrom) params.set("date_from", dateFrom);
+      if (dateTo) params.set("date_to", dateTo);
+
+      const qs = params.toString();
+      const res = await fetch(`${API_BASE}/inventory/waste/stats${qs ? `?${qs}` : ""}`, {
+        headers: getAuthHeaders(),
+        signal: controller.signal,
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error") {
+        throw new Error(json?.message || "تعذر تحميل إحصائيات الهالك");
+      }
+      if (seq === statsSeqRef.current && json?.data) {
+        setStats({
+          ...EMPTY_WASTE_STATS,
+          ...json.data,
+          by_reason: {
+            ...EMPTY_WASTE_STATS.by_reason,
+            ...(json.data.by_reason || {}),
+          },
+        });
+      }
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name === "AbortError") return;
+      if (seq === statsSeqRef.current) {
+        setStats(EMPTY_WASTE_STATS);
+      }
+    } finally {
+      if (seq === statsSeqRef.current) {
+        setIsStatsLoading(false);
+      }
+    }
+  }, [warehouseFilter, dateFrom, dateTo]);
+
+  // Fetch paginated, filtered, sorted waste records from server
   const fetchWasteItems = useCallback(async () => {
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
+    const seq = ++listSeqRef.current;
+
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      let url = `${API_BASE}/inventory/waste`;
-      if (reasonFilter !== "all") url += `?reason=${reasonFilter}`;
-      const res = await fetch(url, { headers: getAuthHeaders() });
-      const data = await res.json();
-      if (!res.ok || data?.status === "error") {
-        throw new Error(data?.message || "تعذر تحميل سجلات الهالك والتالف");
+      const params = new URLSearchParams({
+        page: String(page),
+        per_page: String(perPage),
+        sort: sortBy,
+      });
+      if (warehouseFilter !== "all") params.set("warehouse_id", warehouseFilter);
+      if (reasonFilter !== "all") params.set("reason", reasonFilter);
+      if (statusFilter !== "all") params.set("disposal_status", statusFilter);
+      if (dateFrom) params.set("date_from", dateFrom);
+      if (dateTo) params.set("date_to", dateTo);
+      if (debouncedSearch) params.set("search", debouncedSearch);
+
+      const res = await fetch(`${API_BASE}/inventory/waste?${params.toString()}`, {
+        headers: getAuthHeaders(),
+        signal: controller.signal,
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status === "error") {
+        throw new Error(json?.message || "تعذر تحميل سجلات الهالك والتالف");
       }
-      if (data.status === "success" && Array.isArray(data.data)) {
-        setWasteItems(data.data as DamagedGoods[]);
-      } else {
+      if (seq === listSeqRef.current) {
+        setWasteItems(Array.isArray(json?.data) ? (json.data as DamagedGoods[]) : []);
+        if (json?.meta) {
+          setMeta({
+            current_page: Number(json.meta.current_page ?? page),
+            last_page: Math.max(1, Number(json.meta.last_page ?? 1)),
+            per_page: Number(json.meta.per_page ?? perPage),
+            total: Number(json.meta.total ?? 0),
+          });
+        } else {
+          const rows = Array.isArray(json?.data) ? json.data : [];
+          setMeta({ current_page: 1, last_page: 1, per_page: rows.length || perPage, total: rows.length });
+        }
+      }
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name === "AbortError") return;
+      if (seq === listSeqRef.current) {
+        setErrorMsg((err as Error)?.message || "تعذر الاتصال بالخادم");
         setWasteItems([]);
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || "تعذر الاتصال بالخادم");
-      setWasteItems([]);
     } finally {
-      setIsLoading(false);
+      if (seq === listSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [reasonFilter]);
+  }, [page, perPage, sortBy, warehouseFilter, reasonFilter, statusFilter, dateFrom, dateTo, debouncedSearch]);
 
   useEffect(() => {
-    fetchReferenceData();
-  }, [fetchReferenceData]);
+    fetchWarehouses();
+  }, [fetchWarehouses]);
+
+  useEffect(() => {
+    fetchStats();
+  }, [fetchStats]);
 
   useEffect(() => {
     fetchWasteItems();
   }, [fetchWasteItems]);
 
-  const filteredItems = wasteItems.filter((item) => {
-    const matchesSearch =
-      item.tracking_number.toLowerCase().includes(search.toLowerCase()) ||
-      (item.product?.name || "").toLowerCase().includes(search.toLowerCase()) ||
-      (item.warehouse?.name || "").toLowerCase().includes(search.toLowerCase());
+  const handleRefreshAll = useCallback(() => {
+    fetchWarehouses();
+    fetchStats();
+    fetchWasteItems();
+  }, [fetchWarehouses, fetchStats, fetchWasteItems]);
 
-    const matchesReason = reasonFilter === "all" || item.reason === reasonFilter;
-    return matchesSearch && matchesReason;
-  });
+  const handleMutationSuccess = useCallback(
+    (msg: string) => {
+      showFeedback(msg);
+      fetchStats();
+      fetchWasteItems();
+    },
+    [showFeedback, fetchStats, fetchWasteItems]
+  );
 
-  const totalFinancialLoss = wasteItems.reduce((acc, curr) => acc + Number(curr.total_cost || 0), 0);
-  const totalUnitsLost = wasteItems.reduce((acc, curr) => acc + Number(curr.quantity || 0), 0);
+  const hasActiveFilters =
+    warehouseFilter !== "all" ||
+    reasonFilter !== "all" ||
+    statusFilter !== "all" ||
+    dateFrom !== "" ||
+    dateTo !== "" ||
+    searchInput.trim() !== "";
 
-  const handleProductChange = (productId: string) => {
-    const matched = products.find((p) => String(p.id) === productId);
-    const defaultCost = matched ? Number(matched.purchase_price ?? matched.price ?? 0) : 0;
-    setFormData((prev) => ({
-      ...prev,
-      product_id: productId,
-      cost_value: defaultCost > 0 ? String(defaultCost) : prev.cost_value,
-    }));
+  const clearFilters = () => {
+    setSearchInput("");
+    setDebouncedSearch("");
+    setWarehouseFilter("all");
+    setReasonFilter("all");
+    setStatusFilter("all");
+    setDateFrom("");
+    setDateTo("");
+    setSortBy("newest");
+    setPage(1);
   };
 
-  const handleRecordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setModalError(null);
-
-    if (!formData.warehouse_id || !formData.product_id) {
-      setModalError("يرجى اختيار المستودع والصنف المتضرر");
-      return;
-    }
-
-    const qty = parseFloat(formData.quantity);
-    const cost = parseFloat(formData.cost_value || "0");
-    if (!Number.isFinite(qty) || qty <= 0) {
-      setModalError("يرجى إدخال كمية تالفة صحيحة أكبر من الصفر");
-      return;
-    }
-
-    setIsSubmitting(true);
+  const handleExportCsv = async () => {
+    setIsExporting(true);
+    setErrorMsg(null);
     try {
-      const res = await fetch(`${API_BASE}/inventory/waste`, {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          warehouse_id: Number(formData.warehouse_id),
-          product_id: Number(formData.product_id),
-          quantity: qty,
-          cost_value: Number.isFinite(cost) && cost >= 0 ? cost : 0,
-          reason: formData.reason,
-          notes: formData.notes.trim() || undefined,
-        }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.status === "error") {
-        throw new Error(json?.message || "تعذر تسجيل محضر الهالك");
-      }
+      const params = new URLSearchParams();
+      if (warehouseFilter !== "all") params.set("warehouse_id", warehouseFilter);
+      if (reasonFilter !== "all") params.set("reason", reasonFilter);
+      if (statusFilter !== "all") params.set("disposal_status", statusFilter);
+      if (dateFrom) params.set("date_from", dateFrom);
+      if (dateTo) params.set("date_to", dateTo);
+      if (debouncedSearch) params.set("search", debouncedSearch);
 
-      setIsRecordOpen(false);
-      setFormData((prev) => ({
-        ...prev,
-        quantity: "1",
-        notes: "",
-      }));
-      setFeedbackMsg(json?.message || "تم تسجيل البضاعة التالفة وخصم الكمية من المخزن بنجاح");
-      await fetchWasteItems();
-      setTimeout(() => setFeedbackMsg(null), 4000);
-    } catch (err: any) {
-      setModalError(err?.message || "حدث خطأ أثناء تسجيل الهالك");
+      const qs = params.toString();
+      const headers = getAuthHeaders({ omitContentType: true });
+      headers.Accept = "text/csv";
+      const res = await fetch(`${API_BASE}/inventory/waste/export${qs ? `?${qs}` : ""}`, { headers });
+      if (!res.ok) {
+        throw new Error("تعذر تصدير ملف CSV");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `waste-report-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      showFeedback("تم تصدير تقرير الهالك بصيغة CSV بنجاح");
+    } catch (err: unknown) {
+      setErrorMsg((err as Error)?.message || "حدث خطأ أثناء تصدير التقرير");
     } finally {
-      setIsSubmitting(false);
+      setIsExporting(false);
     }
   };
+
+  const formatMoney = (val: number | string | null | undefined) =>
+    `${formatArNumber(val ?? 0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`;
+
+  const rangeStart = meta.total === 0 ? 0 : (meta.current_page - 1) * meta.per_page + 1;
+  const rangeEnd = Math.min(meta.total, meta.current_page * meta.per_page);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-border shadow-sm">
+      <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center dark:border-slate-700/80 dark:bg-[#0e261d]">
         <div>
-          <div className="flex items-center gap-2 text-xs text-text-muted mb-1">
-            <Link href="/admin/inventory" className="hover:text-primary transition-colors">
+          <div className="mb-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <Link
+              href="/admin/inventory"
+              className="transition-colors hover:text-[#0F4C3A] dark:hover:text-emerald-300"
+            >
               المخازن والجرد
             </Link>
             <span>/</span>
-            <span className="text-foreground font-bold">التالف ومنتهي الصلاحية والهوالك</span>
+            <span className="font-bold text-slate-800 dark:text-slate-200">
+              التالف ومنتهي الصلاحية والهوالك
+            </span>
           </div>
-          <h2 className="text-xl font-black text-foreground flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-red-600" />
-            <span>إدارة البضاعة التالفة والهوالك وخسائر المخزون</span>
+          <h2 className="flex items-center gap-2 text-xl font-black text-slate-900 dark:text-slate-100">
+            <AlertTriangle className="size-5 text-red-600 dark:text-red-400" />
+            <span>إدارة البضاعة التالفة والهوالك</span>
           </h2>
-          <p className="text-xs text-text-muted mt-1">
-            إثبات المنتجات التالفة والمنتهية، خصمها المباشر من رصيد المستودع، وحساب الأثر المالي على تكلفة النشاط
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+            إثبات المنتجات التالفة والمنتهية، خصمها الذرّي من المخزن، متابعة الاعتماد المحاسبي، وعكس المحاضر الخاطئة
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/admin/inventory"
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-text-muted bg-gray-50 hover:bg-gray-100 transition-all border border-border"
+            className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-[#133327] dark:text-slate-200 dark:hover:bg-[#164233]"
           >
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="size-3.5" />
             <span>المؤشرات</span>
           </Link>
           <button
-            onClick={() => {
-              setModalError(null);
-              setIsRecordOpen(true);
-            }}
-            className="flex items-center gap-2 bg-red-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-red-600/20 hover:bg-red-700 transition-all"
+            type="button"
+            onClick={handleExportCsv}
+            disabled={isExporting}
+            className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-[#133327] dark:text-slate-200 dark:hover:bg-[#164233]"
           >
-            <PlusCircle className="w-4 h-4" />
+            {isExporting ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+            <span>تصدير CSV</span>
+          </button>
+          <button
+            type="button"
+            aria-label="تحديث البيانات"
+            onClick={handleRefreshAll}
+            disabled={isLoading || isStatsLoading}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-[#133327] dark:text-slate-200 dark:hover:bg-[#164233]"
+          >
+            <RefreshCw className={`size-4 ${isLoading || isStatsLoading ? "animate-spin" : ""}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsRecordOpen(true)}
+            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0F4C3A] px-4 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#0A3A2C] dark:bg-emerald-600 dark:hover:bg-emerald-500"
+          >
+            <PlusCircle className="size-4" />
             <span>تسجيل بضاعة تالفة / هالكة</span>
           </button>
         </div>
@@ -234,462 +386,560 @@ export default function WastePage() {
 
       {/* Banners */}
       {feedbackMsg && (
-        <div className="bg-[#ECFDF5] border border-[#BBF7D0] text-[#0A3A2C] px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between">
+        <div
+          role="status"
+          className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-[#0F4C3A] dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200"
+        >
           <span>{feedbackMsg}</span>
-          <button type="button" onClick={() => setFeedbackMsg(null)} className="hover:opacity-70">
-            <X className="w-4 h-4" />
+          <button
+            type="button"
+            aria-label="إغلاق الإشعار"
+            onClick={() => setFeedbackMsg(null)}
+            className="rounded p-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
+          >
+            <X className="size-4" />
           </button>
         </div>
       )}
 
       {errorMsg && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300"
+        >
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+            <AlertCircle className="size-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
-          <button type="button" onClick={() => setErrorMsg(null)} className="hover:opacity-70">
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRefreshAll}
+              className="rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+            >
+              إعادة المحاولة
+            </button>
+            <button
+              type="button"
+              aria-label="إغلاق رسالة الخطأ"
+              onClick={() => setErrorMsg(null)}
+              className="rounded p-1 hover:opacity-70"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-xs text-text-muted font-medium">إجمالي الخسارة المالية</p>
-            <div className="text-2xl font-black text-red-600 mt-1">
-              {isLoading ? (
-                <Skeleton className="h-7 w-24" />
-              ) : (
-                `${formatArNumber(totalFinancialLoss)} ${currencySymbol}`
-              )}
-            </div>
-            <span className="text-[11px] text-text-muted">تكلفة البضاعة المهدورة</span>
+      {stats.pending_count > 0 && statusFilter !== "pending" && (
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter("pending");
+            setPage(1);
+          }}
+          className="flex w-full items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-right text-xs font-bold text-amber-800 transition-colors hover:bg-amber-100/70 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          <div className="flex items-center gap-2">
+            <Clock className="size-4 shrink-0" />
+            <span>
+              يوجد <span className="tabular-nums">{formatArNumber(stats.pending_count)}</span> محضر هالك قيد المراجعة لم يُخصم من المخزون بعد. اضغط لعرضها واعتمادها.
+            </span>
           </div>
-          <div className="p-3 bg-red-50 text-red-600 rounded-xl">
-            <Coins className="w-6 h-6" />
-          </div>
-        </div>
+          <span className="shrink-0 underline underline-offset-2">عرض المحاضر</span>
+        </button>
+      )}
 
-        <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-xs text-text-muted font-medium">إجمالي الكميات الهالكة</p>
-            <div className="text-2xl font-black text-foreground mt-1">
-              {isLoading ? <Skeleton className="h-7 w-20" /> : `${formatArNumber(totalUnitsLost)} وحدة`}
-            </div>
-            <span className="text-[11px] text-text-muted">تم استبعادها من المخازن</span>
-          </div>
-          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
-            <Trash2 className="w-6 h-6" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-xs text-text-muted font-medium">منتهي الصلاحية</p>
-            <div className="text-2xl font-black text-purple-600 mt-1">
-              {isLoading ? (
-                <Skeleton className="h-7 w-16" />
-              ) : (
-                `${formatArNumber(wasteItems.filter((w) => w.reason === "expired").length)} حالات`
-              )}
-            </div>
-            <span className="text-[11px] text-purple-600 font-semibold">بسبب انقضاء التاريخ</span>
-          </div>
-          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
-            <Calendar className="w-6 h-6" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-xs text-text-muted font-medium">كسر وتلف ميكانيكي</p>
-            <div className="text-2xl font-black text-blue-600 mt-1">
-              {isLoading ? (
-                <Skeleton className="h-7 w-16" />
-              ) : (
-                `${formatArNumber(wasteItems.filter((w) => w.reason === "damaged").length)} حالات`
-              )}
-            </div>
-            <span className="text-[11px] text-blue-600 font-semibold">حوادث نقل وتخزين</span>
-          </div>
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-        </div>
+      {/* KPI Cards (Server SQL Aggregates — independent of reason filter) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          title="إجمالي الخسارة المالية"
+          value={formatMoney(stats.total_financial_loss)}
+          subtitle={
+            stats.reversed_count > 0
+              ? `باستثناء ${formatArNumber(stats.reversed_count)} محضر ملغى`
+              : `${formatArNumber(stats.total_records)} محضر فعّال`
+          }
+          icon={Coins}
+          tone="danger"
+          loading={isStatsLoading}
+        />
+        <KpiCard
+          title="إجمالي الكميات الهالكة"
+          value={`${formatArNumber(stats.total_units_lost)} وحدة`}
+          subtitle="بالوحدة الأساسية للصنف"
+          icon={Trash2}
+          tone="amber"
+          loading={isStatsLoading}
+        />
+        <KpiCard
+          title="منتهي الصلاحية"
+          value={`${formatArNumber(stats.by_reason.expired?.count ?? 0)} حالات`}
+          subtitle={`خسارة: ${formatMoney(stats.by_reason.expired?.loss ?? 0)}`}
+          icon={Calendar}
+          tone="purple"
+          loading={isStatsLoading}
+          onClick={() => {
+            setReasonFilter((prev) => (prev === "expired" ? "all" : "expired"));
+            setPage(1);
+          }}
+          active={reasonFilter === "expired"}
+        />
+        <KpiCard
+          title="تلف وكسر مادي"
+          value={`${formatArNumber(stats.by_reason.damaged?.count ?? 0)} حالات`}
+          subtitle={`خسارة: ${formatMoney(stats.by_reason.damaged?.loss ?? 0)}`}
+          icon={AlertTriangle}
+          tone="pine"
+          loading={isStatsLoading}
+          onClick={() => {
+            setReasonFilter((prev) => (prev === "damaged" ? "all" : "damaged"));
+            setPage(1);
+          }}
+          active={reasonFilter === "damaged"}
+        />
       </div>
 
-      {/* Filter and Search */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-border shadow-sm">
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-text-muted absolute right-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="بحث برقم المحضر، اسم الصنف، أو المستودع..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-3 pr-9 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-          />
+      {/* Filter & Search Toolbar */}
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#0e261d]">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+          <div className="relative md:col-span-4">
+            <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="بحث برقم المحضر، الصنف، الباركود، SKU، أو المستودع..."
+              className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 pl-8 pr-9 text-xs text-slate-900 focus:border-[#0F4C3A] focus:outline-none dark:border-slate-700 dark:bg-[#133327] dark:text-slate-100"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                aria-label="مسح البحث"
+                onClick={() => setSearchInput("")}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="md:col-span-2">
+            <select
+              aria-label="تصفية حسب المستودع"
+              value={warehouseFilter}
+              onChange={(e) => {
+                setWarehouseFilter(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#0F4C3A] focus:outline-none dark:border-slate-700 dark:bg-[#133327] dark:text-slate-100"
+            >
+              <option value="all">كل المستودعات</option>
+              {warehouses.map((wh) => (
+                <option key={wh.id} value={String(wh.id)}>
+                  {wh.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
+            <select
+              aria-label="تصفية حسب حالة التخلص"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#0F4C3A] focus:outline-none dark:border-slate-700 dark:bg-[#133327] dark:text-slate-100"
+            >
+              <option value="all">كل الحالات</option>
+              <option value="pending">قيد المراجعة</option>
+              <option value="disposed">تم الإعدام</option>
+              <option value="written_off">شطب دفتري</option>
+              <option value="repaired">تم الاسترداد</option>
+              <option value="reversed">ملغى ومسترجع</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
+            <input
+              type="date"
+              aria-label="من تاريخ"
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-xs text-slate-900 focus:border-[#0F4C3A] focus:outline-none dark:border-slate-700 dark:bg-[#133327] dark:text-slate-100"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <input
+              type="date"
+              aria-label="إلى تاريخ"
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-xs text-slate-900 focus:border-[#0F4C3A] focus:outline-none dark:border-slate-700 dark:bg-[#133327] dark:text-slate-100"
+            />
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Filter className="w-3.5 h-3.5 text-text-muted" />
-          <span className="text-xs text-text-muted">السبب:</span>
-          {["all", "damaged", "expired", "lost"].map((rs) => (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2">
+            <Filter className="size-3.5 text-slate-400" />
+            <span className="text-xs text-slate-500 dark:text-slate-400">السبب:</span>
             <button
-              key={rs}
-              onClick={() => setReasonFilter(rs)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                reasonFilter === rs
-                  ? "bg-red-600 text-white shadow-sm"
-                  : "bg-gray-50 text-text-muted hover:bg-gray-100"
+              type="button"
+              onClick={() => {
+                setReasonFilter("all");
+                setPage(1);
+              }}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                reasonFilter === "all"
+                  ? "bg-[#0F4C3A] text-white dark:bg-emerald-600"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-[#133327] dark:text-slate-300 dark:hover:bg-[#164233]"
               }`}
             >
-              {rs === "all"
-                ? "الكل"
-                : rs === "damaged"
-                ? "تلف وكسر"
-                : rs === "expired"
-                ? "انتهاء صلاحية"
-                : "فقد وعجز"}
+              الكل
             </button>
-          ))}
+            {REASON_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => {
+                  setReasonFilter(opt.value);
+                  setPage(1);
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                  reasonFilter === opt.value
+                    ? "bg-[#0F4C3A] text-white dark:bg-emerald-600"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-[#133327] dark:text-slate-300 dark:hover:bg-[#164233]"
+                }`}
+              >
+                {opt.shortLabel}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="ترتيب النتائج"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value as SortKey);
+                setPage(1);
+              }}
+              className="h-9 rounded-lg border border-slate-300 bg-slate-50 px-2.5 text-xs text-slate-800 focus:border-[#0F4C3A] focus:outline-none dark:border-slate-700 dark:bg-[#133327] dark:text-slate-200"
+            >
+              <option value="newest">الأحدث أولاً</option>
+              <option value="oldest">الأقدم أولاً</option>
+              <option value="highest_loss">الأعلى خسارة</option>
+              <option value="lowest_loss">الأقل خسارة</option>
+              <option value="highest_qty">الأعلى كمية</option>
+            </select>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#133327] dark:text-slate-300"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>مسح</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Waste Items Table */}
-      <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
+      {/* Table */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-700/80 dark:bg-[#0e261d]">
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs">
+          <table className="w-full min-w-[820px] text-right text-xs">
             <thead>
-              <tr className="bg-gray-50/75 text-text-muted border-b border-border">
-                <th className="py-3 px-4 font-bold">رقم محضر الهالك</th>
-                <th className="py-3 px-4 font-bold">المستودع</th>
-                <th className="py-3 px-4 font-bold">الصنف المتضرر</th>
-                <th className="py-3 px-4 font-bold text-center">الكمية</th>
-                <th className="py-3 px-4 font-bold">تكلفة الوحدة</th>
-                <th className="py-3 px-4 font-bold">إجمالي الخسارة</th>
-                <th className="py-3 px-4 font-bold">سبب الإتلاف</th>
-                <th className="py-3 px-4 font-bold">حالة التخلص</th>
-                <th className="py-3 px-4 font-bold text-center">التفاصيل</th>
+              <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700/80 dark:bg-[#133327] dark:text-slate-300">
+                <th className="px-4 py-3 font-bold">رقم المحضر</th>
+                <th className="px-4 py-3 font-bold">المستودع</th>
+                <th className="px-4 py-3 font-bold">الصنف المتضرر</th>
+                <th className="px-4 py-3 text-center font-bold">الكمية</th>
+                <th className="px-4 py-3 font-bold">تكلفة الوحدة</th>
+                <th className="px-4 py-3 font-bold">إجمالي الخسارة</th>
+                <th className="px-4 py-3 font-bold">السبب</th>
+                <th className="px-4 py-3 font-bold">الحالة</th>
+                <th className="px-4 py-3 text-center font-bold">إجراء</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {isLoading ? (
-                Array.from({ length: 5 }).map((_, i) => (
+                Array.from({ length: 6 }).map((_, i) => (
                   <tr key={i}>
-                    <td colSpan={9} className="py-3 px-4">
+                    <td colSpan={9} className="px-4 py-3.5">
                       <Skeleton className="h-5 w-full rounded-md" />
                     </td>
                   </tr>
                 ))
-              ) : filteredItems.length === 0 ? (
+              ) : wasteItems.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-text-muted">
-                    <AlertTriangle className="w-10 h-10 text-border mx-auto mb-2" />
-                    <p className="font-bold">لا توجد سجلات هالك أو تالف مسجلة</p>
+                  <td colSpan={9}>
+                    <EmptyState
+                      icon={AlertTriangle}
+                      title={hasActiveFilters ? "لا توجد نتائج مطابقة للفلاتر" : "لا توجد سجلات هالك أو تالف"}
+                      description={
+                        hasActiveFilters
+                          ? "جرّب تعديل كلمات البحث أو مسح الفلاتر لعرض جميع المحاضر."
+                          : "سجّل البضاعة التالفة أو منتهية الصلاحية ليتم خصمها من المخزن وتتبع أثرها المالي."
+                      }
+                      actionLabel={hasActiveFilters ? "مسح الفلاتر" : "تسجيل بضاعة تالفة"}
+                      onAction={hasActiveFilters ? clearFilters : () => setIsRecordOpen(true)}
+                      compact
+                    />
                   </td>
                 </tr>
               ) : (
-                filteredItems.map((item) => (
-                  <tr key={item.id} className="hover:bg-gray-50/60 transition-colors">
-                    <td className="py-3 px-4 font-mono font-bold text-foreground">
-                      {item.tracking_number}
-                      <span className="block text-[10px] text-text-muted font-sans">
-                        {formatArDate(item.created_at)}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="font-bold text-foreground">{item.warehouse?.name || "—"}</span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="font-bold text-foreground">{item.product?.name || "—"}</span>
-                      <span className="block text-[10px] text-text-muted font-mono">
-                        {item.product?.barcode || "—"}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-center font-black text-red-600">
-                      {formatArNumber(item.quantity)} {item.product?.unit || "وحدة"}
-                    </td>
-                    <td className="py-3 px-4 text-text-muted">
-                      {formatArNumber(item.cost_value)} {currencySymbol}
-                    </td>
-                    <td className="py-3 px-4 font-black text-red-600 text-sm">
-                      {formatArNumber(item.total_cost)} {currencySymbol}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                          item.reason === "expired"
-                            ? "bg-purple-50 text-purple-700 border border-purple-200"
-                            : item.reason === "damaged"
-                            ? "bg-red-50 text-red-700 border border-red-200"
-                            : "bg-amber-50 text-amber-700 border border-amber-200"
+                wasteItems.map((item) => {
+                  const isReversed = Boolean(item.reversed_at);
+                  const unitLabel = item.unit_name || item.product?.unit || "وحدة";
+                  const hasConversion =
+                    Number(item.conversion_factor ?? 1) !== 1 && item.base_quantity != null;
+                  return (
+                    <tr
+                      key={item.id}
+                      className={`transition-colors hover:bg-slate-50/80 dark:hover:bg-[#133327]/60 ${
+                        isReversed ? "opacity-65" : ""
+                      }`}
+                    >
+                      <td className="px-4 py-3">
+                        <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                          {item.tracking_number}
+                        </span>
+                        <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+                          {formatArDate(item.created_at, true)}
+                        </span>
+                        {item.source_audit && (
+                          <span className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            جرد: {item.source_audit.audit_number}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-bold text-slate-800 dark:text-slate-200">
+                        {item.warehouse?.name || "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="font-bold text-slate-900 dark:text-slate-100">
+                          {item.product?.name || "—"}
+                        </span>
+                        <span className="mt-0.5 block font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                          {item.product?.barcode || item.product?.sku || "—"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center tabular-nums">
+                        <span
+                          className={`font-black ${
+                            isReversed
+                              ? "text-slate-500 line-through dark:text-slate-400"
+                              : "text-red-600 dark:text-red-400"
+                          }`}
+                        >
+                          {formatArNumber(item.quantity)} {unitLabel}
+                        </span>
+                        {hasConversion && (
+                          <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                            = {formatArNumber(item.base_quantity)} {item.product?.unit || "وحدة"}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums text-slate-600 dark:text-slate-300">
+                        {formatMoney(item.cost_value)}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-sm font-black tabular-nums ${
+                          isReversed
+                            ? "text-slate-500 line-through dark:text-slate-400"
+                            : "text-red-600 dark:text-red-400"
                         }`}
                       >
-                        {item.reason === "expired"
-                          ? "منتهي الصلاحية"
-                          : item.reason === "damaged"
-                          ? "تالف / مكسور"
-                          : item.reason === "lost"
-                          ? "مفقود"
-                          : "أسباب أخرى"}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                          item.disposal_status === "disposed"
-                            ? "bg-[#ECFDF5] text-[#0A3A2C]"
-                            : item.disposal_status === "written_off"
-                            ? "bg-gray-100 text-gray-700"
-                            : "bg-amber-50 text-amber-700"
-                        }`}
-                      >
-                        {item.disposal_status === "disposed"
-                          ? "تم الإعدام"
-                          : item.disposal_status === "written_off"
-                          ? "شطب دفتري"
-                          : "قيد المراجعة"}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <button
-                        onClick={() => setSelectedItem(item)}
-                        className="p-1.5 hover:bg-gray-100 rounded-lg text-text-muted hover:text-foreground transition-all"
-                      >
-                        <Eye className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                        {formatMoney(item.total_cost)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${getReasonBadgeClass(
+                            item.reason
+                          )}`}
+                        >
+                          {getReasonLabel(item.reason)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${getStatusBadgeClass(
+                            item
+                          )}`}
+                        >
+                          {getStatusLabel(item)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <button
+                          type="button"
+                          aria-label={`عرض وإدارة محضر ${item.tracking_number}`}
+                          onClick={() => setSelectedItem(item)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#0F4C3A] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-emerald-300"
+                        >
+                          <Eye className="size-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Footer */}
+        <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs sm:flex-row dark:border-slate-700/80 dark:bg-[#133327]/50">
+          <div className="flex items-center gap-3 text-slate-600 dark:text-slate-300">
+            <span className="tabular-nums">
+              عرض {formatArNumber(rangeStart)}–{formatArNumber(rangeEnd)} من {formatArNumber(meta.total)} سجل
+            </span>
+            <select
+              aria-label="عدد الصفوف لكل صفحة"
+              value={perPage}
+              onChange={(e) => {
+                setPerPage(Number(e.target.value));
+                setPage(1);
+              }}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 focus:border-[#0F4C3A] focus:outline-none dark:border-slate-700 dark:bg-[#0e261d] dark:text-slate-200"
+            >
+              {[15, 25, 50, 100].map((n) => (
+                <option key={n} value={n}>
+                  {n} / صفحة
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={meta.current_page <= 1 || isLoading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-[#0e261d] dark:text-slate-200"
+            >
+              <ChevronRight className="size-3.5" />
+              <span>السابق</span>
+            </button>
+            <span className="px-2 font-bold tabular-nums text-slate-700 dark:text-slate-200">
+              {formatArNumber(meta.current_page)} / {formatArNumber(meta.last_page)}
+            </span>
+            <button
+              type="button"
+              disabled={meta.current_page >= meta.last_page || isLoading}
+              onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-[#0e261d] dark:text-slate-200"
+            >
+              <span>التالي</span>
+              <ChevronLeft className="size-3.5" />
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* Record Waste Modal */}
-      {isRecordOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-border p-6 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-border mb-4">
-              <h3 className="text-base font-black text-foreground flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5 text-red-600" />
-                <span>إثبات بضاعة تالفة أو منتهية الصلاحية</span>
-              </h3>
-              <button
-                onClick={() => {
-                  setIsRecordOpen(false);
-                  setModalError(null);
-                }}
-                className="text-text-muted hover:text-foreground p-1"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* Record Modal */}
+      <RecordWasteModal
+        open={isRecordOpen}
+        warehouses={warehouses}
+        warehouseError={warehouseError}
+        currencySymbol={currencySymbol}
+        defaultWarehouseId={warehouseFilter !== "all" ? warehouseFilter : warehouses[0] ? String(warehouses[0].id) : ""}
+        onClose={() => setIsRecordOpen(false)}
+        onSuccess={handleMutationSuccess}
+      />
 
-            <form onSubmit={handleRecordSubmit} className="space-y-4">
-              {modalError && (
-                <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{modalError}</span>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">المستودع *</label>
-                  <select
-                    required
-                    value={formData.warehouse_id}
-                    onChange={(e) => setFormData({ ...formData, warehouse_id: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                  >
-                    {warehouses.length === 0 ? (
-                      <option value="">لا توجد مستودعات مسجلة</option>
-                    ) : (
-                      warehouses.map((wh) => (
-                        <option key={wh.id} value={String(wh.id)}>
-                          {wh.code} | {wh.name}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">الصنف المتضرر *</label>
-                  <select
-                    required
-                    value={formData.product_id}
-                    onChange={(e) => handleProductChange(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                  >
-                    {products.length === 0 ? (
-                      <option value="">لا توجد أصناف متاحة</option>
-                    ) : (
-                      products.map((p) => (
-                        <option key={p.id} value={String(p.id)}>
-                          {p.name}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">الكمية التالفة *</label>
-                  <input
-                    type="number"
-                    min="0.01"
-                    step="any"
-                    required
-                    value={formData.quantity}
-                    onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">تكلفة شراء الوحدة *</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    required
-                    value={formData.cost_value}
-                    onChange={(e) => setFormData({ ...formData, cost_value: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">سبب الإتلاف *</label>
-                  <select
-                    value={formData.reason}
-                    onChange={(e) => setFormData({ ...formData, reason: e.target.value as any })}
-                    className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                  >
-                    <option value="damaged">كسر وتلف مادي</option>
-                    <option value="expired">انتهاء الصلاحية</option>
-                    <option value="lost">فقد أو عجز جرد</option>
-                    <option value="other">أسباب أخرى</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="bg-red-50 p-3 rounded-xl border border-red-200 flex items-center justify-between text-xs">
-                <span className="text-red-800 font-medium">الخسارة المالية الإجمالية المقدرة:</span>
-                <span className="font-black text-sm text-red-600">
-                  {formatArNumber((parseFloat(formData.quantity) || 0) * (parseFloat(formData.cost_value) || 0))}{" "}
-                  {currencySymbol}
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">تفاصيل الواقعة أو الملاحظات</label>
-                <textarea
-                  rows={2}
-                  placeholder="رقم التشغيلة، سبب الكسر، اسم الموظف المسؤول..."
-                  value={formData.notes}
-                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-gray-50 border border-border rounded-xl focus:outline-none focus:border-primary text-foreground"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsRecordOpen(false);
-                    setModalError(null);
-                  }}
-                  className="px-4 py-2 text-xs font-bold text-text-muted hover:text-foreground"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting || warehouses.length === 0 || products.length === 0}
-                  className="bg-red-600 text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md shadow-red-600/20 hover:bg-red-700 transition-all disabled:opacity-50"
-                >
-                  {isSubmitting ? "جاري التسجيل..." : "تسجيل وخصم من المخزن"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Details Modal */}
-      {selectedItem && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-border p-6 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-border mb-4">
-              <h3 className="text-base font-black text-foreground flex items-center gap-2">
-                <FileText className="w-5 h-5 text-red-600" />
-                <span>محضر إتلاف بضاعة: {selectedItem.tracking_number}</span>
-              </h3>
-              <button
-                onClick={() => setSelectedItem(null)}
-                className="text-text-muted hover:text-foreground p-1"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="bg-gray-50 p-3 rounded-xl border border-border/50 space-y-1.5">
-                <div className="flex justify-between">
-                  <span className="text-text-muted">المستودع:</span>
-                  <span className="font-bold text-foreground">{selectedItem.warehouse?.name || "—"}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-text-muted">الصنف:</span>
-                  <span className="font-bold text-foreground">{selectedItem.product?.name || "—"}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-text-muted">الكمية التالفة:</span>
-                  <span className="font-black text-red-600">
-                    {formatArNumber(selectedItem.quantity)} {selectedItem.product?.unit || "وحدة"}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-text-muted">إجمالي التكلفة:</span>
-                  <span className="font-black text-red-600">
-                    {formatArNumber(selectedItem.total_cost)} {currencySymbol}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-text-muted">المسؤول عن التسجيل:</span>
-                  <span className="font-medium text-foreground">{selectedItem.recorder?.name || "—"}</span>
-                </div>
-              </div>
-
-              {selectedItem.notes && (
-                <div className="p-3 bg-gray-50 rounded-xl border border-border/50">
-                  <span className="font-bold text-foreground block mb-1">الملاحظات:</span>
-                  <p className="text-text-muted">{selectedItem.notes}</p>
-                </div>
-              )}
-            </div>
-
-            <div className="pt-4 border-t border-border flex justify-end mt-4">
-              <button
-                onClick={() => setSelectedItem(null)}
-                className="bg-primary text-white px-5 py-2 rounded-xl text-xs font-bold"
-              >
-                إغلاق
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Details & Lifecycle Actions Modal */}
+      <WasteDetailsModal
+        item={selectedItem}
+        currencySymbol={currencySymbol}
+        onClose={() => setSelectedItem(null)}
+        onUpdated={handleMutationSuccess}
+      />
     </div>
   );
+}
+
+function KpiCard({
+  title,
+  value,
+  subtitle,
+  icon: Icon,
+  tone,
+  loading,
+  onClick,
+  active,
+}: {
+  title: string;
+  value: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+  tone: "danger" | "amber" | "purple" | "pine";
+  loading: boolean;
+  onClick?: () => void;
+  active?: boolean;
+}) {
+  const toneClasses = {
+    danger: {
+      value: "text-red-600 dark:text-red-400",
+      iconBg: "bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400",
+    },
+    amber: {
+      value: "text-slate-900 dark:text-slate-100",
+      iconBg: "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400",
+    },
+    purple: {
+      value: "text-purple-700 dark:text-purple-300",
+      iconBg: "bg-purple-50 text-purple-600 dark:bg-purple-950/60 dark:text-purple-300",
+    },
+    pine: {
+      value: "text-[#0F4C3A] dark:text-emerald-300",
+      iconBg: "bg-emerald-50 text-[#0F4C3A] dark:bg-emerald-950/60 dark:text-emerald-300",
+    },
+  }[tone];
+
+  const baseClass = `flex w-full items-center justify-between gap-3 rounded-2xl border bg-white p-5 text-right shadow-xs transition-colors dark:bg-[#0e261d] ${
+    active
+      ? "border-[#0F4C3A] ring-2 ring-[#0F4C3A]/15 dark:border-emerald-500 dark:ring-emerald-500/20"
+      : "border-slate-200 dark:border-slate-700/80"
+  } ${onClick ? "cursor-pointer hover:border-slate-300 dark:hover:border-slate-600" : ""}`;
+
+  const content = (
+    <>
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{title}</p>
+        <div className={`mt-1 text-xl font-black tabular-nums ${toneClasses.value}`}>
+          {loading ? <Skeleton className="h-7 w-28" /> : value}
+        </div>
+        <span className="mt-0.5 block truncate text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+          {subtitle}
+        </span>
+      </div>
+      <div className={`shrink-0 rounded-xl p-3 ${toneClasses.iconBg}`}>
+        <Icon className="size-6" />
+      </div>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={baseClass}>
+        {content}
+      </button>
+    );
+  }
+
+  return <div className={baseClass}>{content}</div>;
 }

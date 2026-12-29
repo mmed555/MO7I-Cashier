@@ -226,25 +226,38 @@ export interface DamagedGoods {
   tracking_number: string;
   warehouse_id: number;
   product_id: number;
+  product_unit_id?: number | null;
+  unit_name?: string | null;
+  conversion_factor?: number | string;
+  base_quantity?: number | string | null;
   quantity: number;
   cost_value: number;
   total_cost: number;
   reason: DamagedGoodsReason;
   disposal_status: DisposalStatus;
+  stock_deducted?: boolean;
+  source_audit_id?: number | null;
+  journal_entry_id?: number | null;
   notes?: string | null;
   image_url?: string | null;
   recorded_by?: number | null;
+  reversed_by?: number | null;
+  reversal_reason?: string | null;
   disposed_at?: string | null;
+  reversed_at?: string | null;
   warehouse?: Warehouse;
   product?: {
     id: number;
     name: string;
     barcode: string;
+    sku?: string | null;
     price?: number;
     purchase_price?: number;
     unit?: string;
   };
   recorder?: { id: number; name: string } | null;
+  reverser?: { id: number; name: string } | null;
+  source_audit?: { id: number; audit_number: string } | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -327,6 +340,7 @@ export interface UpdateAuditItemsDto {
 export interface CreateDamagedGoodsDto {
   warehouse_id: number;
   product_id: number;
+  product_unit_id?: number | null;
   quantity: number;
   cost_value?: number;
   reason: DamagedGoodsReason;
