@@ -614,4 +614,82 @@ class WhatsAppPhase3And4Test extends TestCase
         Http::assertSent(fn ($req) => $req->url() === 'https://www.wasenderapi.com/api/send-message'
             && ($req['to'] ?? null) === '+201088889999');
     }
+
+    public function test_store_context_resolves_subdomain_url_skips_empty_phone_and_tracks_sources(): void
+    {
+        config(['app.url' => 'https://cashier.muqtaren.com']);
+
+        $this->tenant->update([
+            'name' => 'Mo7i Market',
+            'slug' => 'mo7i-market',
+            'subdomain' => 'mo7i-market',
+            'phone' => '01068251004',
+            'custom_domain' => null,
+            'domain_verified_at' => null,
+            'whatsapp_settings' => null,
+        ]);
+
+        $profile = \App\Models\TenantStoreProfile::updateOrCreate(
+            ['tenant_id' => $this->tenant->id],
+            [
+                'contact_json' => [
+                    'whatsapp_number' => '+201055556666',
+                    'secondary_phone' => '01112223333',
+                ],
+            ],
+        );
+
+        // 1. Default resolution: subdomain URL (not /store/{slug}) + reads contact_json.whatsapp_number.
+        $this->getJson('/api/whatsapp/automation-settings')
+            ->assertStatus(200)
+            ->assertJsonPath('resolved_store.store_name', 'Mo7i Market')
+            ->assertJsonPath('resolved_store.store_url', 'https://mo7i-market.muqtaren.com')
+            ->assertJsonPath('resolved_store.default_store_url', 'https://mo7i-market.muqtaren.com')
+            ->assertJsonPath('resolved_store.store_url_source', 'store_settings')
+            ->assertJsonPath('resolved_store.support_phone', '+201055556666')
+            ->assertJsonPath('resolved_store.default_support_phone', '+201055556666')
+            ->assertJsonPath('resolved_store.support_phone_source', 'store_settings');
+
+        // 2. Empty string whatsapp_number falls back cleanly to tenant->phone.
+        $profile->update([
+            'contact_json' => [
+                'whatsapp_number' => '',
+                'secondary_phone' => '01112223333',
+            ],
+        ]);
+
+        $this->getJson('/api/whatsapp/automation-settings')
+            ->assertStatus(200)
+            ->assertJsonPath('resolved_store.support_phone', '01068251004')
+            ->assertJsonPath('resolved_store.default_support_phone', '01068251004')
+            ->assertJsonPath('resolved_store.support_phone_source', 'store_settings');
+
+        // 3. Custom override changes active values and marks source as 'custom' while preserving defaults.
+        $this->postJson('/api/whatsapp/automation-settings', [
+            'store_url' => 'https://custom.example.com',
+            'support_phone' => '+201099990000',
+        ])->assertStatus(200)
+            ->assertJsonPath('resolved_store.store_url', 'https://custom.example.com')
+            ->assertJsonPath('resolved_store.default_store_url', 'https://mo7i-market.muqtaren.com')
+            ->assertJsonPath('resolved_store.store_url_source', 'custom')
+            ->assertJsonPath('resolved_store.support_phone', '+201099990000')
+            ->assertJsonPath('resolved_store.default_support_phone', '01068251004')
+            ->assertJsonPath('resolved_store.support_phone_source', 'custom');
+
+        // 4. Clearing overrides restores /admin/settings defaults; verified custom_domain wins over subdomain.
+        $this->tenant->update([
+            'custom_domain' => 'shop.mo7i.com',
+            'domain_verified_at' => now(),
+        ]);
+
+        $this->postJson('/api/whatsapp/automation-settings', [
+            'store_url' => '',
+            'support_phone' => '',
+        ])->assertStatus(200)
+            ->assertJsonPath('resolved_store.store_url', 'https://shop.mo7i.com')
+            ->assertJsonPath('resolved_store.default_store_url', 'https://shop.mo7i.com')
+            ->assertJsonPath('resolved_store.store_url_source', 'store_settings')
+            ->assertJsonPath('resolved_store.support_phone', '01068251004')
+            ->assertJsonPath('resolved_store.support_phone_source', 'store_settings');
+    }
 }

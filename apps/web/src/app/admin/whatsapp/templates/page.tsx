@@ -111,7 +111,7 @@ const VARIABLES: Array<{ token: string; label: string; sample: string }> = [
   { token: "{status}", label: "الحالة", sample: "جاهز للاستلام" },
   { token: "{pdf_url}", label: "رابط PDF", sample: "https://cashier.muqtaren.com/api/public/invoices/abc123.pdf" },
   { token: "{store_name}", label: "اسم المتجر", sample: "متجر مقترن" },
-  { token: "{store_url}", label: "رابط المتجر", sample: "https://cashier.muqtaren.com/store/demo" },
+  { token: "{store_url}", label: "رابط المتجر", sample: "https://demo.muqtaren.com" },
   { token: "{support_phone}", label: "رقم الدعم", sample: "+201000000000" },
   { token: "{otp_code}", label: "رمز OTP", sample: "482910" },
   { token: "{ttl_minutes}", label: "مدة الصلاحية", sample: "5" },

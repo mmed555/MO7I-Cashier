@@ -133,17 +133,32 @@ class WhatsAppMessageComposer
     }
 
     /**
-     * Resolve clean store metadata (name, storefront URL, support phone) for a tenant.
+     * Resolve clean store metadata (name, storefront URL, support phone) for a tenant,
+     * mirroring /admin/settings and middleware subdomain routing ({slug}.{apexDomain}).
      *
-     * @return array{store_name: string, store_url: string, support_phone: string}
+     * @return array{
+     *     store_name: string,
+     *     store_url: string,
+     *     support_phone: string,
+     *     default_store_url: string,
+     *     default_support_phone: string,
+     *     store_url_source: 'custom'|'store_settings'|'none',
+     *     support_phone_source: 'custom'|'store_settings'|'none',
+     * }
      */
     public function resolveStoreContext(?int $tenantId): array
     {
+        $fallbackBase = $this->normalizeUrl((string) config('app.url', ''));
+
         if (! $tenantId) {
             return [
                 'store_name' => 'مقترن كاشير',
-                'store_url' => $this->normalizeUrl((string) config('app.url', '')),
+                'store_url' => $fallbackBase,
                 'support_phone' => '',
+                'default_store_url' => $fallbackBase,
+                'default_support_phone' => '',
+                'store_url_source' => 'none',
+                'support_phone_source' => 'none',
             ];
         }
 
@@ -151,49 +166,119 @@ class WhatsAppMessageComposer
         if (! $tenant) {
             return [
                 'store_name' => 'مقترن كاشير',
-                'store_url' => $this->normalizeUrl((string) config('app.url', '')),
+                'store_url' => $fallbackBase,
                 'support_phone' => '',
+                'default_store_url' => $fallbackBase,
+                'default_support_phone' => '',
+                'store_url_source' => 'none',
+                'support_phone_source' => 'none',
             ];
         }
 
         $waSettings = is_array($tenant->whatsapp_settings ?? null) ? $tenant->whatsapp_settings : [];
         $theme = is_array($tenant->theme_settings ?? null) ? $tenant->theme_settings : [];
         $profile = $tenant->storeProfile;
-        $contact = $profile && is_array($profile->contact_info ?? null) ? $profile->contact_info : [];
+        $contact = $profile && is_array($profile->contact_json ?? null) ? $profile->contact_json : [];
 
         $storeName = trim((string) ($tenant->name ?: ($theme['systemNameAr'] ?? 'مقترن كاشير')));
 
-        $storeUrl = trim((string) ($waSettings['store_url'] ?? ''));
-        if ($storeUrl === '') {
-            $storeUrl = trim((string) ($theme['website'] ?? ''));
+        // 1. Resolve default store URL from /admin/settings (custom domain, theme website, or {slug}.{apexDomain}).
+        $defaultStoreUrl = '';
+        $hasStoreSettingsUrl = false;
+
+        if (! empty($tenant->custom_domain) && ! empty($tenant->domain_verified_at)) {
+            $defaultStoreUrl = 'https://'.ltrim((string) $tenant->custom_domain, '/');
+            $hasStoreSettingsUrl = true;
         }
-        if ($storeUrl === '' && ! empty($tenant->custom_domain) && ! empty($tenant->domain_verified_at)) {
-            $storeUrl = 'https://'.ltrim((string) $tenant->custom_domain, '/');
+        if ($defaultStoreUrl === '' && trim((string) ($theme['website'] ?? '')) !== '') {
+            $defaultStoreUrl = trim((string) $theme['website']);
+            $hasStoreSettingsUrl = true;
         }
-        if ($storeUrl === '') {
-            $appBase = $this->normalizeUrl((string) config('app.url', ''));
-            $slug = trim((string) ($tenant->subdomain ?: $tenant->slug ?: ''));
-            $host = parse_url($appBase, PHP_URL_HOST) ?: '';
-            if ($slug !== '' && $host !== '' && ! in_array(strtolower($host), ['localhost', '127.0.0.1'], true)) {
-                $scheme = parse_url($appBase, PHP_URL_SCHEME) ?: 'https';
-                $storeUrl = "{$scheme}://{$host}/store/{$slug}";
+        if ($defaultStoreUrl === '') {
+            $subdomainUrl = $this->buildStorefrontSubdomainUrl(
+                (string) ($tenant->subdomain ?: $tenant->slug ?: ''),
+                $fallbackBase,
+            );
+            if ($subdomainUrl !== '') {
+                $defaultStoreUrl = $subdomainUrl;
+                $hasStoreSettingsUrl = true;
             } else {
-                $storeUrl = $appBase;
+                $defaultStoreUrl = $fallbackBase;
             }
         }
-        $storeUrl = $this->normalizeUrl($storeUrl);
+        $defaultStoreUrl = $this->normalizeUrl($defaultStoreUrl);
 
-        $supportPhone = trim((string) (
-            ($waSettings['support_phone'] ?? '') !== ''
-                ? $waSettings['support_phone']
-                : ($contact['whatsapp_number'] ?? $tenant->phone ?? $contact['secondary_phone'] ?? '')
-        ));
+        $customStoreUrl = trim((string) ($waSettings['store_url'] ?? ''));
+        if ($customStoreUrl !== '') {
+            $storeUrl = $this->normalizeUrl($customStoreUrl);
+            $storeUrlSource = 'custom';
+        } else {
+            $storeUrl = $defaultStoreUrl;
+            $storeUrlSource = $hasStoreSettingsUrl ? 'store_settings' : 'none';
+        }
+
+        // 2. Resolve default support phone ignoring empty strings ("").
+        $defaultSupportPhone = '';
+        foreach ([$contact['whatsapp_number'] ?? null, $tenant->phone ?? null, $contact['secondary_phone'] ?? null] as $candidate) {
+            $cleaned = trim((string) ($candidate ?? ''));
+            if ($cleaned !== '') {
+                $defaultSupportPhone = $cleaned;
+                break;
+            }
+        }
+
+        $customSupportPhone = trim((string) ($waSettings['support_phone'] ?? ''));
+        if ($customSupportPhone !== '') {
+            $supportPhone = $customSupportPhone;
+            $supportPhoneSource = 'custom';
+        } elseif ($defaultSupportPhone !== '') {
+            $supportPhone = $defaultSupportPhone;
+            $supportPhoneSource = 'store_settings';
+        } else {
+            $supportPhone = '';
+            $supportPhoneSource = 'none';
+        }
 
         return [
             'store_name' => $storeName,
             'store_url' => $storeUrl,
             'support_phone' => $supportPhone,
+            'default_store_url' => $defaultStoreUrl,
+            'default_support_phone' => $defaultSupportPhone,
+            'store_url_source' => $storeUrlSource,
+            'support_phone_source' => $supportPhoneSource,
         ];
+    }
+
+    /**
+     * Build the storefront subdomain URL matching apps/web/src/lib/round7-helpers.ts
+     * and apps/web/src/middleware.ts (e.g. https://mo7i-market.muqtaren.com).
+     */
+    private function buildStorefrontSubdomainUrl(string $rawSlug, string $appBase): string
+    {
+        $cleanSlug = preg_replace('/[^a-z0-9-]/', '', strtolower(trim($rawSlug))) ?: '';
+        $reservedLabels = ['cashier', 'www', 'api', 'admin', 'super-admin', 'app', 'landing'];
+        if ($cleanSlug === '' || in_array($cleanSlug, $reservedLabels, true)) {
+            return '';
+        }
+
+        $host = strtolower((string) (parse_url($appBase, PHP_URL_HOST) ?: ''));
+        if ($host === '' || in_array($host, ['localhost', '127.0.0.1'], true)) {
+            return '';
+        }
+
+        $parts = explode('.', $host);
+        if (count($parts) >= 3 && in_array($parts[0], $reservedLabels, true)) {
+            array_shift($parts);
+        }
+        $apexDomain = implode('.', $parts);
+        if ($apexDomain === '') {
+            return '';
+        }
+
+        $scheme = parse_url($appBase, PHP_URL_SCHEME) ?: 'https';
+
+        return "{$scheme}://{$cleanSlug}.{$apexDomain}";
     }
 
     /**

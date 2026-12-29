@@ -190,6 +190,10 @@ export interface WhatsAppResolvedStore {
   store_name: string;
   store_url: string;
   support_phone: string;
+  default_store_url?: string;
+  default_support_phone?: string;
+  store_url_source?: 'custom' | 'store_settings' | 'none';
+  support_phone_source?: 'custom' | 'store_settings' | 'none';
 }
 
 export interface WhatsAppAutomationSettings {
