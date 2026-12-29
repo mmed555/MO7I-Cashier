@@ -28,6 +28,9 @@ import {
   Sparkles,
   Inbox,
   Bot,
+  Check,
+  Copy,
+  Webhook,
 } from "lucide-react";
 import Link from "next/link";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
@@ -35,6 +38,7 @@ import { formatArDate } from "@/lib/store-currency";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QrCodeDisplay } from "@/components/whatsapp/QrCodeDisplay";
+import { WebhookSetupModal } from "@/components/whatsapp/WebhookSetupModal";
 import {
   WhatsAppConfigStatus,
   WhatsAppSession,
@@ -43,6 +47,7 @@ import {
   WhatsAppMessageLog,
   WhatsAppStats,
   WhatsAppAutomationSettings,
+  WhatsAppWebhookInfo,
 } from "@mo7i/shared-types";
 
 const SEGMENT_LABELS: Record<string, string> = {
@@ -130,6 +135,10 @@ export default function WhatsAppHubPage({
   const [qrModalSession, setQrModalSession] = useState<WhatsAppSession | null>(null);
   const [qrCodeData, setQrCodeData] = useState<string | null>(null);
   const [isSimulatingConnect, setIsSimulatingConnect] = useState(false);
+
+  // Webhook setup modal
+  const [webhookSession, setWebhookSession] = useState<WhatsAppSession | null>(null);
+  const [copiedWebhookId, setCopiedWebhookId] = useState<number | null>(null);
 
   // New Session Modal
   const [isNewSessionModalOpen, setIsNewSessionModalOpen] = useState(false);
@@ -944,7 +953,12 @@ export default function WhatsAppHubPage({
             {!isLoading &&
               sessions.map((session) => {
                 const isConnected = session.status === "connected";
-                const isStub = session.provider !== "wasender";
+                const isStub = session.provider !== "wasender" && session.provider !== "meta_cloud";
+                const fallbackBase = (configStatus?.app_url || "").replace(/\/+$/, "");
+                const cleanWebhookUrl = (
+                  session.webhook_url ||
+                  (fallbackBase ? `${fallbackBase}/api/webhooks/${session.provider === "meta_cloud" ? "meta" : "wasender"}/${session.id}` : "")
+                ).replace(/([^:]\/)\/+/g, "$1");
                 return (
                   <div
                     key={session.id}
@@ -956,9 +970,9 @@ export default function WhatsAppHubPage({
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
                           <div
-                            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                               isConnected
                                 ? "bg-[#ECFDF5] dark:bg-[#052E1C]/60 text-primary dark:text-[#22C55E] border border-[#BBF7D0] dark:border-[#166534]"
                                 : "bg-slate-100 dark:bg-slate-800 text-slate-400"
@@ -966,18 +980,23 @@ export default function WhatsAppHubPage({
                           >
                             <Smartphone className="w-5 h-5" />
                           </div>
-                          <div>
-                            <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                              {session.session_name}
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                              <span className="break-all">{session.session_name}</span>
                               {session.is_default && (
-                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 shrink-0">
                                   افتراضية
                                 </span>
                               )}
                             </h4>
-                            <span className="text-[11px] text-slate-400 font-mono" dir="ltr">
-                              {session.phone_number || (session.is_byo_key ? "مفتاح API مباشر" : "غير مقترن بعد")}
-                            </span>
+                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300" dir="ltr">
+                                ID: #{session.id}
+                              </span>
+                              <span className="text-[11px] text-slate-400 font-mono" dir={session.phone_number ? "ltr" : "rtl"}>
+                                {session.phone_number || (session.is_byo_key ? "مفتاح API مباشر" : "غير مقترن بعد")}
+                              </span>
+                            </div>
                           </div>
                         </div>
 
@@ -1017,10 +1036,37 @@ export default function WhatsAppHubPage({
                           <span>الرسائل المسجلة:</span>
                           <span className="font-mono font-bold">{session.logs_count ?? 0} رسالة</span>
                         </div>
+                        {cleanWebhookUrl && (
+                          <div className="pt-2">
+                            <div className="flex items-center gap-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-2.5 py-1.5">
+                              <span className="text-[10px] font-bold text-slate-500 shrink-0">Webhook:</span>
+                              <span className="font-mono text-[10px] text-slate-700 dark:text-slate-300 truncate flex-1" dir="ltr">
+                                {cleanWebhookUrl}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(cleanWebhookUrl);
+                                    setCopiedWebhookId(session.id);
+                                    setTimeout(() => setCopiedWebhookId((prev) => (prev === session.id ? null : prev)), 2000);
+                                  } catch {
+                                    notify("error", "تعذر النسخ التلقائي.");
+                                  }
+                                }}
+                                title="نسخ رابط Webhook"
+                                className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 shrink-0"
+                              >
+                                {copiedWebhookId === session.id ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                                {copiedWebhookId === session.id ? "نُسخ" : "نسخ"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    <div className="pt-2 flex items-center gap-2">
+                    <div className="pt-2 flex items-center gap-2 flex-wrap">
                       {isConnected ? (
                         <button
                           onClick={() => handleDisconnect(session.id)}
@@ -1045,10 +1091,18 @@ export default function WhatsAppHubPage({
                           مسح QR
                         </button>
                       )}
-                      {session.provider === "wasender" && (
+                      <button
+                        type="button"
+                        onClick={() => setWebhookSession(session)}
+                        title="إعداد Webhook ونسخ الرابط والمفتاح السري"
+                        className="p-2 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60"
+                      >
+                        <Webhook className="w-4 h-4" />
+                      </button>
+                      {(session.provider === "wasender" || session.provider === "meta_cloud") && (
                         <button
                           onClick={() => handleSyncStatus(session)}
-                          title="مزامنة الحالة من WasenderAPI"
+                          title="مزامنة الحالة"
                           className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-primary hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
                           <RefreshCw className="w-4 h-4" />
@@ -1270,7 +1324,14 @@ export default function WhatsAppHubPage({
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-2">
             <h3 className="text-sm font-black text-slate-900 dark:text-white">قوالب الرسائل الجاهزة</h3>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/admin/whatsapp/templates"
+                className="px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300 font-bold text-xs flex items-center gap-1.5"
+              >
+                <FileText className="w-4 h-4" />
+                صفحة القوالب المخصصة
+              </Link>
               <button
                 type="button"
                 onClick={handleSeedDefaultTemplates}
@@ -1971,6 +2032,42 @@ export default function WhatsAppHubPage({
             </form>
           </div>
         </div>
+      )}
+      {/* Webhook Setup Modal */}
+      {webhookSession && (
+        <WebhookSetupModal
+          open={true}
+          onClose={() => setWebhookSession(null)}
+          sessionId={webhookSession.id}
+          sessionName={webhookSession.session_name}
+          provider={webhookSession.provider}
+          fallbackWebhookUrl={
+            webhookSession.webhook_url ||
+            `${(configStatus?.app_url || "").replace(/\/+$/, "")}/api/webhooks/${webhookSession.provider === "meta_cloud" ? "meta" : "wasender"}/${webhookSession.id}`
+          }
+          fetchInfo={async () => {
+            const res = await fetch(`${API_BASE}/whatsapp/sessions/${webhookSession.id}/webhook-info`, {
+              headers: getAuthHeaders(),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(readApiError(json, "تعذر تحميل بيانات الـ Webhook."));
+            return json.data as WhatsAppWebhookInfo;
+          }}
+          saveSecret={async (secret) => {
+            const res = await fetch(`${API_BASE}/whatsapp/sessions/${webhookSession.id}/webhook-secret`, {
+              method: "POST",
+              headers: {
+                ...getAuthHeaders(),
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ webhook_secret: secret }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(readApiError(json, "تعذر حفظ المفتاح السري."));
+            return json.data as WhatsAppWebhookInfo;
+          }}
+          onSaved={() => fetchData()}
+        />
       )}
     </div>
   );

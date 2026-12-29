@@ -295,6 +295,35 @@ class WhatsAppController extends Controller
         ]);
     }
 
+    public function sessionWebhookInfo(Request $request, $id): JsonResponse
+    {
+        $this->ensureTenantBound($request);
+        $session = WhatsAppSession::findOrFail($id);
+
+        return response()->json([
+            'success' => true,
+            'data' => $session->buildWebhookInfo(),
+        ]);
+    }
+
+    public function updateSessionWebhookSecret(Request $request, $id): JsonResponse
+    {
+        $this->ensureTenantBound($request);
+        $session = WhatsAppSession::findOrFail($id);
+
+        $validated = $request->validate([
+            'webhook_secret' => 'nullable|string|max:512',
+        ]);
+
+        $session->saveWebhookSecret((string) ($validated['webhook_secret'] ?? ''));
+
+        return response()->json([
+            'success' => true,
+            'message' => 'تم تحديث مفتاح Webhook Secret بنجاح',
+            'data' => $session->fresh()->buildWebhookInfo(),
+        ]);
+    }
+
     // ==========================================
     // 2. TEMPLATES (قوالب الرسائل)
     // ==========================================

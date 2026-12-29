@@ -450,6 +450,41 @@ class WhatsAppController extends Controller
         ]);
     }
 
+    public function centralSessionWebhookInfo(int $id): JsonResponse
+    {
+        $session = $this->findCentralSession($id);
+
+        return response()->json([
+            'success' => true,
+            'data' => $session->buildWebhookInfo(),
+        ]);
+    }
+
+    public function updateCentralSessionWebhookSecret(Request $request, int $id): JsonResponse
+    {
+        $session = $this->findCentralSession($id);
+
+        $validated = $request->validate([
+            'webhook_secret' => 'nullable|string|max:512',
+        ]);
+
+        $session->saveWebhookSecret((string) ($validated['webhook_secret'] ?? ''));
+
+        $this->auditLogService->record(
+            action: 'whatsapp_central_session.webhook_secret_updated',
+            actor: $request->user(),
+            targetType: 'whatsapp_session',
+            targetId: $session->id,
+            request: $request,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'تم تحديث Webhook Secret للجلسة المركزية بنجاح',
+            'data' => $session->fresh()->buildWebhookInfo(),
+        ]);
+    }
+
     public function testCentralSend(Request $request): JsonResponse
     {
         $validated = $request->validate([

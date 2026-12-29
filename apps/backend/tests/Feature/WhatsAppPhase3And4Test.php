@@ -317,4 +317,51 @@ class WhatsAppPhase3And4Test extends TestCase
             'message_type' => "saas_session_disconnected_{$tenantSession->id}",
         ]);
     }
+
+    public function test_webhook_info_secret_update_and_personal_received_event(): void
+    {
+        $session = WhatsAppSession::create([
+            'tenant_id' => $this->tenant->id,
+            'session_name' => 'BYO Webhook Session',
+            'provider' => 'wasender',
+            'status' => 'connected',
+            'webhook_url' => "https://cashier.muqtaren.com//api/webhooks/wasender/999",
+            'provider_meta' => [
+                'api_key' => Crypt::encryptString('byo-key'),
+                'is_byo_key' => true,
+            ],
+        ]);
+
+        // Update secret via endpoint.
+        $this->postJson("/api/whatsapp/sessions/{$session->id}/webhook-secret", [
+            'webhook_secret' => 'new-wasender-secret',
+        ])->assertStatus(200)
+            ->assertJsonPath('data.has_webhook_secret', true)
+            ->assertJsonPath('data.webhook_secret', 'new-wasender-secret')
+            ->assertJsonPath('data.webhook_url', 'https://cashier.muqtaren.com/api/webhooks/wasender/999');
+
+        $this->getJson("/api/whatsapp/sessions/{$session->id}/webhook-info")
+            ->assertStatus(200)
+            ->assertJsonPath('data.session_id', $session->id)
+            ->assertJsonPath('data.signature_header', 'X-Webhook-Signature');
+
+        // Confirm messages-personal.received is persisted into inbox.
+        $this->postJson("/api/webhooks/wasender/{$session->id}", [
+            'event' => 'messages-personal.received',
+            'data' => [
+                'messages' => [
+                    'key' => ['id' => 'WAM-PERS-1', 'remoteJid' => '201044445555@s.whatsapp.net'],
+                    'pushName' => 'محمود',
+                    'message' => ['conversation' => 'السلام عليكم'],
+                ],
+            ],
+        ], [
+            'X-Webhook-Signature' => 'new-wasender-secret',
+        ])->assertStatus(200);
+
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'external_message_id' => 'WAM-PERS-1',
+            'body' => 'السلام عليكم',
+        ]);
+    }
 }
