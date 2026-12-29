@@ -96,7 +96,7 @@ class StockAuditAccountingHardeningTest extends TestCase
             'scope' => 'all',
             'status' => 'in_progress',
             'auto_create_waste' => true,
-            'created_by' => $this->manager->id,
+            'auditor_id' => $this->manager->id,
         ]);
         StockAuditItem::create([
             'tenant_id' => $this->tenant->id,
@@ -115,7 +115,7 @@ class StockAuditAccountingHardeningTest extends TestCase
             'scope' => 'all',
             'status' => 'in_progress',
             'auto_create_waste' => true,
-            'created_by' => $this->manager->id,
+            'auditor_id' => $this->manager->id,
         ]);
         StockAuditItem::create([
             'tenant_id' => $this->tenant->id,
@@ -170,6 +170,10 @@ class StockAuditAccountingHardeningTest extends TestCase
             'nature' => 'credit', 'level' => 1, 'is_leaf' => false, 'is_system' => true, 'current_balance' => 0, 'is_active' => true,
         ]);
         ChartOfAccount::create([
+            'tenant_id' => $this->tenant->id, 'code' => '5000', 'name_ar' => 'المصروفات', 'type' => 'expense',
+            'nature' => 'debit', 'level' => 1, 'is_leaf' => false, 'is_system' => true, 'current_balance' => 0, 'is_active' => true,
+        ]);
+        ChartOfAccount::create([
             'tenant_id' => $this->tenant->id, 'parent_id' => $rootAssets->id, 'code' => '1210', 'name_ar' => 'المخزون', 'type' => 'asset',
             'nature' => 'debit', 'level' => 2, 'is_leaf' => true, 'is_system' => true, 'current_balance' => 0, 'is_active' => true,
         ]);
@@ -185,7 +189,7 @@ class StockAuditAccountingHardeningTest extends TestCase
             'type' => 'blind',
             'scope' => 'all',
             'status' => 'in_progress',
-            'created_by' => $this->manager->id,
+            'auditor_id' => $this->manager->id,
         ]);
 
         $service = app(StockAuditAccountingService::class);
@@ -217,7 +221,7 @@ class StockAuditAccountingHardeningTest extends TestCase
             'type' => 'blind',
             'scope' => 'all',
             'status' => 'completed',
-            'created_by' => $this->manager->id,
+            'auditor_id' => $this->manager->id,
         ]);
 
         DamagedGoods::create([
