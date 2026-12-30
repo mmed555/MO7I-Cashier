@@ -8,7 +8,9 @@ import {
   Banknote,
   ChevronDown,
   ChevronUp,
+  Info,
   Loader2,
+  Printer,
   RotateCcw,
   Search,
   Smartphone,
@@ -86,6 +88,7 @@ const QUICK_AMOUNTS = [100, 200, 500, 1000, 2000, 5000];
 
 export interface EWalletTransferSuccessPayload {
   wallet?: DigitalWallet;
+  walletName?: string;
   direction: DigitalTransactionDirection;
   amount: number;
   fee: number;
@@ -95,6 +98,9 @@ export interface EWalletTransferSuccessPayload {
   customerNewBalance?: number | null;
   transactionRef?: string;
   customerIdentifier: string;
+  notes?: string | null;
+  createdAt?: string;
+  shouldPrintReceipt?: boolean;
 }
 
 interface PosEWalletTransferModalProps {
@@ -294,8 +300,7 @@ export function PosEWalletTransferModal({
     setError(null);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitTransfer = async (shouldPrint: boolean) => {
     if (parsedAmount < 1) {
       setError("يرجى إدخال مبلغ صحيح (1 على الأقل).");
       return;
@@ -321,6 +326,7 @@ export function PosEWalletTransferModal({
     setError(null);
     try {
       const cleanId = customerIdentifier.trim();
+      const cleanNotes = notes.trim() || null;
       const bodyPayload: Record<string, unknown> = {
         direction,
         amount: parsedAmount,
@@ -328,7 +334,7 @@ export function PosEWalletTransferModal({
         customer_identifier: cleanId,
         customer_name: customerName.trim() || null,
         shift_id: shiftId ?? null,
-        notes: notes.trim() || null,
+        notes: cleanNotes,
       };
 
       if (isCustomerLinked && selectedCustomer) {
@@ -352,12 +358,16 @@ export function PosEWalletTransferModal({
 
       onSuccess({
         wallet: json.wallet,
+        walletName: json.wallet?.name ?? wallet.name,
         direction,
         amount: parsedAmount,
         fee: effectiveFee,
         cashAmount,
         customerCreditAmount: isCustomerLinked ? customerCreditAmount : 0,
-        customerName: json.customer?.name ?? (isCustomerLinked ? selectedCustomer?.name : null),
+        customerName:
+          json.customer?.name ??
+          (isCustomerLinked ? selectedCustomer?.name : null) ??
+          (customerName.trim() || null),
         customerNewBalance:
           typeof json.customer?.current_balance === "number"
             ? json.customer.current_balance
@@ -366,12 +376,20 @@ export function PosEWalletTransferModal({
               : null,
         transactionRef: json.data?.transaction_ref,
         customerIdentifier: cleanId || json.data?.customer_identifier || "",
+        notes: cleanNotes,
+        createdAt: json.data?.created_at ?? new Date().toISOString(),
+        shouldPrintReceipt: shouldPrint,
       });
     } catch {
       setError("حدث خطأ في الاتصال بالخادم.");
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitTransfer(false);
   };
 
   const selectedBalanceMeta = selectedCustomer
@@ -401,7 +419,7 @@ export function PosEWalletTransferModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto print:hidden"
       onClick={() => {
         if (!submitting) onClose();
       }}
@@ -474,6 +492,13 @@ export function PosEWalletTransferModal({
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
               <span>إيداع / تحويل</span>
             </button>
+          </div>
+
+          <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-start gap-2 leading-snug">
+            <Info className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+            <span>
+              تُسجَّل العملية فوراً في المحفظة والدرج كحركة مستقلة ولا تُضاف إلى سلة الفاتورة.
+            </span>
           </div>
 
           {error && (
@@ -907,14 +932,25 @@ export function PosEWalletTransferModal({
               type="button"
               disabled={submitting}
               onClick={onClose}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer disabled:opacity-50"
             >
               إلغاء
             </button>
             <button
+              type="button"
+              disabled={!canSubmit}
+              onClick={() => void submitTransfer(true)}
+              title="تأكيد العملية وطباعة إيصال 80mm"
+              aria-label="تأكيد وطباعة إيصال"
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            >
+              <Printer className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">تأكيد وطباعة</span>
+            </button>
+            <button
               type="submit"
               disabled={!canSubmit}
-              className={`flex-1 min-h-[44px] text-white px-4 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed tabular-nums ${
+              className={`flex-1 min-h-[44px] text-white px-3.5 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed tabular-nums ${
                 isReceive
                   ? "bg-emerald-600 hover:bg-emerald-700"
                   : "bg-rose-600 hover:bg-rose-700"
@@ -927,7 +963,7 @@ export function PosEWalletTransferModal({
               ) : (
                 <ArrowUpRight className="w-4 h-4 shrink-0" />
               )}
-              <span>{submitLabel}</span>
+              <span className="truncate">{submitLabel}</span>
             </button>
           </div>
         </form>
