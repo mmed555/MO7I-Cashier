@@ -25,10 +25,12 @@ import {
   ExternalLink,
   Layers,
   Sparkles,
-  X
+  X,
+  ArrowUpRight,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { CustomerPayoutModal } from "@/components/customers/CustomerPayoutModal";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 
@@ -53,6 +55,7 @@ export default function CustomerStatementPage() {
   const [copied, setCopied] = useState(false);
   const [sendingWhatsAppApi, setSendingWhatsAppApi] = useState(false);
   const [whatsAppNotice, setWhatsAppNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [isPayoutModalOpen, setIsPayoutModalOpen] = useState(false);
 
   const fetchStatement = async () => {
     if (!id) return;
@@ -208,6 +211,18 @@ export default function CustomerStatementPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Payout Credit Balance Button (visible when customer has credit balance < 0) */}
+          {customer && Number(customer.current_balance) < 0 && (
+            <button
+              type="button"
+              onClick={() => setIsPayoutModalOpen(true)}
+              className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <ArrowUpRight className="w-4 h-4" />
+              <span>صرف رصيد للعميل</span>
+            </button>
+          )}
+
           {/* WhatsApp Share Button */}
           <button
             type="button"
@@ -333,6 +348,7 @@ export default function CustomerStatementPage() {
               <option value="invoice">فواتير مبيعات</option>
               <option value="return">مرتجعات مبيعات</option>
               <option value="collection">إيصالات تحصيل وسداد</option>
+              <option value="payout">سندات صرف للعميل</option>
             </select>
           </div>
 
@@ -348,7 +364,7 @@ export default function CustomerStatementPage() {
                 <th className="p-3.5">رقم المستند</th>
                 <th className="p-3.5">نوع الحركة</th>
                 <th className="p-3.5">البيان / التفاصيل</th>
-                <th className="p-3.5 text-center text-rose-700">مدين (عليه - بضاعة)</th>
+                <th className="p-3.5 text-center text-rose-700">مدين (عليه - مشتريات/صرف)</th>
                 <th className="p-3.5 text-center text-[#0A3A2C]">دائن (له - سداد/مرتجع)</th>
                 <th className="p-3.5 text-center">الرصيد التراكمي</th>
                 <th className="p-3.5 text-center">المسؤول</th>
@@ -377,6 +393,8 @@ export default function CustomerStatementPage() {
                               ? "bg-blue-50 text-blue-700 border border-blue-100"
                               : row.type_key === "collection"
                               ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#DCFCE7]"
+                              : row.type_key === "payout"
+                              ? "bg-rose-50 text-rose-700 border border-rose-100"
                               : row.type_key === "return"
                               ? "bg-amber-50 text-amber-700 border border-amber-100"
                               : "bg-slate-100 text-slate-700"
@@ -539,6 +557,14 @@ export default function CustomerStatementPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {isPayoutModalOpen && customer && (
+        <CustomerPayoutModal
+          customer={customer}
+          onClose={() => setIsPayoutModalOpen(false)}
+          onSuccess={() => fetchStatement()}
+        />
       )}
     </div>
   );

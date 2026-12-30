@@ -29,9 +29,11 @@ import {
   Sparkles,
   ChevronLeft,
   ChevronRight,
+  ArrowUpRight,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
+import { CustomerPayoutModal } from "@/components/customers/CustomerPayoutModal";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import { formatArNumber, useStoreCurrency } from "@/lib/store-currency";
 
@@ -73,6 +75,9 @@ export default function CustomersDirectoryPage() {
   const [isSubmittingCollect, setIsSubmittingCollect] = useState(false);
   const [collectSuccessMsg, setCollectSuccessMsg] = useState("");
   const [collectErrorMsg, setCollectErrorMsg] = useState("");
+
+  // Customer Credit Payout (صرف رصيد دائن للعميل) Modal
+  const [payoutTarget, setPayoutTarget] = useState<any | null>(null);
 
   const fetchCustomers = useCallback(async () => {
     abortControllerRef.current?.abort();
@@ -577,6 +582,19 @@ export default function CustomersDirectoryPage() {
                             تحصيل
                           </button>
 
+                          {/* Payout Credit Balance Button (visible when customer has credit balance < 0) */}
+                          {bal < 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setPayoutTarget(c)}
+                              className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+                              title="صرف الرصيد الدائن للعميل"
+                            >
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                              صرف رصيد
+                            </button>
+                          )}
+
                           {/* Statement Button */}
                           <Link
                             href={`/admin/customers/${c.id}/statement`}
@@ -797,6 +815,15 @@ export default function CustomersDirectoryPage() {
             )}
           </div>
         </div>
+      )}
+
+      {/* Customer Credit Payout Modal (صرف رصيد دائن للعميل) */}
+      {payoutTarget && (
+        <CustomerPayoutModal
+          customer={payoutTarget}
+          onClose={() => setPayoutTarget(null)}
+          onSuccess={fetchCustomers}
+        />
       )}
     </div>
   );
