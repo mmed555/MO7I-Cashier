@@ -170,10 +170,22 @@ export function canAccessAdminPath(rawPath: string | undefined, ctx: AccessConte
 
   // Back-office manual invoice creation: restricted from basic cashiers
   if (matchesPrefix(pathname, "/admin/sales/invoices/new")) {
-    return isManagerLike(ctx) || hasPerm(ctx, "edit_completed_invoice");
+    return (
+      hasPerm(ctx, "sales_create_invoice") ||
+      hasPerm(ctx, "edit_completed_invoice") ||
+      (isManagerLike(ctx) && !ctx.permissionsLoaded)
+    );
   }
 
-  // Operational sales views (current shift, held, returns, price checker, sales log)
+  // Sales returns screen
+  if (matchesPrefix(pathname, "/admin/sales/returns")) {
+    return (
+      hasPerm(ctx, "sales_process_return") ||
+      (!isDriverOnly(ctx) && !ctx.permissionsLoaded)
+    );
+  }
+
+  // Operational sales views (current shift, held, price checker, sales log)
   if (matchesPrefix(pathname, "/admin/sales")) {
     return !isDriverOnly(ctx);
   }
@@ -237,14 +249,63 @@ export function canAccessAdminPath(rawPath: string | undefined, ctx: AccessConte
     return hasPerm(ctx, "inventory_manage_batches") || (isManagerLike(ctx) && !ctx.permissionsLoaded);
   }
 
-  // Subscription & System Settings: full admins only (or explicit roles perm already matched above)
+  // Subscription & General System Settings
   if (matchesPrefix(pathname, "/admin/subscription") || matchesPrefix(pathname, "/admin/settings")) {
-    return isFullStoreAdmin(ctx);
+    return hasPerm(ctx, "settings_general");
   }
 
-  // Back-office accounting & treasury: managers & accountants
-  if (matchesPrefix(pathname, "/admin/accounting") || matchesPrefix(pathname, "/admin/treasury")) {
-    return isManagerLike(ctx);
+  // Accounting
+  if (matchesPrefix(pathname, "/admin/accounting")) {
+    return (
+      hasPerm(ctx, "accounting_view") ||
+      hasPerm(ctx, "accounting_post") ||
+      (isManagerLike(ctx) && !ctx.permissionsLoaded)
+    );
+  }
+
+  // Treasury
+  if (matchesPrefix(pathname, "/admin/treasury")) {
+    return hasPerm(ctx, "treasury_manage") || (isManagerLike(ctx) && !ctx.permissionsLoaded);
+  }
+
+  // Purchases & Suppliers
+  if (matchesPrefix(pathname, "/admin/purchases") || matchesPrefix(pathname, "/admin/suppliers")) {
+    return hasPerm(ctx, "purchases_manage") || (isManagerLike(ctx) && !ctx.permissionsLoaded);
+  }
+
+  // Customers (back-office directory & analytics)
+  if (matchesPrefix(pathname, "/admin/customers")) {
+    return hasPerm(ctx, "customers_manage") || (isManagerLike(ctx) && !ctx.permissionsLoaded);
+  }
+
+  // Delivery management
+  if (matchesPrefix(pathname, "/admin/delivery")) {
+    return hasPerm(ctx, "delivery_manage") || (isManagerLike(ctx) && !ctx.permissionsLoaded);
+  }
+
+  // Promotions, Coupons, Loyalty, Quotations
+  if (
+    matchesPrefix(pathname, "/admin/promotions") ||
+    matchesPrefix(pathname, "/admin/coupons") ||
+    matchesPrefix(pathname, "/admin/loyalty") ||
+    matchesPrefix(pathname, "/admin/quotations")
+  ) {
+    return hasPerm(ctx, "marketing_manage") || (isManagerLike(ctx) && !ctx.permissionsLoaded);
+  }
+
+  // Maintenance & Warranties
+  if (matchesPrefix(pathname, "/admin/maintenance")) {
+    return hasPerm(ctx, "maintenance_manage") || (isManagerLike(ctx) && !ctx.permissionsLoaded);
+  }
+
+  // KDS (default allowed for Cashier via kds_manage)
+  if (matchesPrefix(pathname, "/admin/kds")) {
+    return hasPerm(ctx, "kds_manage") || (!isDriverOnly(ctx) && !ctx.permissionsLoaded);
+  }
+
+  // Digital Services & Wallets
+  if (matchesPrefix(pathname, "/admin/digital-services")) {
+    return hasPerm(ctx, "digital_services_manage") || (isManagerLike(ctx) && !ctx.permissionsLoaded);
   }
 
   // Remaining back-office modules: fail-closed for cashiers, drivers, tenant_user, and unknown paths
@@ -252,18 +313,7 @@ export function canAccessAdminPath(rawPath: string | undefined, ctx: AccessConte
     "/admin/products",
     "/admin/categories",
     "/admin/inventory",
-    "/admin/purchases",
-    "/admin/suppliers",
-    "/admin/customers",
-    "/admin/promotions",
-    "/admin/coupons",
-    "/admin/loyalty",
-    "/admin/quotations",
     "/admin/whatsapp",
-    "/admin/delivery",
-    "/admin/maintenance",
-    "/admin/kds",
-    "/admin/digital-services",
     "/admin/nova",
     "/admin/storefront",
   ];

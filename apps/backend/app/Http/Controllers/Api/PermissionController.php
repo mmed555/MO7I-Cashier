@@ -459,7 +459,47 @@ class PermissionController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
+        $wasActive = (bool) $role->is_active;
+        $before = $role->only(['name_ar', 'name_en', 'description', 'is_active']);
+
         $role->update($validated);
+
+        $deactivated = $wasActive && !(bool) $role->is_active;
+        $tokensRevoked = 0;
+
+        if ($deactivated) {
+            $tokensRevoked = $this->revokeRoleUsersTokens($role, $tenantId, $request->user());
+            app(\App\Services\AuditLogService::class)->record(
+                action: 'rbac.role_deactivated',
+                actor: $request->user(),
+                targetType: 'role',
+                targetId: $role->id,
+                tenantId: $tenantId,
+                metadata: [
+                    'role_name_en' => $role->name_en,
+                    'role_name_ar' => $role->name_ar,
+                    'before' => $before,
+                    'after' => $role->only(['name_ar', 'name_en', 'description', 'is_active']),
+                    'tokens_revoked' => $tokensRevoked,
+                ],
+                request: $request,
+            );
+        } elseif ($role->wasChanged()) {
+            app(\App\Services\AuditLogService::class)->record(
+                action: 'rbac.role_updated',
+                actor: $request->user(),
+                targetType: 'role',
+                targetId: $role->id,
+                tenantId: $tenantId,
+                metadata: [
+                    'role_name_en' => $role->name_en,
+                    'role_name_ar' => $role->name_ar,
+                    'before' => $before,
+                    'after' => $role->only(['name_ar', 'name_en', 'description', 'is_active']),
+                ],
+                request: $request,
+            );
+        }
 
         return response()->json([
             'success' => true,
@@ -584,27 +624,67 @@ class PermissionController extends Controller
         }
 
         $roleId = $role->id;
-
+        $isFullAdmin = in_array($role->name_en, ['Super Admin', 'Store Admin'], true);
         $defMap = collect(self::$actionDefinitions)->keyBy('code');
 
+        $existing = ActionPermission::where('role_id', $roleId)
+            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->get()
+            ->keyBy('action_code');
+
+        $granted = [];
+        $revoked = [];
+
         foreach ($validated['permissions'] as $item) {
-            $def = $defMap->get($item['action_code']);
+            $code = $item['action_code'];
+            $def = $defMap->get($code);
+            $prev = $existing->get($code);
+            $wasAllowed = $prev
+                ? (bool) $prev->is_allowed
+                : ($isFullAdmin || in_array($role->name_en, $def['default_roles'] ?? [], true));
+            $nowAllowed = (bool) $item['is_allowed'];
+
+            if (!$wasAllowed && $nowAllowed) {
+                $granted[] = $code;
+            } elseif ($wasAllowed && !$nowAllowed) {
+                $revoked[] = $code;
+            }
 
             ActionPermission::updateOrCreate(
                 [
                     'tenant_id' => $tenantId,
                     'role_id' => $roleId,
-                    'action_code' => $item['action_code'],
+                    'action_code' => $code,
                 ],
                 [
                     'page_identifier' => $def['category'] ?? 'pos',
-                    'action_name_ar' => $def['name_ar'] ?? $item['action_code'],
-                    'action_name_en' => $def['name_en'] ?? $item['action_code'],
-                    'is_allowed' => $item['is_allowed'],
+                    'action_name_ar' => $def['name_ar'] ?? $code,
+                    'action_name_en' => $def['name_en'] ?? $code,
+                    'is_allowed' => $nowAllowed,
                     'requires_supervisor_override' => $item['requires_supervisor_override'] ?? true,
                 ]
             );
         }
+
+        $tokensRevoked = !empty($revoked)
+            ? $this->revokeRoleUsersTokens($role, $tenantId, $request->user())
+            : 0;
+
+        app(\App\Services\AuditLogService::class)->record(
+            action: 'rbac.role_permissions_updated',
+            actor: $request->user(),
+            targetType: 'role',
+            targetId: $role->id,
+            tenantId: $tenantId,
+            metadata: [
+                'role_name_en' => $role->name_en,
+                'role_name_ar' => $role->name_ar,
+                'granted' => $granted,
+                'revoked' => $revoked,
+                'tokens_revoked' => $tokensRevoked,
+            ],
+            request: $request,
+        );
 
         return response()->json([
             'success' => true,
@@ -634,21 +714,54 @@ class PermissionController extends Controller
         }
 
         $roleId = $role->id;
-        $def = collect(self::$actionDefinitions)->firstWhere('code', $validated['action_code']);
+        $code = $validated['action_code'];
+        $def = collect(self::$actionDefinitions)->firstWhere('code', $code);
+        $isFullAdmin = in_array($role->name_en, ['Super Admin', 'Store Admin'], true);
+
+        $existing = ActionPermission::where('role_id', $roleId)
+            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->where('action_code', $code)
+            ->first();
+
+        $wasAllowed = $existing
+            ? (bool) $existing->is_allowed
+            : ($isFullAdmin || in_array($role->name_en, $def['default_roles'] ?? [], true));
+        $nowAllowed = (bool) $validated['is_allowed'];
 
         $permission = ActionPermission::updateOrCreate(
             [
                 'tenant_id' => $tenantId,
                 'role_id' => $roleId,
-                'action_code' => $validated['action_code'],
+                'action_code' => $code,
             ],
             [
                 'page_identifier' => $def['category'] ?? 'pos',
-                'action_name_ar' => $def['name_ar'] ?? $validated['action_code'],
-                'action_name_en' => $def['name_en'] ?? $validated['action_code'],
-                'is_allowed' => $validated['is_allowed'],
+                'action_name_ar' => $def['name_ar'] ?? $code,
+                'action_name_en' => $def['name_en'] ?? $code,
+                'is_allowed' => $nowAllowed,
                 'requires_supervisor_override' => $def['requires_supervisor_override'] ?? true,
             ]
+        );
+
+        $tokensRevoked = ($wasAllowed && !$nowAllowed)
+            ? $this->revokeRoleUsersTokens($role, $tenantId, $request->user())
+            : 0;
+
+        app(\App\Services\AuditLogService::class)->record(
+            action: 'rbac.role_permission_toggled',
+            actor: $request->user(),
+            targetType: 'role',
+            targetId: $role->id,
+            tenantId: $tenantId,
+            metadata: [
+                'role_name_en' => $role->name_en,
+                'role_name_ar' => $role->name_ar,
+                'action_code' => $code,
+                'before_allowed' => $wasAllowed,
+                'after_allowed' => $nowAllowed,
+                'tokens_revoked' => $tokensRevoked,
+            ],
+            request: $request,
         );
 
         return response()->json([
@@ -656,6 +769,30 @@ class PermissionController extends Controller
             'message' => 'تم تعديل الصلاحية بنجاح',
             'data' => $permission,
         ]);
+    }
+
+    /**
+     * Revoke Sanctum tokens for all tenant users assigned to a role, excluding the actor's current token.
+     */
+    private function revokeRoleUsersTokens(Role $role, ?int $tenantId, ?User $actor): int
+    {
+        $users = User::where('role_id', $role->id)
+            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->get();
+
+        $actorToken = $actor?->currentAccessToken();
+        $actorTokenId = $actorToken instanceof \Laravel\Sanctum\PersonalAccessToken ? $actorToken->id : null;
+        $revoked = 0;
+
+        foreach ($users as $user) {
+            $query = $user->tokens();
+            if ($actor && (int) $actor->id === (int) $user->id && $actorTokenId !== null) {
+                $query->where('id', '!=', $actorTokenId);
+            }
+            $revoked += $query->delete();
+        }
+
+        return $revoked;
     }
 
     /**

@@ -73,6 +73,19 @@ class ActionPermissionMiddleware
                     'hr_manage_payroll',
                     'reports_view_financial',
                     'settings_manage_roles',
+                    'sales_create_invoice',
+                    'sales_process_return',
+                    'customers_manage',
+                    'treasury_manage',
+                    'accounting_view',
+                    'accounting_post',
+                    'purchases_manage',
+                    'settings_general',
+                    'delivery_manage',
+                    'marketing_manage',
+                    'maintenance_manage',
+                    'kds_manage',
+                    'digital_services_manage',
                 ], true)
             ) {
                 // Transitional safety: existing store owners/admins without role_id yet are not locked out
