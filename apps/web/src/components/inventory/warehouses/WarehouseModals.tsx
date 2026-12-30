@@ -526,30 +526,30 @@ export function StockViewerModal({
         className="bg-card dark:bg-card w-full max-w-5xl rounded-2xl shadow-2xl border border-border p-5 max-h-[88vh] flex flex-col animate-in fade-in zoom-in-95 duration-200"
       >
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-border mb-3">
-          <div>
+          <div className="min-w-0">
             <h3 id="stock-modal-title" className="text-base font-black text-foreground flex items-center gap-2">
-              <Boxes className="w-5 h-5 text-primary" />
-              <span>أرصدة وحدود المخزن: {warehouse.name}</span>
+              <Boxes className="w-5 h-5 text-primary shrink-0" />
+              <span className="truncate">أرصدة وحدود المخزن: {warehouse.name}</span>
             </h3>
             <p className="text-xs text-text-muted mt-0.5">
               الكود: <span className="font-mono">{warehouse.code}</span> | المسؤول: {warehouse.keeper?.name || "غير محدد"} | الإجمالي: <strong className="tabular-nums">{formatArNumber(meta.total)}</strong> صنف
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExportCsv}
               disabled={meta.total === 0 || exportingCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground whitespace-nowrap shrink-0 disabled:opacity-40"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5 shrink-0" />
               <span>{exportingCsv ? "جاري التصدير..." : "تصدير CSV كامل"}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="إغلاق نافذة الجرد"
-              className="text-text-muted hover:text-foreground p-1 rounded-lg hover:bg-muted/60"
+              className="shrink-0 text-text-muted hover:text-foreground p-1.5 rounded-xl border border-border bg-background hover:bg-muted transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -623,7 +623,7 @@ export function StockViewerModal({
 
         <div className="overflow-auto flex-1 border border-border rounded-xl">
           <table className="w-full text-right text-xs">
-            <thead className="sticky top-0 bg-muted dark:bg-muted/80 z-10">
+            <thead className="sticky top-0 bg-muted dark:bg-muted z-10">
               <tr className="text-text-muted border-b border-border">
                 <th className="py-2.5 px-3 font-bold">الصنف</th>
                 <th className="py-2.5 px-2 font-bold">الرف</th>
@@ -1264,7 +1264,7 @@ export function BulkQuickTransferModal({
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="overflow-auto flex-1 border border-border rounded-xl">
             <table className="w-full text-right text-xs">
-              <thead className="sticky top-0 bg-muted dark:bg-muted/80 z-10 border-b border-border text-text-muted">
+              <thead className="sticky top-0 bg-muted dark:bg-muted z-10 border-b border-border text-text-muted">
                 <tr>
                   <th className="py-2.5 px-3 font-bold">الصنف</th>
                   <th className="py-2.5 px-3 font-bold">المخزن المصدر</th>

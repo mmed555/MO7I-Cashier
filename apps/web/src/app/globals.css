@@ -14,6 +14,10 @@
   --color-danger: var(--danger-color, #ef4444);
   --color-background: var(--mq-canvas, var(--bg-color, #f8fafc));
   --color-surface: var(--surface-color, #ffffff);
+  --color-card: #ffffff;
+  --color-popover: #ffffff;
+  --color-muted: #f1f5f9;
+  --color-muted-foreground: #64748b;
   --color-foreground: var(--mq-text, var(--text-color, #1f2937));
   --color-text-muted: #334155;
   --color-border: var(--border-color, #e5e7eb);
@@ -76,6 +80,10 @@
     --mq-primary: var(--mq-elevated);
     --mq-interactive: var(--mq-emerald);
     --mq-accent: var(--mq-gold);
+    --color-card: var(--mq-surface);
+    --color-popover: var(--mq-surface);
+    --color-muted: var(--mq-elevated);
+    --color-muted-foreground: var(--mq-steel);
   }
 
   body {

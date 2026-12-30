@@ -26,7 +26,6 @@ import { PosProductCard } from "@/components/pos/PosProductCard";
 import { PosSearchableSelect } from "@/components/pos/PosSearchableSelect";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  looksLikeBarcodeQuery,
   POS_QUICK_PICK_CATEGORY,
   type PosInvoiceType,
   type PosProduct,
@@ -119,7 +118,7 @@ export function PosCatalogPanel({
   const [visibleLimit, setVisibleLimit] = useState(PROGRESSIVE_BATCH);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const extraCategories = categories.filter((cat) => !PINNED_CATEGORIES.includes(cat));
-  const nameSearchActive = Boolean(searchQuery.trim()) && !looksLikeBarcodeQuery(searchQuery);
+  const hasSearchQuery = Boolean(searchQuery.trim());
 
   const filterKey = `${activeCategory}::${selectedBrand ?? ""}::${searchQuery}`;
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
@@ -199,7 +198,7 @@ export function PosCatalogPanel({
         <div className="flex flex-wrap items-center gap-1.5">
           {PINNED_CATEGORIES.map((cat) => {
             const isDigitalCat = cat === DIGITAL_SERVICES_CATEGORY;
-            const isSelected = activeCategory === cat && !nameSearchActive;
+            const isSelected = activeCategory === cat && !hasSearchQuery;
             return (
               <button
                 key={cat}
@@ -291,7 +290,7 @@ export function PosCatalogPanel({
                 <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
                   {isSearchingServer
                     ? "جاري البحث في الخادم..."
-                    : activeCategory === POS_QUICK_PICK_CATEGORY
+                    : !hasSearchQuery && activeCategory === POS_QUICK_PICK_CATEGORY
                       ? "لا توجد أصناف بدون باركود متوفرة الآن"
                       : "لا توجد أصناف مطابقة للبحث"}
                 </p>
@@ -508,7 +507,7 @@ export function PosCatalogPanel({
               </div>
             )}
 
-            {!hasMoreLocal && hasMoreCatalogPages && !nameSearchActive && activeCategory !== POS_QUICK_PICK_CATEGORY && (
+            {!hasMoreLocal && hasMoreCatalogPages && !hasSearchQuery && activeCategory !== POS_QUICK_PICK_CATEGORY && (
               <div className="col-span-full flex justify-center py-3">
                 <button
                   type="button"
