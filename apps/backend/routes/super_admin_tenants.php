@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Route;
 
 // Demo provisioning must be registered before apiResource('tenants', ...) so 'demo' does not match {tenant}
 Route::post('tenants/demo', [TenantController::class, 'storeDemo']);
-Route::apiResource('tenants', TenantController::class);
+Route::apiResource('tenants', TenantController::class)->names('super-admin.tenants');
 
 // Impersonation sessions
 Route::post('tenants/{id}/impersonate', [ImpersonationController::class, 'start']);

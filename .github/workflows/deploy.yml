@@ -30,7 +30,7 @@ jobs:
           HOST: ${{ secrets.DEPLOY_HOST }}
           USER: ${{ secrets.DEPLOY_USER }}
         run: |
-          rsync -az --delete \
+          rsync -az --no-owner --no-group --delete \
             --exclude '.git/' \
             --exclude 'node_modules/' \
             --exclude 'apps/web/node_modules/' \
@@ -43,7 +43,7 @@ jobs:
             --exclude 'apps/backend/.env' \
             --exclude 'apps/backend/.env.production' \
             --exclude 'apps/backend/storage/app/' \
-            --exclude 'apps/backend/storage/logs/*' \
+            --exclude 'apps/backend/storage/logs/' \
             --exclude 'apps/backend/storage/framework/cache/*' \
             --exclude 'apps/backend/storage/framework/sessions/*' \
             --exclude 'apps/backend/storage/framework/views/*' \
