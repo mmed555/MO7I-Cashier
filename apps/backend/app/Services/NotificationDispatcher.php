@@ -250,7 +250,8 @@ class NotificationDispatcher
         }
         $vars['date'] = $vars['date'] ?? now()->format('Y-m-d H:i');
 
-        $rendered = $registry->render($eventCode, $vars, $tenantId);
+        $branchId = isset($context['branch_id']) && $context['branch_id'] !== null ? (int) $context['branch_id'] : null;
+        $rendered = $registry->render($eventCode, $vars, $tenantId, $branchId);
         $rule = $rendered['rule'];
         $force = $context['force_channels'] ?? null;
 
@@ -315,6 +316,11 @@ class NotificationDispatcher
         $whatsappQueued = false;
         $waPhone = trim((string) ($context['whatsapp_phone'] ?? ''));
         if ($whatsappEnabled && $tenantId && $waPhone !== '' && trim($rendered['whatsapp']) !== '') {
+            $attachPdf = ! isset($rule['invoice_doc_type'])
+                || $rule['invoice_doc_type'] === null
+                || (bool) ($rule['whatsapp_attach_pdf'] ?? true);
+            $mediaUrl = $attachPdf ? ($context['whatsapp_media_url'] ?? null) : null;
+
             try {
                 if ($runSync) {
                     $whatsappSent = app(\App\Services\WhatsApp\WhatsAppAutomationService::class)->sendFormattedMessage(
@@ -323,7 +329,7 @@ class NotificationDispatcher
                         $context['whatsapp_name'] ?? null,
                         $rendered['whatsapp'],
                         (string) ($context['whatsapp_message_type'] ?? $eventCode),
-                        $context['whatsapp_media_url'] ?? null,
+                        $mediaUrl,
                     );
                 } else {
                     \App\Jobs\SendUnifiedWhatsAppJob::dispatch(
@@ -332,7 +338,7 @@ class NotificationDispatcher
                         $context['whatsapp_name'] ?? null,
                         $rendered['whatsapp'],
                         (string) ($context['whatsapp_message_type'] ?? $eventCode),
-                        $context['whatsapp_media_url'] ?? null,
+                        $mediaUrl,
                     );
                     $whatsappQueued = true;
                 }

@@ -53,7 +53,6 @@ import {
   ClipboardList,
   Route,
   UserCog,
-  Bell,
 } from "lucide-react";
 import { canAccessAdminPath, type AccessContext } from "./access-policy";
 
@@ -292,9 +291,14 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
         icon: FileText,
       },
       {
-        title: "الإشعارات وقوالب الإرسال",
-        url: "/admin/notifications",
-        icon: Bell,
+        title: "مركز القوالب والإشعارات",
+        url: "/admin/templates",
+        matchPrefixes: [
+          "/admin/notifications",
+          "/admin/whatsapp/templates",
+          "/admin/settings/invoice-templates",
+        ],
+        icon: Layers,
       },
       {
         title: "واتساب والتسويق الآلي",
@@ -305,7 +309,6 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
           { title: "صندوق المحادثات", url: "/admin/whatsapp/inbox", icon: Inbox },
           { title: "جلسات الربط والباركود", url: "/admin/whatsapp/settings", icon: QrCode },
           { title: "حملات البث الجماعي", url: "/admin/whatsapp/campaigns", icon: Send },
-          { title: "قوالب الرسائل الجاهزة", url: "/admin/whatsapp/templates", icon: FileText },
           { title: "سجل الإرسال والإحصائيات", url: "/admin/whatsapp/logs", icon: History },
         ],
       },
@@ -383,11 +386,6 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
         url: "/admin/settings/roles",
         matchPrefixes: ["/admin/settings/permissions"],
         icon: UserCog,
-      },
-      {
-        title: "قوالب الفواتير والـ PDF",
-        url: "/admin/settings/invoice-templates",
-        icon: Printer,
       },
       {
         title: "الاشتراك والفوترة",

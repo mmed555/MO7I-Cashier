@@ -17,10 +17,12 @@ class NotificationEventRule extends Model
 
     protected $casts = [
         'tenant_id' => 'integer',
+        'branch_id' => 'integer',
         'is_active' => 'boolean',
         'in_app_enabled' => 'boolean',
         'device_enabled' => 'boolean',
         'whatsapp_enabled' => 'boolean',
+        'whatsapp_attach_pdf' => 'boolean',
         'updated_by' => 'integer',
     ];
 }
