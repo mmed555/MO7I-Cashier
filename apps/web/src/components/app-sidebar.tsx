@@ -92,8 +92,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { clearAuthSession } from "@/lib/api";
+import { AUTH_CHANGED_EVENT, clearAuthSession } from "@/lib/api";
 import { buildStorefrontSubdomainUrl } from "@/lib/round7-helpers";
+import { usePermissions } from "@/lib/use-permissions";
+import {
+  canAccessAdminPath,
+  canPreviewStorefront,
+  getDefaultLandingRoute,
+  resolveRoleLabel,
+  type AuthUserLike,
+} from "@/lib/access-policy";
 
 interface NavSubItem {
   title: string;
@@ -113,16 +121,6 @@ interface NavItem {
 interface NavSection {
   groupTitle: string;
   items: NavItem[];
-}
-
-const CASHIER_ALLOWED_URL_PREFIXES = ["/admin/pos", "/admin/sales"];
-
-function isCashierBlockedNavUrl(url?: string): boolean {
-  if (!url) return false;
-  if (url === "/admin") return true;
-  return !CASHIER_ALLOWED_URL_PREFIXES.some(
-    (prefix) => url === prefix || url.startsWith(`${prefix}/`),
-  );
 }
 
 function getUserInitials(name?: string | null): string {
@@ -342,6 +340,8 @@ const NAVIGATION_ITEMS: NavSection[] = [
         items: [
           { title: "دليل وقائمة الموظفين", url: "/admin/employees", icon: Users },
           { title: "سجل الحضور والانصراف", url: "/admin/employees/attendance", icon: Clock },
+          { title: "قوالب الورديات", url: "/admin/employees/shifts", icon: Calendar },
+          { title: "الإجازات", url: "/admin/employees/leaves", icon: Calendar },
           { title: "مسيرات الرواتب الشهرية", url: "/admin/employees/payroll", icon: ReceiptText },
           { title: "سلف ومستحقات الموظفين", url: "/admin/employees/advances", icon: Wallet },
         ],
@@ -397,12 +397,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       setOpenMobile(false);
     }
   }, [pathname, isMobile, setOpenMobile]);
-  const [currentUser, setCurrentUser] = React.useState<{
-    name?: string;
-    user_type?: string;
-    tenant_id?: number | string | null;
-    tenant?: { name?: string; slug?: string | null; subdomain?: string | null };
-  } | null>(null);
+  const [currentUser, setCurrentUser] = React.useState<AuthUserLike | null>(null);
+  const perms = usePermissions();
   const [storeName, setStoreName] = React.useState("متجري");
   const [storeSlug, setStoreSlug] = React.useState<string>("");
 
@@ -435,27 +431,31 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   React.useEffect(() => {
     let cancelled = false;
+    const applyStoredUser = (user: AuthUserLike | null) => {
+      if (cancelled) return;
+      setCurrentUser(user);
+      if (user?.tenant?.name) {
+        setStoreName(user.tenant.name);
+      }
+      const slug =
+        user?.tenant?.slug ||
+        user?.tenant?.subdomain ||
+        (user?.tenant_id ? String(user.tenant_id) : "");
+      if (slug) {
+        setStoreSlug(slug);
+      }
+    };
+
     const loadStoreName = async () => {
       try {
         const { API_BASE, getAuthHeaders, getStoredUser } = await import("@/lib/api");
-        const cached = getStoredUser() as {
-          name?: string;
-          user_type?: string;
-          tenant_id?: number | string | null;
-          tenant?: { name?: string; slug?: string | null; subdomain?: string | null };
-        } | null;
-        if (cached && !cancelled) {
-          setCurrentUser(cached);
-        }
-        if (cached?.tenant?.name && !cancelled) {
-          setStoreName(cached.tenant.name);
-        }
-        const initialSlug = cached?.tenant?.slug || cached?.tenant?.subdomain || (cached?.tenant_id ? String(cached.tenant_id) : "");
-        if (initialSlug && !cancelled) {
-          setStoreSlug(initialSlug);
+        const cached = getStoredUser<AuthUserLike>();
+        if (cached) {
+          applyStoredUser(cached);
         }
         const res = await fetch(`${API_BASE}/store/settings`, { headers: getAuthHeaders() });
-        const json = await res.json();
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
         if (!cancelled && json?.data?.store_name) {
           setStoreName(json.data.store_name);
         }
@@ -473,10 +473,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       const detail = (event as CustomEvent<{ store_name?: string }>).detail;
       if (detail?.store_name) setStoreName(detail.store_name);
     };
+    const onAuthChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ user?: AuthUserLike | null }>).detail;
+      applyStoredUser(detail?.user ?? null);
+    };
     window.addEventListener("casher:store-profile-changed", onProfileChanged);
+    window.addEventListener(AUTH_CHANGED_EVENT, onAuthChanged);
     return () => {
       cancelled = true;
       window.removeEventListener("casher:store-profile-changed", onProfileChanged);
+      window.removeEventListener(AUTH_CHANGED_EVENT, onAuthChanged);
     };
   }, []);
 
@@ -485,26 +491,42 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     window.location.href = "/login";
   };
 
-  const navigationForRole = React.useMemo(() => {
-    if (currentUser?.user_type !== "cashier") return NAVIGATION_ITEMS;
+  const accessCtx = React.useMemo(
+    () => ({
+      user: currentUser,
+      role: perms.role,
+      permissions: perms.permissions,
+      isFullAdmin: perms.isFullAdmin,
+      permissionsLoaded: perms.loaded,
+    }),
+    [currentUser, perms.role, perms.permissions, perms.isFullAdmin, perms.loaded],
+  );
 
+  const roleLabel = resolveRoleLabel(currentUser, perms.role);
+  const landingHref = getDefaultLandingRoute(accessCtx);
+  const showStorePreview = canPreviewStorefront(accessCtx);
+
+  const navigationForRole = React.useMemo(() => {
     return NAVIGATION_ITEMS.map((section) => ({
       ...section,
       items: section.items
         .map((item) => {
-          if (isCashierBlockedNavUrl(item.url)) return null;
+          if (item.items && item.items.length > 0) {
+            const subItems = item.items.filter((sub) => canAccessAdminPath(sub.url, accessCtx));
+            if (subItems.length === 0) return null;
+            return {
+              ...item,
+              url: canAccessAdminPath(item.url, accessCtx) ? item.url : subItems[0].url,
+              items: subItems,
+            };
+          }
 
-          const subItems = item.items?.filter((sub) => !isCashierBlockedNavUrl(sub.url));
-          if (subItems && item.items && subItems.length === 0) return null;
-
-          return {
-            ...item,
-            items: subItems,
-          };
+          if (!canAccessAdminPath(item.url, accessCtx)) return null;
+          return item;
         })
         .filter(Boolean) as NavItem[],
     })).filter((section) => section.items.length > 0);
-  }, [currentUser?.user_type]);
+  }, [accessCtx]);
 
   // Filter sections by search query
   const filteredSections = React.useMemo(() => {
@@ -544,7 +566,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild className="hover:bg-slate-50">
-              <Link href="/admin" className={`flex items-center ${isCollapsed ? "justify-center" : "gap-3"}`}>
+              <Link href={landingHref} className={`flex items-center ${isCollapsed ? "justify-center" : "gap-3"}`}>
                 <div className="flex aspect-square size-10 items-center justify-center shrink-0 overflow-hidden rounded-xl ring-1 ring-[#4ADE80]/30 shadow-sm">
                   <MuqtarinMark size={40} className="rounded-xl" />
                 </div>
@@ -737,8 +759,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       {/* 3. Sticky Footer */}
       <SidebarFooter>
         <SidebarMenu>
-          {/* Store Preview Link (Hidden if collapsed) */}
-          {!isCollapsed && (
+          {/* Store Preview Link (Hidden if collapsed or unauthorized) */}
+          {!isCollapsed && showStorePreview && (
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="sm">
                 {storeSlug && !/^\d+$/.test(storeSlug) ? (
@@ -779,7 +801,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   </div>
                 </TooltipTrigger>
                 <TooltipContent side="left" align="center" className="bg-slate-900 text-white border-slate-800 text-xs font-bold px-2.5 py-1.5 shadow-xl rounded-lg">
-                  {currentUser?.name || "مدير المتجر"} ({currentUser?.user_type === "cashier" ? "كاشير" : "مدير المتجر"})
+                  {currentUser?.name || roleLabel} ({roleLabel})
                 </TooltipContent>
               </Tooltip>
             ) : (
@@ -793,10 +815,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   </div>
                   <div className="grid flex-1 text-right text-xs leading-tight">
                     <span className="truncate font-bold text-slate-900 text-xs">
-                      {currentUser?.name || "مدير المتجر"}
+                      {currentUser?.name || roleLabel}
                     </span>
                     <span className="truncate text-[10px] font-medium text-slate-500">
-                      {currentUser?.user_type === "cashier" ? "كاشير مبيعات" : "مدير المتجر"}
+                      {roleLabel}
                     </span>
                   </div>
                 </div>

@@ -83,12 +83,16 @@ export function setDeviceFingerprint(fingerprint: string | null): void {
   }
 }
 
+export const AUTH_CHANGED_EVENT = 'casher:auth-changed';
+export const PERMISSIONS_INVALIDATE_EVENT = 'casher:permissions-invalidate';
+
 export function setAuthSession(
   token: string,
   user: Record<string, unknown>,
   tenantId?: number | string | null,
 ): void {
   if (typeof window === 'undefined') return;
+  const previousRaw = localStorage.getItem(AUTH_USER_KEY);
   localStorage.setItem(AUTH_TOKEN_KEY, token);
   localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
 
@@ -105,7 +109,28 @@ export function setAuthSession(
   document.cookie = `casher_token=${encodeURIComponent(token)}; path=/; max-age=86400; SameSite=Lax`;
   if (userType) {
     document.cookie = `casher_role=${encodeURIComponent(userType)}; path=/; max-age=86400; SameSite=Lax`;
+  } else {
+    document.cookie = 'casher_role=; path=/; max-age=0; SameSite=Lax';
   }
+
+  // Invalidate cached permissions whenever user identity, role_id, or user_type changes.
+  let shouldInvalidatePerms = true;
+  if (previousRaw) {
+    try {
+      const prev = JSON.parse(previousRaw) as Record<string, unknown>;
+      shouldInvalidatePerms =
+        prev.id !== user.id ||
+        prev.role_id !== user.role_id ||
+        prev.user_type !== user.user_type ||
+        prev.tenant_id !== user.tenant_id;
+    } catch {
+      shouldInvalidatePerms = true;
+    }
+  }
+  if (shouldInvalidatePerms) {
+    window.dispatchEvent(new CustomEvent(PERMISSIONS_INVALIDATE_EVENT));
+  }
+  window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT, { detail: { user } }));
 }
 
 export function clearAuthSession(options?: { preserveImpersonation?: boolean }): void {
@@ -118,6 +143,8 @@ export function clearAuthSession(options?: { preserveImpersonation?: boolean }):
   }
   document.cookie = 'casher_token=; path=/; max-age=0; SameSite=Lax';
   document.cookie = 'casher_role=; path=/; max-age=0; SameSite=Lax';
+  window.dispatchEvent(new CustomEvent(PERMISSIONS_INVALIDATE_EVENT));
+  window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT, { detail: { user: null } }));
 }
 
 export function getAuthHeaders(options?: { omitContentType?: boolean }): Record<string, string> {

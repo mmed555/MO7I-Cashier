@@ -69,9 +69,10 @@ export default function MerchantLoginPage() {
         setAuthSession(data.token, data.user, resolvedTenantId);
       }
 
+      const { canBypassOnboarding, getDefaultLandingRoute } = await import("@/lib/access-policy");
+
       const needsOnboarding =
-        data.user.user_type !== "super_admin" &&
-        data.user.user_type !== "cashier" &&
+        !canBypassOnboarding(data.user) &&
         data.tenant &&
         !data.tenant.onboarding_completed_at;
 
@@ -79,12 +80,11 @@ export default function MerchantLoginPage() {
         window.location.href = "/super-admin";
       } else if (needsOnboarding) {
         window.location.href = "/onboarding";
-      } else if (data.user.user_type === "admin" || data.user.user_type === "manager") {
-        window.location.href = "/admin";
-      } else if (data.user.user_type === "cashier") {
-        window.location.href = "/admin/pos";
       } else {
-        window.location.href = "/account";
+        window.location.href = getDefaultLandingRoute({
+          user: data.user,
+          role: data.user.role ?? null,
+        });
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "حدث خطأ أثناء تسجيل الدخول";

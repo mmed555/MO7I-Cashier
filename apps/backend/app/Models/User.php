@@ -79,19 +79,23 @@ class User extends Authenticatable
 
     public function hasActionPermission(string $actionCode): bool
     {
-        if ($this->isSuperAdmin() || in_array($this->user_type, ['owner', 'admin'], true)) {
+        if ($this->isSuperAdmin()) {
             return true;
         }
 
-        if (empty($this->role_id)) {
-            return false;
+        if (!empty($this->role_id)) {
+            if (!$this->relationLoaded('role')) {
+                $this->load('role');
+            }
+
+            if (!$this->role || !$this->role->is_active) {
+                return false;
+            }
+
+            return $this->role->hasActionPermission($actionCode);
         }
 
-        if (!$this->relationLoaded('role')) {
-            $this->load('role');
-        }
-
-        return $this->role ? $this->role->hasActionPermission($actionCode) : false;
+        return in_array($this->user_type, ['owner', 'admin', 'tenant_admin'], true);
     }
 
     public function auditLogs()

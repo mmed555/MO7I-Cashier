@@ -103,12 +103,14 @@ export function middleware(request: NextRequest) {
   try {
     request.headers.delete('x-tenant-slug');
     request.headers.delete('x-tenant-custom-domain');
+    request.headers.delete('x-pathname');
   } catch {
     // request.headers may be immutable in some runtimes
   }
   const requestHeaders = new Headers(request.headers);
   requestHeaders.delete('x-tenant-slug');
   requestHeaders.delete('x-tenant-custom-domain');
+  requestHeaders.set('x-pathname', url.pathname);
 
   // Determine subdomain
   let subdomain: string | null = null;
@@ -224,6 +226,45 @@ export function middleware(request: NextRequest) {
 
     response.headers.set('x-tenant-slug', subdomain);
     return response;
+  }
+
+  const pathname = url.pathname;
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    const token = request.cookies.get('casher_token')?.value;
+    if (!token) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = '/login';
+      loginUrl.searchParams.set('next', `${pathname}${url.search}`);
+      return NextResponse.redirect(loginUrl);
+    }
+
+    const role = (request.cookies.get('casher_role')?.value || '').trim().toLowerCase();
+    if (role === 'driver' || role === 'courier') {
+      const driverUrl = request.nextUrl.clone();
+      driverUrl.pathname = '/delivery/driver';
+      driverUrl.search = '';
+      return NextResponse.redirect(driverUrl);
+    }
+
+    if (role === 'cashier' || role === 'tenant_user') {
+      const isGuaranteedAdminOnly =
+        pathname === '/admin' ||
+        pathname === '/admin/settings' ||
+        pathname.startsWith('/admin/settings/') ||
+        pathname === '/admin/accounting' ||
+        pathname.startsWith('/admin/accounting/') ||
+        pathname === '/admin/reports' ||
+        pathname.startsWith('/admin/reports/') ||
+        pathname === '/admin/subscription' ||
+        pathname.startsWith('/admin/subscription/');
+
+      if (isGuaranteedAdminOnly) {
+        const posUrl = request.nextUrl.clone();
+        posUrl.pathname = '/admin/pos';
+        posUrl.search = '';
+        return NextResponse.redirect(posUrl);
+      }
+    }
   }
 
   return NextResponse.next({

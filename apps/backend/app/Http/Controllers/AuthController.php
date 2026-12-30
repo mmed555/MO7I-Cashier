@@ -112,7 +112,7 @@ class AuthController extends Controller
 
         $abilities = $deviceFingerprint !== null ? ['*', 'device:' . $deviceFingerprint] : ['*'];
         $token = $user->createToken($deviceName, $abilities)->plainTextToken;
-        $user->load('tenant');
+        $user->load(['tenant', 'role:id,name_ar,name_en,is_active']);
 
         $this->auditLogService->record(
             action: 'auth.login_success',
@@ -200,7 +200,7 @@ class AuthController extends Controller
 
         $abilities = $deviceFingerprint !== null ? ['*', 'device:' . $deviceFingerprint] : ['*'];
         $token = $user->createToken($deviceName, $abilities)->plainTextToken;
-        $user->load('tenant');
+        $user->load(['tenant', 'role:id,name_ar,name_en,is_active']);
 
         $this->auditLogService->record(
             action: 'auth.otp_verified',
@@ -221,7 +221,7 @@ class AuthController extends Controller
 
     public function me(Request $request)
     {
-        $user = $request->user()->load('tenant');
+        $user = $request->user()->load(['tenant', 'role:id,name_ar,name_en,is_active']);
         $impersonationSession = $request->attributes->get('impersonation_session');
 
         if (!$impersonationSession) {

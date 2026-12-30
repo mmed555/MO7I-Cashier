@@ -9,6 +9,7 @@ use App\Models\EmployeeAdvance;
 use App\Models\PayrollRecord;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AuditLogService;
 use App\Services\QuotaGuardService;
 use App\Support\CurrencyHelper;
 use Illuminate\Http\JsonResponse;
@@ -16,11 +17,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class EmployeeController extends Controller
 {
     public function __construct(
         private readonly QuotaGuardService $quotaGuard,
+        private readonly AuditLogService $auditLogService,
     ) {
     }
 
@@ -112,6 +115,106 @@ class EmployeeController extends Controller
         }
 
         return 'cashier';
+    }
+
+    private function roleRank(string $userType): int
+    {
+        return match (strtolower($userType)) {
+            'super_admin' => 5,
+            'owner' => 4,
+            'admin', 'tenant_admin' => 3,
+            'manager', 'accountant' => 2,
+            default => 1,
+        };
+    }
+
+    private function revokeUserTokens(User $user, ?User $actor): int
+    {
+        $actorToken = $actor?->currentAccessToken();
+        $actorTokenId = $actorToken instanceof PersonalAccessToken ? $actorToken->id : null;
+
+        $query = $user->tokens();
+        if ($actor && (int) $actor->id === (int) $user->id && $actorTokenId !== null) {
+            $query->where('id', '!=', $actorTokenId);
+        }
+
+        return $query->delete();
+    }
+
+    /**
+     * Keep a linked login User's role_id and user_type in sync with the Employee's RBAC role.
+     * Prevents downgrading super_admin/owner or the sole active admin of a tenant.
+     * Revokes Sanctum tokens on privilege downgrade only and records an audit entry.
+     */
+    private function syncLinkedUserRoleAndType(
+        int $userId,
+        ?int $roleId,
+        ?int $tenantId,
+        ?User $actor = null,
+        ?Request $request = null,
+    ): void {
+        $user = User::query()
+            ->where('id', $userId)
+            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->first();
+
+        if (!$user) {
+            return;
+        }
+
+        $beforeRoleId = $user->role_id;
+        $beforeUserType = strtolower((string) ($user->user_type ?? ''));
+        $updates = ['role_id' => $roleId];
+
+        if ($roleId !== null) {
+            $derivedType = $this->deriveUserTypeFromRole($roleId);
+
+            if (!in_array($beforeUserType, ['super_admin', 'owner'], true)) {
+                $isAdminType = in_array($beforeUserType, ['admin', 'tenant_admin'], true);
+                $isDowngradingAdmin = $isAdminType && !in_array($derivedType, ['admin', 'tenant_admin'], true);
+
+                if ($isDowngradingAdmin) {
+                    $otherActiveAdmins = User::query()
+                        ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                        ->where('id', '!=', $user->id)
+                        ->where('is_active', true)
+                        ->whereIn('user_type', ['admin', 'owner', 'tenant_admin'])
+                        ->count();
+
+                    if ($otherActiveAdmins > 0) {
+                        $updates['user_type'] = $derivedType;
+                    }
+                } else {
+                    $updates['user_type'] = $derivedType;
+                }
+            }
+        }
+
+        $user->update($updates);
+
+        $afterRoleId = $user->role_id;
+        $afterUserType = strtolower((string) ($user->user_type ?? ''));
+
+        if ($beforeRoleId !== $afterRoleId || $beforeUserType !== $afterUserType) {
+            $isDowngrade = $this->roleRank($afterUserType) < $this->roleRank($beforeUserType);
+            $tokensRevoked = $isDowngrade ? $this->revokeUserTokens($user, $actor) : 0;
+
+            $this->auditLogService->record(
+                action: $isDowngrade ? 'rbac.user_demoted' : 'rbac.user_role_changed',
+                actor: $actor,
+                targetType: 'user',
+                targetId: $user->id,
+                tenantId: $tenantId,
+                metadata: [
+                    'before_role_id' => $beforeRoleId,
+                    'after_role_id' => $afterRoleId,
+                    'before_user_type' => $beforeUserType,
+                    'after_user_type' => $afterUserType,
+                    'tokens_revoked' => $tokensRevoked,
+                ],
+                request: $request,
+            );
+        }
     }
 
     /**
@@ -243,9 +346,7 @@ class EmployeeController extends Controller
                 ]);
                 $userId = $user->id;
             } elseif ($userId && !empty($validated['role_id'])) {
-                User::where('id', $userId)
-                    ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
-                    ->update(['role_id' => $validated['role_id']]);
+                $this->syncLinkedUserRoleAndType((int) $userId, (int) $validated['role_id'], $tenantId, $request->user(), $request);
             }
 
             $data = [
@@ -313,6 +414,7 @@ class EmployeeController extends Controller
     {
         $employee = Employee::findOrFail($id);
         $tenantId = $this->resolveTenantId($request);
+        $beforeStatus = (string) ($employee->status ?? '');
 
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:150',
@@ -360,11 +462,41 @@ class EmployeeController extends Controller
 
         $employee->save();
 
-        // Keep linked login User's role_id in sync with Employee's RBAC role
-        if ($employee->user_id && array_key_exists('role_id', $validated)) {
-            User::where('id', $employee->user_id)
+        // Keep linked login User's role_id and user_type in sync with Employee's RBAC role
+        if ($employee->user_id && (array_key_exists('role_id', $validated) || array_key_exists('user_id', $validated))) {
+            $this->syncLinkedUserRoleAndType(
+                (int) $employee->user_id,
+                $employee->role_id !== null ? (int) $employee->role_id : null,
+                $tenantId,
+                $request->user(),
+                $request,
+            );
+        }
+
+        // Revoke Sanctum tokens and audit when a linked employee is suspended
+        if ($employee->user_id && $beforeStatus !== 'suspended' && $employee->status === 'suspended') {
+            $linkedUser = User::query()
+                ->where('id', $employee->user_id)
                 ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
-                ->update(['role_id' => $employee->role_id]);
+                ->first();
+
+            if ($linkedUser) {
+                $tokensRevoked = $this->revokeUserTokens($linkedUser, $request->user());
+                $this->auditLogService->record(
+                    action: 'rbac.user_suspended',
+                    actor: $request->user(),
+                    targetType: 'user',
+                    targetId: $linkedUser->id,
+                    tenantId: $tenantId,
+                    metadata: [
+                        'employee_id' => $employee->id,
+                        'before_status' => $beforeStatus,
+                        'after_status' => $employee->status,
+                        'tokens_revoked' => $tokensRevoked,
+                    ],
+                    request: $request,
+                );
+            }
         }
 
         $employee->load(['role', 'workShift:id,name_ar,start_time,end_time,grace_minutes,overtime_after_hours,is_overnight', 'user:id,name,email,user_type,role_id,is_active']);
