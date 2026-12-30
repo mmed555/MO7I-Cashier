@@ -123,7 +123,7 @@ export interface WhatsAppMessageLog {
   message_body: string;
   media_url?: string | null;
   message_type: string;
-  status: 'sent' | 'delivered' | 'read' | 'failed';
+  status: 'queued' | 'sent' | 'delivered' | 'read' | 'failed';
   external_message_id?: string | null;
   error_message?: string | null;
   sent_at?: string | null;
