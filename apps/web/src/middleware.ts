@@ -103,12 +103,14 @@ export function middleware(request: NextRequest) {
   try {
     request.headers.delete('x-tenant-slug');
     request.headers.delete('x-tenant-custom-domain');
+    request.headers.delete('x-pathname');
   } catch {
     // request.headers may be immutable in some runtimes
   }
   const requestHeaders = new Headers(request.headers);
   requestHeaders.delete('x-tenant-slug');
   requestHeaders.delete('x-tenant-custom-domain');
+  requestHeaders.set('x-pathname', url.pathname);
 
   // Determine subdomain
   let subdomain: string | null = null;

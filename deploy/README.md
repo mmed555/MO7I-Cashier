@@ -82,3 +82,18 @@ GOTENBERG_URL=http://127.0.0.1:3001
 GOTENBERG_TIMEOUT=15
 ```
 
+## CD Updating / Maintenance Page ("جاري التحديث")
+
+During deployments, `deploy/deploy.sh`:
+1. Atomically syncs `deploy/maintenance/updating.html` → `/www/server/nginx/html/mo7i_updating.html`
+2. Atomically syncs `deploy/nginx/mo7i_cashier_maintenance.conf` → `/www/server/nginx/conf/mo7i_cashier_maintenance.conf`
+3. Creates `.deploy_maintenance` while migrating, building, and reloading PM2 (always cleared via `trap EXIT`)
+4. Removes `.deploy_maintenance` before running health checks
+
+One-time activation on the aaPanel VPS (backs up vhosts, runs `nginx -t`, rolls back automatically on failure):
+
+```bash
+ssh root@187.126.11.41 'bash /www/wwwroot/cashier.mo7i.cloud/deploy/setup-maintenance-page.sh'
+```
+
+The updating page is self-contained (zero external assets/CDN), respects `prefers-reduced-motion`, returns JSON `503` for `/api/*`, skips `/up`, and auto-reloads the browser once the server is healthy again.
