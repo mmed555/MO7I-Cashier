@@ -37,6 +37,10 @@ import {
   type EWalletTransferSuccessPayload,
 } from "@/components/pos/PosEWalletTransferModal";
 import {
+  PosEWalletThermalReceipt,
+  type EWalletReceiptSnapshot,
+} from "@/components/pos/PosEWalletThermalReceipt";
+import {
   PosChangeRequestModal,
   PosDrawerOpenModal,
   PosHeldInvoicesModal,
@@ -229,6 +233,9 @@ function PosPageContent() {
   const [splitCashAmount, setSplitCashAmount] = useState<string>("");
   const [splitCardAmount, setSplitCardAmount] = useState<string>("");
   const [completedReceipt, setCompletedReceipt] = useState<CompletedReceiptSnapshot | null>(null);
+  const [completedEWalletReceipt, setCompletedEWalletReceipt] =
+    useState<EWalletReceiptSnapshot | null>(null);
+  const [activePrintTarget, setActivePrintTarget] = useState<"invoice" | "ewallet">("invoice");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Drawer Security, Safe-Drop & Change Request State
@@ -559,6 +566,7 @@ function PosPageContent() {
   }, []);
 
   const triggerPrintReceipt = useCallback((snapshot: CompletedReceiptSnapshot) => {
+    setActivePrintTarget("invoice");
     setCompletedReceipt(snapshot);
     if (typeof window === "undefined") return;
     if (snapshot.invoice_id && snapshot.invoice_id > 0) {
@@ -571,6 +579,17 @@ function PosPageContent() {
       });
       return;
     }
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        window.print();
+      }, 80);
+    });
+  }, []);
+
+  const triggerPrintEWalletReceipt = useCallback((snapshot: EWalletReceiptSnapshot) => {
+    setActivePrintTarget("ewallet");
+    setCompletedEWalletReceipt(snapshot);
+    if (typeof window === "undefined") return;
     window.requestAnimationFrame(() => {
       window.setTimeout(() => {
         window.print();
@@ -1412,14 +1431,19 @@ function PosPageContent() {
   const handleEWalletTransferSuccess = useCallback(
     ({
       wallet: updatedWallet,
+      walletName,
       direction,
       amount,
       fee,
       cashAmount,
       customerCreditAmount = 0,
       customerName,
+      customerNewBalance = null,
       transactionRef,
       customerIdentifier,
+      notes = null,
+      createdAt,
+      shouldPrintReceipt = false,
     }: EWalletTransferSuccessPayload) => {
       if (updatedWallet?.id) {
         setDigitalWallets((prev) =>
@@ -1429,6 +1453,27 @@ function PosPageContent() {
       setActiveEWalletTransfer(null);
       void fetchDigitalServices();
       void fetchDrawerStatus();
+      const resolvedWalletName = updatedWallet?.name ?? walletName ?? "المحفظة";
+      const receiptSnapshot: EWalletReceiptSnapshot = {
+        wallet_name: resolvedWalletName,
+        direction,
+        amount,
+        fee,
+        cash_amount: cashAmount,
+        customer_credit_amount: customerCreditAmount,
+        customer_name: customerName ?? null,
+        customer_new_balance: customerNewBalance,
+        customer_identifier: customerIdentifier || undefined,
+        transaction_ref: transactionRef,
+        notes,
+        cashier_name:
+          currentShift?.cashier?.name || currentShift?.cashier_name || undefined,
+        created_at: createdAt ?? new Date().toISOString(),
+      };
+      setCompletedEWalletReceipt(receiptSnapshot);
+      if (shouldPrintReceipt) {
+        triggerPrintEWalletReceipt(receiptSnapshot);
+      }
       const actionLabel = direction === "in" ? "سحب / استقبال" : "إيداع / تحويل";
       const cashLabel = direction === "in" ? "صرف للعميل" : "تحصيل من العميل";
       const settlementParts: string[] = [];
@@ -1442,14 +1487,28 @@ function PosPageContent() {
       } else {
         settlementParts.push(`${cashLabel}: ${cashAmount.toFixed(2)} ${currencySymbol}`);
       }
-      pushToast({
-        variant: "success",
-        title: `تم تسجيل ${actionLabel} (${updatedWallet?.name ?? "المحفظة"})`,
-        description: `${settlementParts.join(" • ")} • المبلغ: ${amount.toFixed(2)} • ربح: +${fee.toFixed(2)}${customerIdentifier ? ` • رقم: ${customerIdentifier}` : ""}${transactionRef ? ` • مرجع: ${transactionRef}` : ""}`,
-      });
+      pushToast(
+        {
+          variant: "success",
+          title: `تم تسجيل ${actionLabel} (${resolvedWalletName})`,
+          description: `${settlementParts.join(" • ")} • المبلغ: ${amount.toFixed(2)} • ربح: +${fee.toFixed(2)}${customerIdentifier ? ` • رقم: ${customerIdentifier}` : ""}${transactionRef ? ` • مرجع: ${transactionRef}` : ""}`,
+          actionLabel: "طباعة إيصال",
+          onAction: () => triggerPrintEWalletReceipt(receiptSnapshot),
+        },
+        10000,
+      );
       focusBarcodeInput();
     },
-    [currencySymbol, fetchDigitalServices, fetchDrawerStatus, focusBarcodeInput, pushToast],
+    [
+      currencySymbol,
+      currentShift?.cashier?.name,
+      currentShift?.cashier_name,
+      fetchDigitalServices,
+      fetchDrawerStatus,
+      focusBarcodeInput,
+      pushToast,
+      triggerPrintEWalletReceipt,
+    ],
   );
 
   const handleCardAdd = useCallback(
@@ -3035,12 +3094,21 @@ function PosPageContent() {
       </div>
 
       {/* Dedicated 80mm Thermal Print Receipt (hidden on screen, printed cleanly) */}
-      <PosThermalReceipt
-        receipt={completedReceipt}
-        storeName={storeName}
-        storeTaxNumber={taxNumber}
-        currencySymbol={currencySymbol}
-      />
+      {activePrintTarget === "ewallet" ? (
+        <PosEWalletThermalReceipt
+          receipt={completedEWalletReceipt}
+          storeName={storeName}
+          storeTaxNumber={taxNumber}
+          currencySymbol={currencySymbol}
+        />
+      ) : (
+        <PosThermalReceipt
+          receipt={completedReceipt}
+          storeName={storeName}
+          storeTaxNumber={taxNumber}
+          currencySymbol={currencySymbol}
+        />
+      )}
     </>
   );
 }
