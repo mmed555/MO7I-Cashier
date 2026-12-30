@@ -107,8 +107,6 @@ export function PosPaymentModal({
     return chosen.length > 0 ? chosen : [10, 50, 100, 200];
   }, [currencyDenoms]);
 
-  if (!open) return null;
-
   const numericPaid =
     paymentMethod === "credit"
       ? Math.max(0, Number.parseFloat(paidAmount) || 0)
@@ -148,6 +146,8 @@ export function PosPaymentModal({
     selectedCustomer &&
     String((selectedCustomer as PosCustomer & { credit_status?: string }).credit_status ?? "")
       .toLowerCase() === "blocked";
+
+  if (!open) return null;
 
   const cashOrCardUnderpaid =
     (paymentMethod === "cash" || paymentMethod === "card") &&
