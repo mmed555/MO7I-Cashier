@@ -201,6 +201,7 @@ Route::middleware('auth:sanctum')->prefix('customers')->group(function () {
     Route::put('/{id}', [\App\Http\Controllers\Api\CustomerController::class, 'update']);
     Route::delete('/{id}', [\App\Http\Controllers\Api\CustomerController::class, 'destroy']);
     Route::post('/{id}/collect', [\App\Http\Controllers\Api\CustomerController::class, 'collect']);
+    Route::post('/{id}/payout', [\App\Http\Controllers\Api\CustomerController::class, 'payout']);
     Route::get('/{id}/statement', [\App\Http\Controllers\Api\CustomerController::class, 'statement']);
     Route::post('/{id}/postpone', [\App\Http\Controllers\Api\CustomerController::class, 'postponePayment']);
 });

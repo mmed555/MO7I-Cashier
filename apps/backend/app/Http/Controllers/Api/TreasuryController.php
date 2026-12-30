@@ -287,10 +287,19 @@ class TreasuryController extends Controller
             'amount' => 'required|numeric|min:0.01',
             'person_name' => 'required|string|max:150',
             'payment_method' => 'required|in:cash,cheque,bank_transfer,electronic_wallet',
-            'category_id' => 'nullable|exists:safe_voucher_categories,id',
-            'customer_id' => 'nullable|exists:customers,id',
+            'category_id' => [
+                'nullable',
+                Rule::exists('safe_voucher_categories', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'customer_id' => [
+                'nullable',
+                Rule::exists('customers', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'notes' => 'nullable|string',
-            'shift_id' => 'nullable|exists:cashier_shifts,id',
+            'shift_id' => [
+                'nullable',
+                Rule::exists('cashier_shifts', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
         ]);
 
         try {

@@ -66,6 +66,7 @@ export default function TreasuryPage() {
   const [transactions, setTransactions] = useState<any[]>([]);
   const [transfers, setTransfers] = useState<any[]>([]);
   const [vouchers, setVouchers] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
   const [categories, setCategories] = useState<any>({ voucher_categories: [], expense_categories: [] });
   const [isLoading, setIsLoading] = useState(true);
 
@@ -106,6 +107,7 @@ export default function TreasuryPage() {
     person_name: "",
     payment_method: "cash",
     category_id: "",
+    customer_id: "",
     notes: "",
   });
 
@@ -136,11 +138,12 @@ export default function TreasuryPage() {
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      const [dashRes, catRes, transRes, vouchRes] = await Promise.all([
+      const [dashRes, catRes, transRes, vouchRes, custRes] = await Promise.all([
         authFetch("/api/treasury/dashboard").then((r) => r.json()),
         authFetch("/api/treasury/categories").then((r) => r.json()),
         authFetch("/api/treasury/transfers").then((r) => r.json()),
         authFetch("/api/treasury/vouchers").then((r) => r.json()),
+        authFetch("/api/customers?light=1&per_page=200").then((r) => r.json()).catch(() => null),
       ]);
 
       if (dashRes.success) {
@@ -163,6 +166,10 @@ export default function TreasuryPage() {
 
       if (vouchRes.success) {
         setVouchers(vouchRes.data.data || []);
+      }
+
+      if (custRes?.status === "success") {
+        setCustomers(Array.isArray(custRes.data?.data) ? custRes.data.data : []);
       }
     } catch (err) {
       console.error("Treasury fetch error:", err);
@@ -211,6 +218,7 @@ export default function TreasuryPage() {
           type: voucherType,
           amount: parseFloat(voucherForm.amount),
           category_id: voucherForm.category_id ? parseInt(voucherForm.category_id) : null,
+          customer_id: voucherType === "payment" && voucherForm.customer_id ? parseInt(voucherForm.customer_id) : null,
         }),
       });
 
@@ -224,6 +232,7 @@ export default function TreasuryPage() {
           person_name: "",
           payment_method: "cash",
           category_id: "",
+          customer_id: "",
           notes: "",
         });
         fetchData();
@@ -1424,6 +1433,55 @@ export default function TreasuryPage() {
                       </select>
                     </div>
                   </div>
+
+                  {voucherType === "payment" && (
+                    <div>
+                      <label className="block text-xs font-bold text-foreground mb-1">
+                        ربط بعميل (اختياري — لصرف رصيد دائن وتحديث كشف الحساب)
+                      </label>
+                      <select
+                        value={voucherForm.customer_id}
+                        onChange={(e) => {
+                          const selectedId = e.target.value;
+                          const selectedCustomer = customers.find((c) => String(c.id) === selectedId);
+                          setVoucherForm((prev) => ({
+                            ...prev,
+                            customer_id: selectedId,
+                            person_name: selectedCustomer ? selectedCustomer.name : prev.person_name,
+                          }));
+                        }}
+                        className="w-full p-2.5 bg-gray-50 border border-border rounded-xl text-xs font-bold text-foreground focus:outline-none focus:border-primary cursor-pointer"
+                      >
+                        <option value="">-- غير مرتبط بعميل (صرف عام) --</option>
+                        {customers.map((c) => {
+                          const bal = Number(c.current_balance) || 0;
+                          const balLabel =
+                            bal < 0
+                              ? `دائن له ${formatCurrency(Math.abs(bal), currencyCode)}`
+                              : bal > 0
+                              ? `مدين عليه ${formatCurrency(bal, currencyCode)}`
+                              : "متزن";
+                          return (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({balLabel})
+                            </option>
+                          );
+                        })}
+                      </select>
+                      {voucherForm.customer_id && (() => {
+                        const selectedCustomer = customers.find((c) => String(c.id) === String(voucherForm.customer_id));
+                        if (!selectedCustomer) return null;
+                        const bal = Number(selectedCustomer.current_balance) || 0;
+                        return (
+                          <p className={`mt-1 text-[11px] font-bold ${bal < 0 ? "text-[#0A3A2C]" : "text-amber-700"}`}>
+                            {bal < 0
+                              ? `الرصيد الدائن المتاح للعميل: ${formatCurrency(Math.abs(bal), currencyCode)} — سيتم تحديث كشف الحساب والقيد المحاسبي تلقائياً.`
+                              : `تنبيه: لا يوجد رصيد دائن للعميل حالياً (الرصيد الحالي: ${formatCurrency(bal, currencyCode)}).`}
+                          </p>
+                        );
+                      })()}
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-bold text-foreground mb-1">
