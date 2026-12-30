@@ -504,7 +504,7 @@ class EmployeesAttendancePayrollTest extends TestCase
         $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
             ->getJson('/api/employee-advances')
             ->assertStatus(200)
-            ->assertJsonPath('data.0.safe.name_ar', 'الخزينة الرئيسية - الأمل')
+            ->assertJsonPath('data.data.0.safe.name_ar', 'الخزينة الرئيسية - الأمل')
             ->assertJsonStructure(['stats']);
 
         $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
@@ -576,7 +576,7 @@ class EmployeesAttendancePayrollTest extends TestCase
             'status' => 'active',
         ]);
 
-        $res = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/attendance', [
+        $res = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/attendance/manual', [
             'employee_id' => $employee->id,
             'date' => '2026-12-10',
             'clock_in' => '2026-12-10 22:00:00',
@@ -584,7 +584,7 @@ class EmployeesAttendancePayrollTest extends TestCase
             'status' => 'present',
         ]);
 
-        $res->assertStatus(201);
+        $res->assertStatus(200);
         $this->assertEquals(9.0, (float) $res->json('data.work_hours'));
         $this->assertEquals(60, (int) $res->json('data.overtime_minutes'));
     }

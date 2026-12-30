@@ -62,7 +62,7 @@ class EmployeeController extends Controller
 
     private function nationalIdRule(?int $tenantId): array
     {
-        $currency = strtoupper((string) CurrencyHelper::code($tenantId));
+        $currency = strtoupper((string) CurrencyHelper::resolveCode($tenantId));
         if ($currency === 'EGP') {
             return ['nullable', 'string', 'size:14'];
         }

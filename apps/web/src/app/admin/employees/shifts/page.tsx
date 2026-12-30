@@ -268,16 +268,8 @@ export default function WorkShiftsPage() {
             icon={CalendarClock}
             title="لا توجد قوالب ورديات بعد"
             description="أنشئ قوالب الورديات (مثل: صباحية، مسائية، ليلية) واربطها بالموظفين ليُحتسب التأخير والعمل الإضافي تلقائياً."
-            action={
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F4C3A] px-4 py-2 text-xs font-bold text-white"
-              >
-                <Plus className="h-4 w-4" />
-                إضافة أول وردية
-              </button>
-            }
+            actionLabel="إضافة أول وردية"
+            onAction={openCreateModal}
           />
         ) : (
           <div className="overflow-x-auto">

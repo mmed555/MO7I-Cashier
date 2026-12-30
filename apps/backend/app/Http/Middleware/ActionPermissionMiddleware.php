@@ -57,8 +57,21 @@ class ActionPermissionMiddleware
                 if ($role && $role->hasActionPermission($actionCode)) {
                     return $next($request);
                 }
-            } elseif (in_array($user->user_type, ['admin', 'owner'], true)) {
-                // Transitional safety: existing store owners/admins without role_id yet are not locked out.
+            } elseif (
+                !$request->hasHeader('X-Employee-ID')
+                && in_array($user->user_type, ['admin', 'owner', 'tenant_admin'], true)
+                && in_array($actionCode, [
+                    'storefront.themes',
+                    'hr_manage_employees',
+                    'hr_manage_attendance',
+                    'hr_manage_advances',
+                    'hr_manage_payroll',
+                    'reports_view_financial',
+                    'settings_manage_roles',
+                ], true)
+            ) {
+                // Transitional safety: existing store owners/admins without role_id yet are not locked out
+                // of back-office management routes, while granular POS actions remain strictly enforced.
                 return $next($request);
             }
         }

@@ -119,7 +119,7 @@ class PermissionController extends Controller
                         }
                     }
                 }
-            } elseif (in_array($user->user_type, ['admin', 'owner'], true)) {
+            } elseif (in_array($user->user_type, ['admin', 'owner', 'tenant_admin'], true)) {
                 $isFullAdmin = true;
             }
         }
