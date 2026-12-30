@@ -13,6 +13,7 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class EmployeeAdvanceController extends Controller
 {
@@ -25,12 +26,42 @@ class EmployeeAdvanceController extends Controller
         $this->accountingService = $accountingService;
     }
 
+    private function resolveTenantId(Request $request): ?int
+    {
+        $tenantId = app()->bound('current_tenant_id')
+            ? app('current_tenant_id')
+            : ($request->user()?->tenant_id ?? null);
+
+        return $tenantId ? (int) $tenantId : null;
+    }
+
+    private function generateAdvanceNumber(?int $tenantId): string
+    {
+        $prefix = 'ADV-' . date('Ym') . '-';
+        $numbers = EmployeeAdvance::query()
+            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->where('advance_number', 'like', $prefix . '%')
+            ->pluck('advance_number');
+
+        $max = 0;
+        foreach ($numbers as $num) {
+            if (preg_match('/^' . preg_quote($prefix, '/') . '(\d+)$/', (string) $num, $m)) {
+                $val = (int) $m[1];
+                if ($val > $max) {
+                    $max = $val;
+                }
+            }
+        }
+
+        return $prefix . str_pad((string) ($max + 1), 4, '0', STR_PAD_LEFT);
+    }
+
     /**
-     * List employee advances with filters
+     * List employee advances with filters and server-side stats
      */
     public function index(Request $request): JsonResponse
     {
-        $query = EmployeeAdvance::with(['employee:id,name,code,department,job_title', 'safe:id,name', 'disbursedBy:id,name'])
+        $query = EmployeeAdvance::with(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code', 'disbursedBy:id,name'])
             ->latest('id');
 
         if ($request->filled('employee_id')) {
@@ -60,12 +91,26 @@ class EmployeeAdvanceController extends Controller
             });
         }
 
-        $perPage = (int) $request->input('per_page', 25);
+        $statsQuery = (clone $query)->reorder();
+        $stats = [
+            'pending_count' => (clone $statsQuery)->where('status', 'pending')->count(),
+            'approved_count' => (clone $statsQuery)->where('status', 'approved')->count(),
+            'disbursed_count' => (clone $statsQuery)->where('status', 'disbursed')->count(),
+            'partially_deducted_count' => (clone $statsQuery)->where('status', 'partially_deducted')->count(),
+            'deducted_count' => (clone $statsQuery)->where('status', 'deducted')->count(),
+            'rejected_count' => (clone $statsQuery)->where('status', 'rejected')->count(),
+            'pending_amount' => (float) round((clone $statsQuery)->whereIn('status', ['pending', 'approved'])->sum('amount'), 2),
+            'outstanding_amount' => (float) round((clone $statsQuery)->whereIn('status', ['disbursed', 'partially_deducted'])->sum('remaining_amount'), 2),
+            'deducted_amount' => (float) round((clone $statsQuery)->whereIn('status', ['partially_deducted', 'deducted'])->sum('deducted_amount'), 2),
+        ];
+
+        $perPage = min(max((int) $request->input('per_page', 25), 1), 100);
         $advances = $query->paginate($perPage);
 
         return response()->json([
             'success' => true,
             'data' => $advances,
+            'stats' => $stats,
         ]);
     }
 
@@ -74,9 +119,29 @@ class EmployeeAdvanceController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $tenantId = $this->resolveTenantId($request);
+
         $validated = $request->validate([
-            'employee_id' => 'required|exists:employees,id',
-            'safe_id' => 'required|exists:safes,id',
+            'employee_id' => [
+                'required',
+                'integer',
+                Rule::exists('employees', 'id')->where(function ($q) use ($tenantId) {
+                    if ($tenantId) {
+                        $q->where('tenant_id', $tenantId);
+                    }
+                    $q->whereNull('deleted_at');
+                }),
+            ],
+            'safe_id' => [
+                'nullable',
+                'required_if:auto_disburse,true,1',
+                'integer',
+                Rule::exists('safes', 'id')->where(function ($q) use ($tenantId) {
+                    if ($tenantId) {
+                        $q->where('tenant_id', $tenantId);
+                    }
+                }),
+            ],
             'amount' => 'required|numeric|min:1',
             'deduction_month' => ['required', 'string', 'regex:/^\d{4}-\d{2}$/'],
             'request_date' => 'nullable|date',
@@ -85,29 +150,30 @@ class EmployeeAdvanceController extends Controller
         ]);
 
         $employee = Employee::findOrFail($validated['employee_id']);
-        $safe = Safe::findOrFail($validated['safe_id']);
+        $safe = !empty($validated['safe_id']) ? Safe::findOrFail($validated['safe_id']) : null;
         $amount = round((float) $validated['amount'], 2);
 
-        $count = EmployeeAdvance::count() + 1;
-        $advanceNumber = 'ADV-' . date('Ym') . '-' . str_pad((string)$count, 4, '0', STR_PAD_LEFT);
+        return DB::transaction(function () use ($validated, $employee, $safe, $amount, $tenantId, $request) {
+            $advanceNumber = $this->generateAdvanceNumber($tenantId);
 
-        return DB::transaction(function () use ($validated, $employee, $safe, $amount, $advanceNumber, $request) {
             $advance = EmployeeAdvance::create([
                 'employee_id' => $employee->id,
-                'safe_id' => $safe->id,
+                'safe_id' => $safe?->id,
                 'advance_number' => $advanceNumber,
                 'amount' => $amount,
+                'deducted_amount' => 0,
+                'remaining_amount' => $amount,
                 'deduction_month' => $validated['deduction_month'],
                 'status' => 'pending',
                 'request_date' => $validated['request_date'] ?? now()->toDateString(),
                 'notes' => $validated['notes'] ?? null,
             ]);
 
-            if ($request->boolean('auto_disburse')) {
+            if ($request->boolean('auto_disburse') && $safe) {
                 $this->executeDisbursement($advance, $safe, $employee);
             }
 
-            $advance->load(['employee', 'safe', 'disbursedBy']);
+            $advance->load(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code', 'disbursedBy:id,name']);
 
             return response()->json([
                 'success' => true,
@@ -120,13 +186,38 @@ class EmployeeAdvanceController extends Controller
     }
 
     /**
+     * Approve a pending advance before cash disbursement
+     */
+    public function approve(int $id): JsonResponse
+    {
+        $advance = EmployeeAdvance::with(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code'])
+            ->findOrFail($id);
+
+        if ($advance->status !== 'pending') {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن اعتماد سلفة إلا إذا كانت قيد الانتظار',
+            ], 422);
+        }
+
+        $advance->status = 'approved';
+        $advance->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'تمت الموافقة على طلب السلفة بنجاح وجاهزة للصرف',
+            'data' => $advance,
+        ]);
+    }
+
+    /**
      * Disburse an approved/pending advance from cash safe
      */
     public function disburse(int $id, Request $request): JsonResponse
     {
         $advance = EmployeeAdvance::with(['employee', 'safe'])->findOrFail($id);
 
-        if ($advance->status === 'disbursed' || $advance->status === 'deducted') {
+        if (in_array($advance->status, ['disbursed', 'partially_deducted', 'deducted'], true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'هذه السلفة تم صرفها بالفعل مسبقاً',
@@ -140,7 +231,27 @@ class EmployeeAdvanceController extends Controller
             ], 422);
         }
 
+        $tenantId = $this->resolveTenantId($request);
+        if ($request->filled('safe_id')) {
+            $request->validate([
+                'safe_id' => [
+                    'integer',
+                    Rule::exists('safes', 'id')->where(function ($q) use ($tenantId) {
+                        if ($tenantId) {
+                            $q->where('tenant_id', $tenantId);
+                        }
+                    }),
+                ],
+            ]);
+        }
+
         $safeId = $request->input('safe_id', $advance->safe_id);
+        if (!$safeId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'يرجى تحديد الخزينة المراد صرف السلفة منها',
+            ], 422);
+        }
         $safe = Safe::findOrFail($safeId);
 
         try {
@@ -149,7 +260,7 @@ class EmployeeAdvanceController extends Controller
             });
 
             $advance->refresh();
-            $advance->load(['employee', 'safe', 'disbursedBy']);
+            $advance->load(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code', 'disbursedBy:id,name']);
 
             $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
             $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
@@ -183,9 +294,10 @@ class EmployeeAdvanceController extends Controller
 
         $advance->status = 'rejected';
         if ($request->filled('notes')) {
-            $advance->notes = trim($advance->notes . ' | سبب الرفض: ' . $request->notes);
+            $advance->notes = trim(($advance->notes ? $advance->notes . ' | ' : '') . 'سبب الرفض: ' . $request->notes);
         }
         $advance->save();
+        $advance->load(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code', 'disbursedBy:id,name']);
 
         return response()->json([
             'success' => true,
@@ -201,10 +313,9 @@ class EmployeeAdvanceController extends Controller
     {
         $userId = auth()->id();
 
-        // 1. Safe Transaction Deduction via TreasuryService
         $this->treasuryService->recordTransaction(
             safeId: $safe->id,
-            type: 'credit', // منصرف من الخزينة
+            type: 'credit',
             transactionType: 'employee_advance',
             amount: (float) $advance->amount,
             description: "صرف سلفة نقدية للموظف: {$employee->name} (سند رقم: {$advance->advance_number})",
@@ -219,10 +330,8 @@ class EmployeeAdvanceController extends Controller
             ]
         );
 
-        // 2. Book double-entry general ledger
         $this->postAdvanceJournalEntry($advance, $safe, $employee, $userId);
 
-        // 3. Update status
         $advance->status = 'disbursed';
         $advance->safe_id = $safe->id;
         $advance->disbursed_at = now();
@@ -236,15 +345,16 @@ class EmployeeAdvanceController extends Controller
     protected function postAdvanceJournalEntry(EmployeeAdvance $advance, Safe $safe, Employee $employee, ?int $userId): void
     {
         try {
-            // Find or create Employee Advances account (Asset - Debit nature)
+            $tenantId = $safe->tenant_id ?? (app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null);
+
             $advancesAccount = ChartOfAccount::firstOrCreate(
-                ['code' => '1140'],
+                ['code' => '1140', 'tenant_id' => $tenantId],
                 [
-                    'name_ar' => 'سلف وعهد الموظفين (Employee Advances)',
-                    'name_en' => 'Employee Advances & Receivables',
+                    'name_ar' => 'سلف وعهد الموظفين',
+                    'name_en' => 'Employee Advances',
                     'type' => 'asset',
                     'nature' => 'debit',
-                    'level' => 3,
+                    'level' => 2,
                     'is_leaf' => true,
                     'is_system' => true,
                     'current_balance' => 0.00,
@@ -252,11 +362,15 @@ class EmployeeAdvanceController extends Controller
                 ]
             );
 
-            // Find or fallback Safe Cash account (Asset - Debit nature)
-            $safeAccount = ChartOfAccount::where('code', '1111')->first()
-                ?? ChartOfAccount::where('type', 'asset')->where('is_leaf', true)->first();
+            $safeAccount = ChartOfAccount::where('code', '1111')
+                ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                ->first()
+                ?? ChartOfAccount::where('type', 'asset')->where('is_leaf', true)
+                    ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                    ->first();
 
             if ($advancesAccount && $safeAccount) {
+                $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
                 $this->accountingService->postEntry([
                     'entry_date' => now()->toDateString(),
                     'type' => 'automated',
@@ -275,13 +389,12 @@ class EmployeeAdvanceController extends Controller
                             'account_id' => $safeAccount->id,
                             'debit' => 0.00,
                             'credit' => (float) $advance->amount,
-                            'description' => "صرف من خزينة {$safe->name}",
+                            'description' => "صرف من خزينة {$safeLabel}",
                         ],
-                    ]
+                    ],
                 ], $userId);
             }
         } catch (Exception $e) {
-            // Log but don't fail transaction if general ledger is not fully initialized
             logger()->warning('Advance double-entry journal entry skipped or failed: ' . $e->getMessage());
         }
     }

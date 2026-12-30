@@ -7,14 +7,19 @@ use App\Models\AttendanceLog;
 use App\Models\ChartOfAccount;
 use App\Models\Employee;
 use App\Models\EmployeeAdvance;
+use App\Models\EmployeeAdvanceDeduction;
+use App\Models\EmployeeLeave;
 use App\Models\PayrollRecord;
 use App\Models\Safe;
 use App\Services\AccountingService;
 use App\Services\TreasuryService;
+use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 
 class PayrollController extends Controller
 {
@@ -27,12 +32,21 @@ class PayrollController extends Controller
         $this->accountingService = $accountingService;
     }
 
+    private function resolveTenantId(Request $request): ?int
+    {
+        $tenantId = app()->bound('current_tenant_id')
+            ? app('current_tenant_id')
+            : ($request->user()?->tenant_id ?? null);
+
+        return $tenantId ? (int) $tenantId : null;
+    }
+
     /**
-     * List payroll records with filters
+     * List payroll records with filters and PostgreSQL-safe server stats
      */
     public function index(Request $request): JsonResponse
     {
-        $query = PayrollRecord::with(['employee:id,name,code,department,job_title,base_salary', 'safe:id,name', 'paidBy:id,name'])
+        $query = PayrollRecord::with(['employee:id,name,code,department,job_title,base_salary', 'safe:id,name_ar,name_en,code', 'paidBy:id,name'])
             ->latest('year')
             ->latest('month')
             ->latest('id');
@@ -64,16 +78,21 @@ class PayrollController extends Controller
             });
         }
 
-        $perPage = (int) $request->input('per_page', 25);
-        $records = $query->paginate($perPage);
-
-        // Stats summary for the filtered query
+        // PostgreSQL requires removing ORDER BY before ungrouped aggregate queries
+        $statsQuery = (clone $query)->reorder();
         $stats = [
-            'total_net_payroll' => (float) round((clone $query)->sum('net_salary'), 2),
-            'total_advances_deducted' => (float) round((clone $query)->sum('advances_deducted'), 2),
-            'paid_count' => (clone $query)->where('payment_status', 'paid')->count(),
-            'pending_count' => (clone $query)->whereIn('payment_status', ['draft', 'approved'])->count(),
+            'total_net_payroll' => (float) round((clone $statsQuery)->sum('net_salary'), 2),
+            'total_advances_deducted' => (float) round((clone $statsQuery)->sum('advances_deducted'), 2),
+            'total_deductions' => (float) round((clone $statsQuery)->sum('deductions'), 2),
+            'total_allowances' => (float) round((clone $statsQuery)->sum('allowances'), 2),
+            'paid_count' => (clone $statsQuery)->where('payment_status', 'paid')->count(),
+            'approved_count' => (clone $statsQuery)->where('payment_status', 'approved')->count(),
+            'draft_count' => (clone $statsQuery)->where('payment_status', 'draft')->count(),
+            'pending_count' => (clone $statsQuery)->whereIn('payment_status', ['draft', 'approved'])->count(),
         ];
+
+        $perPage = min(max((int) $request->input('per_page', 25), 1), 100);
+        $records = $query->paginate($perPage);
 
         return response()->json([
             'success' => true,
@@ -83,16 +102,26 @@ class PayrollController extends Controller
     }
 
     /**
-     * Generate Monthly Payroll for employees
+     * Generate Monthly Payroll for employees (preserves existing manual adjustments on regenerate)
      */
     public function generate(Request $request): JsonResponse
     {
+        $tenantId = $this->resolveTenantId($request);
+
         $validated = $request->validate([
             'month' => 'required|integer|min:1|max:12',
             'year' => 'required|integer|min:2020|max:2050',
             'employee_ids' => 'nullable|array',
-            'employee_ids.*' => 'integer|exists:employees,id',
-            'custom_adjustments' => 'nullable|array', // keyed by employee_id: ['allowances' => x, 'deductions' => y]
+            'employee_ids.*' => [
+                'integer',
+                Rule::exists('employees', 'id')->where(function ($q) use ($tenantId) {
+                    if ($tenantId) {
+                        $q->where('tenant_id', $tenantId);
+                    }
+                    $q->whereNull('deleted_at');
+                }),
+            ],
+            'custom_adjustments' => 'nullable|array',
         ]);
 
         $month = (int) $validated['month'];
@@ -116,20 +145,18 @@ class PayrollController extends Controller
 
         DB::transaction(function () use ($employees, $month, $year, $deductionMonth, $validated, &$generatedRecords) {
             foreach ($employees as $employee) {
-                // Check if already paid
                 $existing = PayrollRecord::where('employee_id', $employee->id)
                     ->where('month', $month)
                     ->where('year', $year)
                     ->first();
 
                 if ($existing && $existing->payment_status === 'paid') {
-                    $generatedRecords[] = $existing;
-                    continue; // Do not overwrite paid payroll
+                    $generatedRecords[] = $existing->load(['employee', 'safe:id,name_ar,name_en,code', 'paidBy:id,name']);
+                    continue;
                 }
 
                 $baseSalary = (float) $employee->base_salary;
 
-                // 1. Attendance aggregation for this month & year
                 $attendanceLogs = AttendanceLog::where('employee_id', $employee->id)
                     ->whereYear('date', $year)
                     ->whereMonth('date', $month)
@@ -145,22 +172,66 @@ class PayrollController extends Controller
                 $latePenalties = round($totalLateMinutes * $minuteRate, 2);
                 $overtimeAmount = round(($totalOvertimeMinutes / 60) * $hourlyRate * 1.5, 2);
 
-                // 2. Advances deduction for this month
-                $advancesDeducted = (float) EmployeeAdvance::where('employee_id', $employee->id)
-                    ->where('status', 'disbursed')
-                    ->where('deduction_month', $deductionMonth)
-                    ->sum('amount');
+                // Approved unpaid leave days overlapping the payroll month deduct at daily rate (base_salary / 30)
+                $monthStart = Carbon::createFromDate($year, $month, 1)->startOfDay();
+                $monthEnd = $monthStart->copy()->endOfMonth()->startOfDay();
+                $unpaidLeaveDays = 0;
+                if (Schema::hasTable('employee_leaves')) {
+                    $unpaidLeaves = EmployeeLeave::where('employee_id', $employee->id)
+                        ->where('leave_type', 'unpaid')
+                        ->where('status', 'approved')
+                        ->whereDate('start_date', '<=', $monthEnd->toDateString())
+                        ->whereDate('end_date', '>=', $monthStart->toDateString())
+                        ->get();
 
-                // 3. Custom allowances and deductions if provided
-                $empAdjustments = $validated['custom_adjustments'][$employee->id] ?? [];
-                $allowances = round((float) ($empAdjustments['allowances'] ?? 0), 2);
-                $deductions = round((float) ($empAdjustments['deductions'] ?? 0), 2);
+                    foreach ($unpaidLeaves as $leave) {
+                        $ls = Carbon::parse($leave->start_date)->startOfDay();
+                        $le = Carbon::parse($leave->end_date)->startOfDay();
+                        $overlapStart = $ls->greaterThan($monthStart) ? $ls : $monthStart;
+                        $overlapEnd = $le->lessThan($monthEnd) ? $le : $monthEnd;
+                        if ($overlapEnd->greaterThanOrEqualTo($overlapStart)) {
+                            $unpaidLeaveDays += (int) $overlapStart->diffInDays($overlapEnd) + 1;
+                        }
+                    }
+                }
+                $dailyRate = $baseSalary > 0 ? ($baseSalary / 30) : 0;
+                $unpaidLeaveDeduction = round($unpaidLeaveDays * $dailyRate, 2);
 
-                // 4. Net salary calculation
-                // net = base + allowances + overtime - late_penalties - deductions - advances
-                $netSalary = max(0, round($baseSalary + $allowances + $overtimeAmount - $latePenalties - $deductions - $advancesDeducted, 2));
+                // Preserve existing manual adjustments unless explicitly provided in request
+                $empAdjustments = $validated['custom_adjustments'][$employee->id] ?? null;
+                $allowances = is_array($empAdjustments) && array_key_exists('allowances', $empAdjustments)
+                    ? round((float) $empAdjustments['allowances'], 2)
+                    : (float) ($existing?->allowances ?? 0);
+                $deductions = is_array($empAdjustments) && array_key_exists('deductions', $empAdjustments)
+                    ? round((float) $empAdjustments['deductions'], 2)
+                    : (float) ($existing?->deductions ?? 0);
+
+                // Cap deducted advances to gross payable so net & double-entry GL stay balanced
+                $grossPayable = max(0, round($baseSalary + $allowances + $overtimeAmount - $latePenalties - $unpaidLeaveDeduction - $deductions, 2));
+                $rawAdvances = (float) EmployeeAdvance::where('employee_id', $employee->id)
+                    ->whereIn('status', ['disbursed', 'partially_deducted'])
+                    ->where('deduction_month', '<=', $deductionMonth)
+                    ->sum('remaining_amount');
+                $advancesDeducted = round(min($rawAdvances, $grossPayable), 2);
+                $netSalary = max(0, round($grossPayable - $advancesDeducted, 2));
 
                 $payrollNumber = $existing?->payroll_number ?? ('PAY-' . $year . str_pad((string)$month, 2, '0', STR_PAD_LEFT) . '-' . str_pad((string)$employee->id, 4, '0', STR_PAD_LEFT));
+
+                $payload = [
+                    'payroll_number' => $payrollNumber,
+                    'base_salary' => $baseSalary,
+                    'allowances' => $allowances,
+                    'overtime_amount' => $overtimeAmount,
+                    'deductions' => $deductions,
+                    'late_penalties' => $latePenalties,
+                    'advances_deducted' => $advancesDeducted,
+                    'net_salary' => $netSalary,
+                    'payment_status' => $existing?->payment_status ?? 'draft',
+                ];
+                if (Schema::hasColumn('payroll_records', 'unpaid_leave_days')) {
+                    $payload['unpaid_leave_days'] = $unpaidLeaveDays;
+                    $payload['unpaid_leave_deduction'] = $unpaidLeaveDeduction;
+                }
 
                 $record = PayrollRecord::updateOrCreate(
                     [
@@ -168,20 +239,10 @@ class PayrollController extends Controller
                         'month' => $month,
                         'year' => $year,
                     ],
-                    [
-                        'payroll_number' => $payrollNumber,
-                        'base_salary' => $baseSalary,
-                        'allowances' => $allowances,
-                        'overtime_amount' => $overtimeAmount,
-                        'deductions' => $deductions,
-                        'late_penalties' => $latePenalties,
-                        'advances_deducted' => $advancesDeducted,
-                        'net_salary' => $netSalary,
-                        'payment_status' => $existing?->payment_status ?? 'draft',
-                    ]
+                    $payload
                 );
 
-                $record->load(['employee', 'safe', 'paidBy']);
+                $record->load(['employee', 'safe:id,name_ar,name_en,code', 'paidBy:id,name']);
                 $generatedRecords[] = $record;
             }
         });
@@ -198,12 +259,119 @@ class PayrollController extends Controller
      */
     public function show(int $id): JsonResponse
     {
-        $record = PayrollRecord::with(['employee:id,name,code,department,job_title,phone,national_id', 'safe:id,name', 'paidBy:id,name'])
+        $record = PayrollRecord::with(['employee:id,name,code,department,job_title,phone,national_id', 'safe:id,name_ar,name_en,code', 'paidBy:id,name'])
             ->findOrFail($id);
 
         return response()->json([
             'success' => true,
             'data' => $record,
+        ]);
+    }
+
+    /**
+     * Update allowances/deductions/notes on draft or approved payroll record
+     */
+    public function update(Request $request, int $id): JsonResponse
+    {
+        $record = PayrollRecord::findOrFail($id);
+
+        if ($record->payment_status === 'paid') {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن تعديل مسير راتب تم صرفه بالفعل',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'allowances' => 'sometimes|numeric|min:0',
+            'deductions' => 'sometimes|numeric|min:0',
+            'overtime_amount' => 'sometimes|numeric|min:0',
+            'late_penalties' => 'sometimes|numeric|min:0',
+            'notes' => 'nullable|string|max:1000',
+        ]);
+
+        if (array_key_exists('allowances', $validated)) $record->allowances = round((float) $validated['allowances'], 2);
+        if (array_key_exists('deductions', $validated)) $record->deductions = round((float) $validated['deductions'], 2);
+        if (array_key_exists('overtime_amount', $validated)) $record->overtime_amount = round((float) $validated['overtime_amount'], 2);
+        if (array_key_exists('late_penalties', $validated)) $record->late_penalties = round((float) $validated['late_penalties'], 2);
+        if (array_key_exists('notes', $validated)) $record->notes = $validated['notes'];
+
+        $deductionMonth = sprintf('%04d-%02d', $record->year, $record->month);
+        $unpaidLeaveDeduction = (float) ($record->unpaid_leave_deduction ?? 0);
+        $grossPayable = max(0, round(
+            (float) $record->base_salary + (float) $record->allowances + (float) $record->overtime_amount
+            - (float) $record->late_penalties - $unpaidLeaveDeduction - (float) $record->deductions,
+            2
+        ));
+        $rawAdvances = (float) EmployeeAdvance::where('employee_id', $record->employee_id)
+            ->whereIn('status', ['disbursed', 'partially_deducted'])
+            ->where('deduction_month', '<=', $deductionMonth)
+            ->sum('remaining_amount');
+
+        $record->advances_deducted = round(min($rawAdvances, $grossPayable), 2);
+        $record->net_salary = max(0, round($grossPayable - (float) $record->advances_deducted, 2));
+        $record->save();
+        $record->load(['employee:id,name,code,department,job_title,base_salary', 'safe:id,name_ar,name_en,code', 'paidBy:id,name']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'تم تحديث بنود المسير وإعادة احتساب الصافي بنجاح',
+            'data' => $record,
+        ]);
+    }
+
+    /**
+     * Delete a draft payroll record
+     */
+    public function destroy(int $id): JsonResponse
+    {
+        $record = PayrollRecord::findOrFail($id);
+
+        if ($record->payment_status !== 'draft') {
+            return response()->json([
+                'success' => false,
+                'message' => 'يمكن حذف مسيرات الرواتب التي في حالة مسودة فقط',
+            ], 422);
+        }
+
+        $record->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'تم حذف مسودة مسير الراتب بنجاح',
+        ]);
+    }
+
+    /**
+     * Bulk approve draft payroll records for a month/year (or specific IDs)
+     */
+    public function approveBulk(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'month' => 'nullable|integer|min:1|max:12',
+            'year' => 'nullable|integer|min:2020|max:2050',
+            'ids' => 'nullable|array',
+            'ids.*' => 'integer',
+        ]);
+
+        $query = PayrollRecord::where('payment_status', 'draft');
+        if (!empty($validated['ids'])) {
+            $query->whereIn('id', $validated['ids']);
+        } elseif (!empty($validated['month']) && !empty($validated['year'])) {
+            $query->where('month', (int) $validated['month'])->where('year', (int) $validated['year']);
+        } else {
+            return response()->json([
+                'success' => false,
+                'message' => 'يرجى تحديد الشهر والسنة أو السجلات المراد اعتمادها',
+            ], 422);
+        }
+
+        $count = $query->update(['payment_status' => 'approved']);
+
+        return response()->json([
+            'success' => true,
+            'message' => "تم اعتماد {$count} مسير راتب بنجاح",
+            'approved_count' => $count,
         ]);
     }
 
@@ -245,8 +413,17 @@ class PayrollController extends Controller
             ], 422);
         }
 
+        $tenantId = $this->resolveTenantId($request);
         $validated = $request->validate([
-            'safe_id' => 'required|exists:safes,id',
+            'safe_id' => [
+                'required',
+                'integer',
+                Rule::exists('safes', 'id')->where(function ($q) use ($tenantId) {
+                    if ($tenantId) {
+                        $q->where('tenant_id', $tenantId);
+                    }
+                }),
+            ],
             'notes' => 'nullable|string',
         ]);
 
@@ -258,7 +435,6 @@ class PayrollController extends Controller
 
         try {
             DB::transaction(function () use ($record, $safe, $employee, $netSalary, $userId, $deductionMonth, $validated) {
-                // 1. Deduct net salary from safe via TreasuryService if net salary > 0
                 if ($netSalary > 0) {
                     $this->treasuryService->recordTransaction(
                         safeId: $safe->id,
@@ -278,21 +454,10 @@ class PayrollController extends Controller
                     );
                 }
 
-                // 2. Book double-entry general ledger
                 $this->postPayrollJournalEntry($record, $safe, $employee, $userId);
 
-                // 3. Mark deducted advances as 'deducted'
-                if ($record->advances_deducted > 0) {
-                    EmployeeAdvance::where('employee_id', $employee->id)
-                        ->where('status', 'disbursed')
-                        ->where('deduction_month', $deductionMonth)
-                        ->update([
-                            'status' => 'deducted',
-                            'deducted_at' => now(),
-                        ]);
-                }
+                $this->settleAdvancesForRecord($record, $deductionMonth);
 
-                // 4. Update payroll record status
                 $record->payment_status = 'paid';
                 $record->safe_id = $safe->id;
                 $record->paid_at = now();
@@ -304,7 +469,7 @@ class PayrollController extends Controller
             });
 
             $record->refresh();
-            $record->load(['employee', 'safe', 'paidBy']);
+            $record->load(['employee', 'safe:id,name_ar,name_en,code', 'paidBy:id,name']);
 
             $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
             $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
@@ -323,37 +488,308 @@ class PayrollController extends Controller
     }
 
     /**
-     * Post double-entry journal entry for payroll payout
+     * Bulk pay approved payroll records from one safe with a single balanced journal entry.
+     */
+    public function payBulk(Request $request): JsonResponse
+    {
+        $tenantId = $this->resolveTenantId($request);
+        $validated = $request->validate([
+            'payroll_ids' => 'required|array|min:1',
+            'payroll_ids.*' => 'integer',
+            'safe_id' => [
+                'required',
+                'integer',
+                Rule::exists('safes', 'id')->where(function ($q) use ($tenantId) {
+                    if ($tenantId) {
+                        $q->where('tenant_id', $tenantId);
+                    }
+                }),
+            ],
+            'notes' => 'nullable|string|max:1000',
+        ]);
+
+        $ids = array_values(array_unique(array_map('intval', $validated['payroll_ids'])));
+        $records = PayrollRecord::with('employee')
+            ->whereIn('id', $ids)
+            ->get();
+
+        if ($records->count() !== count($ids)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'بعض مسيرات الرواتب المحددة غير موجودة أو خارج نطاق المتجر.',
+            ], 422);
+        }
+
+        $notApproved = $records->filter(fn ($r) => $r->payment_status !== 'approved');
+        if ($notApproved->isNotEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'يمكن الصرف الجماعي للمسيرات المعتمدة (approved) فقط. يرجى اعتماد المسيرات أولاً.',
+            ], 422);
+        }
+
+        $safe = Safe::findOrFail($validated['safe_id']);
+        $totalNet = round((float) $records->sum('net_salary'), 2);
+        $totalAdvances = round((float) $records->sum('advances_deducted'), 2);
+        $userId = auth()->id();
+        $batchRef = 'PAYBATCH-' . now()->format('YmdHis');
+
+        if ($totalNet > 0 && !$safe->allow_overdraft && (float) $safe->current_balance < $totalNet) {
+            return response()->json([
+                'success' => false,
+                'message' => "رصيد الخزينة غير كافٍ للصرف الجماعي (المطلوب: {$totalNet}، المتاح: {$safe->current_balance}).",
+            ], 422);
+        }
+
+        try {
+            DB::transaction(function () use ($records, $safe, $totalNet, $totalAdvances, $userId, $batchRef, $validated) {
+                if ($totalNet > 0) {
+                    $this->treasuryService->recordTransaction(
+                        safeId: $safe->id,
+                        type: 'credit',
+                        transactionType: 'payroll_payout',
+                        amount: $totalNet,
+                        description: "صرف جماعي لمسيرات رواتب عدد ({$records->count()}) موظف (دفعة: {$batchRef})",
+                        meta: [
+                            'entity_type' => 'PayrollBatch',
+                            'source_document_type' => 'PayrollBatch',
+                            'source_document_number' => $batchRef,
+                            'created_by' => $userId,
+                        ]
+                    );
+                }
+
+                $this->postBulkPayrollJournalEntry($records, $safe, $totalNet, $totalAdvances, $batchRef, $userId);
+
+                foreach ($records as $record) {
+                    $deductionMonth = sprintf('%04d-%02d', $record->year, $record->month);
+                    $this->settleAdvancesForRecord($record, $deductionMonth);
+
+                    $record->payment_status = 'paid';
+                    $record->safe_id = $safe->id;
+                    $record->paid_at = now();
+                    $record->paid_by = $userId;
+                    if (!empty($validated['notes'])) {
+                        $record->notes = trim(($record->notes ? $record->notes . "\n" : '') . $validated['notes']);
+                    }
+                    $record->save();
+                }
+            });
+
+            $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
+
+            return response()->json([
+                'success' => true,
+                'message' => "تم الصرف الجماعي لعدد ({$records->count()}) موظف بإجمالي صافي ({$totalNet} {$sym}) بنجاح (مرجع: {$batchRef})",
+                'data' => [
+                    'batch_number' => $batchRef,
+                    'count' => $records->count(),
+                    'total_net' => $totalNet,
+                    'total_advances_deducted' => $totalAdvances,
+                ],
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'تعذر الصرف الجماعي: ' . $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Deduct advance balances (supporting partial deduction & carryover across months).
+     */
+    protected function settleAdvancesForRecord(PayrollRecord $record, string $deductionMonth): void
+    {
+        $remainingToDeduct = round((float) $record->advances_deducted, 2);
+        if ($remainingToDeduct <= 0) {
+            return;
+        }
+
+        $hasDeductionsTable = Schema::hasTable('employee_advance_deductions');
+        $advances = EmployeeAdvance::where('employee_id', $record->employee_id)
+            ->whereIn('status', ['disbursed', 'partially_deducted'])
+            ->where('deduction_month', '<=', $deductionMonth)
+            ->orderBy('deduction_month')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($advances as $adv) {
+            if ($remainingToDeduct <= 0.001) {
+                break;
+            }
+
+            $advRemaining = round((float) ($adv->remaining_amount ?? $adv->amount), 2);
+            if ($advRemaining <= 0) {
+                continue;
+            }
+
+            $applied = round(min($advRemaining, $remainingToDeduct), 2);
+            $newDeducted = round((float) ($adv->deducted_amount ?? 0) + $applied, 2);
+            $newRemaining = max(0, round((float) $adv->amount - $newDeducted, 2));
+
+            $adv->deducted_amount = $newDeducted;
+            $adv->remaining_amount = $newRemaining;
+
+            if ($newRemaining <= 0.001) {
+                $adv->remaining_amount = 0;
+                $adv->status = 'deducted';
+                $adv->deducted_at = now();
+            } else {
+                $adv->status = 'partially_deducted';
+            }
+            $adv->save();
+
+            if ($hasDeductionsTable) {
+                EmployeeAdvanceDeduction::create([
+                    'advance_id' => $adv->id,
+                    'payroll_record_id' => $record->id,
+                    'amount' => $applied,
+                    'deducted_at' => now(),
+                ]);
+            }
+
+            $remainingToDeduct = max(0, round($remainingToDeduct - $applied, 2));
+        }
+    }
+
+    /**
+     * Post a single balanced double-entry journal entry for a bulk payroll payout batch.
+     *
+     * @param  \Illuminate\Support\Collection<int, PayrollRecord>  $records
+     */
+    protected function postBulkPayrollJournalEntry($records, Safe $safe, float $totalNet, float $totalAdvances, string $batchRef, ?int $userId): void
+    {
+        try {
+            $tenantId = $safe->tenant_id ?? (app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null);
+            $salaryExpenseAccount = ChartOfAccount::where('code', '5202')
+                ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                ->first()
+                ?? ChartOfAccount::firstOrCreate(
+                    ['code' => '5203', 'tenant_id' => $tenantId],
+                    [
+                        'name_ar' => 'رواتب وأجور ومكافآت الموظفين',
+                        'name_en' => 'Salaries & Wages Expense',
+                        'type' => 'expense',
+                        'nature' => 'debit',
+                        'level' => 2,
+                        'is_leaf' => true,
+                        'is_system' => true,
+                        'current_balance' => 0.00,
+                        'is_active' => true,
+                    ]
+                );
+
+            $safeAccount = ChartOfAccount::where('code', '1111')
+                ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                ->first()
+                ?? ChartOfAccount::where('type', 'asset')->where('is_leaf', true)
+                    ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                    ->first();
+
+            $advancesAccount = ChartOfAccount::firstOrCreate(
+                ['code' => '1140', 'tenant_id' => $tenantId],
+                [
+                    'name_ar' => 'سلف وعهد الموظفين',
+                    'name_en' => 'Employee Advances',
+                    'type' => 'asset',
+                    'nature' => 'debit',
+                    'level' => 2,
+                    'is_leaf' => true,
+                    'is_system' => true,
+                    'current_balance' => 0.00,
+                    'is_active' => true,
+                ]
+            );
+
+            $grossTotal = round($totalNet + $totalAdvances, 2);
+            $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
+            $lines = [];
+
+            if ($grossTotal > 0 && $salaryExpenseAccount) {
+                $lines[] = [
+                    'account_id' => $salaryExpenseAccount->id,
+                    'debit' => $grossTotal,
+                    'credit' => 0.00,
+                    'description' => "استحقاق رواتب جماعية عدد ({$records->count()}) موظف - دفعة {$batchRef}",
+                ];
+            }
+
+            if ($totalNet > 0 && $safeAccount) {
+                $lines[] = [
+                    'account_id' => $safeAccount->id,
+                    'debit' => 0.00,
+                    'credit' => $totalNet,
+                    'description' => "صرف صافي رواتب جماعية من خزينة {$safeLabel}",
+                ];
+            }
+
+            if ($totalAdvances > 0 && $advancesAccount) {
+                $lines[] = [
+                    'account_id' => $advancesAccount->id,
+                    'debit' => 0.00,
+                    'credit' => $totalAdvances,
+                    'description' => "تسوية سلف موظفين مخصومة ضمن دفعة {$batchRef}",
+                ];
+            }
+
+            if (count($lines) >= 2) {
+                $this->accountingService->postEntry([
+                    'entry_date' => now()->toDateString(),
+                    'type' => 'automated',
+                    'source_document_type' => 'PayrollBatch',
+                    'source_document_id' => null,
+                    'source_document_number' => $batchRef,
+                    'notes' => "قيد صرف رواتب جماعي ({$records->count()} موظف) - مرجع {$batchRef}",
+                    'lines' => $lines,
+                ], $userId);
+            }
+        } catch (Exception $e) {
+            logger()->warning('Bulk payroll journal entry skipped or failed: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Post balanced double-entry journal entry for payroll payout (uses canonical 5202, fallback 5203)
      */
     protected function postPayrollJournalEntry(PayrollRecord $record, Safe $safe, Employee $employee, ?int $userId): void
     {
         try {
-            $salaryExpenseAccount = ChartOfAccount::firstOrCreate(
-                ['code' => '5203'],
-                [
-                    'name_ar' => 'رواتب وأجور ومكافآت الموظفين',
-                    'name_en' => 'Salaries & Wages Expense',
-                    'type' => 'expense',
-                    'nature' => 'debit',
-                    'level' => 3,
-                    'is_leaf' => true,
-                    'is_system' => true,
-                    'current_balance' => 0.00,
-                    'is_active' => true,
-                ]
-            );
+            $tenantId = $safe->tenant_id ?? (app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null);
 
-            $safeAccount = ChartOfAccount::where('code', '1111')->first()
-                ?? ChartOfAccount::where('type', 'asset')->where('is_leaf', true)->first();
+            $salaryExpenseAccount = ChartOfAccount::where('code', '5202')
+                ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                ->first()
+                ?? ChartOfAccount::firstOrCreate(
+                    ['code' => '5203', 'tenant_id' => $tenantId],
+                    [
+                        'name_ar' => 'رواتب وأجور ومكافآت الموظفين',
+                        'name_en' => 'Salaries & Wages Expense',
+                        'type' => 'expense',
+                        'nature' => 'debit',
+                        'level' => 2,
+                        'is_leaf' => true,
+                        'is_system' => true,
+                        'current_balance' => 0.00,
+                        'is_active' => true,
+                    ]
+                );
+
+            $safeAccount = ChartOfAccount::where('code', '1111')
+                ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                ->first()
+                ?? ChartOfAccount::where('type', 'asset')->where('is_leaf', true)
+                    ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                    ->first();
 
             $advancesAccount = ChartOfAccount::firstOrCreate(
-                ['code' => '1140'],
+                ['code' => '1140', 'tenant_id' => $tenantId],
                 [
-                    'name_ar' => 'سلف وعهد الموظفين (Employee Advances)',
-                    'name_en' => 'Employee Advances & Receivables',
+                    'name_ar' => 'سلف وعهد الموظفين',
+                    'name_en' => 'Employee Advances',
                     'type' => 'asset',
                     'nature' => 'debit',
-                    'level' => 3,
+                    'level' => 2,
                     'is_leaf' => true,
                     'is_system' => true,
                     'current_balance' => 0.00,
@@ -361,13 +797,13 @@ class PayrollController extends Controller
                 ]
             );
 
-            $grossPayable = (float) $record->base_salary + (float) $record->allowances + (float) $record->overtime_amount - (float) $record->late_penalties - (float) $record->deductions;
-            $netSalary = (float) $record->net_salary;
-            $advancesDeducted = (float) $record->advances_deducted;
+            $netSalary = round((float) $record->net_salary, 2);
+            $advancesDeducted = round((float) $record->advances_deducted, 2);
+            $grossPayable = round($netSalary + $advancesDeducted, 2);
 
             $lines = [];
+            $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
 
-            // Debit: Salaries expense for gross amount
             if ($grossPayable > 0 && $salaryExpenseAccount) {
                 $lines[] = [
                     'account_id' => $salaryExpenseAccount->id,
@@ -377,17 +813,15 @@ class PayrollController extends Controller
                 ];
             }
 
-            // Credit: Safe cash for net salary paid out
             if ($netSalary > 0 && $safeAccount) {
                 $lines[] = [
                     'account_id' => $safeAccount->id,
                     'debit' => 0.00,
                     'credit' => $netSalary,
-                    'description' => "صرف صافي راتب من خزينة {$safe->name}",
+                    'description' => "صرف صافي راتب من خزينة {$safeLabel}",
                 ];
             }
 
-            // Credit: Employee advances for advance deduction payoff
             if ($advancesDeducted > 0 && $advancesAccount) {
                 $lines[] = [
                     'account_id' => $advancesAccount->id,

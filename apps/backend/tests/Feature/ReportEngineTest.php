@@ -45,6 +45,7 @@ class ReportEngineTest extends TestCase
             'name' => 'General Manager',
             'email' => 'admin@nasr.eg',
             'password' => bcrypt('password123'),
+            'user_type' => 'admin',
             'tenant_id' => $this->tenant->id,
         ]);
 

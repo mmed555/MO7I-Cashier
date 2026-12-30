@@ -67,6 +67,33 @@ class User extends Authenticatable
         return $this->belongsTo(Tenant::class);
     }
 
+    public function role()
+    {
+        return $this->belongsTo(Role::class, 'role_id');
+    }
+
+    public function employee()
+    {
+        return $this->hasOne(Employee::class, 'user_id');
+    }
+
+    public function hasActionPermission(string $actionCode): bool
+    {
+        if ($this->isSuperAdmin() || in_array($this->user_type, ['owner', 'admin'], true)) {
+            return true;
+        }
+
+        if (empty($this->role_id)) {
+            return false;
+        }
+
+        if (!$this->relationLoaded('role')) {
+            $this->load('role');
+        }
+
+        return $this->role ? $this->role->hasActionPermission($actionCode) : false;
+    }
+
     public function auditLogs()
     {
         return $this->hasMany(AuditLog::class, 'actor_id');

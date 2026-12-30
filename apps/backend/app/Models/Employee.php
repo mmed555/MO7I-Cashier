@@ -21,14 +21,28 @@ class Employee extends Model
         'pin_code_hash',
     ];
 
+    protected $appends = [
+        'has_pin',
+    ];
+
     protected $casts = [
-        'hire_date' => 'date',
+        'hire_date' => 'date:Y-m-d',
         'base_salary' => 'decimal:2',
     ];
+
+    public function getHasPinAttribute(): bool
+    {
+        return !empty($this->attributes['pin_code_hash'] ?? null);
+    }
 
     public function role(): BelongsTo
     {
         return $this->belongsTo(Role::class, 'role_id');
+    }
+
+    public function workShift(): BelongsTo
+    {
+        return $this->belongsTo(WorkShift::class, 'work_shift_id');
     }
 
     public function user(): BelongsTo
@@ -39,6 +53,11 @@ class Employee extends Model
     public function attendanceLogs(): HasMany
     {
         return $this->hasMany(AttendanceLog::class, 'employee_id');
+    }
+
+    public function leaves(): HasMany
+    {
+        return $this->hasMany(EmployeeLeave::class, 'employee_id');
     }
 
     public function advances(): HasMany

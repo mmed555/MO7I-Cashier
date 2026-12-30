@@ -1,666 +1,662 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Wallet,
-  Users,
-  Clock,
-  ReceiptText,
   Plus,
   Search,
+  RefreshCw,
   CheckCircle2,
+  XCircle,
+  Banknote,
   AlertCircle,
   X,
-  RefreshCw,
-  Coins,
-  Calendar,
-  Building2,
-  FileText,
-  ArrowUpRight,
-  ShieldAlert,
+  ChevronRight,
+  ChevronLeft,
+  Clock,
+  Check,
 } from "lucide-react";
+import type { AdvanceStats, Employee, EmployeeAdvance } from "@mo7i/shared-types";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { formatArDate, formatArNumber, useStoreCurrency } from "@/lib/store-currency";
-import { EmployeeAdvance, Employee } from "@mo7i/shared-types";
+import { useStoreCurrency } from "@/lib/store-currency";
+import { HrSubNav } from "@/components/hr/HrSubNav";
+import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
+import {
+  extractApiError,
+  formatDateYmd,
+  formatSafeLabel,
+  getLocalCurrentMonth,
+  getLocalToday,
+  useDebouncedValue,
+} from "@/lib/hr-utils";
 
-export default function EmployeeAdvancesPage() {
-  const { symbol } = useStoreCurrency();
+interface SafeOption {
+  id: number;
+  name?: string;
+  name_ar?: string;
+  name_en?: string;
+  code?: string;
+  balance?: number;
+}
+
+export default function AdvancesPage() {
+  const { symbol, format } = useStoreCurrency();
+
   const [advances, setAdvances] = useState<EmployeeAdvance[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [safes, setSafes] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [safes, setSafes] = useState<SafeOption[]>([]);
+  const [stats, setStats] = useState<AdvanceStats>({
+    pending_count: 0,
+    approved_count: 0,
+    disbursed_count: 0,
+    deducted_count: 0,
+    rejected_count: 0,
+    pending_amount: 0,
+    outstanding_amount: 0,
+    deducted_amount: 0,
+  });
 
-  // Filters
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [monthFilter, setMonthFilter] = useState<string>("");
-  const [employeeFilter, setEmployeeFilter] = useState("all");
+  const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState("");
+  const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
   const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [monthFilter, setMonthFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
 
-  // Modal State
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [formData, setFormData] = useState({
+  // Create Modal (auto_disburse defaults to FALSE for financial safety)
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [form, setForm] = useState({
     employee_id: "",
     safe_id: "",
-    amount: 1000,
-    deduction_month: new Date().toISOString().slice(0, 7), // "YYYY-MM"
-    request_date: new Date().toISOString().split("T")[0],
-    auto_disburse: true,
+    amount: "",
+    deduction_month: getLocalCurrentMonth(),
+    request_date: getLocalToday(),
+    auto_disburse: false,
     notes: "",
   });
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
-  const [feedbackMsg, setFeedbackMsg] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  // Disburse Confirmation Modal
+  // Disburse Modal
   const [disburseTarget, setDisburseTarget] = useState<EmployeeAdvance | null>(null);
-  const [disburseSafeId, setDisburseSafeId] = useState<string>("");
-  const [isDisbursing, setIsDisbursing] = useState(false);
+  const [disburseSafeId, setDisburseSafeId] = useState("");
 
-  // Fetch Safes
-  const fetchSafes = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/treasury/safes`, { headers: getAuthHeaders() });
-      const data = await res.json();
-      if (data.success) {
-        setSafes(data.data || []);
-      }
-    } catch (err) {
-      console.error(err);
-    }
+  // Reject Modal (replaces native prompt!)
+  const [rejectTarget, setRejectTarget] = useState<EmployeeAdvance | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+
+  const showToast = (type: "success" | "error", text: string) => {
+    setToast({ type, text });
+    setTimeout(() => setToast((prev) => (prev?.text === text ? null : prev)), 4000);
   };
 
-  // Fetch Employees
-  const fetchEmployees = async () => {
+  const fetchMeta = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/employees?all=true`, { headers: getAuthHeaders() });
-      const data = await res.json();
-      if (data.success) {
-        setEmployees(data.data || []);
-      }
-    } catch (err) {
-      console.error(err);
+      const [empRes, safeRes] = await Promise.all([
+        fetch(`${API_BASE}/employees?all=1`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE}/safes`, { headers: getAuthHeaders() }),
+      ]);
+      const empJson = await empRes.json().catch(() => null);
+      if (empJson?.success && Array.isArray(empJson.data)) setEmployees(empJson.data);
+      const safeJson = await safeRes.json().catch(() => null);
+      const list = Array.isArray(safeJson?.data)
+        ? safeJson.data
+        : Array.isArray(safeJson?.data?.data)
+          ? safeJson.data.data
+          : [];
+      setSafes(list);
+    } catch {
+      // Non-blocking
     }
-  };
+  }, []);
 
-  // Fetch Advances
-  const fetchAdvances = async () => {
-    setIsLoading(true);
+  const fetchAdvances = useCallback(async () => {
+    setLoading(true);
+    setPageError("");
     try {
-      let url = `${API_BASE}/employee-advances?search=${encodeURIComponent(searchQuery)}`;
-      if (statusFilter !== "all") url += `&status=${statusFilter}`;
-      if (monthFilter) url += `&deduction_month=${monthFilter}`;
-      if (employeeFilter !== "all") url += `&employee_id=${employeeFilter}`;
+      const params = new URLSearchParams();
+      params.append("page", String(currentPage));
+      params.append("per_page", "25");
+      if (debouncedSearch.trim()) params.append("search", debouncedSearch.trim());
+      if (statusFilter) params.append("status", statusFilter);
+      if (monthFilter) params.append("deduction_month", monthFilter);
 
-      const res = await fetch(url, { headers: getAuthHeaders() });
-      const data = await res.json();
-      if (data.success) {
-        setAdvances(data.data.data || data.data || []);
+      const res = await fetch(`${API_BASE}/employee-advances?${params.toString()}`, {
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setPageError(extractApiError(json, "تعذر تحميل سجل السلف المالية"));
+        return;
       }
-    } catch (err) {
-      console.error("Error fetching advances:", err);
+
+      const paged = json.data;
+      setAdvances(Array.isArray(paged?.data) ? paged.data : []);
+      setCurrentPage(paged?.current_page ?? 1);
+      setLastPage(paged?.last_page ?? 1);
+      setTotalItems(paged?.total ?? 0);
+      if (json.stats) setStats(json.stats);
+    } catch {
+      setPageError("تعذر الاتصال بالخادم أثناء تحميل السلف");
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
-  };
+  }, [currentPage, debouncedSearch, statusFilter, monthFilter]);
 
   useEffect(() => {
-    fetchSafes();
-    fetchEmployees();
-  }, []);
+    fetchMeta();
+  }, [fetchMeta]);
 
   useEffect(() => {
     fetchAdvances();
-  }, [statusFilter, monthFilter, employeeFilter, searchQuery]);
+  }, [fetchAdvances]);
 
-  const handleOpenAddModal = () => {
-    setFormData({
-      employee_id: employees[0]?.id ? String(employees[0].id) : "",
-      safe_id: safes[0]?.id ? String(safes[0].id) : "",
-      amount: 1000,
-      deduction_month: new Date().toISOString().slice(0, 7),
-      request_date: new Date().toISOString().split("T")[0],
-      auto_disburse: true,
-      notes: "",
-    });
-    setFormError("");
-    setIsModalOpen(true);
-  };
-
-  const handleSubmitAdvance = async (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.employee_id) {
-      setFormError("يرجى اختيار الموظف");
-      return;
-    }
-    if (!formData.safe_id) {
-      setFormError("يرجى اختيار الخزينة للصرف");
-      return;
-    }
-    if (formData.amount <= 0) {
-      setFormError("قيمة السلفة يجب أن تكون أكبر من الصفر");
-      return;
-    }
-
-    setIsSubmitting(true);
+    setSubmitting(true);
     setFormError("");
-
     try {
-      const payload = {
-        employee_id: parseInt(formData.employee_id, 10),
-        safe_id: parseInt(formData.safe_id, 10),
-        amount: parseFloat(formData.amount.toString()),
-        deduction_month: formData.deduction_month,
-        request_date: formData.request_date,
-        auto_disburse: formData.auto_disburse,
-        notes: formData.notes,
-      };
-
       const res = await fetch(`${API_BASE}/employee-advances`, {
         method: "POST",
         headers: getAuthHeaders(),
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          employee_id: Number(form.employee_id),
+          safe_id: form.safe_id ? Number(form.safe_id) : null,
+          amount: parseFloat(form.amount),
+          deduction_month: form.deduction_month,
+          request_date: form.request_date,
+          auto_disburse: form.auto_disburse,
+          notes: form.notes.trim() || null,
+        }),
       });
-
-      const resData = await res.json();
-      if (!res.ok || !resData.success) {
-        throw new Error(resData.message || "حدث خطأ أثناء حفظ السلفة");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setFormError(extractApiError(json, "تعذر حفظ طلب السلفة"));
+        return;
       }
-
-      setFeedbackMsg(resData.message || "تم تسجيل السلفة بنجاح");
-      setIsModalOpen(false);
+      showToast("success", json.message || "تم تسجيل طلب السلفة بنجاح");
+      setShowCreateModal(false);
+      setForm({
+        employee_id: "",
+        safe_id: "",
+        amount: "",
+        deduction_month: getLocalCurrentMonth(),
+        request_date: getLocalToday(),
+        auto_disburse: false,
+        notes: "",
+      });
       fetchAdvances();
-      setTimeout(() => setFeedbackMsg(""), 4000);
-    } catch (err: any) {
-      setFormError(err.message || "فشلت العملية");
+    } catch {
+      setFormError("تعذر الاتصال بالخادم");
     } finally {
-      setIsSubmitting(false);
+      setSubmitting(false);
     }
   };
 
-  const handleConfirmDisburse = async () => {
-    if (!disburseTarget) return;
+  const handleApprove = async (adv: EmployeeAdvance) => {
+    try {
+      const res = await fetch(`${API_BASE}/employee-advances/${adv.id}/approve`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        showToast("error", extractApiError(json, "تعذر الموافقة على السلفة"));
+        return;
+      }
+      showToast("success", json.message || "تمت الموافقة على السلفة");
+      fetchAdvances();
+    } catch {
+      showToast("error", "تعذر الاتصال بالخادم");
+    }
+  };
 
-    setIsDisbursing(true);
+  const handleDisburse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!disburseTarget) return;
+    setSubmitting(true);
     try {
       const res = await fetch(`${API_BASE}/employee-advances/${disburseTarget.id}/disburse`, {
         method: "POST",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ safe_id: disburseSafeId || disburseTarget.safe_id }),
+        body: JSON.stringify({ safe_id: Number(disburseSafeId || disburseTarget.safe_id) }),
       });
-
-      const resData = await res.json();
-      if (!res.ok || !resData.success) {
-        throw new Error(resData.message || "فشل صرف السلفة");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        showToast("error", extractApiError(json, "تعذر صرف السلفة"));
+        return;
       }
-
-      setFeedbackMsg(resData.message || "تم صرف السلفة وخصمها من الخزينة بنجاح");
+      showToast("success", json.message || "تم صرف السلفة من الخزينة");
       setDisburseTarget(null);
       fetchAdvances();
-      setTimeout(() => setFeedbackMsg(""), 4000);
-    } catch (err: any) {
-      alert(err.message || "تعذر صرف السلفة");
+    } catch {
+      showToast("error", "تعذر الاتصال بالخادم");
     } finally {
-      setIsDisbursing(false);
+      setSubmitting(false);
     }
   };
 
-  const handleRejectAdvance = async (id: number) => {
-    const reason = prompt("يرجى إدخال سبب الرفض (اختياري):");
-    if (reason === null) return;
-
+  const handleReject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectTarget) return;
+    setSubmitting(true);
     try {
-      const res = await fetch(`${API_BASE}/employee-advances/${id}/reject`, {
+      const res = await fetch(`${API_BASE}/employee-advances/${rejectTarget.id}/reject`, {
         method: "POST",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ notes: reason }),
+        body: JSON.stringify({ notes: rejectReason.trim() || undefined }),
       });
-      const resData = await res.json();
-      if (res.ok && resData.success) {
-        setFeedbackMsg("تم رفض السلفة بنجاح");
-        fetchAdvances();
-        setTimeout(() => setFeedbackMsg(""), 4000);
-      } else {
-        alert(resData.message || "تعذر رفض السلفة");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        showToast("error", extractApiError(json, "تعذر رفض السلفة"));
+        return;
       }
-    } catch (err) {
-      alert("حدث خطأ أثناء الرفض");
+      showToast("success", json.message || "تم رفض طلب السلفة");
+      setRejectTarget(null);
+      setRejectReason("");
+      fetchAdvances();
+    } catch {
+      showToast("error", "تعذر الاتصال بالخادم");
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  // KPIs
-  const totalDisbursed = advances
-    .filter((a) => a.status === "disbursed" || a.status === "deducted")
-    .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
-
-  const totalDeducted = advances
-    .filter((a) => a.status === "deducted")
-    .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
-
-  const outstandingBalance = advances
-    .filter((a) => a.status === "disbursed")
-    .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
-
-  const pendingCount = advances.filter((a) => a.status === "pending" || a.status === "approved").length;
+  const statusBadge = (status: string) => {
+    const map: Record<string, { label: string; cls: string }> = {
+      pending: { label: "قيد الانتظار", cls: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800" },
+      approved: { label: "موافق عليها", cls: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800" },
+      disbursed: { label: "مصروفة (قائمة)", cls: "bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-950/50 dark:text-orange-300 dark:ring-orange-800" },
+      partially_deducted: { label: "مخصومة جزئياً", cls: "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800" },
+      deducted: { label: "مخصومة بالراتب", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800" },
+      rejected: { label: "مرفوضة", cls: "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:ring-rose-800" },
+    };
+    const item = map[status] || { label: status, cls: "bg-slate-100 text-slate-600 ring-slate-200" };
+    return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1 ${item.cls}`}>{item.label}</span>;
+  };
 
   return (
-    <div className="space-y-6" dir="rtl">
-      {/* Feedback Banner */}
-      {feedbackMsg && (
-        <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-sm font-bold flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-primary" />
-            <span>{feedbackMsg}</span>
-          </div>
-          <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C] hover:text-[#052E1C]">
-            <X className="w-4 h-4" />
+    <div dir="rtl" className="min-h-screen space-y-5 bg-slate-50/70 p-4 md:p-6 dark:bg-slate-950">
+      {toast && (
+        <div
+          className={`fixed bottom-5 start-5 z-50 flex items-center gap-2.5 rounded-xl px-4 py-3 text-xs font-bold shadow-lg ${
+            toast.type === "success" ? "bg-[#0F4C3A] text-white dark:bg-emerald-600" : "bg-rose-600 text-white"
+          }`}
+        >
+          {toast.type === "success" ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
+          <span>{toast.text}</span>
+          <button type="button" onClick={() => setToast(null)} className="ms-1 opacity-80 hover:opacity-100">
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Top HR Navigation Pill Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h1 className="flex items-center gap-2.5 text-2xl font-black text-slate-900 dark:text-white">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F4C3A] text-white shadow-sm dark:bg-emerald-600">
+              <Wallet className="h-5 w-5" />
+            </span>
+            السلف والعهد المالية للموظفين
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            دورة اعتماد متكاملة: طلب سلفة ← موافقة ← صرف من الخزينة بقيد مزدوج (1140) ← خصم تلقائي في مسير الرواتب.
+          </p>
+        </div>
         <div className="flex items-center gap-2">
-          <div className="p-2.5 rounded-xl bg-purple-500/10 text-purple-600">
-            <Wallet className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-lg font-black text-slate-800">سلف ومستحقات الموظفين النقدية</h1>
-            <p className="text-xs text-slate-500">صرف السلف النقدية من الخزينة، الترحيل للدفاتر، والخصم التلقائي من مسيرات الرواتب</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Link
-            href="/admin/employees"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
-          >
-            <Users className="w-4 h-4 text-slate-500" />
-            <span>دليل الموظفين</span>
-          </Link>
-          <Link
-            href="/admin/employees/attendance"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
-          >
-            <Clock className="w-4 h-4 text-amber-600" />
-            <span>الحضور والانصراف</span>
-          </Link>
-          <Link
-            href="/admin/employees/advances"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-purple-600 text-white shadow-xs"
-          >
-            <Wallet className="w-4 h-4" />
-            <span>السلف النقدية</span>
-          </Link>
-          <Link
-            href="/admin/employees/payroll"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
-          >
-            <ReceiptText className="w-4 h-4 text-blue-600" />
-            <span>مسيرات الرواتب</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold text-slate-500">إجمالي السلف المصروفة</p>
-            <h3 className="text-2xl font-black text-slate-800 mt-1">
-              {formatArNumber(totalDisbursed, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
-            </h3>
-            <span className="text-[11px] text-purple-600 font-bold mt-1 inline-block">خرجت من الخزن</span>
-          </div>
-          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
-            <ArrowUpRight className="w-6 h-6" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold text-slate-500">سلف مخصومة من الرواتب</p>
-            <h3 className="text-2xl font-black text-slate-800 mt-1">
-              {formatArNumber(totalDeducted, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
-            </h3>
-            <span className="text-[11px] text-primary font-bold mt-1 inline-block">تمت تسويتها تلقائياً</span>
-          </div>
-          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold text-slate-500">رصيد السلف القائم (معلقة)</p>
-            <h3 className="text-2xl font-black text-rose-600 mt-1">
-              {formatArNumber(outstandingBalance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs font-bold text-slate-500">{symbol}</span>
-            </h3>
-            <span className="text-[11px] text-rose-600 font-bold mt-1 inline-block">بانتظار الخصم من الراتب</span>
-          </div>
-          <div className="p-3 bg-rose-50 text-rose-600 rounded-xl">
-            <Coins className="w-6 h-6" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold text-slate-500">طلبات سلف قيد الموافقة</p>
-            <h3 className="text-2xl font-black text-slate-800 mt-1">{pendingCount}</h3>
-            <span className="text-[11px] text-amber-600 font-bold mt-1 inline-block">بانتظار الصرف من الخزينة</span>
-          </div>
-          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
-            <ShieldAlert className="w-6 h-6" />
-          </div>
-        </div>
-      </div>
-
-      {/* Filter and Actions Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex flex-wrap flex-1 items-center gap-3 w-full md:w-auto">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="بحث برقم السلفة أو اسم الموظف..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500"
-            />
-          </div>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500"
-          >
-            <option value="all">كل الحالات</option>
-            <option value="disbursed">مصروفة (قائمة)</option>
-            <option value="deducted">تم خصمها بالكامل</option>
-            <option value="pending">قيد الانتظار</option>
-            <option value="rejected">مرفوضة</option>
-          </select>
-
-          <input
-            type="month"
-            value={monthFilter}
-            onChange={(e) => setMonthFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700"
-            title="شهر الخصم"
-          />
-
-          <select
-            value={employeeFilter}
-            onChange={(e) => setEmployeeFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700"
-          >
-            <option value="all">كل الموظفين</option>
-            {employees.map((emp) => (
-              <option key={emp.id} value={emp.id}>{emp.name}</option>
-            ))}
-          </select>
-
           <button
-            onClick={() => fetchAdvances()}
-            className="p-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50"
-            title="تحديث"
+            type="button"
+            onClick={fetchAdvances}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            تحديث
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0F4C3A] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#0A3A2C] dark:bg-emerald-600 dark:hover:bg-emerald-700"
+          >
+            <Plus className="h-4 w-4" />
+            طلب سلفة جديدة
           </button>
         </div>
-
-        <button
-          onClick={handleOpenAddModal}
-          className="w-full md:w-auto flex items-center justify-center gap-2 bg-purple-600 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-purple-600/20 hover:bg-purple-700 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          <span>طلب / صرف سلفة جديدة</span>
-        </button>
       </div>
 
-      {/* Advances Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        {isLoading ? (
-          <div className="p-12 text-center text-slate-500">
-            <div className="w-8 h-8 border-3 border-purple-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-            <p className="text-xs font-bold">جاري تحميل سجل السلف...</p>
+      <HrSubNav />
+
+      {pageError && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{pageError}</span>
+        </div>
+      )}
+
+      {/* Server-side KPIs */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>قيد الانتظار / موافق عليها</span>
+            <Clock className="h-4 w-4 text-amber-600" />
           </div>
-        ) : advances.length === 0 ? (
-          <div className="p-12 text-center text-slate-400">
-            <Wallet className="w-12 h-12 mx-auto stroke-[1.5] mb-2 text-slate-300" />
-            <p className="text-sm font-bold text-slate-700">لا توجد سلف مطابقة</p>
-            <p className="text-xs text-slate-400 mt-1">اضغط على &quot;طلب / صرف سلفة جديدة&quot; لتسجيل أول سلفة نقدية</p>
+          <p className="mt-2 text-xl font-black text-amber-700 tabular-nums dark:text-amber-400">
+            {format(stats.pending_amount)}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            معلقة: {stats.pending_count} • موافق عليها: {stats.approved_count}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>سلف قائمة (للخصم)</span>
+            <Banknote className="h-4 w-4 text-orange-600" />
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+          <p className="mt-2 text-xl font-black text-orange-700 tabular-nums dark:text-orange-400">
+            {format(stats.outstanding_amount)}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">عدد السندات المصروفة: {stats.disbursed_count}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>تم تسويتها بالراتب</span>
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          </div>
+          <p className="mt-2 text-xl font-black text-emerald-700 tabular-nums dark:text-emerald-400">
+            {format(stats.deducted_amount)}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">عدد المخصومة: {stats.deducted_count}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>طلبات مرفوضة</span>
+            <XCircle className="h-4 w-4 text-rose-600" />
+          </div>
+          <p className="mt-2 text-2xl font-black text-rose-600 dark:text-rose-400">{stats.rejected_count}</p>
+          <p className="mt-1 text-[11px] text-slate-500">إجمالي السندات: {totalItems}</p>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm md:flex-row md:items-center dark:border-slate-800 dark:bg-slate-900">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
+            placeholder="بحث برقم السند أو اسم الموظف أو الكود..."
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 ps-9 pe-3 text-xs outline-none focus:border-[#0F4C3A] focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setCurrentPage(1);
+          }}
+          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        >
+          <option value="">كل الحالات</option>
+          <option value="pending">قيد الانتظار</option>
+          <option value="approved">موافق عليها</option>
+          <option value="disbursed">مصروفة (قائمة)</option>
+          <option value="partially_deducted">مخصومة جزئياً</option>
+          <option value="deducted">مخصومة بالراتب</option>
+          <option value="rejected">مرفوضة</option>
+        </select>
+        <input
+          type="month"
+          value={monthFilter}
+          onChange={(e) => {
+            setMonthFilter(e.target.value);
+            setCurrentPage(1);
+          }}
+          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        />
+      </div>
+
+      {/* Table */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="overflow-x-auto">
+          <table className="w-full text-start text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+                <th className="px-4 py-3 text-start font-bold">رقم السند</th>
+                <th className="px-4 py-3 text-start font-bold">الموظف</th>
+                <th className="px-4 py-3 text-start font-bold">المبلغ</th>
+                <th className="px-4 py-3 text-start font-bold">شهر الخصم</th>
+                <th className="px-4 py-3 text-start font-bold">الخزينة</th>
+                <th className="px-4 py-3 text-start font-bold">تاريخ الطلب</th>
+                <th className="px-4 py-3 text-center font-bold">الحالة</th>
+                <th className="px-4 py-3 text-center font-bold">إجراءات</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {loading ? (
+                <TableSkeleton columns={8} rows={6} />
+              ) : advances.length === 0 ? (
                 <tr>
-                  <th className="py-3.5 px-4">رقم السند</th>
-                  <th className="py-3.5 px-4">الموظف</th>
-                  <th className="py-3.5 px-4">قيمة السلفة</th>
-                  <th className="py-3.5 px-4">شهر الخصم</th>
-                  <th className="py-3.5 px-4">خزينة الصرف</th>
-                  <th className="py-3.5 px-4">تاريخ الطلب / الصرف</th>
-                  <th className="py-3.5 px-4">الحالة</th>
-                  <th className="py-3.5 px-4 text-center">إجراءات</th>
+                  <td colSpan={8}>
+                    <EmptyState
+                      icon={Wallet}
+                      title="لا توجد سلف مالية مطابقة"
+                      description="يمكنك تسجيل طلب سلفة جديد ليُعتمد ثم يُصرف من الخزينة ويُخصم تلقائياً عند توليد مسير الرواتب."
+                      actionLabel="طلب سلفة جديدة"
+                      onAction={() => setShowCreateModal(true)}
+                    />
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {advances.map((adv) => (
-                  <tr key={adv.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{adv.advance_number}</td>
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-slate-900">{adv.employee?.name || "موظف"}</div>
-                      <div className="text-[11px] font-mono text-slate-400">{adv.employee?.code}</div>
+              ) : (
+                advances.map((adv) => (
+                  <tr key={adv.id} className="hover:bg-emerald-50/40 dark:hover:bg-slate-800/50">
+                    <td className="px-4 py-3 font-mono font-bold text-slate-800 dark:text-slate-200">
+                      {adv.advance_number}
                     </td>
-                    <td className="py-3.5 px-4 font-mono font-bold text-purple-700 text-sm">
-                      {formatArNumber(adv.amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900 dark:text-white">{adv.employee?.name || "—"}</div>
+                      <div className="font-mono text-[11px] text-slate-400">{adv.employee?.code || ""}</div>
                     </td>
-                    <td className="py-3.5 px-4 font-mono font-bold text-slate-700">
-                      {adv.deduction_month}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-600">
-                      {adv.safe?.name_ar || adv.safe?.name || "الخزينة الرئيسية"}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-500 font-mono text-[11px]">
-                      {adv.disbursed_at ? (
-                        <span>صرفت: {formatArDate(adv.disbursed_at)}</span>
-                      ) : (
-                        <span>طلب: {adv.request_date}</span>
+                    <td className="px-4 py-3 font-black tabular-nums text-slate-900 dark:text-white">
+                      <div>{format(Number(adv.amount || 0))}</div>
+                      {adv.status === "partially_deducted" && (
+                        <div className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                          مخصوم: {format(Number(adv.deducted_amount || 0))} • متبقٍ: {format(Number(adv.remaining_amount ?? adv.amount ?? 0))}
+                        </div>
                       )}
                     </td>
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                          adv.status === "deducted"
-                            ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
-                            : adv.status === "disbursed"
-                            ? "bg-purple-50 text-purple-700 border border-purple-200"
-                            : adv.status === "pending"
-                            ? "bg-amber-50 text-amber-700 border border-amber-200"
-                            : "bg-rose-50 text-rose-700 border border-rose-200"
-                        }`}
-                      >
-                        {adv.status === "deducted"
-                          ? "تم الخصم بالكامل"
-                          : adv.status === "disbursed"
-                          ? "مصروفة (قائمة)"
-                          : adv.status === "pending"
-                          ? "قيد الانتظار"
-                          : "مرفوضة"}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4">
+                    <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300">{adv.deduction_month}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{adv.safe ? formatSafeLabel(adv.safe) : "—"}</td>
+                    <td className="px-4 py-3 font-mono text-slate-500">{formatDateYmd(adv.request_date)}</td>
+                    <td className="px-4 py-3 text-center">{statusBadge(adv.status)}</td>
+                    <td className="px-4 py-3">
                       <div className="flex items-center justify-center gap-1.5">
                         {adv.status === "pending" && (
+                          <button
+                            type="button"
+                            onClick={() => handleApprove(adv)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700 hover:bg-sky-100 dark:bg-sky-950/50 dark:text-sky-300"
+                          >
+                            <Check className="h-3 w-3" />
+                            موافقة
+                          </button>
+                        )}
+                        {(adv.status === "pending" || adv.status === "approved") && (
                           <>
                             <button
+                              type="button"
                               onClick={() => {
                                 setDisburseTarget(adv);
-                                setDisburseSafeId(String(adv.safe_id));
+                                setDisburseSafeId(String(adv.safe_id || safes[0]?.id || ""));
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-primary text-white text-[11px] font-bold hover:bg-[#0A3A2C]"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#0F4C3A] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0A3A2C] dark:bg-emerald-600"
                             >
-                              صرف الآن
+                              <Banknote className="h-3 w-3" />
+                              صرف
                             </button>
                             <button
-                              onClick={() => handleRejectAdvance(adv.id)}
-                              className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 text-[11px] font-bold hover:bg-rose-50"
+                              type="button"
+                              onClick={() => {
+                                setRejectTarget(adv);
+                                setRejectReason("");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300"
                             >
                               رفض
                             </button>
                           </>
                         )}
-                        {adv.employee_id && (
-                          <Link
-                            href={`/admin/employees/${adv.employee_id}`}
-                            className="p-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
-                            title="كشف حساب الموظف"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                          </Link>
+                        {(adv.status === "disbursed" || adv.status === "partially_deducted" || adv.status === "deducted" || adv.status === "rejected") && (
+                          <span className="text-[11px] text-slate-400">{adv.notes ? "بملاحظات" : "—"}</span>
                         )}
                       </div>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {!loading && totalItems > 0 && (
+          <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
+            <span>إجمالي السندات: <strong className="text-slate-800 dark:text-white">{totalItems}</strong></span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold disabled:opacity-40 dark:border-slate-700"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+                السابق
+              </button>
+              <span className="font-bold">{currentPage} / {lastPage}</span>
+              <button
+                type="button"
+                disabled={currentPage >= lastPage}
+                onClick={() => setCurrentPage((p) => Math.min(lastPage, p + 1))}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold disabled:opacity-40 dark:border-slate-700"
+              >
+                التالي
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Add / Disburse Advance Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-                <Wallet className="w-4 h-4 text-purple-600" />
-                <span>طلب وصرف سلفة نقدية لموظف</span>
-              </h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-4 h-4" />
+      {/* Create Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+              <h2 className="text-base font-black text-slate-900 dark:text-white">طلب سلفة جديدة</h2>
+              <button type="button" onClick={() => setShowCreateModal(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="h-5 w-5" />
               </button>
             </div>
-
-            {formError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmitAdvance} className="space-y-3">
+            <form onSubmit={handleCreate} className="space-y-3 p-5 text-xs">
+              {formError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-bold text-rose-700">
+                  {formError}
+                </div>
+              )}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">الموظف</label>
+                <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">الموظف *</label>
                 <select
                   required
-                  value={formData.employee_id}
-                  onChange={(e) => setFormData({ ...formData, employee_id: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  value={form.employee_id}
+                  onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
-                  <option value="">-- اختر الموظف --</option>
+                  <option value="">اختر الموظف...</option>
                   {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.code}) - راتب: {formatArNumber(emp.base_salary, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}
+                    <option key={emp.id} value={String(emp.id)}>
+                      {emp.name} ({emp.code})
                     </option>
                   ))}
                 </select>
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">خزينة الصرف</label>
+                <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">
+                  الخزينة المراد الصرف منها {form.auto_disburse ? "*" : "(اختياري عند الطلب)"}
+                </label>
                 <select
-                  required
-                  value={formData.safe_id}
-                  onChange={(e) => setFormData({ ...formData, safe_id: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  required={form.auto_disburse}
+                  value={form.safe_id}
+                  onChange={(e) => setForm({ ...form, safe_id: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
-                  <option value="">-- اختر الخزينة --</option>
+                  <option value="">{form.auto_disburse ? "اختر الخزينة..." : "تُحدد لاحقاً عند الصرف..."}</option>
                   {safes.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name_ar || s.name} (الرصيد الحالي: {formatArNumber(s.current_balance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol})
+                    <option key={s.id} value={String(s.id)}>
+                      {formatSafeLabel(s)}
                     </option>
                   ))}
                 </select>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">مبلغ السلفة ({symbol})</label>
+                  <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">المبلغ ({symbol}) *</label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="1"
                     required
-                    value={formData.amount}
-                    onChange={(e) => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold"
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    value={form.amount}
+                    onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">شهر الخصم من الراتب</label>
+                  <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">شهر الخصم *</label>
                   <input
-                    type="month"
                     required
-                    value={formData.deduction_month}
-                    onChange={(e) => setFormData({ ...formData, deduction_month: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold"
+                    type="month"
+                    value={form.deduction_month}
+                    onChange={(e) => setForm({ ...form, deduction_month: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">تاريخ الطلب</label>
-                <input
-                  type="date"
-                  required
-                  value={formData.request_date}
-                  onChange={(e) => setFormData({ ...formData, request_date: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">ملاحظات / سبب الطلب</label>
+                <textarea
+                  rows={2}
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">السبب / الملاحظات</label>
-                <input
-                  type="text"
-                  value={formData.notes}
-                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                  placeholder="سبب طلب السلفة..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                />
-              </div>
-
-              <div className="p-3 bg-purple-50 rounded-xl border border-purple-200 flex items-center gap-2">
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">
                 <input
                   type="checkbox"
-                  id="auto_disburse"
-                  checked={formData.auto_disburse}
-                  onChange={(e) => setFormData({ ...formData, auto_disburse: e.target.checked })}
-                  className="w-4 h-4 rounded text-purple-600 border-slate-300 focus:ring-purple-500"
+                  checked={form.auto_disburse}
+                  onChange={(e) => setForm({ ...form, auto_disburse: e.target.checked })}
+                  className="mt-0.5 rounded border-amber-400 text-[#0F4C3A] focus:ring-emerald-500"
                 />
-                <label htmlFor="auto_disburse" className="text-xs font-bold text-purple-900 cursor-pointer">
-                  صرف فوري من الخزينة الآن وترحيل القيد المحاسبي
-                </label>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
-                >
+                <span>
+                  <strong className="block text-amber-800 dark:text-amber-300">صرف فوري من الخزينة الآن</strong>
+                  <span className="text-[11px] text-amber-700/80 dark:text-amber-400/80">
+                    افتراضياً يُسجَّل الطلب كـ &quot;قيد الانتظار&quot; لحين موافقة المدير قبل خصم النقدية.
+                  </span>
+                </span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowCreateModal(false)} className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300">
                   إلغاء
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold hover:bg-purple-700 transition-colors disabled:opacity-50"
-                >
-                  {isSubmitting ? "جاري الحفظ..." : "تأكيد طلب السلفة"}
+                <button type="submit" disabled={submitting} className="rounded-xl bg-[#0F4C3A] px-5 py-2 font-bold text-white hover:bg-[#0A3A2C] disabled:opacity-60 dark:bg-emerald-600">
+                  {submitting ? "جاري الحفظ..." : form.auto_disburse ? "تسجيل وصرف الآن" : "إرسال الطلب"}
                 </button>
               </div>
             </form>
@@ -668,49 +664,72 @@ export default function EmployeeAdvancesPage() {
         </div>
       )}
 
-      {/* Disburse Pending Modal */}
+      {/* Disburse Modal */}
       {disburseTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-sm w-full p-6 space-y-4">
-            <h3 className="font-bold text-sm text-slate-800">تأكيد صرف السلفة من الخزينة</h3>
-            <p className="text-xs text-slate-600">
-              أنت على وشك صرف سلفة بقيمة{" "}
-              <span className="font-bold font-mono text-purple-700">{formatArNumber(disburseTarget.amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol}</span>{" "}
-              للموظف <span className="font-bold">{disburseTarget.employee?.name}</span>.
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <h3 className="text-base font-black text-slate-900 dark:text-white">صرف سلفة من الخزينة</h3>
+            <p className="mt-1 text-xs text-slate-500">
+              صرف مبلغ <strong className="text-slate-900 dark:text-white">{format(Number(disburseTarget.amount))}</strong>{" "}
+              للموظف <strong>{disburseTarget.employee?.name}</strong> (سند {disburseTarget.advance_number}).
             </p>
+            <form onSubmit={handleDisburse} className="mt-4 space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">اختر الخزينة *</label>
+                <select
+                  required
+                  value={disburseSafeId}
+                  onChange={(e) => setDisburseSafeId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  {safes.map((s) => (
+                    <option key={s.id} value={String(s.id)}>
+                      {formatSafeLabel(s)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setDisburseTarget(null)} className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                  إلغاء
+                </button>
+                <button type="submit" disabled={submitting} className="rounded-xl bg-[#0F4C3A] px-5 py-2 font-bold text-white hover:bg-[#0A3A2C] disabled:opacity-60 dark:bg-emerald-600">
+                  {submitting ? "جاري الصرف..." : "تأكيد الصرف"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">الخزينة المسحوب منها</label>
-              <select
-                value={disburseSafeId}
-                onChange={(e) => setDisburseSafeId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-              >
-                {safes.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name_ar || s.name} (رصيد: {formatArNumber(s.current_balance, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {symbol})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setDisburseTarget(null)}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={isDisbursing}
-                onClick={handleConfirmDisburse}
-                className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-[#0A3A2C]"
-              >
-                {isDisbursing ? "جاري الصرف..." : "تأكيد الصرف الآن"}
-              </button>
-            </div>
+      {/* Reject Modal (no native prompt) */}
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <h3 className="text-base font-black text-slate-900 dark:text-white">رفض طلب السلفة</h3>
+            <p className="mt-1 text-xs text-slate-500">
+              طلب الموظف <strong>{rejectTarget.employee?.name}</strong> بمبلغ {format(Number(rejectTarget.amount))}.
+            </p>
+            <form onSubmit={handleReject} className="mt-4 space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">سبب الرفض (اختياري)</label>
+                <textarea
+                  rows={3}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="أدخل سبب رفض الطلب..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-rose-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setRejectTarget(null)} className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                  إلغاء
+                </button>
+                <button type="submit" disabled={submitting} className="rounded-xl bg-rose-600 px-5 py-2 font-bold text-white hover:bg-rose-700 disabled:opacity-60">
+                  {submitting ? "جاري الرفض..." : "تأكيد الرفض"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -133,6 +133,8 @@ class EmployeesAttendancePayrollTest extends TestCase
      */
     public function test_employee_creation_and_pin_code_verification()
     {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
         $role = Role::create([
             'name_ar' => 'كاشير رئيسي',
             'name_en' => 'Head Cashier',
@@ -395,5 +397,430 @@ class EmployeesAttendancePayrollTest extends TestCase
         $this->assertEquals(7500.00, (float) $summary['total_salaries_paid']);
         $this->assertEquals(2000.00, (float) $summary['total_advances_disbursed']);
         $this->assertEquals(2000.00, (float) $summary['outstanding_advances']);
+    }
+
+    /**
+     * Test store_manager blocks cashiers and drivers from HR routes while allowing POS verify-pin
+     */
+    public function test_store_manager_blocks_cashier_and_driver_from_hr_but_allows_verify_pin(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+        $employee = Employee::create([
+            'name' => 'POS Cashier Emp',
+            'base_salary' => 4500.00,
+            'pin_code_hash' => Hash::make('4321'),
+            'status' => 'active',
+        ]);
+
+        foreach (['cashier', 'driver', 'courier'] as $restrictedType) {
+            $restrictedUser = User::create([
+                'tenant_id' => $this->tenant1->id,
+                'name' => "Restricted {$restrictedType}",
+                'email' => "{$restrictedType}@alamal.example.com",
+                'password' => bcrypt('password'),
+                'user_type' => $restrictedType,
+                'is_active' => true,
+            ]);
+
+            $this->actingAs($restrictedUser, 'sanctum')
+                ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+                ->getJson('/api/employees')
+                ->assertStatus(403);
+
+            $this->actingAs($restrictedUser, 'sanctum')
+                ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+                ->getJson('/api/payroll')
+                ->assertStatus(403);
+
+            $this->actingAs($restrictedUser, 'sanctum')
+                ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+                ->getJson('/api/employee-advances')
+                ->assertStatus(403);
+
+            $this->actingAs($restrictedUser, 'sanctum')
+                ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+                ->getJson('/api/attendance')
+                ->assertStatus(403);
+
+            // POS quick switch verify-pin remains accessible
+            $this->actingAs($restrictedUser, 'sanctum')
+                ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+                ->postJson('/api/employees/verify-pin', [
+                    'employee_id' => $employee->id,
+                    'pin_code' => '4321',
+                ])
+                ->assertStatus(200);
+        }
+    }
+
+    /**
+     * Test payroll caps advances_deducted to gross payable and returns safe labels & stats without SQL errors
+     */
+    public function test_payroll_caps_advances_and_keeps_safe_eager_load_and_stats(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+        $employee = Employee::create([
+            'name' => 'Salma Adel',
+            'base_salary' => 3000.00,
+            'status' => 'active',
+        ]);
+
+        // Advance exceeds monthly base salary
+        $adv1 = EmployeeAdvance::create([
+            'tenant_id' => $this->tenant1->id,
+            'employee_id' => $employee->id,
+            'safe_id' => $this->safe1->id,
+            'advance_number' => 'ADV-CAP-001',
+            'amount' => 2500.00,
+            'deduction_month' => '2026-12',
+            'status' => 'disbursed',
+            'request_date' => '2026-12-01',
+            'disbursed_at' => now(),
+        ]);
+
+        $adv2 = EmployeeAdvance::create([
+            'tenant_id' => $this->tenant1->id,
+            'employee_id' => $employee->id,
+            'safe_id' => $this->safe1->id,
+            'advance_number' => 'ADV-CAP-002',
+            'amount' => 1500.00,
+            'deduction_month' => '2026-12',
+            'status' => 'disbursed',
+            'request_date' => '2026-12-02',
+            'disbursed_at' => now(),
+        ]);
+
+        $genRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/payroll/generate', [
+            'month' => 12,
+            'year' => 2026,
+            'employee_ids' => [$employee->id],
+        ]);
+        $genRes->assertStatus(200);
+        $payroll = $genRes->json('data.0');
+
+        // Capped to gross payable (3000), net = 0
+        $this->assertEquals(3000.00, (float) $payroll['advances_deducted']);
+        $this->assertEquals(0.00, (float) $payroll['net_salary']);
+
+        // Listing advances & payroll should return stats and safe name_ar without selecting non-existent safe.name
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->getJson('/api/employee-advances')
+            ->assertStatus(200)
+            ->assertJsonPath('data.data.0.safe.name_ar', 'الخزينة الرئيسية - الأمل')
+            ->assertJsonStructure(['stats']);
+
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->getJson('/api/payroll?month=12&year=2026')
+            ->assertStatus(200)
+            ->assertJsonStructure(['stats']);
+
+        // Approve & pay: only fully covered advance (adv1 = 2500 <= 3000) should be marked deducted; adv2 remains disbursed
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson("/api/payroll/{$payroll['id']}/approve")
+            ->assertStatus(200);
+
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson("/api/payroll/{$payroll['id']}/pay", [
+                'safe_id' => $this->safe1->id,
+            ])
+            ->assertStatus(200);
+
+        $this->assertEquals('deducted', $adv1->fresh()->status);
+        $this->assertEquals(0.00, (float) $adv1->fresh()->remaining_amount);
+
+        $adv2Fresh = $adv2->fresh();
+        $this->assertEquals('partially_deducted', $adv2Fresh->status);
+        $this->assertEquals(500.00, (float) $adv2Fresh->deducted_amount);
+        $this->assertEquals(1000.00, (float) $adv2Fresh->remaining_amount);
+
+        $this->assertDatabaseHas('employee_advance_deductions', [
+            'advance_id' => $adv1->id,
+            'payroll_record_id' => $payroll['id'],
+            'amount' => 2500.00,
+        ]);
+        $this->assertDatabaseHas('employee_advance_deductions', [
+            'advance_id' => $adv2->id,
+            'payroll_record_id' => $payroll['id'],
+            'amount' => 500.00,
+        ]);
+
+        // Second-month payroll automatically carries over remaining 1000 EGP balance
+        $genNext = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/payroll/generate', [
+            'month' => 1,
+            'year' => 2027,
+            'employee_ids' => [$employee->id],
+        ]);
+        $genNext->assertStatus(200);
+        $nextPayroll = $genNext->json('data.0');
+        $this->assertEquals(1000.00, (float) $nextPayroll['advances_deducted']);
+        $this->assertEquals(2000.00, (float) $nextPayroll['net_salary']);
+
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson("/api/payroll/{$nextPayroll['id']}/approve")
+            ->assertStatus(200);
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson("/api/payroll/{$nextPayroll['id']}/pay", ['safe_id' => $this->safe1->id])
+            ->assertStatus(200);
+
+        $this->assertEquals('deducted', $adv2->fresh()->status);
+        $this->assertEquals(0.00, (float) $adv2->fresh()->remaining_amount);
+    }
+
+    /**
+     * Test overnight attendance shift crossing midnight calculates positive hours & overtime
+     */
+    public function test_overnight_attendance_shift_calculates_positive_hours(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+        $employee = Employee::create([
+            'name' => 'Night Guard',
+            'base_salary' => 5000.00,
+            'status' => 'active',
+        ]);
+
+        $res = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/attendance/manual', [
+            'employee_id' => $employee->id,
+            'date' => '2026-12-10',
+            'clock_in' => '2026-12-10 22:00:00',
+            'clock_out' => '2026-12-11 07:00:00',
+            'status' => 'present',
+        ]);
+
+        $res->assertStatus(200);
+        $this->assertEquals(9.0, (float) $res->json('data.work_hours'));
+        $this->assertEquals(60, (int) $res->json('data.overtime_minutes'));
+    }
+
+    /**
+     * Test employee advance approve endpoint transitions pending -> approved and allows nullable safe_id until disburse
+     */
+    public function test_employee_advance_approve_endpoint(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+        $employee = Employee::create([
+            'name' => 'Karim Samir',
+            'base_salary' => 6000.00,
+            'status' => 'active',
+        ]);
+
+        $createRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/employee-advances', [
+            'employee_id' => $employee->id,
+            'amount' => 800.00,
+            'deduction_month' => '2026-12',
+            'auto_disburse' => false,
+        ]);
+
+        $createRes->assertStatus(201);
+        $advId = $createRes->json('data.id');
+        $this->assertEquals('pending', $createRes->json('data.status'));
+        $this->assertNull($createRes->json('data.safe_id'));
+
+        $approveRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson("/api/employee-advances/{$advId}/approve");
+        $approveRes->assertStatus(200)
+            ->assertJsonPath('data.status', 'approved');
+
+        // Disbursing without safe_id must return 422
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson("/api/employee-advances/{$advId}/disburse", [])
+            ->assertStatus(422);
+
+        // Disbursing with safe_id succeeds and updates balance
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson("/api/employee-advances/{$advId}/disburse", ['safe_id' => $this->safe1->id])
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', 'disbursed')
+            ->assertJsonPath('data.safe_id', $this->safe1->id);
+    }
+
+    /**
+     * Test non-EGP tenant accepts national_id longer than 14 characters
+     */
+    public function test_sar_tenant_accepts_20_char_national_id(): void
+    {
+        $sarTenant = Tenant::create([
+            'name' => 'Riyadh Market',
+            'slug' => 'riyadh-market',
+            'owner_name' => 'Fahad Owner',
+            'email' => 'fahad@example.com',
+            'phone' => '0501234567',
+            'currency' => 'SAR',
+            'is_active' => true,
+            'plan_id' => 1,
+        ]);
+
+        $sarUser = User::create([
+            'tenant_id' => $sarTenant->id,
+            'name' => 'Fahad Admin',
+            'email' => 'admin@riyadh.example.com',
+            'password' => bcrypt('password'),
+            'user_type' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $res = $this->actingAs($sarUser, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => $sarTenant->id])
+            ->postJson('/api/employees', [
+                'name' => 'Saud Al-Harbi',
+                'base_salary' => 9500.00,
+                'national_id' => '10987654321098765432',
+                'status' => 'active',
+            ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.national_id', '10987654321098765432');
+    }
+
+    /**
+     * Test atomic bulk payroll payout settles multiple approved records in one batch
+     */
+    public function test_bulk_payroll_payout_is_atomic(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+        $emp1 = Employee::create(['name' => 'Emp One', 'base_salary' => 4000.00, 'status' => 'active']);
+        $emp2 = Employee::create(['name' => 'Emp Two', 'base_salary' => 3500.00, 'status' => 'active']);
+
+        $p1 = PayrollRecord::create([
+            'tenant_id' => $this->tenant1->id,
+            'employee_id' => $emp1->id,
+            'payroll_number' => 'PAY-BULK-001',
+            'month' => 12,
+            'year' => 2026,
+            'base_salary' => 4000.00,
+            'net_salary' => 4000.00,
+            'payment_status' => 'approved',
+        ]);
+        $p2 = PayrollRecord::create([
+            'tenant_id' => $this->tenant1->id,
+            'employee_id' => $emp2->id,
+            'payroll_number' => 'PAY-BULK-002',
+            'month' => 12,
+            'year' => 2026,
+            'base_salary' => 3500.00,
+            'net_salary' => 3500.00,
+            'payment_status' => 'approved',
+        ]);
+
+        $safeBefore = (float) $this->safe1->fresh()->current_balance;
+
+        $res = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/payroll/pay-bulk', [
+                'payroll_ids' => [$p1->id, $p2->id],
+                'safe_id' => $this->safe1->id,
+                'notes' => 'صرف جماعي اختباري',
+            ]);
+
+        $res->assertStatus(200)
+            ->assertJsonPath('data.count', 2)
+            ->assertJsonPath('data.total_net', 7500);
+
+        $this->assertEquals('paid', $p1->fresh()->payment_status);
+        $this->assertEquals('paid', $p2->fresh()->payment_status);
+        $this->assertEquals($safeBefore - 7500.00, (float) $this->safe1->fresh()->current_balance);
+    }
+
+    /**
+     * Test work shift template controls start time, grace period, and overtime threshold
+     */
+    public function test_work_shift_template_controls_late_grace_and_overtime(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
+        $shiftRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/work-shifts', [
+            'name_ar' => 'وردية مسائية',
+            'start_time' => '14:00',
+            'end_time' => '23:00',
+            'grace_minutes' => 25,
+            'overtime_after_hours' => 9,
+            'is_active' => true,
+        ]);
+        $shiftRes->assertStatus(201);
+        $shiftId = $shiftRes->json('data.id');
+
+        $empRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/employees', [
+            'name' => 'Evening Cashier',
+            'base_salary' => 6000.00,
+            'work_shift_id' => $shiftId,
+            'status' => 'active',
+        ]);
+        $empRes->assertStatus(201)->assertJsonPath('data.work_shift_id', $shiftId);
+        $empId = $empRes->json('data.id');
+
+        // 20 minutes after 14:00 is within grace_minutes (25) -> status remains present
+        $inRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/attendance/clock-in', [
+            'employee_id' => $empId,
+            'date' => '2026-12-15',
+            'clock_in' => '2026-12-15 14:20:00',
+        ]);
+        $inRes->assertStatus(200)
+            ->assertJsonPath('data.late_minutes', 20)
+            ->assertJsonPath('data.status', 'present');
+
+        // 10 hours worked vs 9-hour overtime threshold -> 60 overtime minutes (not 120)
+        $outRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/attendance/clock-out', [
+            'employee_id' => $empId,
+            'date' => '2026-12-15',
+            'clock_out' => '2026-12-16 00:20:00',
+        ]);
+        $outRes->assertStatus(200);
+        $this->assertEquals(10.0, (float) $outRes->json('data.work_hours'));
+        $this->assertEquals(60, (int) $outRes->json('data.overtime_minutes'));
+    }
+
+    /**
+     * Test approved unpaid leave marks attendance excused and deducts base_salary/30 in payroll without double counting
+     */
+    public function test_approved_unpaid_leave_marks_attendance_excused_and_deducts_payroll(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+        $employee = Employee::create([
+            'name' => 'Leave Employee',
+            'base_salary' => 6000.00, // daily rate = 200 EGP/day
+            'status' => 'active',
+        ]);
+
+        // 3 days unpaid leave (2026-12-20 .. 2026-12-22)
+        $leaveRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/employee-leaves', [
+            'employee_id' => $employee->id,
+            'leave_type' => 'unpaid',
+            'start_date' => '2026-12-20',
+            'end_date' => '2026-12-22',
+            'notes' => 'ظروف شخصية',
+        ]);
+        $leaveRes->assertStatus(201)->assertJsonPath('data.days_count', 3);
+        $leaveId = $leaveRes->json('data.id');
+
+        // Overlapping leave request must be rejected with 422
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/employee-leaves', [
+            'employee_id' => $employee->id,
+            'leave_type' => 'annual',
+            'start_date' => '2026-12-21',
+            'end_date' => '2026-12-23',
+        ])->assertStatus(422);
+
+        // Approve leave -> creates 3 excused attendance logs
+        $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson("/api/employee-leaves/{$leaveId}/approve")
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', 'approved');
+
+        $this->assertEquals(
+            3,
+            AttendanceLog::where('employee_id', $employee->id)->where('status', 'excused')->count()
+        );
+
+        // Generate payroll twice -> deducts 3 * 200 = 600 EGP cleanly without double-counting
+        for ($i = 0; $i < 2; $i++) {
+            $genRes = $this->withHeaders(['X-Tenant-ID' => $this->tenant1->id])->postJson('/api/payroll/generate', [
+                'month' => 12,
+                'year' => 2026,
+                'employee_ids' => [$employee->id],
+            ]);
+            $genRes->assertStatus(200);
+            $payroll = $genRes->json('data.0');
+            $this->assertEquals(3, (int) $payroll['unpaid_leave_days']);
+            $this->assertEquals(600.00, (float) $payroll['unpaid_leave_deduction']);
+            $this->assertEquals(5400.00, (float) $payroll['net_salary']);
+        }
     }
 }
