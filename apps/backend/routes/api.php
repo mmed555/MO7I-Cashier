@@ -796,6 +796,16 @@ Route::middleware(['auth:sanctum'])->prefix('notifications')->group(function () 
     Route::post('test', [\App\Http\Controllers\Api\NotificationController::class, 'sendTest']);
 });
 
+// Unified Templates Center APIs (variables catalog, real-data preview, revisions & rollback)
+Route::middleware(['auth:sanctum'])->prefix('templates')->group(function () {
+    Route::get('meta', [\App\Http\Controllers\Api\TemplateCenterController::class, 'meta']);
+    Route::get('preview-sample', [\App\Http\Controllers\Api\TemplateCenterController::class, 'previewSample']);
+    Route::get('revisions', [\App\Http\Controllers\Api\TemplateCenterController::class, 'revisions']);
+    Route::middleware(['store_manager'])->group(function () {
+        Route::post('revisions/{id}/restore', [\App\Http\Controllers\Api\TemplateCenterController::class, 'restoreRevision'])->whereNumber('id');
+    });
+});
+
 // Multi-Branch Management APIs
 Route::middleware(['auth:sanctum'])->prefix('branches')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\BranchController::class, 'index']);

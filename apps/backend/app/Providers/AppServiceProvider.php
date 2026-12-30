@@ -63,11 +63,15 @@ class AppServiceProvider extends ServiceProvider
             $composer = app(\App\Services\WhatsApp\WhatsAppMessageComposer::class);
             $storeCtx = $composer->resolveStoreContext($session->tenant_id ? (int) $session->tenant_id : ($user->tenant_id ? (int) $user->tenant_id : null));
 
-            $template = WhatsAppTemplate::withoutGlobalScopes()
+            $templateQuery = WhatsAppTemplate::withoutGlobalScopes()
                 ->where('code', 'otp_code')
-                ->where('is_active', true)
-                ->when($session->tenant_id, fn ($q) => $q->where('tenant_id', $session->tenant_id))
-                ->first();
+                ->where('is_active', true);
+            if ($session->tenant_id) {
+                $templateQuery->where('tenant_id', $session->tenant_id);
+            } else {
+                $templateQuery->whereNull('tenant_id');
+            }
+            $template = $templateQuery->first();
 
             $vars = [
                 'client_name' => $user->name ?? '',

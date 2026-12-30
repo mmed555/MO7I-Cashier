@@ -556,25 +556,48 @@ class NotificationController extends Controller
     }
 
     /**
-     * List all unified notification events with resolved per-tenant channels and templates.
+     * List all unified notification events with resolved per-tenant (and optional branch) channels and templates.
      */
     public function events(Request $request): JsonResponse
     {
         $tenantId = $this->resolveTenantId($request);
+        $branchId = null;
+        $rawBranchId = $request->query('branch_id');
+        if ($rawBranchId !== null && $rawBranchId !== '' && $rawBranchId !== 'all') {
+            $candidate = (int) $rawBranchId;
+            if ($candidate <= 0 || $tenantId === null || !Schema::hasTable('branches')) {
+                return response()->json(['status' => 'error', 'message' => 'الفرع المحدد غير صالح.'], 422);
+            }
+            $exists = \App\Models\Branch::withoutGlobalScopes()
+                ->where('id', $candidate)
+                ->where('tenant_id', $tenantId)
+                ->exists();
+            if (!$exists) {
+                return response()->json(['status' => 'error', 'message' => 'الفرع المحدد غير موجود.'], 404);
+            }
+            $branchId = $candidate;
+        }
 
         return response()->json([
             'status' => 'success',
             'data' => [
                 'categories' => NotificationEventRegistry::CATEGORIES,
-                'events' => $this->registry->listResolved($tenantId),
+                'events' => $this->registry->listResolved($tenantId, $branchId),
+                'canonical_whatsapp_templates' => \App\Services\WhatsApp\WhatsAppMessageComposer::defaultTemplates(),
+                'variables_catalog' => NotificationEventRegistry::variableCatalog(),
+                'branches' => TemplateCenterController::activeBranchesForTenant($tenantId),
+                'selected_branch_id' => $branchId,
                 'rules_table_ready' => Schema::hasTable('notification_event_rules'),
+                'branch_overrides_ready' => Schema::hasTable('notification_event_rules')
+                    && Schema::hasColumn('notification_event_rules', 'branch_id'),
+                'revisions_table_ready' => Schema::hasTable('template_revisions'),
                 'can_manage_rules' => $this->canManageRules($request),
             ],
         ]);
     }
 
     /**
-     * Update channel toggles and/or templates for a specific unified event.
+     * Update channel toggles and/or templates for a specific unified event (tenant-wide or branch override).
      */
     public function updateEvent(Request $request, string $code): JsonResponse
     {
@@ -594,15 +617,42 @@ class NotificationController extends Controller
         $userId = $this->resolveUserId($request);
 
         $validated = $request->validate([
+            'branch_id' => ['sometimes', 'nullable', 'integer'],
             'is_active' => ['sometimes', 'boolean'],
             'in_app_enabled' => ['sometimes', 'boolean'],
             'device_enabled' => ['sometimes', 'boolean'],
             'whatsapp_enabled' => ['sometimes', 'boolean'],
+            'whatsapp_attach_pdf' => ['sometimes', 'boolean'],
             'severity' => ['sometimes', 'nullable', 'in:info,warning,critical'],
             'title_template' => ['sometimes', 'nullable', 'string', 'max:190'],
             'body_template' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'whatsapp_template' => ['sometimes', 'nullable', 'string', 'max:4000'],
+            'change_summary' => ['sometimes', 'nullable', 'string', 'max:190'],
         ]);
+
+        $branchId = null;
+        $hasBranchColumn = Schema::hasColumn('notification_event_rules', 'branch_id');
+        $hasPdfColumn = Schema::hasColumn('notification_event_rules', 'whatsapp_attach_pdf');
+
+        if (array_key_exists('branch_id', $validated) && $validated['branch_id'] !== null) {
+            if (!$hasBranchColumn) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'تخصيص الفروع غير مفعّل بعد. يرجى تشغيل الترحيلات.',
+                ], 503);
+            }
+            $candidate = (int) $validated['branch_id'];
+            $exists = $tenantId !== null
+                && Schema::hasTable('branches')
+                && \App\Models\Branch::withoutGlobalScopes()
+                    ->where('id', $candidate)
+                    ->where('tenant_id', $tenantId)
+                    ->exists();
+            if (!$exists) {
+                return response()->json(['status' => 'error', 'message' => 'الفرع المحدد غير موجود أو لا ينتمي لهذا المتجر.'], 404);
+            }
+            $branchId = $candidate;
+        }
 
         $defaults = $def['default_channels'];
         $ruleQuery = NotificationEventRule::query()->where('event_code', $code);
@@ -611,23 +661,57 @@ class NotificationController extends Controller
         } else {
             $ruleQuery->whereNull('tenant_id');
         }
+        if ($hasBranchColumn) {
+            if ($branchId !== null) {
+                $ruleQuery->where('branch_id', $branchId);
+            } else {
+                $ruleQuery->whereNull('branch_id');
+            }
+        }
         $rule = $ruleQuery->first();
         if (!$rule) {
+            // Seed a new branch override from the resolved tenant-wide rule so unchanged fields inherit cleanly.
+            $baseResolved = $branchId !== null ? $this->registry->resolve($tenantId, $code, null) : null;
             $rule = new NotificationEventRule([
                 'tenant_id' => $tenantId,
                 'event_code' => $code,
-                'is_active' => true,
-                'in_app_enabled' => (bool) ($defaults['in_app'] ?? false),
-                'device_enabled' => (bool) ($defaults['device'] ?? false),
-                'whatsapp_enabled' => (bool) ($defaults['whatsapp'] ?? false),
+                ...($hasBranchColumn ? ['branch_id' => $branchId] : []),
+                'is_active' => $baseResolved ? (bool) $baseResolved['is_active'] : true,
+                'in_app_enabled' => $baseResolved ? (bool) $baseResolved['in_app_enabled'] : (bool) ($defaults['in_app'] ?? false),
+                'device_enabled' => $baseResolved ? (bool) $baseResolved['device_enabled'] : (bool) ($defaults['device'] ?? false),
+                'whatsapp_enabled' => $baseResolved ? (bool) $baseResolved['whatsapp_enabled'] : (bool) ($defaults['whatsapp'] ?? false),
+                ...($hasPdfColumn ? [
+                    'whatsapp_attach_pdf' => $baseResolved
+                        ? (bool) ($baseResolved['whatsapp_attach_pdf'] ?? false)
+                        : NotificationEventRegistry::defaultAttachPdfFor($code),
+                ] : []),
             ]);
         }
 
-        foreach (['is_active', 'in_app_enabled', 'device_enabled', 'whatsapp_enabled', 'severity', 'title_template', 'body_template', 'whatsapp_template'] as $field) {
+        $fields = ['is_active', 'in_app_enabled', 'device_enabled', 'whatsapp_enabled', 'severity', 'title_template', 'body_template', 'whatsapp_template'];
+        if ($hasPdfColumn) {
+            $fields[] = 'whatsapp_attach_pdf';
+        }
+        $changedLabels = [];
+        $labelMap = [
+            'is_active' => 'تفعيل الحدث',
+            'in_app_enabled' => 'إشعار النظام',
+            'device_enabled' => 'إشعار الجهاز',
+            'whatsapp_enabled' => 'إشعار واتساب',
+            'whatsapp_attach_pdf' => 'إرفاق PDF',
+            'severity' => 'الأولوية',
+            'title_template' => 'العنوان',
+            'body_template' => 'النص',
+            'whatsapp_template' => 'قالب واتساب',
+        ];
+        foreach ($fields as $field) {
             if (array_key_exists($field, $validated)) {
                 $val = $validated[$field];
                 if (is_string($val) && trim($val) === '' && in_array($field, ['severity', 'title_template', 'body_template', 'whatsapp_template'], true)) {
                     $val = null;
+                }
+                if ($rule->{$field} !== $val) {
+                    $changedLabels[] = $labelMap[$field] ?? $field;
                 }
                 $rule->{$field} = $val;
             }
@@ -635,15 +719,52 @@ class NotificationController extends Controller
         $rule->updated_by = $userId;
         $rule->save();
 
+        $summary = isset($validated['change_summary']) && trim((string) $validated['change_summary']) !== ''
+            ? trim((string) $validated['change_summary'])
+            : ($changedLabels !== [] ? 'تعديل: ' . implode('، ', array_slice($changedLabels, 0, 4)) : 'حفظ القاعدة');
+
+        NotificationEventRegistry::recordRevision(
+            $tenantId,
+            $branchId,
+            'notification_event',
+            $code,
+            [
+                'is_active' => (bool) $rule->is_active,
+                'in_app_enabled' => (bool) $rule->in_app_enabled,
+                'device_enabled' => (bool) $rule->device_enabled,
+                'whatsapp_enabled' => (bool) $rule->whatsapp_enabled,
+                'whatsapp_attach_pdf' => $hasPdfColumn ? (bool) $rule->whatsapp_attach_pdf : false,
+                'severity' => $rule->severity,
+                'title_template' => $rule->title_template,
+                'body_template' => $rule->body_template,
+                'whatsapp_template' => $rule->whatsapp_template,
+            ],
+            $summary,
+            $userId,
+        );
+
+        $waSynced = false;
+        // Only sync back into the shared WhatsApp templates library for tenant-wide rules (never branch overrides).
+        if ($branchId === null && array_key_exists('whatsapp_template', $validated) && $rule->whatsapp_template !== null && trim($rule->whatsapp_template) !== '') {
+            $waSynced = $this->registry->syncLinkedWhatsAppTemplate($tenantId, $code, $rule->whatsapp_template);
+        }
+
+        $message = $branchId !== null
+            ? 'تم حفظ تخصيص الحدث لهذا الفرع بنجاح.'
+            : ($waSynced
+                ? 'تم حفظ إعدادات وقالب الحدث ومزامنته مع مكتبة قوالب واتساب.'
+                : 'تم حفظ إعدادات وقالب الحدث بنجاح.');
+
         return response()->json([
             'status' => 'success',
-            'message' => 'تم حفظ إعدادات وقالب الحدث بنجاح.',
-            'data' => $this->registry->resolve($tenantId, $code),
+            'message' => $message,
+            'data' => $this->registry->resolve($tenantId, $code, $branchId),
+            'whatsapp_template_synced' => $waSynced,
         ]);
     }
 
     /**
-     * Reset a specific event back to canonical defaults.
+     * Reset a specific event back to canonical defaults (or remove a branch override so it inherits tenant-wide settings).
      */
     public function resetEvent(Request $request, string $code): JsonResponse
     {
@@ -652,6 +773,14 @@ class NotificationController extends Controller
         }
 
         $tenantId = $this->resolveTenantId($request);
+        $userId = $this->resolveUserId($request);
+        $rawBranchId = $request->input('branch_id', $request->query('branch_id'));
+        $branchId = ($rawBranchId !== null && $rawBranchId !== '' && $rawBranchId !== 'all') ? (int) $rawBranchId : null;
+        $hasBranchColumn = Schema::hasTable('notification_event_rules')
+            && Schema::hasColumn('notification_event_rules', 'branch_id');
+        $hasPdfColumn = Schema::hasTable('notification_event_rules')
+            && Schema::hasColumn('notification_event_rules', 'whatsapp_attach_pdf');
+
         if (Schema::hasTable('notification_event_rules')) {
             $query = NotificationEventRule::query()->where('event_code', $code);
             if ($tenantId !== null) {
@@ -659,13 +788,44 @@ class NotificationController extends Controller
             } else {
                 $query->whereNull('tenant_id');
             }
-            $query->delete();
+            if ($hasBranchColumn) {
+                if ($branchId !== null) {
+                    $query->where('branch_id', $branchId);
+                } else {
+                    $query->whereNull('branch_id');
+                }
+            }
+            $existing = $query->first();
+            if ($existing) {
+                NotificationEventRegistry::recordRevision(
+                    $tenantId,
+                    $branchId,
+                    'notification_event',
+                    $code,
+                    [
+                        'is_active' => (bool) $existing->is_active,
+                        'in_app_enabled' => (bool) $existing->in_app_enabled,
+                        'device_enabled' => (bool) $existing->device_enabled,
+                        'whatsapp_enabled' => (bool) $existing->whatsapp_enabled,
+                        'whatsapp_attach_pdf' => $hasPdfColumn ? (bool) $existing->whatsapp_attach_pdf : false,
+                        'severity' => $existing->severity,
+                        'title_template' => $existing->title_template,
+                        'body_template' => $existing->body_template,
+                        'whatsapp_template' => $existing->whatsapp_template,
+                    ],
+                    $branchId !== null ? 'نسخة احتياطية قبل إلغاء تخصيص الفرع' : 'نسخة احتياطية قبل إعادة التعيين للافتراضي',
+                    $userId,
+                );
+                $existing->delete();
+            }
         }
 
         return response()->json([
             'status' => 'success',
-            'message' => 'تمت إعادة الحدث إلى القالب الافتراضي.',
-            'data' => $this->registry->resolve($tenantId, $code),
+            'message' => $branchId !== null
+                ? 'تم إلغاء تخصيص الفرع وإعادة الوراثة من القاعدة العامة.'
+                : 'تمت إعادة الحدث إلى القالب الافتراضي.',
+            'data' => $this->registry->resolve($tenantId, $code, $branchId),
         ]);
     }
 

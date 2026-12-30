@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Notifications;
 
+use App\Models\CashierShift;
+use App\Models\DeliveryOrder;
+use App\Models\MaintenanceTicket;
 use App\Models\NotificationEventRule;
+use App\Models\SalesInvoice;
+use App\Models\TemplateRevision;
 use App\Models\WhatsAppTemplate;
+use App\Services\WhatsApp\WhatsAppMessageComposer;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -25,6 +31,21 @@ class NotificationEventRegistry
         'maintenance' => 'الصيانة والضمان',
         'finance' => 'المالية والعملاء',
         'whatsapp_system' => 'واتساب والمنصة والأمان',
+    ];
+
+    /**
+     * Mapping from unified event codes to printable PDF/thermal document types
+     * managed in `/admin/settings/invoice-templates` (or `/admin/templates?tab=invoices`).
+     *
+     * @var array<string, string>
+     */
+    public const INVOICE_DOC_TYPES = [
+        'sale_completed' => 'sales_invoice',
+        'sale_returned' => 'sales_return',
+        'shift_closed' => 'z_report',
+        'maintenance_created' => 'maintenance_receipt',
+        'maintenance_update' => 'maintenance_receipt',
+        'maintenance_ready' => 'maintenance_receipt',
     ];
 
     /**
@@ -462,14 +483,285 @@ class NotificationEventRegistry
         return self::catalog()[$eventCode] ?? null;
     }
 
+    public static function invoiceDocTypeFor(string $eventCode): ?string
+    {
+        return self::INVOICE_DOC_TYPES[$eventCode] ?? null;
+    }
+
     /**
-     * Merge catalog defaults with per-tenant saved rules from `notification_event_rules`.
+     * @return array<int, string>
+     */
+    public static function eventCodesForWhatsAppCode(string $whatsappCode): array
+    {
+        $codes = [];
+        foreach (self::catalog() as $eventCode => $def) {
+            if (($def['whatsapp_template_code'] ?? null) === $whatsappCode) {
+                $codes[] = $eventCode;
+            }
+        }
+
+        return $codes;
+    }
+
+    /**
+     * Map each canonical WhatsApp template code to the unified events (and PDF doc types) that consume it.
+     *
+     * @return array<string, array<int, array{code: string, name: string, category: string, category_label: string, invoice_doc_type: string|null}>>
+     */
+    public static function whatsappEventLinks(): array
+    {
+        $links = [];
+        foreach (self::catalog() as $eventCode => $def) {
+            $waCode = $def['whatsapp_template_code'] ?? null;
+            if (! is_string($waCode) || $waCode === '') {
+                continue;
+            }
+            $category = (string) $def['category'];
+            $links[$waCode][] = [
+                'code' => $eventCode,
+                'name' => (string) $def['name'],
+                'category' => $category,
+                'category_label' => self::CATEGORIES[$category] ?? $category,
+                'invoice_doc_type' => self::invoiceDocTypeFor($eventCode),
+            ];
+        }
+
+        return $links;
+    }
+
+    /**
+     * Single source of truth for template placeholder tokens, Arabic labels, and sample preview values.
+     * Consumed by both `/api/notifications/events` and `/api/whatsapp/templates` so the frontend never duplicates token lists.
+     *
+     * @return array<int, array{key: string, token: string, label: string, sample: string, group: string}>
+     */
+    public static function variableCatalog(): array
+    {
+        return [
+            ['key' => 'client_name', 'token' => '{client_name}', 'label' => 'اسم العميل', 'sample' => 'أحمد محمد', 'group' => 'party'],
+            ['key' => 'invoice_no', 'token' => '{invoice_no}', 'label' => 'رقم الفاتورة', 'sample' => 'INV-2026-105', 'group' => 'document'],
+            ['key' => 'order_no', 'token' => '{order_no}', 'label' => 'رقم الطلب', 'sample' => 'ORD-2026-214', 'group' => 'document'],
+            ['key' => 'ticket_no', 'token' => '{ticket_no}', 'label' => 'رقم تذكرة الصيانة', 'sample' => 'MNT-2026-089', 'group' => 'document'],
+            ['key' => 'shift_no', 'token' => '{shift_no}', 'label' => 'رقم الوردية', 'sample' => 'SHF-12', 'group' => 'ops'],
+            ['key' => 'voucher_no', 'token' => '{voucher_no}', 'label' => 'رقم الإذن', 'sample' => 'DMG-05', 'group' => 'ops'],
+            ['key' => 'transfer_no', 'token' => '{transfer_no}', 'label' => 'رقم التحويل', 'sample' => 'TRF-09', 'group' => 'ops'],
+            ['key' => 'cashier_name', 'token' => '{cashier_name}', 'label' => 'اسم الكاشير', 'sample' => 'محمود علي', 'group' => 'party'],
+            ['key' => 'agent_name', 'token' => '{agent_name}', 'label' => 'اسم المندوب', 'sample' => 'خالد سعيد', 'group' => 'party'],
+            ['key' => 'amount', 'token' => '{amount}', 'label' => 'المبلغ / الإجمالي', 'sample' => '450.00 ج.م', 'group' => 'amounts'],
+            ['key' => 'paid_amount', 'token' => '{paid_amount}', 'label' => 'المدفوع', 'sample' => '450.00 ج.م', 'group' => 'amounts'],
+            ['key' => 'remaining_amount', 'token' => '{remaining_amount}', 'label' => 'المتبقي', 'sample' => '120.00 ج.م', 'group' => 'amounts'],
+            ['key' => 'difference', 'token' => '{difference}', 'label' => 'الفارق (عجز/زيادة)', 'sample' => '0.00 ج.م', 'group' => 'amounts'],
+            ['key' => 'payment_method', 'token' => '{payment_method}', 'label' => 'طريقة الدفع', 'sample' => 'نقدي', 'group' => 'amounts'],
+            ['key' => 'status', 'token' => '{status}', 'label' => 'الحالة', 'sample' => 'جاهز للاستلام', 'group' => 'ops'],
+            ['key' => 'reason', 'token' => '{reason}', 'label' => 'السبب', 'sample' => 'طلب العميل', 'group' => 'ops'],
+            ['key' => 'count', 'token' => '{count}', 'label' => 'العدد', 'sample' => '7', 'group' => 'ops'],
+            ['key' => 'product_name', 'token' => '{product_name}', 'label' => 'اسم الصنف', 'sample' => 'سكر الأسرة 1 كجم', 'group' => 'ops'],
+            ['key' => 'warehouse_name', 'token' => '{warehouse_name}', 'label' => 'اسم المخزن', 'sample' => 'المخزن الرئيسي', 'group' => 'ops'],
+            ['key' => 'session_name', 'token' => '{session_name}', 'label' => 'اسم جلسة واتساب', 'sample' => 'واتساب المتجر', 'group' => 'security'],
+            ['key' => 'days_left', 'token' => '{days_left}', 'label' => 'الأيام المتبقية', 'sample' => '3', 'group' => 'security'],
+            ['key' => 'otp_code', 'token' => '{otp_code}', 'label' => 'رمز التحقق OTP', 'sample' => '482913', 'group' => 'security'],
+            ['key' => 'ttl_minutes', 'token' => '{ttl_minutes}', 'label' => 'صلاحية الرمز (دقائق)', 'sample' => '5', 'group' => 'security'],
+            ['key' => 'message_preview', 'token' => '{message_preview}', 'label' => 'معاينة الرسالة', 'sample' => 'مرحباً، هل المنتج متوفر حالياً؟', 'group' => 'ops'],
+            ['key' => 'phone', 'token' => '{phone}', 'label' => 'رقم الهاتف', 'sample' => '+201000000000', 'group' => 'party'],
+            ['key' => 'date', 'token' => '{date}', 'label' => 'التاريخ', 'sample' => date('Y-m-d'), 'group' => 'document'],
+            ['key' => 'store_name', 'token' => '{store_name}', 'label' => 'اسم المتجر', 'sample' => 'مُقترن ماركت', 'group' => 'store'],
+            ['key' => 'store_url', 'token' => '{store_url}', 'label' => 'رابط المتجر', 'sample' => 'https://store.muqtaren.com', 'group' => 'store'],
+            ['key' => 'support_phone', 'token' => '{support_phone}', 'label' => 'رقم الدعم', 'sample' => '01000000000', 'group' => 'store'],
+            ['key' => 'pdf_url', 'token' => '{pdf_url}', 'label' => 'رابط الفاتورة PDF', 'sample' => 'https://cashier.muqtaren.com/i/sample.pdf', 'group' => 'document'],
+        ];
+    }
+
+    public static function defaultAttachPdfFor(string $eventCode): bool
+    {
+        return in_array($eventCode, ['sale_completed', 'sale_returned', 'maintenance_created', 'maintenance_ready'], true);
+    }
+
+    /**
+     * Record a snapshot revision for version history & 1-click rollback.
+     * Retains the latest 25 revisions per `(tenant, branch, type, key)`.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    public static function recordRevision(
+        ?int $tenantId,
+        ?int $branchId,
+        string $templateType,
+        string $templateKey,
+        array $snapshot,
+        ?string $summary = null,
+        ?int $userId = null,
+    ): ?TemplateRevision {
+        if (! Schema::hasTable('template_revisions')) {
+            return null;
+        }
+
+        $baseQuery = TemplateRevision::query()
+            ->where('template_type', $templateType)
+            ->where('template_key', $templateKey);
+
+        if ($tenantId !== null) {
+            $baseQuery->where('tenant_id', $tenantId);
+        } else {
+            $baseQuery->whereNull('tenant_id');
+        }
+        if ($branchId !== null) {
+            $baseQuery->where('branch_id', $branchId);
+        } else {
+            $baseQuery->whereNull('branch_id');
+        }
+
+        $lastVersion = (int) ((clone $baseQuery)->max('version') ?? 0);
+
+        $revision = TemplateRevision::create([
+            'tenant_id' => $tenantId,
+            'branch_id' => $branchId,
+            'template_type' => $templateType,
+            'template_key' => $templateKey,
+            'version' => $lastVersion + 1,
+            'snapshot_json' => $snapshot,
+            'change_summary' => $summary,
+            'created_by' => $userId,
+        ]);
+
+        // Keep storage bounded to the latest 25 revisions per template key.
+        $oldIds = (clone $baseQuery)
+            ->orderByDesc('version')
+            ->skip(25)
+            ->take(100)
+            ->pluck('id');
+        if ($oldIds->isNotEmpty()) {
+            TemplateRevision::query()->whereIn('id', $oldIds)->delete();
+        }
+
+        return $revision;
+    }
+
+    /**
+     * Build a real-data preview payload using the tenant's latest invoice, customer,
+     * delivery order, maintenance ticket, cashier shift, and store metadata.
+     *
+     * @return array{vars: array<string, string>, has_real_data: bool, source_label: string, records: array<string, string|null>}
+     */
+    public function buildPreviewSample(?int $tenantId, ?int $branchId = null): array
+    {
+        $vars = [];
+        foreach (self::variableCatalog() as $item) {
+            $vars[$item['key']] = $item['sample'];
+        }
+
+        $composer = app(WhatsAppMessageComposer::class);
+        $storeCtx = $composer->resolveStoreContext($tenantId);
+        if ($storeCtx['store_name'] !== '') {
+            $vars['store_name'] = $storeCtx['store_name'];
+        }
+        if ($storeCtx['store_url'] !== '') {
+            $vars['store_url'] = $storeCtx['store_url'];
+        }
+        if ($storeCtx['support_phone'] !== '') {
+            $vars['support_phone'] = $storeCtx['support_phone'];
+        }
+
+        $sources = [];
+        $records = [
+            'invoice_no' => null,
+            'customer_name' => null,
+            'order_no' => null,
+            'ticket_no' => null,
+            'shift_no' => null,
+        ];
+
+        if ($tenantId !== null) {
+            if (Schema::hasTable('sales_invoices')) {
+                $invQuery = SalesInvoice::withoutGlobalScopes()
+                    ->with('customer')
+                    ->where('tenant_id', $tenantId);
+                if ($branchId !== null && Schema::hasColumn('sales_invoices', 'branch_id')) {
+                    $invQuery->where('branch_id', $branchId);
+                }
+                $invoice = $invQuery->latest('id')->first();
+                if ($invoice) {
+                    $invoiceNo = (string) ($invoice->invoice_no ?? $invoice->invoice_number ?? $invoice->id);
+                    $total = (float) ($invoice->grand_total ?? $invoice->total ?? $invoice->total_amount ?? 0);
+                    $paid = (float) ($invoice->paid_amount ?? $total);
+                    $remaining = max(0, $total - $paid);
+                    $clientName = (string) ($invoice->customer?->name ?? $invoice->customer_name ?? $vars['client_name']);
+
+                    $vars['invoice_no'] = $invoiceNo;
+                    $vars['client_name'] = $clientName;
+                    $vars['amount'] = number_format($total, 2) . ' ج.م';
+                    $vars['paid_amount'] = number_format($paid, 2) . ' ج.م';
+                    $vars['remaining_amount'] = number_format($remaining, 2) . ' ج.م';
+                    $vars['date'] = $invoice->created_at ? $invoice->created_at->format('Y-m-d') : $vars['date'];
+                    if (! empty($invoice->public_token)) {
+                        $vars['pdf_url'] = rtrim((string) config('app.url'), '/') . '/api/public/invoices/' . $invoice->public_token . '.pdf';
+                    }
+
+                    $records['invoice_no'] = $invoiceNo;
+                    $records['customer_name'] = $clientName;
+                    $sources[] = "فاتورة #{$invoiceNo}";
+                }
+            }
+
+            if (Schema::hasTable('delivery_orders')) {
+                $ordQuery = DeliveryOrder::withoutGlobalScopes()->where('tenant_id', $tenantId);
+                $order = $ordQuery->latest('id')->first();
+                if ($order) {
+                    $orderNo = (string) ($order->order_no ?? $order->order_number ?? $order->id);
+                    $vars['order_no'] = $orderNo;
+                    if (! empty($order->status)) {
+                        $vars['status'] = (string) $order->status;
+                    }
+                    $records['order_no'] = $orderNo;
+                    $sources[] = "طلب #{$orderNo}";
+                }
+            }
+
+            if (Schema::hasTable('maintenance_tickets')) {
+                $tktQuery = MaintenanceTicket::withoutGlobalScopes()->where('tenant_id', $tenantId);
+                $ticket = $tktQuery->latest('id')->first();
+                if ($ticket) {
+                    $ticketNo = (string) ($ticket->ticket_no ?? $ticket->ticket_number ?? $ticket->id);
+                    $vars['ticket_no'] = $ticketNo;
+                    $records['ticket_no'] = $ticketNo;
+                    $sources[] = "صيانة #{$ticketNo}";
+                }
+            }
+
+            if (Schema::hasTable('cashier_shifts')) {
+                $shiftQuery = CashierShift::withoutGlobalScopes()->where('tenant_id', $tenantId);
+                $shift = $shiftQuery->latest('id')->first();
+                if ($shift) {
+                    $shiftNo = (string) ($shift->shift_no ?? ('SHF-' . $shift->id));
+                    $vars['shift_no'] = $shiftNo;
+                    $records['shift_no'] = $shiftNo;
+                }
+            }
+        }
+
+        $hasRealData = $sources !== [];
+        return [
+            'vars' => $vars,
+            'has_real_data' => $hasRealData,
+            'source_label' => $hasRealData
+                ? 'بيانات فعلية: ' . implode(' • ', array_slice($sources, 0, 2))
+                : 'بيانات نموذجية (لا توجد فواتير أو طلبات مسجّلة بعد)',
+            'records' => $records,
+        ];
+    }
+
+    /**
+     * Merge catalog defaults with per-tenant saved rules (and optional branch-level overrides)
+     * plus active rows from `whatsapp_templates` so the UI always displays the exact text that sends.
      *
      * @return array<int, array<string, mixed>>
      */
-    public function listResolved(?int $tenantId): array
+    public function listResolved(?int $tenantId, ?int $branchId = null): array
     {
-        $rulesByCode = [];
+        $tenantRulesByCode = [];
+        $branchRulesByCode = [];
+        $hasBranchColumn = Schema::hasTable('notification_event_rules')
+            && Schema::hasColumn('notification_event_rules', 'branch_id');
+
         if (Schema::hasTable('notification_event_rules')) {
             $query = NotificationEventRule::query();
             if ($tenantId !== null) {
@@ -477,14 +769,50 @@ class NotificationEventRegistry
             } else {
                 $query->whereNull('tenant_id');
             }
+            if ($hasBranchColumn) {
+                $query->where(function ($q) use ($branchId): void {
+                    $q->whereNull('branch_id');
+                    if ($branchId !== null) {
+                        $q->orWhere('branch_id', $branchId);
+                    }
+                });
+            }
             foreach ($query->get() as $rule) {
-                $rulesByCode[$rule->event_code] = $rule;
+                if ($hasBranchColumn && $rule->branch_id !== null && $branchId !== null && (int) $rule->branch_id === $branchId) {
+                    $branchRulesByCode[$rule->event_code] = $rule;
+                } else {
+                    $tenantRulesByCode[$rule->event_code] = $rule;
+                }
+            }
+        }
+
+        $waByCode = [];
+        if (Schema::hasTable('whatsapp_templates')) {
+            $waQuery = WhatsAppTemplate::withoutGlobalScopes()->where('is_active', true);
+            if ($tenantId !== null) {
+                $waQuery->where('tenant_id', $tenantId);
+            } else {
+                $waQuery->whereNull('tenant_id');
+            }
+            foreach ($waQuery->get() as $tpl) {
+                if (trim((string) $tpl->message_body) !== '') {
+                    $waByCode[(string) $tpl->code] = (string) $tpl->message_body;
+                }
             }
         }
 
         $result = [];
         foreach (self::catalog() as $code => $def) {
-            $result[] = $this->mergeRule($def, $rulesByCode[$code] ?? null);
+            $waCode = isset($def['whatsapp_template_code']) ? (string) $def['whatsapp_template_code'] : '';
+            $branchRule = $branchRulesByCode[$code] ?? null;
+            $effectiveRule = $branchRule ?? ($tenantRulesByCode[$code] ?? null);
+            $result[] = $this->mergeRule(
+                $def,
+                $effectiveRule,
+                $waCode !== '' ? ($waByCode[$waCode] ?? null) : null,
+                $branchId,
+                $branchRule !== null,
+            );
         }
 
         return $result;
@@ -493,7 +821,7 @@ class NotificationEventRegistry
     /**
      * @return array<string, mixed>|null
      */
-    public function resolve(?int $tenantId, string $eventCode): ?array
+    public function resolve(?int $tenantId, string $eventCode, ?int $branchId = null): ?array
     {
         $def = self::find($eventCode);
         if (! $def) {
@@ -501,6 +829,10 @@ class NotificationEventRegistry
         }
 
         $rule = null;
+        $isBranchOverride = false;
+        $hasBranchColumn = Schema::hasTable('notification_event_rules')
+            && Schema::hasColumn('notification_event_rules', 'branch_id');
+
         if (Schema::hasTable('notification_event_rules')) {
             $query = NotificationEventRule::query()->where('event_code', $eventCode);
             if ($tenantId !== null) {
@@ -508,22 +840,143 @@ class NotificationEventRegistry
             } else {
                 $query->whereNull('tenant_id');
             }
-            $rule = $query->first();
+
+            if ($hasBranchColumn && $branchId !== null) {
+                $branchRule = (clone $query)->where('branch_id', $branchId)->first();
+                if ($branchRule) {
+                    $rule = $branchRule;
+                    $isBranchOverride = true;
+                } else {
+                    $rule = (clone $query)->whereNull('branch_id')->first();
+                }
+            } elseif ($hasBranchColumn) {
+                $rule = $query->whereNull('branch_id')->first();
+            } else {
+                $rule = $query->first();
+            }
         }
 
-        return $this->mergeRule($def, $rule);
+        $waBody = null;
+        $waCode = isset($def['whatsapp_template_code']) ? (string) $def['whatsapp_template_code'] : '';
+        if ($waCode !== '' && Schema::hasTable('whatsapp_templates')) {
+            $waQuery = WhatsAppTemplate::withoutGlobalScopes()
+                ->where('code', $waCode)
+                ->where('is_active', true);
+            if ($tenantId !== null) {
+                $waQuery->where('tenant_id', $tenantId);
+            } else {
+                $waQuery->whereNull('tenant_id');
+            }
+            $tpl = $waQuery->first();
+            if ($tpl && trim((string) $tpl->message_body) !== '') {
+                $waBody = (string) $tpl->message_body;
+            }
+        }
+
+        return $this->mergeRule($def, $rule, $waBody, $branchId, $isBranchOverride);
     }
 
     /**
-     * Render title, body, and WhatsApp message for an event using tenant overrides
+     * Keep `whatsapp_templates` in sync when a tenant saves a custom `whatsapp_template`
+     * for a linked event via `/admin/notifications` or `/admin/templates`.
+     */
+    public function syncLinkedWhatsAppTemplate(?int $tenantId, string $eventCode, ?string $messageBody): bool
+    {
+        if ($messageBody === null || trim($messageBody) === '') {
+            return false;
+        }
+        if (! Schema::hasTable('whatsapp_templates')) {
+            return false;
+        }
+
+        $def = self::find($eventCode);
+        $waCode = isset($def['whatsapp_template_code']) ? (string) $def['whatsapp_template_code'] : '';
+        if ($waCode === '') {
+            return false;
+        }
+
+        $existingQuery = WhatsAppTemplate::withoutGlobalScopes()->where('code', $waCode);
+        if ($tenantId !== null) {
+            $existingQuery->where('tenant_id', $tenantId);
+        } else {
+            $existingQuery->whereNull('tenant_id');
+        }
+        $existing = $existingQuery->first();
+
+        if ($existing) {
+            $existing->message_body = $messageBody;
+            $existing->save();
+            return true;
+        }
+
+        if ($tenantId === null) {
+            return false;
+        }
+
+        $meta = null;
+        foreach (WhatsAppMessageComposer::defaultTemplates() as $item) {
+            if ($item['code'] === $waCode) {
+                $meta = $item;
+                break;
+            }
+        }
+
+        WhatsAppTemplate::withoutGlobalScopes()->create([
+            'tenant_id' => $tenantId,
+            'code' => $waCode,
+            'name' => $meta['name'] ?? (string) ($def['name'] ?? $waCode),
+            'category' => $meta['category'] ?? 'transactional',
+            'media_type' => $meta['media_type'] ?? 'none',
+            'message_body' => $messageBody,
+            'is_active' => true,
+        ]);
+
+        return true;
+    }
+
+    /**
+     * Keep existing tenant-wide `notification_event_rules.whatsapp_template` overrides in sync
+     * when the linked row in `whatsapp_templates` is updated via the template library.
+     */
+    public static function syncEventRulesFromWhatsAppTemplate(?int $tenantId, string $whatsappCode, string $messageBody): int
+    {
+        if (trim($messageBody) === '' || ! Schema::hasTable('notification_event_rules')) {
+            return 0;
+        }
+
+        $eventCodes = self::eventCodesForWhatsAppCode($whatsappCode);
+        if ($eventCodes === []) {
+            return 0;
+        }
+
+        $query = NotificationEventRule::query()
+            ->whereIn('event_code', $eventCodes)
+            ->whereNotNull('whatsapp_template')
+            ->where('whatsapp_template', '!=', '');
+
+        if (Schema::hasColumn('notification_event_rules', 'branch_id')) {
+            $query->whereNull('branch_id');
+        }
+
+        if ($tenantId !== null) {
+            $query->where('tenant_id', $tenantId);
+        } else {
+            $query->whereNull('tenant_id');
+        }
+
+        return $query->update(['whatsapp_template' => $messageBody]);
+    }
+
+    /**
+     * Render title, body, and WhatsApp message for an event using branch/tenant overrides
      * (and falling back to `whatsapp_templates` when no event-specific WhatsApp template is customized).
      *
      * @param  array<string, scalar|null>  $vars
      * @return array{title: string, body: string, whatsapp: string, severity: string, href: string, rule: array<string, mixed>}
      */
-    public function render(string $eventCode, array $vars, ?int $tenantId): array
+    public function render(string $eventCode, array $vars, ?int $tenantId, ?int $branchId = null): array
     {
-        $resolved = $this->resolve($tenantId, $eventCode);
+        $resolved = $this->resolve($tenantId, $eventCode, $branchId);
         if (! $resolved) {
             $title = (string) ($vars['title'] ?? 'إشعار من النظام');
             $body = (string) ($vars['body'] ?? '');
@@ -539,25 +992,12 @@ class NotificationEventRegistry
                     'in_app_enabled' => true,
                     'device_enabled' => true,
                     'whatsapp_enabled' => false,
+                    'whatsapp_attach_pdf' => false,
                 ],
             ];
         }
 
         $waTemplate = (string) $resolved['whatsapp_template'];
-        if (
-            empty($resolved['has_custom_whatsapp_template'])
-            && ! empty($resolved['whatsapp_template_code'])
-            && Schema::hasTable('whatsapp_templates')
-        ) {
-            $legacyWa = WhatsAppTemplate::withoutGlobalScopes()
-                ->when($tenantId !== null, fn ($q) => $q->where('tenant_id', $tenantId))
-                ->where('code', (string) $resolved['whatsapp_template_code'])
-                ->where('is_active', true)
-                ->first();
-            if ($legacyWa && trim((string) $legacyWa->message_body) !== '') {
-                $waTemplate = (string) $legacyWa->message_body;
-            }
-        }
 
         return [
             'title' => $this->interpolate((string) $resolved['title_template'], $vars),
@@ -573,13 +1013,26 @@ class NotificationEventRegistry
      * @param  array<string, mixed>  $def
      * @return array<string, mixed>
      */
-    private function mergeRule(array $def, ?NotificationEventRule $rule): array
-    {
+    private function mergeRule(
+        array $def,
+        ?NotificationEventRule $rule,
+        ?string $activeWhatsAppLibraryBody = null,
+        ?int $requestedBranchId = null,
+        bool $isBranchOverride = false,
+    ): array {
         $channels = $def['default_channels'];
         $severity = $rule?->severity ?: $def['default_severity'];
         if (! in_array($severity, ['info', 'warning', 'critical'], true)) {
             $severity = (string) $def['default_severity'];
         }
+
+        $hasRuleWa = (bool) ($rule && $rule->whatsapp_template !== null && trim($rule->whatsapp_template) !== '');
+        $hasLibraryWa = $activeWhatsAppLibraryBody !== null && trim($activeWhatsAppLibraryBody) !== '';
+        $waTemplate = $hasRuleWa
+            ? (string) $rule->whatsapp_template
+            : ($hasLibraryWa ? (string) $activeWhatsAppLibraryBody : (string) $def['default_whatsapp_template']);
+        $waSource = $hasRuleWa ? 'event_rule' : ($hasLibraryWa ? 'whatsapp_library' : 'default');
+        $invoiceDocType = self::invoiceDocTypeFor((string) $def['code']);
 
         return [
             'code' => $def['code'],
@@ -590,12 +1043,21 @@ class NotificationEventRegistry
             'audience' => $def['audience'],
             'severity' => $severity,
             'default_severity' => $def['default_severity'],
+            'branch_id' => $requestedBranchId,
+            'is_branch_override' => $isBranchOverride,
             'is_active' => $rule ? (bool) $rule->is_active : true,
             'in_app_enabled' => $rule ? (bool) $rule->in_app_enabled : (bool) ($channels['in_app'] ?? false),
             'device_enabled' => $rule ? (bool) $rule->device_enabled : (bool) ($channels['device'] ?? false),
             'whatsapp_enabled' => $rule ? (bool) $rule->whatsapp_enabled : (bool) ($channels['whatsapp'] ?? false),
+            'whatsapp_attach_pdf' => $invoiceDocType !== null
+                ? ($rule && isset($rule->whatsapp_attach_pdf)
+                    ? (bool) $rule->whatsapp_attach_pdf
+                    : self::defaultAttachPdfFor((string) $def['code']))
+                : false,
             'default_channels' => $channels,
             'whatsapp_template_code' => $def['whatsapp_template_code'],
+            'whatsapp_template_source' => $waSource,
+            'invoice_doc_type' => $invoiceDocType,
             'default_href' => $def['default_href'],
             'title_template' => ($rule && $rule->title_template !== null && $rule->title_template !== '')
                 ? (string) $rule->title_template
@@ -603,14 +1065,12 @@ class NotificationEventRegistry
             'body_template' => ($rule && $rule->body_template !== null && $rule->body_template !== '')
                 ? (string) $rule->body_template
                 : (string) $def['default_body_template'],
-            'whatsapp_template' => ($rule && $rule->whatsapp_template !== null && $rule->whatsapp_template !== '')
-                ? (string) $rule->whatsapp_template
-                : (string) $def['default_whatsapp_template'],
-            'has_custom_whatsapp_template' => (bool) ($rule && $rule->whatsapp_template !== null && trim($rule->whatsapp_template) !== ''),
+            'whatsapp_template' => $waTemplate,
+            'has_custom_whatsapp_template' => $hasRuleWa,
             'default_title_template' => $def['default_title_template'],
             'default_body_template' => $def['default_body_template'],
             'default_whatsapp_template' => $def['default_whatsapp_template'],
-            'is_customized' => (bool) $rule,
+            'is_customized' => (bool) $rule || $hasLibraryWa,
             'variables' => $def['variables'],
         ];
     }

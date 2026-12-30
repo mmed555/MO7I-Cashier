@@ -126,6 +126,10 @@ describe("sidebar-nav", () => {
     assert.equal(resolveActiveAdminHref("/admin/settings/"), "/admin/settings");
     assert.equal(resolveActiveAdminHref("/admin/reports/pnl"), "/admin/reports/pnl");
     assert.equal(resolveActiveAdminHref("/admin/whatsapp/inbox"), "/admin/whatsapp/inbox");
+    assert.equal(resolveActiveAdminHref("/admin/templates"), "/admin/templates");
+    assert.equal(resolveActiveAdminHref("/admin/notifications"), "/admin/templates");
+    assert.equal(resolveActiveAdminHref("/admin/whatsapp/templates"), "/admin/templates");
+    assert.equal(resolveActiveAdminHref("/admin/settings/invoice-templates"), "/admin/templates");
     assert.equal(resolveActiveAdminHref("/unknown/path"), null);
   });
 

@@ -382,12 +382,17 @@ class WhatsAppController extends Controller
         return response()->json([
             'success' => true,
             'data' => $templates,
+            'meta' => [
+                'canonical_templates' => WhatsAppMessageComposer::defaultTemplates(),
+                'event_links' => \App\Services\Notifications\NotificationEventRegistry::whatsappEventLinks(),
+                'variables_catalog' => \App\Services\Notifications\NotificationEventRegistry::variableCatalog(),
+            ],
         ]);
     }
 
     public function storeTemplate(Request $request): JsonResponse
     {
-        $this->ensureTenantBound($request);
+        $tenantId = $this->ensureTenantBound($request);
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -407,16 +412,42 @@ class WhatsAppController extends Controller
             'is_active' => $validated['is_active'] ?? true,
         ]);
 
+        \App\Services\Notifications\NotificationEventRegistry::recordRevision(
+            $tenantId,
+            null,
+            'whatsapp_template',
+            (string) $template->id,
+            [
+                'name' => (string) $template->name,
+                'code' => (string) $template->code,
+                'category' => (string) $template->category,
+                'media_type' => (string) $template->media_type,
+                'message_body' => (string) $template->message_body,
+                'is_active' => (bool) $template->is_active,
+            ],
+            'إنشاء قالب جديد',
+            $request->user()?->id ? (int) $request->user()->id : null,
+        );
+
+        $syncedEvents = \App\Services\Notifications\NotificationEventRegistry::syncEventRulesFromWhatsAppTemplate(
+            $tenantId,
+            (string) $template->code,
+            (string) $template->message_body,
+        );
+
         return response()->json([
             'success' => true,
-            'message' => 'تم إنشاء قالب الرسالة بنجاح',
+            'message' => $syncedEvents > 0
+                ? 'تم إنشاء قالب الرسالة ومزامنته مع قواعد الإشعارات المرتبطة'
+                : 'تم إنشاء قالب الرسالة بنجاح',
             'data' => $template,
+            'synced_events_count' => $syncedEvents,
         ], 201);
     }
 
     public function updateTemplate(Request $request, $id): JsonResponse
     {
-        $this->ensureTenantBound($request);
+        $tenantId = $this->ensureTenantBound($request);
         $template = WhatsAppTemplate::findOrFail($id);
 
         $validated = $request->validate([
@@ -428,12 +459,43 @@ class WhatsAppController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
+        $bodyChanged = array_key_exists('message_body', $validated) && $validated['message_body'] !== $template->message_body;
+        $codeChanged = array_key_exists('code', $validated) && $validated['code'] !== $template->code;
         $template->update($validated);
+
+        \App\Services\Notifications\NotificationEventRegistry::recordRevision(
+            $tenantId,
+            null,
+            'whatsapp_template',
+            (string) $template->id,
+            [
+                'name' => (string) $template->name,
+                'code' => (string) $template->code,
+                'category' => (string) $template->category,
+                'media_type' => (string) $template->media_type,
+                'message_body' => (string) $template->message_body,
+                'is_active' => (bool) $template->is_active,
+            ],
+            $bodyChanged ? 'تعديل نص القالب' : 'تحديث بيانات القالب',
+            $request->user()?->id ? (int) $request->user()->id : null,
+        );
+
+        $syncedEvents = 0;
+        if ($bodyChanged || $codeChanged) {
+            $syncedEvents = \App\Services\Notifications\NotificationEventRegistry::syncEventRulesFromWhatsAppTemplate(
+                $tenantId,
+                (string) $template->code,
+                (string) $template->message_body,
+            );
+        }
 
         return response()->json([
             'success' => true,
-            'message' => 'تم تحديث قالب الرسالة بنجاح',
+            'message' => $syncedEvents > 0
+                ? 'تم تحديث قالب الرسالة ومزامنته مع قواعد الإشعارات المرتبطة'
+                : 'تم تحديث قالب الرسالة بنجاح',
             'data' => $template,
+            'synced_events_count' => $syncedEvents,
         ]);
     }
 
@@ -451,12 +513,14 @@ class WhatsAppController extends Controller
 
     public function seedDefaultTemplates(Request $request): JsonResponse
     {
-        $this->ensureTenantBound($request);
+        $tenantId = $this->ensureTenantBound($request);
         $overwrite = $request->boolean('overwrite', false);
+        $userId = $request->user()?->id ? (int) $request->user()->id : null;
 
         $defaults = WhatsAppMessageComposer::defaultTemplates();
         $created = 0;
         $updated = 0;
+        $syncedEvents = 0;
 
         foreach ($defaults as $item) {
             $existing = WhatsAppTemplate::where('code', $item['code'])->first();
@@ -464,6 +528,22 @@ class WhatsAppController extends Controller
                 WhatsAppTemplate::create($item + ['is_active' => true]);
                 $created++;
             } elseif ($overwrite) {
+                \App\Services\Notifications\NotificationEventRegistry::recordRevision(
+                    $tenantId,
+                    null,
+                    'whatsapp_template',
+                    (string) $existing->id,
+                    [
+                        'name' => (string) $existing->name,
+                        'code' => (string) $existing->code,
+                        'category' => (string) $existing->category,
+                        'media_type' => (string) $existing->media_type,
+                        'message_body' => (string) $existing->message_body,
+                        'is_active' => (bool) $existing->is_active,
+                    ],
+                    'نسخة احتياطية قبل الترقية للصياغة الاحترافية',
+                    $userId,
+                );
                 $existing->update([
                     'name' => $item['name'],
                     'category' => $item['category'],
@@ -471,7 +551,28 @@ class WhatsAppController extends Controller
                     'message_body' => $item['message_body'],
                     'is_active' => true,
                 ]);
+                \App\Services\Notifications\NotificationEventRegistry::recordRevision(
+                    $tenantId,
+                    null,
+                    'whatsapp_template',
+                    (string) $existing->id,
+                    [
+                        'name' => (string) $existing->name,
+                        'code' => (string) $existing->code,
+                        'category' => (string) $existing->category,
+                        'media_type' => (string) $existing->media_type,
+                        'message_body' => (string) $existing->message_body,
+                        'is_active' => (bool) $existing->is_active,
+                    ],
+                    'ترقية للصياغة الاحترافية الافتراضية',
+                    $userId,
+                );
                 $updated++;
+                $syncedEvents += \App\Services\Notifications\NotificationEventRegistry::syncEventRulesFromWhatsAppTemplate(
+                    $tenantId,
+                    (string) $item['code'],
+                    (string) $item['message_body'],
+                );
             }
         }
 
@@ -487,7 +588,13 @@ class WhatsAppController extends Controller
             'message' => $message,
             'created_count' => $created,
             'updated_count' => $updated,
+            'synced_events_count' => $syncedEvents,
             'data' => WhatsAppTemplate::orderBy('created_at', 'desc')->get(),
+            'meta' => [
+                'canonical_templates' => $defaults,
+                'event_links' => \App\Services\Notifications\NotificationEventRegistry::whatsappEventLinks(),
+                'variables_catalog' => \App\Services\Notifications\NotificationEventRegistry::variableCatalog(),
+            ],
         ]);
     }
 

@@ -218,6 +218,27 @@ class InvoiceTemplateController extends Controller
 
         $template->save();
 
+        \App\Services\Notifications\NotificationEventRegistry::recordRevision(
+            $tenantId,
+            null,
+            'invoice_template',
+            (string) $template->id,
+            [
+                'name' => (string) $template->name,
+                'description' => $template->description,
+                'paper_size' => (string) $template->paper_size,
+                'orientation' => (string) $template->orientation,
+                'layout_key' => (string) $template->layout_key,
+                'language_mode' => (string) $template->language_mode,
+                'config_json' => $template->config_json,
+                'custom_html' => $template->custom_html,
+                'custom_css' => $template->custom_css,
+                'is_active' => (bool) $template->is_active,
+            ],
+            'تعديل قالب الطباعة',
+            $request->user()?->id ? (int) $request->user()->id : null,
+        );
+
         if (!empty($validated['is_default'])) {
             $template = $this->templates->setDefault($template, $tenantId);
         }
