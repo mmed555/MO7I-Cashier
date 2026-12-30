@@ -6,6 +6,9 @@ const backendOrigin =
   "http://127.0.0.1:8001";
 
 const nextConfig: NextConfig = {
+  images: {
+    unoptimized: true,
+  },
   async rewrites() {
     return [
       {

@@ -272,6 +272,24 @@ class IdentifyTenant
             config(['tenant.current' => $tenant]);
 
             $request->attributes->set('tenant', $tenant);
+
+            // Optional multi-branch session context via X-Branch-ID header (validated per tenant)
+            $headerBranchId = $request->header('X-Branch-ID');
+            if ($headerBranchId !== null && $headerBranchId !== '' && ctype_digit((string) $headerBranchId)) {
+                $branchId = (int) $headerBranchId;
+                if ($branchId > 0 && Schema::hasTable('branches')) {
+                    $branchExists = DB::table('branches')
+                        ->where('id', $branchId)
+                        ->where('tenant_id', $tenant->id)
+                        ->where('is_active', true)
+                        ->exists();
+                    if ($branchExists) {
+                        app()->instance('current_branch_id', $branchId);
+                        config(['tenant.current_branch_id' => $branchId]);
+                        $request->attributes->set('branch_id', $branchId);
+                    }
+                }
+            }
         }
 
         return $next($request);

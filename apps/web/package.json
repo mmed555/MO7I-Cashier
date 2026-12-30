@@ -7,7 +7,8 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "npx --yes tsx --test src/lib/sidebar-nav.test.ts src/lib/super-admin-nav.test.ts src/lib/notifications-client.test.ts src/lib/pos-helpers.test.ts src/lib/round7-helpers.test.ts src/lib/round8-helpers.test.ts src/lib/round8-source.test.ts src/middleware.rbac.test.ts"
   },
   "dependencies": {
     "@mo7i/shared-types": "*",

@@ -19,11 +19,16 @@ export default function SaaSNavbar() {
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMobileMenuOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [mobileMenuOpen]);
 
   const navLinks = [
@@ -134,14 +139,14 @@ export default function SaaSNavbar() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setMobileMenuOpen(false)}
-              className="lg:hidden fixed inset-x-0 top-16 bottom-0 bg-black/50 backdrop-blur-xs z-40"
+              className="lg:hidden absolute inset-x-0 top-full h-dvh bg-black/50 backdrop-blur-xs z-40"
             />
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.22, ease: "easeOut" }}
-              className="lg:hidden relative z-50 overflow-hidden bg-[#070E0B] border-b border-white/10 shadow-2xl"
+              className="lg:hidden absolute inset-x-0 top-full z-50 overflow-hidden bg-[#070E0B] border-b border-white/10 shadow-2xl"
             >
               <div className="px-5 py-5 space-y-4 max-h-[calc(100dvh-4.5rem)] overflow-y-auto">
                 <nav className="flex flex-col space-y-1">

@@ -3,6 +3,7 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api';
 export const AUTH_TOKEN_KEY = 'casher_token';
 export const AUTH_USER_KEY = 'casher_user';
 export const AUTH_TENANT_ID_KEY = 'casher_tenant_id';
+export const ACTIVE_BRANCH_ID_KEY = 'casher_branch_id';
 export const DEVICE_FINGERPRINT_KEY = 'casher_device_fingerprint';
 export const IMPERSONATION_STORAGE_KEY = 'casher_impersonation';
 
@@ -84,7 +85,26 @@ export function setDeviceFingerprint(fingerprint: string | null): void {
 }
 
 export const AUTH_CHANGED_EVENT = 'casher:auth-changed';
+export const BRANCH_CHANGED_EVENT = 'casher:branch-changed';
 export const PERMISSIONS_INVALIDATE_EVENT = 'casher:permissions-invalidate';
+
+export function getActiveBranchId(): string | null {
+  if (typeof window === 'undefined') return null;
+  const raw = localStorage.getItem(ACTIVE_BRANCH_ID_KEY);
+  return raw && /^\d+$/.test(raw) ? raw : null;
+}
+
+export function setActiveBranchId(branchId: number | string | null): void {
+  if (typeof window === 'undefined') return;
+  if (branchId !== null && branchId !== undefined && /^\d+$/.test(String(branchId))) {
+    const next = String(branchId);
+    localStorage.setItem(ACTIVE_BRANCH_ID_KEY, next);
+    window.dispatchEvent(new CustomEvent(BRANCH_CHANGED_EVENT, { detail: { branchId: next } }));
+  } else {
+    localStorage.removeItem(ACTIVE_BRANCH_ID_KEY);
+    window.dispatchEvent(new CustomEvent(BRANCH_CHANGED_EVENT, { detail: { branchId: null } }));
+  }
+}
 
 export function setAuthSession(
   token: string,
@@ -99,10 +119,17 @@ export function setAuthSession(
   const resolvedTenantId =
     tenantId !== undefined ? tenantId : (user.tenant_id as number | string | null | undefined);
 
+  const previousTenantId = localStorage.getItem(AUTH_TENANT_ID_KEY);
   if (resolvedTenantId !== null && resolvedTenantId !== undefined && resolvedTenantId !== '') {
-    localStorage.setItem(AUTH_TENANT_ID_KEY, String(resolvedTenantId));
+    const nextTenantId = String(resolvedTenantId);
+    if (previousTenantId && previousTenantId !== nextTenantId) {
+      localStorage.removeItem(ACTIVE_BRANCH_ID_KEY);
+      window.dispatchEvent(new CustomEvent(BRANCH_CHANGED_EVENT, { detail: { branchId: null } }));
+    }
+    localStorage.setItem(AUTH_TENANT_ID_KEY, nextTenantId);
   } else {
     localStorage.removeItem(AUTH_TENANT_ID_KEY);
+    localStorage.removeItem(ACTIVE_BRANCH_ID_KEY);
   }
 
   const userType = typeof user.user_type === 'string' ? user.user_type : '';
@@ -138,6 +165,7 @@ export function clearAuthSession(options?: { preserveImpersonation?: boolean }):
   localStorage.removeItem(AUTH_TOKEN_KEY);
   localStorage.removeItem(AUTH_USER_KEY);
   localStorage.removeItem(AUTH_TENANT_ID_KEY);
+  localStorage.removeItem(ACTIVE_BRANCH_ID_KEY);
   if (!options?.preserveImpersonation) {
     localStorage.removeItem(IMPERSONATION_STORAGE_KEY);
   }
@@ -177,6 +205,11 @@ export function getAuthHeaders(options?: { omitContentType?: boolean }): Record<
       } catch {
         // Ignore malformed JSON in localStorage
       }
+    }
+
+    const activeBranchId = getActiveBranchId();
+    if (activeBranchId) {
+      headers['X-Branch-ID'] = activeBranchId;
     }
 
     const fingerprint = getDeviceFingerprint();
