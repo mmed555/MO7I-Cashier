@@ -26,11 +26,11 @@ Route::get('analytics', [AnalyticsController::class, 'index']);
 
 // CMS: System Pages & Page Sections
 Route::get('system-pages/manifest', [SystemPageController::class, 'manifest']);
-Route::apiResource('system-pages', SystemPageController::class);
-Route::apiResource('page-sections', PageSectionController::class);
+Route::apiResource('system-pages', SystemPageController::class)->names('super-admin.system-pages');
+Route::apiResource('page-sections', PageSectionController::class)->names('super-admin.page-sections');
 
 // Cross-tenant Customer Feedback Board Management
-Route::apiResource('feedbacks', FeedbackController::class)->only(['index', 'show', 'update', 'destroy']);
+Route::apiResource('feedbacks', FeedbackController::class)->only(['index', 'show', 'update', 'destroy'])->names('super-admin.feedbacks');
 
 // Grouped System Settings & Secret Masking
 Route::get('settings', [SystemSettingController::class, 'index']);
@@ -40,4 +40,4 @@ Route::post('settings/nova/test-text', [SaqrSettingsTestController::class, 'test
 Route::post('settings/nova/sync-elevenlabs', [SaqrSettingsTestController::class, 'syncElevenLabs']);
 
 // Isolated Theme Engine CRUD
-Route::apiResource('themes', ThemeController::class);
+Route::apiResource('themes', ThemeController::class)->names('super-admin.themes');
