@@ -47,14 +47,19 @@ class ActionPermissionMiddleware
 
         // 2. Identify the active authenticated actor (User)
         if ($user) {
-            if (in_array($user->user_type, ['super_admin'], true) || in_array($user->role, ['super_admin'], true)) {
+            if ($user->isSuperAdmin()) {
                 return $next($request);
             }
 
             // Explicit role_id matrix is strictly honored when assigned.
             if (!empty($user->role_id)) {
                 $role = Role::find($user->role_id);
-                if ($role && $role->hasActionPermission($actionCode)) {
+                if (
+                    $role
+                    && $role->is_active
+                    && ($role->tenant_id === null || !$tenantId || (int) $role->tenant_id === $tenantId)
+                    && $role->hasActionPermission($actionCode)
+                ) {
                     return $next($request);
                 }
             } elseif (

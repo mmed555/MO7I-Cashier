@@ -556,4 +556,132 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
         $deleteRes->assertStatus(422)
             ->assertJson(['success' => false]);
     }
+
+    public function test_ensure_store_manager_blocks_tenant_user_and_stale_manager_with_cashier_role(): void
+    {
+        $tenantUser = User::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'مستخدم محدود',
+            'email' => 'limited@alnoor.com',
+            'password' => Hash::make('secret123'),
+            'user_type' => 'tenant_user',
+            'is_active' => true,
+        ]);
+
+        $staleManager = User::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'مشرف سابق كاشير',
+            'email' => 'stale-manager@alnoor.com',
+            'password' => Hash::make('secret123'),
+            'user_type' => 'manager',
+            'role_id' => $this->cashierRole->id,
+            'is_active' => true,
+        ]);
+
+        foreach ([$tenantUser, $staleManager] as $restricted) {
+            $this->actingAs($restricted, 'sanctum')
+                ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+                ->getJson('/api/accounting/chart-of-accounts')
+                ->assertStatus(403)
+                ->assertJsonPath('code', 'CASHIER_ACCESS_DENIED');
+
+            $this->actingAs($restricted, 'sanctum')
+                ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+                ->getJson('/api/treasury/dashboard')
+                ->assertStatus(403)
+                ->assertJsonPath('code', 'CASHIER_ACCESS_DENIED');
+
+            $this->actingAs($restricted, 'sanctum')
+                ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+                ->deleteJson('/api/customers/999')
+                ->assertStatus(403)
+                ->assertJsonPath('code', 'CASHIER_ACCESS_DENIED');
+
+            $this->actingAs($restricted, 'sanctum')
+                ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+                ->postJson('/api/customers/999/payout', ['amount' => 10])
+                ->assertStatus(403)
+                ->assertJsonPath('code', 'CASHIER_ACCESS_DENIED');
+        }
+    }
+
+    public function test_employee_link_and_update_sync_user_type_with_role(): void
+    {
+        $existingUser = User::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'سامي موظف',
+            'email' => 'sami@alnoor.com',
+            'password' => Hash::make('secret123'),
+            'user_type' => 'tenant_user',
+            'is_active' => true,
+        ]);
+
+        $createRes = $this->asStoreAdmin()
+            ->postJson('/api/employees', [
+                'name' => 'سامي موظف',
+                'base_salary' => 4200,
+                'role_id' => $this->cashierRole->id,
+                'user_id' => $existingUser->id,
+            ])
+            ->assertStatus(201);
+
+        $employeeId = (int) $createRes->json('data.id');
+        $existingUser->refresh();
+        $this->assertSame($this->cashierRole->id, $existingUser->role_id);
+        $this->assertSame('cashier', $existingUser->user_type);
+
+        $this->asStoreAdmin()
+            ->putJson("/api/employees/{$employeeId}", [
+                'role_id' => $this->supervisorRole->id,
+            ])
+            ->assertStatus(200);
+
+        $existingUser->refresh();
+        $this->assertSame($this->supervisorRole->id, $existingUser->role_id);
+        $this->assertSame('manager', $existingUser->user_type);
+    }
+
+    public function test_employee_update_protects_sole_admin_from_user_type_downgrade(): void
+    {
+        $emp = Employee::create([
+            'tenant_id' => $this->tenant1->id,
+            'code' => 'EMP-SOLE',
+            'name' => 'مدير وحيد',
+            'base_salary' => 9000,
+            'role_id' => $this->supervisorRole->id,
+            'user_id' => $this->adminUser->id,
+            'status' => 'active',
+        ]);
+
+        $this->asStoreAdmin()
+            ->putJson("/api/employees/{$emp->id}", [
+                'role_id' => $this->cashierRole->id,
+            ])
+            ->assertStatus(200);
+
+        $this->adminUser->refresh();
+        $this->assertSame('admin', $this->adminUser->user_type);
+    }
+
+    public function test_auth_me_loads_role_and_user_has_action_permission_honors_role_id(): void
+    {
+        $scopedAdmin = User::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'مدير بصلاحية كاشير',
+            'email' => 'scoped-admin@alnoor.com',
+            'password' => Hash::make('secret123'),
+            'user_type' => 'admin',
+            'role_id' => $this->cashierRole->id,
+            'is_active' => true,
+        ]);
+
+        $this->assertFalse($scopedAdmin->hasActionPermission('hr_manage_payroll'));
+
+        $this->actingAs($scopedAdmin, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->getJson('/api/auth/me')
+            ->assertStatus(200)
+            ->assertJsonPath('user.role.id', $this->cashierRole->id)
+            ->assertJsonPath('user.role.name_en', 'Cashier');
+    }
 }

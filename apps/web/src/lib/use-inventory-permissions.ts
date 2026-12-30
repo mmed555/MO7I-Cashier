@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { API_BASE, getAuthHeaders } from "@/lib/api";
+import { API_BASE, getAuthHeaders, getStoredUser, PERMISSIONS_INVALIDATE_EVENT } from "@/lib/api";
 
 export type InventoryActionCode =
   | "inventory_create_transfer"
@@ -16,12 +16,23 @@ export type InventoryPermissionsMap = Partial<Record<InventoryActionCode, boolea
 
 /**
  * Fetches granular inventory RBAC permissions for the current user.
- * Defaults to permissive when loading or if the endpoint is unavailable so UI never deadlocks.
+ * Fails closed when unavailable or denied so unauthorized controls stay hidden.
  */
 export function useInventoryPermissions() {
   const [permissions, setPermissions] = useState<InventoryPermissionsMap>({});
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [isLoaded, setIsLoaded] = useState(false);
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    const onInvalidate = () => {
+      setPermissions({});
+      setIsLoaded(false);
+      setVersion((v) => v + 1);
+    };
+    window.addEventListener(PERMISSIONS_INVALIDATE_EVENT, onInvalidate);
+    return () => window.removeEventListener(PERMISSIONS_INVALIDATE_EVENT, onInvalidate);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,22 +47,31 @@ export function useInventoryPermissions() {
           if (json.labels && typeof json.labels === "object") {
             setLabels(json.labels as Record<string, string>);
           }
+        } else {
+          setPermissions({});
         }
       })
       .catch(() => {
-        // Ignore abort or network errors; backend remains authoritative.
+        // Fail closed; backend remains authoritative.
+        setPermissions({});
       })
       .finally(() => {
         setIsLoaded(true);
       });
 
     return () => controller.abort();
-  }, []);
+  }, [version]);
 
   const can = (action: InventoryActionCode): boolean => {
-    if (!isLoaded) return true;
-    if (permissions[action] === undefined) return true;
-    return Boolean(permissions[action]);
+    if (!isLoaded) return false;
+    if (permissions[action] !== undefined) {
+      return Boolean(permissions[action]);
+    }
+    const stored = getStoredUser<{ user_type?: string; role_id?: number | null }>();
+    return (
+      !stored?.role_id &&
+      (stored?.user_type === "super_admin" || stored?.user_type === "owner" || stored?.user_type === "admin")
+    );
   };
 
   const label = (action: InventoryActionCode): string => labels[action] ?? action;

@@ -195,47 +195,55 @@ Route::middleware('auth:sanctum')->prefix('sales')->group(function () {
 Route::middleware('auth:sanctum')->prefix('customers')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\CustomerController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\CustomerController::class, 'store']);
-    Route::get('/payments/monthly', [\App\Http\Controllers\Api\CustomerController::class, 'monthlyPayments']);
-    Route::get('/analytics/dormant', [\App\Http\Controllers\Api\CustomerController::class, 'dormantAnalytics']);
-    Route::get('/{id}', [\App\Http\Controllers\Api\CustomerController::class, 'show']);
-    Route::put('/{id}', [\App\Http\Controllers\Api\CustomerController::class, 'update']);
-    Route::delete('/{id}', [\App\Http\Controllers\Api\CustomerController::class, 'destroy']);
-    Route::post('/{id}/collect', [\App\Http\Controllers\Api\CustomerController::class, 'collect']);
-    Route::post('/{id}/payout', [\App\Http\Controllers\Api\CustomerController::class, 'payout']);
-    Route::get('/{id}/statement', [\App\Http\Controllers\Api\CustomerController::class, 'statement']);
-    Route::post('/{id}/postpone', [\App\Http\Controllers\Api\CustomerController::class, 'postponePayment']);
+    Route::get('/{id}', [\App\Http\Controllers\Api\CustomerController::class, 'show'])->whereNumber('id');
+    Route::put('/{id}', [\App\Http\Controllers\Api\CustomerController::class, 'update'])->whereNumber('id');
+    Route::post('/{id}/collect', [\App\Http\Controllers\Api\CustomerController::class, 'collect'])->whereNumber('id');
+    Route::get('/{id}/statement', [\App\Http\Controllers\Api\CustomerController::class, 'statement'])->whereNumber('id');
+
+    Route::middleware('store_manager')->group(function () {
+        Route::get('/payments/monthly', [\App\Http\Controllers\Api\CustomerController::class, 'monthlyPayments']);
+        Route::get('/analytics/dormant', [\App\Http\Controllers\Api\CustomerController::class, 'dormantAnalytics']);
+        Route::delete('/{id}', [\App\Http\Controllers\Api\CustomerController::class, 'destroy'])->whereNumber('id');
+        Route::post('/{id}/payout', [\App\Http\Controllers\Api\CustomerController::class, 'payout'])->whereNumber('id');
+        Route::post('/{id}/postpone', [\App\Http\Controllers\Api\CustomerController::class, 'postponePayment'])->whereNumber('id');
+    });
 });
 
 // Module 11 - Treasury & Safes Management APIs
 Route::middleware('auth:sanctum')->prefix('treasury')->group(function () {
-    Route::get('dashboard', [\App\Http\Controllers\Api\TreasuryController::class, 'dashboard']);
+    // Operational POS endpoints accessible to cashiers
     Route::get('safes', [\App\Http\Controllers\Api\TreasuryController::class, 'listSafes']);
-    Route::post('safes', [\App\Http\Controllers\Api\TreasuryController::class, 'storeSafe']);
-    Route::put('safes/{id}', [\App\Http\Controllers\Api\TreasuryController::class, 'updateSafe']);
-    Route::get('transactions', [\App\Http\Controllers\Api\TreasuryController::class, 'listTransactions']);
-    Route::get('vouchers', [\App\Http\Controllers\Api\TreasuryController::class, 'listVouchers']);
-    Route::post('vouchers', [\App\Http\Controllers\Api\TreasuryController::class, 'storeVoucher']);
-    Route::get('transfers', [\App\Http\Controllers\Api\TreasuryController::class, 'listTransfers']);
-    Route::post('transfers', [\App\Http\Controllers\Api\TreasuryController::class, 'storeTransfer']);
-    Route::post('transfers/{id}/confirm', [\App\Http\Controllers\Api\TreasuryController::class, 'confirmTransfer']);
-    Route::post('transfers/{id}/reject', [\App\Http\Controllers\Api\TreasuryController::class, 'rejectTransfer']);
     Route::get('categories', [\App\Http\Controllers\Api\TreasuryController::class, 'categories']);
-    Route::post('expense-categories', [\App\Http\Controllers\Api\TreasuryController::class, 'storeExpenseCategory']);
-    Route::get('expenses', [\App\Http\Controllers\Api\TreasuryController::class, 'listExpenses']);
-    Route::post('expenses', [\App\Http\Controllers\Api\TreasuryController::class, 'storeExpense']);
     Route::post('drawer/open-log', [\App\Http\Controllers\Api\TreasuryController::class, 'logDrawerOpen']);
-    Route::get('drawer/logs', [\App\Http\Controllers\Api\TreasuryController::class, 'listDrawerOpenLogs']);
     Route::get('drawer/status', [\App\Http\Controllers\Api\TreasuryController::class, 'getPosDrawerStatus']);
     Route::post('drawer/safe-drop', [\App\Http\Controllers\Api\TreasuryController::class, 'executeSafeDrop']);
     Route::get('change-requests', [\App\Http\Controllers\Api\TreasuryController::class, 'listChangeRequests']);
     Route::post('change-requests', [\App\Http\Controllers\Api\TreasuryController::class, 'storeChangeRequest']);
-    Route::post('change-requests/{id}/fulfill', [\App\Http\Controllers\Api\TreasuryController::class, 'fulfillChangeRequest']);
-    Route::post('change-requests/{id}/reject', [\App\Http\Controllers\Api\TreasuryController::class, 'rejectChangeRequest']);
     Route::post('shifts/close-reconciliation', [\App\Http\Controllers\Api\TreasuryController::class, 'closeShiftReconciliation']);
+
+    // Back-office treasury administration (managers / supervisors / accountants only)
+    Route::middleware('store_manager')->group(function () {
+        Route::get('dashboard', [\App\Http\Controllers\Api\TreasuryController::class, 'dashboard']);
+        Route::post('safes', [\App\Http\Controllers\Api\TreasuryController::class, 'storeSafe']);
+        Route::put('safes/{id}', [\App\Http\Controllers\Api\TreasuryController::class, 'updateSafe']);
+        Route::get('transactions', [\App\Http\Controllers\Api\TreasuryController::class, 'listTransactions']);
+        Route::get('vouchers', [\App\Http\Controllers\Api\TreasuryController::class, 'listVouchers']);
+        Route::post('vouchers', [\App\Http\Controllers\Api\TreasuryController::class, 'storeVoucher']);
+        Route::get('transfers', [\App\Http\Controllers\Api\TreasuryController::class, 'listTransfers']);
+        Route::post('transfers', [\App\Http\Controllers\Api\TreasuryController::class, 'storeTransfer']);
+        Route::post('transfers/{id}/confirm', [\App\Http\Controllers\Api\TreasuryController::class, 'confirmTransfer']);
+        Route::post('transfers/{id}/reject', [\App\Http\Controllers\Api\TreasuryController::class, 'rejectTransfer']);
+        Route::post('expense-categories', [\App\Http\Controllers\Api\TreasuryController::class, 'storeExpenseCategory']);
+        Route::get('expenses', [\App\Http\Controllers\Api\TreasuryController::class, 'listExpenses']);
+        Route::post('expenses', [\App\Http\Controllers\Api\TreasuryController::class, 'storeExpense']);
+        Route::get('drawer/logs', [\App\Http\Controllers\Api\TreasuryController::class, 'listDrawerOpenLogs']);
+        Route::post('change-requests/{id}/fulfill', [\App\Http\Controllers\Api\TreasuryController::class, 'fulfillChangeRequest']);
+        Route::post('change-requests/{id}/reject', [\App\Http\Controllers\Api\TreasuryController::class, 'rejectChangeRequest']);
+    });
 });
 
 // Module 11-F - Double-Entry Accounting & General Ledger APIs
-Route::middleware('auth:sanctum')->prefix('accounting')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager'])->prefix('accounting')->group(function () {
     Route::get('chart-of-accounts', [\App\Http\Controllers\Api\AccountingController::class, 'chartOfAccounts']);
     Route::post('chart-of-accounts', [\App\Http\Controllers\Api\AccountingController::class, 'storeAccount']);
     Route::put('chart-of-accounts/{id}', [\App\Http\Controllers\Api\AccountingController::class, 'updateAccount']);

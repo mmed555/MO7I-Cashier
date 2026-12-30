@@ -115,6 +115,51 @@ class EmployeeController extends Controller
     }
 
     /**
+     * Keep a linked login User's role_id and user_type in sync with the Employee's RBAC role.
+     * Prevents downgrading super_admin/owner or the sole active admin of a tenant.
+     */
+    private function syncLinkedUserRoleAndType(int $userId, ?int $roleId, ?int $tenantId): void
+    {
+        $user = User::query()
+            ->where('id', $userId)
+            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->first();
+
+        if (!$user) {
+            return;
+        }
+
+        $updates = ['role_id' => $roleId];
+
+        if ($roleId !== null) {
+            $derivedType = $this->deriveUserTypeFromRole($roleId);
+            $currentType = strtolower((string) ($user->user_type ?? ''));
+
+            if (!in_array($currentType, ['super_admin', 'owner'], true)) {
+                $isAdminType = in_array($currentType, ['admin', 'tenant_admin'], true);
+                $isDowngradingAdmin = $isAdminType && !in_array($derivedType, ['admin', 'tenant_admin'], true);
+
+                if ($isDowngradingAdmin) {
+                    $otherActiveAdmins = User::query()
+                        ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                        ->where('id', '!=', $user->id)
+                        ->where('is_active', true)
+                        ->whereIn('user_type', ['admin', 'owner', 'tenant_admin'])
+                        ->count();
+
+                    if ($otherActiveAdmins > 0) {
+                        $updates['user_type'] = $derivedType;
+                    }
+                } else {
+                    $updates['user_type'] = $derivedType;
+                }
+            }
+        }
+
+        $user->update($updates);
+    }
+
+    /**
      * List employees with filtering, server-side KPIs, and pagination
      */
     public function index(Request $request): JsonResponse
@@ -243,9 +288,7 @@ class EmployeeController extends Controller
                 ]);
                 $userId = $user->id;
             } elseif ($userId && !empty($validated['role_id'])) {
-                User::where('id', $userId)
-                    ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
-                    ->update(['role_id' => $validated['role_id']]);
+                $this->syncLinkedUserRoleAndType((int) $userId, (int) $validated['role_id'], $tenantId);
             }
 
             $data = [
@@ -360,11 +403,13 @@ class EmployeeController extends Controller
 
         $employee->save();
 
-        // Keep linked login User's role_id in sync with Employee's RBAC role
-        if ($employee->user_id && array_key_exists('role_id', $validated)) {
-            User::where('id', $employee->user_id)
-                ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
-                ->update(['role_id' => $employee->role_id]);
+        // Keep linked login User's role_id and user_type in sync with Employee's RBAC role
+        if ($employee->user_id && (array_key_exists('role_id', $validated) || array_key_exists('user_id', $validated))) {
+            $this->syncLinkedUserRoleAndType(
+                (int) $employee->user_id,
+                $employee->role_id !== null ? (int) $employee->role_id : null,
+                $tenantId,
+            );
         }
 
         $employee->load(['role', 'workShift:id,name_ar,start_time,end_time,grace_minutes,overtime_after_hours,is_overnight', 'user:id,name,email,user_type,role_id,is_active']);

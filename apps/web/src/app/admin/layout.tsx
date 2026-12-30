@@ -41,36 +41,15 @@ import {
   type StoredImpersonationState,
 } from "@/lib/super-admin-api";
 
-const CASHIER_ALLOWED_PREFIXES = ["/admin/pos", "/admin/sales"];
-
-const CASHIER_BLOCKED_PREFIXES = [
-  "/admin/settings",
-  "/admin/reports",
-  "/admin/products",
-  "/admin/categories",
-  "/admin/inventory",
-  "/admin/purchases",
-  "/admin/suppliers",
-  "/admin/accounting",
-  "/admin/employees",
-  "/admin/treasury",
-  "/admin/maintenance",
-  "/admin/digital-services",
-  "/admin/kds",
-  "/admin/quotations",
-  "/admin/customers",
-  "/admin/nova",
-  "/admin/delivery",
-  "/admin/loyalty",
-  "/admin/coupons",
-  "/admin/subscription",
-];
-
-function isCashierAllowedAdminPath(pathname: string): boolean {
-  return CASHIER_ALLOWED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-}
+import { usePermissions } from "@/lib/use-permissions";
+import {
+  canAccessAdminPath,
+  canUseAssistant,
+  getDefaultLandingRoute,
+  isRestrictedOperator,
+  resolveRoleLabel,
+  type AuthUserLike,
+} from "@/lib/access-policy";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -328,7 +307,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
   }, [router]);
 
-  const isCashier = sessionUser?.user_type === "cashier";
+  const perms = usePermissions();
+  const accessCtx = React.useMemo(
+    () => ({
+      user: sessionUser as AuthUserLike | null,
+      role: perms.role,
+      permissions: perms.permissions,
+      isFullAdmin: perms.isFullAdmin,
+      permissionsLoaded: perms.loaded,
+    }),
+    [sessionUser, perms.role, perms.permissions, perms.isFullAdmin, perms.loaded],
+  );
+  const isCashier = isRestrictedOperator(accessCtx);
+  const showAssistant = canUseAssistant(accessCtx);
+  const roleLabel = resolveRoleLabel(sessionUser as AuthUserLike | null, perms.role);
+  const landingHref = getDefaultLandingRoute(accessCtx);
 
   useEffect(() => {
     if (!authorized) return;
@@ -407,12 +400,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
   }, [authorized, isPosPage, sessionUser?.name]);
 
+  const canViewCurrentRoute = canAccessAdminPath(pathname, accessCtx);
+  const isCashierBlockedRoute = !canViewCurrentRoute;
+
   useEffect(() => {
-    if (!authorized || !isCashier) return;
-    if (pathname === "/admin") {
-      router.replace("/admin/pos");
+    if (!authorized) return;
+    if (pathname === "/admin" && !canViewCurrentRoute && landingHref !== "/admin") {
+      router.replace(landingHref);
     }
-  }, [authorized, isCashier, pathname, router]);
+  }, [authorized, canViewCurrentRoute, landingHref, pathname, router]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -423,15 +419,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       }
     }
   };
-
-  const isCashierBlockedRoute =
-    isCashier &&
-    !isCashierAllowedAdminPath(pathname) &&
-    (pathname === "/admin" ||
-      CASHIER_BLOCKED_PREFIXES.some(
-        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-      ) ||
-      pathname.startsWith("/admin/"));
 
   if (!authorized) {
     return (
@@ -512,20 +499,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 hasUnreadBadge={!hasSeenGuide}
               />
 
-              {/* Saqr AI Trigger Button */}
-              <button
-                type="button"
-                onClick={() => setIsNovaOpen(true)}
-                className="group inline-flex items-center justify-center gap-1.5 bg-gradient-to-r from-[#052E1C] via-[#0F4C3A] to-[#14532D] hover:from-[#042315] hover:to-[#0F4C3A] text-white min-h-10 min-w-10 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-[#0F4C3A]/35 border border-[#F6C667]/30 transition-all duration-200 active:scale-95 cursor-pointer"
-                title="مساعد صقر الذكي"
-                aria-label="مساعد صقر الذكي"
-              >
-                <Sparkles className="size-4 text-[#F6C667] animate-pulse motion-reduce:animate-none transition-transform group-hover:rotate-12" />
-                <span className="hidden md:inline">مساعد صقر الذكي</span>
-              </button>
+              {/* Saqr AI Trigger Button (hidden for restricted roles) */}
+              {showAssistant && (
+                <button
+                  type="button"
+                  onClick={() => setIsNovaOpen(true)}
+                  className="group inline-flex items-center justify-center gap-1.5 bg-gradient-to-r from-[#052E1C] via-[#0F4C3A] to-[#14532D] hover:from-[#042315] hover:to-[#0F4C3A] text-white min-h-10 min-w-10 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-[#0F4C3A]/35 border border-[#F6C667]/30 transition-all duration-200 active:scale-95 cursor-pointer"
+                  title="مساعد صقر الذكي"
+                  aria-label="مساعد صقر الذكي"
+                >
+                  <Sparkles className="size-4 text-[#F6C667] animate-pulse motion-reduce:animate-none transition-transform group-hover:rotate-12" />
+                  <span className="hidden md:inline">مساعد صقر الذكي</span>
+                </button>
+              )}
 
               {/* Quick POS Screen Button (hidden F1 badge when already inside POS to avoid F1 shortcuts modal conflict) */}
-              {!isPosPage && (
+              {!isPosPage && canAccessAdminPath("/admin/pos", accessCtx) && (
                 <Link
                   href="/admin/pos"
                   className="group relative inline-flex items-center justify-center gap-2 bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white min-h-10 min-w-10 px-2.5 sm:px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98"
@@ -539,16 +528,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </Link>
               )}
 
-              {/* Notification Bell (links to Nova alerts hub instead of a dead button) */}
-              <Link
-                href="/admin/nova"
-                className="hidden sm:inline-flex relative items-center justify-center size-10 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border border-slate-200/80 dark:border-slate-700 shadow-2xs"
-                title="الإشعارات والتنبيهات"
-                aria-label="الإشعارات والتنبيهات"
-              >
-                <Bell className="size-4" />
-                <span className="absolute top-1.5 right-1.5 size-2 bg-rose-500 rounded-full ring-2 ring-white dark:ring-slate-900 animate-pulse motion-reduce:animate-none" />
-              </Link>
+              {/* Notification Bell (only shown when user has access to Nova alerts hub) */}
+              {showAssistant && canAccessAdminPath("/admin/nova", accessCtx) && (
+                <Link
+                  href="/admin/nova"
+                  className="hidden sm:inline-flex relative items-center justify-center size-10 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border border-slate-200/80 dark:border-slate-700 shadow-2xs"
+                  title="الإشعارات والتنبيهات"
+                  aria-label="الإشعارات والتنبيهات"
+                >
+                  <Bell className="size-4" />
+                  <span className="absolute top-1.5 right-1.5 size-2 bg-rose-500 rounded-full ring-2 ring-white dark:ring-slate-900 animate-pulse motion-reduce:animate-none" />
+                </Link>
+              )}
             </div>
           </header>
 
@@ -560,12 +551,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           {/* Page Content */}
           <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden print:overflow-visible">
             <div className={isPosPage ? "h-full p-2 lg:p-2.5 print:p-0" : "p-3 sm:p-4 lg:p-6 print:p-0"}>
-              {isCashierBlockedRoute ? <CashierAccessDenied /> : children}
+              {isCashierBlockedRoute ? (
+                <CashierAccessDenied
+                  roleLabel={roleLabel}
+                  landingHref={landingHref}
+                  blockedPath={pathname}
+                />
+              ) : (
+                children
+              )}
             </div>
           </main>
 
-          {/* Global Saqr 3D Companion Widget (hidden on POS so checkout buttons stay unobstructed) */}
-          {!isPosPage && (
+          {/* Global Saqr 3D Companion Widget (hidden on POS and for restricted roles) */}
+          {showAssistant && !isPosPage && (
             <SaqrFloatingWidget
               onOpenAssistant={() => {
                 setAutoStartSaqrVoice(false);
@@ -580,15 +579,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           )}
 
           {/* Global Saqr AI Assistant Drawer */}
-          <NovaAiDrawer
-            isOpen={isNovaOpen}
-            onClose={() => {
-              setIsNovaOpen(false);
-              setAutoStartSaqrVoice(false);
-            }}
-            autoStartLiveVoice={autoStartSaqrVoice}
-            onAutoStartLiveVoiceHandled={() => setAutoStartSaqrVoice(false)}
-          />
+          {showAssistant && (
+            <NovaAiDrawer
+              isOpen={isNovaOpen}
+              onClose={() => {
+                setIsNovaOpen(false);
+                setAutoStartSaqrVoice(false);
+              }}
+              autoStartLiveVoice={autoStartSaqrVoice}
+              onAutoStartLiveVoiceHandled={() => setAutoStartSaqrVoice(false)}
+            />
+          )}
 
           {/* Unified Help Center (Live Spotlight Tours + Illustrated Page Guide) */}
           <HelpCenterModal

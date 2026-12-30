@@ -99,11 +99,13 @@ class PermissionController extends Controller
         $allowed = [];
 
         if ($user) {
-            if (in_array($user->user_type, ['super_admin'], true) || in_array($user->role, ['super_admin'], true)) {
+            if ($user->isSuperAdmin()) {
                 $isFullAdmin = true;
             } elseif (!empty($user->role_id)) {
                 $role = Role::with('actionPermissions')->find($user->role_id);
-                if ($role) {
+                $userTenantId = $user->tenant_id ? (int) $user->tenant_id : null;
+                $roleMatchesTenant = $role && ($role->tenant_id === null || !$userTenantId || (int) $role->tenant_id === $userTenantId);
+                if ($role && $role->is_active && $roleMatchesTenant) {
                     $roleInfo = [
                         'id' => $role->id,
                         'name_ar' => $role->name_ar,
