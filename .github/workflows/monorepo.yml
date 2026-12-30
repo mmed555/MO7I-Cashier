@@ -54,5 +54,8 @@ jobs:
         # `flutter analyze` / `dart test` under apps/{mobile,desktop} and packages/mo7i_*.
         # Native Flutter CI matrix lands in a follow-up workflow.
 
+      - name: Run Web Unit Tests
+        run: npm --workspace=@mo7i/web run test
+
       - name: Build Web Application
         run: npm --workspace=@mo7i/web run build

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Bell, LogOut, Menu, Shield, X } from "lucide-react";
@@ -49,22 +49,35 @@ export default function SuperAdminLayout({
   const [loggingOut, setLoggingOut] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  useEffect(() => {
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
     setMobileMenuOpen(false);
-  }, [pathname]);
+  }
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMobileMenuOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [mobileMenuOpen]);
+
+  const verifiedRef = useRef(false);
 
   useEffect(() => {
     if (isLoginPage) {
-      setAuthorized(true);
+      verifiedRef.current = false;
+      return;
+    }
+
+    if (verifiedRef.current) {
       return;
     }
 
@@ -72,6 +85,7 @@ export default function SuperAdminLayout({
 
     const unregister = setAuthInvalidHandler(() => {
       if (!cancelled) {
+        verifiedRef.current = false;
         setAuthorized(false);
         setCurrentUser(null);
         router.replace("/super-admin/login");
@@ -83,6 +97,7 @@ export default function SuperAdminLayout({
       if (!token) {
         clearAuthSession();
         if (!cancelled) {
+          verifiedRef.current = false;
           setAuthorized(false);
           router.replace("/super-admin/login");
         }
@@ -98,6 +113,7 @@ export default function SuperAdminLayout({
         ) {
           clearAuthSession();
           if (!cancelled) {
+            verifiedRef.current = false;
             setAuthorized(false);
             router.replace("/super-admin/login");
           }
@@ -106,12 +122,14 @@ export default function SuperAdminLayout({
 
         setAuthSession(token, me.user as unknown as Record<string, unknown>, null);
         if (!cancelled) {
+          verifiedRef.current = true;
           setCurrentUser(me.user);
           setAuthorized(true);
         }
       } catch {
         clearAuthSession();
         if (!cancelled) {
+          verifiedRef.current = false;
           setAuthorized(false);
           router.replace("/super-admin/login");
         }
@@ -119,13 +137,13 @@ export default function SuperAdminLayout({
     };
 
     setAuthorized(false);
-    verifySession();
+    void verifySession();
 
     return () => {
       cancelled = true;
       unregister();
     };
-  }, [pathname, isLoginPage, router]);
+  }, [isLoginPage, router]);
 
   const handleLogout = async () => {
     if (loggingOut) return;
@@ -135,6 +153,7 @@ export default function SuperAdminLayout({
     } catch {
       // Clear local session even if backend token was already invalidated
     } finally {
+      verifiedRef.current = false;
       clearAuthSession();
       setCurrentUser(null);
       setAuthorized(false);
@@ -175,6 +194,13 @@ export default function SuperAdminLayout({
   const pageTitle =
     flattenSuperAdminNav(navGroups).find((item) => item.href === activeHref)?.label ||
     "لوحة التحكم المركزية";
+
+  const userInitials = useMemo(() => {
+    const parts = String(currentUser?.name || "").trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return "SA";
+    if (parts.length === 1) return parts[0].slice(0, 2);
+    return `${parts[0].charAt(0)} ${parts[1].charAt(0)}`;
+  }, [currentUser?.name]);
 
   if (isLoginPage) {
     return <>{children}</>;
@@ -222,7 +248,7 @@ export default function SuperAdminLayout({
 
       <div className="p-4 border-b border-[var(--mq-pine,#0F4C3A)]/10 flex items-center gap-3">
         <div className="w-11 h-11 rounded-[var(--mq-radius,8px)] bg-[var(--mq-pine,#0F4C3A)]/10 flex items-center justify-center font-bold text-[var(--mq-pine,#0F4C3A)] shrink-0">
-          {currentUser?.name ? currentUser.name.slice(0, 2) : "SA"}
+          {userInitials}
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold truncate">{currentUser?.name || "مشغّل المنصة"}</p>
@@ -250,6 +276,7 @@ export default function SuperAdminLayout({
                 <Link
                   key={item.href}
                   href={item.href.split("#")[0]}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => setMobileMenuOpen(false)}
                   className={`group flex items-center gap-3 px-3 min-h-11 py-2.5 rounded-[var(--mq-radius,8px)] text-sm font-bold transition-colors ${
                     isActive
@@ -335,6 +362,7 @@ export default function SuperAdminLayout({
               href="/super-admin/health"
               className="relative inline-flex items-center justify-center size-11 text-[var(--mq-text-muted,#4B5563)] hover:bg-[var(--mq-pine,#0F4C3A)]/8 hover:text-[var(--mq-pine,#0F4C3A)] rounded-[var(--mq-radius,8px)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mq-emerald,#22C55E)]"
               aria-label="صحة النظام والتنبيهات"
+              title="صحة النظام والتنبيهات"
             >
               <Bell className="w-5 h-5" strokeWidth={1.75} />
             </Link>

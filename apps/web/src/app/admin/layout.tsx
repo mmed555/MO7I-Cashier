@@ -3,13 +3,15 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ShoppingCart, Bell, Wifi, Clock, Maximize, Minimize, Sparkles } from "lucide-react";
+import { ShoppingCart, Search, Wifi, WifiOff, Clock, Maximize, Minimize, Sparkles } from "lucide-react";
 import {
   SidebarProvider,
   SidebarInset,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import { AdminNotificationsBell } from "@/components/AdminNotificationsBell";
+import { CommandPalette, OPEN_COMMAND_PALETTE_EVENT } from "@/components/CommandPalette";
 import { CashierAccessDenied } from "@/components/CashierAccessDenied";
 import { cacheStoreCurrency } from "@/lib/store-currency";
 import { NovaAiDrawer } from "@/components/nova-ai-drawer";
@@ -50,9 +52,14 @@ import {
   resolveRoleLabel,
   type AuthUserLike,
 } from "@/lib/access-policy";
+import {
+  parseSidebarCookie,
+  resolveAdminHeaderMeta,
+} from "@/lib/sidebar-nav";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
   const [authorized, setAuthorized] = useState(false);
   const [sessionUser, setSessionUser] = useState<Record<string, unknown> | null>(null);
   const [isNovaOpen, setIsNovaOpen] = useState(false);
@@ -73,20 +80,58 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   });
   const [impersonationState, setImpersonationState] = useState<ImpersonationClaim | null>(null);
-  const [shiftLabel, setShiftLabel] = useState<string>("جاري التحقق من الوردية...");
+  const [shiftState, setShiftState] = useState<"loading" | "active" | "inactive">("loading");
+  const [shiftLabel, setShiftLabel] = useState<string>("جاري التحقق...");
   const router = useRouter();
   const pathname = usePathname();
   const isPosPage = pathname === "/admin/pos" || pathname.startsWith("/admin/pos/");
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
-    return !window.location.pathname.startsWith("/admin/pos");
-  });
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+
+  // Sync sidebar open state on mount (cookie preference, tablet icon-rail default, always collapsed on POS)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      if (window.location.pathname.startsWith("/admin/pos")) {
+        setSidebarOpen(false);
+        return;
+      }
+      const saved = parseSidebarCookie(document.cookie);
+      if (saved !== null) {
+        setSidebarOpen(saved);
+      } else if (window.innerWidth < 1024) {
+        setSidebarOpen(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [prevIsPosPage, setPrevIsPosPage] = useState(isPosPage);
   if (prevIsPosPage !== isPosPage) {
     setPrevIsPosPage(isPosPage);
-    setSidebarOpen(!isPosPage);
+    if (isPosPage) {
+      setSidebarOpen(false);
+    } else if (typeof window !== "undefined") {
+      const saved = parseSidebarCookie(document.cookie);
+      setSidebarOpen(saved !== null ? saved : window.innerWidth >= 1024);
+    }
   }
+
+  // Real browser connectivity tracking
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncOnline = () => setIsOnline(navigator.onLine);
+    syncOnline();
+    window.addEventListener("online", syncOnline);
+    window.addEventListener("offline", syncOnline);
+    return () => {
+      window.removeEventListener("online", syncOnline);
+      window.removeEventListener("offline", syncOnline);
+    };
+  }, []);
 
   useEffect(() => {
     const handleOpenGuide = (event: Event) => {
@@ -338,8 +383,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           shift.cashier?.name || shift.cashier_name || sessionUser?.name || "الكاشير";
         const shiftNo =
           shift.tenant_shift_number ?? payload?.tenant_shift_number ?? shift.id;
-        setShiftLabel(`الوردية #${shiftNo} — ${cashierName}`);
+        setShiftState("active");
+        setShiftLabel(`وردية #${shiftNo} — ${cashierName}`);
       } else {
+        setShiftState("inactive");
         setShiftLabel("لا توجد وردية نشطة");
       }
     };
@@ -358,10 +405,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             tenant_shift_number: data?.data?.tenant_shift_number ?? shift.tenant_shift_number,
           });
         } else {
+          setShiftState("inactive");
           setShiftLabel("لا توجد وردية نشطة");
         }
       } catch {
-        if (!cancelled) setShiftLabel("لا توجد وردية نشطة");
+        if (!cancelled) {
+          setShiftState("inactive");
+          setShiftLabel("لا توجد وردية نشطة");
+        }
       }
     };
 
@@ -401,7 +452,27 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [authorized, isPosPage, sessionUser?.name]);
 
   const canViewCurrentRoute = canAccessAdminPath(pathname, accessCtx);
+  const canOpenPos = canAccessAdminPath("/admin/pos", accessCtx);
+  const canOpenShiftClosing = canAccessAdminPath("/admin/treasury/shift-closing", accessCtx);
   const isCashierBlockedRoute = !canViewCurrentRoute;
+  const headerMeta = React.useMemo(() => resolveAdminHeaderMeta(pathname), [pathname]);
+
+  // Global F1 shortcut outside POS to open the quick cashier screen (matches the F1 badge)
+  useEffect(() => {
+    if (!authorized || isPosPage || !canOpenPos) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "F1" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      router.push("/admin/pos");
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [authorized, isPosPage, canOpenPos, router]);
 
   useEffect(() => {
     if (!authorized) return;
@@ -422,14 +493,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (!authorized) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]" dir="rtl">
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-slate-950" dir="rtl">
         <div className="text-center space-y-4">
           <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-bold text-slate-500">جاري التحقق من صلاحيات الدخول...</p>
+          <p className="text-xs font-bold text-slate-500 dark:text-slate-400">جاري التحقق من صلاحيات الدخول...</p>
         </div>
       </div>
     );
   }
+
+  const shiftBadgeClass =
+    shiftState === "active"
+      ? "bg-[#ECFDF5] hover:bg-[#DCFCE7] dark:bg-emerald-950/60 dark:hover:bg-emerald-950/80 text-[#0F4C3A] dark:text-emerald-200 border-[#BBF7D0]/80 dark:border-emerald-800"
+      : shiftState === "inactive"
+        ? "bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-950/50 dark:hover:bg-amber-950/70 text-amber-800 dark:text-amber-200 border-amber-200/80 dark:border-amber-800"
+        : "bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700";
 
   return (
     <TourProvider>
@@ -447,99 +525,137 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           {/* Top Header */}
           <header className="sticky top-0 z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-2.5 sm:px-4 backdrop-blur-md shadow-xs lg:px-6 print:hidden">
-            {/* Right Section: Sidebar Trigger & Status Badges */}
-            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-              {/* Canonical shadcn SidebarTrigger with RTL flip */}
-              <SidebarTrigger className="text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg size-10 sm:size-9 shrink-0 shadow-2xs" />
+            {/* Start Section: Sidebar Trigger & Current Page Orientation */}
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+              <SidebarTrigger className="size-10 sm:size-9 shrink-0" />
 
-              <div className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-slate-700" />
+              <div className="hidden sm:block h-5 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
 
-              {/* Live Operational Status Pills */}
-              <div className="flex items-center gap-1.5 sm:gap-2 text-xs font-bold min-w-0">
-                {/* Fullscreen Toggle Button - hidden on phones where iOS Safari doesn't support Fullscreen API */}
-                <button
-                  type="button"
-                  onClick={toggleFullscreen}
-                  className="hidden sm:inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700 shadow-2xs transition-all cursor-pointer text-xs font-bold active:scale-95"
-                  title={isFullscreen ? "إنهاء وضع الشاشة الكاملة" : "تفعيل وضع الشاشة الكاملة"}
-                >
-                  {isFullscreen ? (
-                    <>
-                      <Minimize className="size-3.5 text-slate-600 dark:text-slate-300" />
-                      <span>شاشة عادية</span>
-                    </>
-                  ) : (
-                    <>
-                      <Maximize className="size-3.5 text-slate-600 dark:text-slate-300" />
-                      <span>شاشة كاملة</span>
-                    </>
-                  )}
-                </button>
-
-                <span
-                  className="inline-flex items-center gap-1.5 bg-[#ECFDF5] dark:bg-emerald-950/60 text-[#0F4C3A] dark:text-emerald-300 px-2 sm:px-3 py-1 rounded-full border border-[#BBF7D0]/70 dark:border-emerald-800 shadow-2xs shrink-0"
-                  title="سحابي متصل"
-                >
-                  <span className="size-2 rounded-full bg-[#22C55E] animate-pulse motion-reduce:animate-none" />
-                  <Wifi className="size-3.5 text-primary dark:text-emerald-400" />
-                  <span className="hidden sm:inline">سحابي متصل</span>
-                </span>
-
-                <span className="hidden md:inline-flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 px-3 py-1 rounded-full border border-amber-200/70 dark:border-amber-800 shadow-2xs truncate max-w-[220px]">
-                  <Clock className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                  <span className="truncate">{shiftLabel}</span>
-                </span>
+              <div className="min-w-0 flex-1">
+                {(headerMeta.parentTitle || headerMeta.section) && (
+                  <p className="hidden xl:block text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate leading-none mb-0.5">
+                    {headerMeta.parentTitle ?? headerMeta.section}
+                  </p>
+                )}
+                <p className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate leading-tight">
+                  {headerMeta.title}
+                </p>
               </div>
             </div>
 
-            {/* Left Section: Unified Help Center & Tours, Nova AI, Quick Cashier Action & Notifications */}
+            {/* End Section: Operational Status & Primary Actions */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Real Connectivity Indicator */}
+              <span
+                className={`hidden md:inline-flex items-center gap-1.5 h-9 px-2.5 xl:px-3 rounded-xl border text-xs font-bold shrink-0 transition-colors ${
+                  isOnline
+                    ? "bg-[#ECFDF5] dark:bg-emerald-950/60 text-[#0F4C3A] dark:text-emerald-300 border-[#BBF7D0]/70 dark:border-emerald-800"
+                    : "bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"
+                }`}
+                title={isOnline ? "الاتصال السحابي نشط" : "أنت الآن بدون اتصال بالإنترنت"}
+                aria-label={isOnline ? "متصل" : "غير متصل"}
+              >
+                {isOnline ? (
+                  <Wifi className="size-3.5 text-[#16A34A] dark:text-emerald-400 shrink-0" />
+                ) : (
+                  <WifiOff className="size-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                )}
+                <span className="hidden xl:inline whitespace-nowrap">
+                  {isOnline ? "متصل" : "غير متصل"}
+                </span>
+              </span>
+
+              {/* Clickable Shift Status Pill */}
+              {canOpenShiftClosing ? (
+                <Link
+                  href="/admin/treasury/shift-closing"
+                  className={`hidden lg:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-bold max-w-[180px] xl:max-w-[220px] transition-colors shadow-2xs ${shiftBadgeClass}`}
+                  title={`${shiftLabel} — اضغط لإدارة الوردية`}
+                >
+                  <Clock className="size-3.5 shrink-0" />
+                  <span className="truncate">{shiftLabel}</span>
+                </Link>
+              ) : (
+                <span
+                  className={`hidden lg:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-bold max-w-[180px] xl:max-w-[220px] shadow-2xs ${shiftBadgeClass}`}
+                  title={shiftLabel}
+                >
+                  <Clock className="size-3.5 shrink-0" />
+                  <span className="truncate">{shiftLabel}</span>
+                </span>
+              )}
+
+              {/* Fullscreen Toggle (desktop/wide screens) */}
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="hidden xl:inline-flex items-center justify-center size-9 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shadow-2xs transition-colors cursor-pointer active:scale-95 shrink-0"
+                title={isFullscreen ? "إنهاء وضع الشاشة الكاملة" : "تفعيل وضع الشاشة الكاملة"}
+                aria-label={isFullscreen ? "إنهاء وضع الشاشة الكاملة" : "تفعيل وضع الشاشة الكاملة"}
+              >
+                {isFullscreen ? (
+                  <Minimize className="size-4" />
+                ) : (
+                  <Maximize className="size-4" />
+                )}
+              </button>
+
+              <div className="hidden md:block h-5 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+
+              {/* Command Palette Quick Search Trigger */}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE_EVENT))}
+                className="inline-flex items-center justify-center gap-1.5 min-h-9 min-w-9 px-2 xl:px-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 shadow-2xs transition-colors shrink-0 cursor-pointer"
+                title="البحث والأوامر السريعة (Ctrl+K)"
+                aria-label="البحث والأوامر السريعة (Ctrl+K)"
+              >
+                <Search className="size-4 shrink-0" />
+                <span className="hidden xl:inline text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400">
+                  Ctrl+K
+                </span>
+              </button>
+
+              {/* Unified Help Center & Tours */}
               <TourLauncherButton
                 onOpenHelpCenter={openCurrentPageGuide}
                 hasUnreadBadge={!hasSeenGuide}
               />
 
-              {/* Saqr AI Trigger Button (hidden for restricted roles) */}
+              {/* Saqr AI Trigger Button (calm secondary button, hidden for restricted roles) */}
               {showAssistant && (
                 <button
                   type="button"
                   onClick={() => setIsNovaOpen(true)}
-                  className="group inline-flex items-center justify-center gap-1.5 bg-gradient-to-r from-[#052E1C] via-[#0F4C3A] to-[#14532D] hover:from-[#042315] hover:to-[#0F4C3A] text-white min-h-10 min-w-10 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-[#0F4C3A]/35 border border-[#F6C667]/30 transition-all duration-200 active:scale-95 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-9 min-w-9 px-2.5 xl:px-3 py-1.5 rounded-xl text-xs font-bold bg-[#0F4C3A]/8 hover:bg-[#0F4C3A]/15 dark:bg-emerald-950/70 dark:hover:bg-emerald-900/80 text-[#0F4C3A] dark:text-emerald-200 border border-[#0F4C3A]/20 dark:border-emerald-700/70 transition-colors active:scale-95 cursor-pointer shrink-0"
                   title="مساعد صقر الذكي"
                   aria-label="مساعد صقر الذكي"
                 >
-                  <Sparkles className="size-4 text-[#F6C667] animate-pulse motion-reduce:animate-none transition-transform group-hover:rotate-12" />
-                  <span className="hidden md:inline">مساعد صقر الذكي</span>
+                  <Sparkles className="size-4 text-[#0F4C3A] dark:text-[#F6C667] shrink-0" />
+                  <span className="hidden xl:inline whitespace-nowrap">مساعد صقر</span>
                 </button>
               )}
 
-              {/* Quick POS Screen Button (hidden F1 badge when already inside POS to avoid F1 shortcuts modal conflict) */}
-              {!isPosPage && canAccessAdminPath("/admin/pos", accessCtx) && (
+              {/* Primary Action: Quick POS Screen Button */}
+              {!isPosPage && canOpenPos && (
                 <Link
                   href="/admin/pos"
-                  className="group relative inline-flex items-center justify-center gap-2 bg-gradient-to-r from-[#0F4C3A] via-[#166534] to-[#22C55E] hover:from-[#0A3A2C] hover:to-[#16A34A] text-white min-h-10 min-w-10 px-2.5 sm:px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-[#0F4C3A]/25 hover:shadow-lg hover:shadow-[#0F4C3A]/35 transition-all duration-200 active:scale-98"
-                  aria-label="شاشة الكاشير السريع"
+                  className="group relative inline-flex items-center justify-center gap-1.5 bg-[#0F4C3A] hover:bg-[#0A3A2C] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white min-h-9 min-w-9 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-sm shadow-[#0F4C3A]/20 transition-colors active:scale-98 shrink-0"
+                  aria-label="شاشة الكاشير السريع (F1)"
+                  title="شاشة الكاشير السريع (F1)"
                 >
-                  <ShoppingCart className="size-4 transition-transform group-hover:scale-110" />
-                  <span className="hidden sm:inline">شاشة الكاشير السريع</span>
-                  <span className="bg-white/20 text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/25 mr-1 hidden lg:inline-block">
+                  <ShoppingCart className="size-4 shrink-0" />
+                  <span className="hidden sm:inline whitespace-nowrap">الكاشير</span>
+                  <span className="bg-white/15 text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/25 hidden xl:inline-block leading-none">
                     F1
                   </span>
                 </Link>
               )}
 
-              {/* Notification Bell (only shown when user has access to Nova alerts hub) */}
-              {showAssistant && canAccessAdminPath("/admin/nova", accessCtx) && (
-                <Link
-                  href="/admin/nova"
-                  className="hidden sm:inline-flex relative items-center justify-center size-10 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border border-slate-200/80 dark:border-slate-700 shadow-2xs"
-                  title="الإشعارات والتنبيهات"
-                  aria-label="الإشعارات والتنبيهات"
-                >
-                  <Bell className="size-4" />
-                  <span className="absolute top-1.5 right-1.5 size-2 bg-rose-500 rounded-full ring-2 ring-white dark:ring-slate-900 animate-pulse motion-reduce:animate-none" />
-                </Link>
-              )}
+              {/* Real Operational Notifications Bell */}
+              <AdminNotificationsBell
+                showNovaLink={showAssistant && canAccessAdminPath("/admin/nova", accessCtx)}
+              />
             </div>
           </header>
 
@@ -549,7 +665,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
 
           {/* Page Content */}
-          <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden print:overflow-visible">
+          <main className="flex-1 min-w-0 w-full overflow-x-hidden print:overflow-visible">
             <div className={isPosPage ? "h-full p-2 lg:p-2.5 print:p-0" : "p-3 sm:p-4 lg:p-6 print:p-0"}>
               {isCashierBlockedRoute ? (
                 <CashierAccessDenied
@@ -604,6 +720,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           {/* Non-blocking invitation card for secondary pages & tour v2+ updates */}
           <TourPromptBanner />
+
+          {/* Global Ctrl+K Command Palette */}
+          <CommandPalette accessCtx={accessCtx} />
         </SidebarInset>
       </SidebarProvider>
     </TourProvider>

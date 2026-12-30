@@ -69,4 +69,16 @@ return [
         'output_format' => env('ELEVENLABS_OUTPUT_FORMAT', 'mp3_44100_64'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Web Push (VAPID) — Device / Browser Push Notifications
+    |--------------------------------------------------------------------------
+    | Generate keys with: php artisan notifications:generate-vapid
+    */
+    'webpush' => [
+        'public_key' => env('VAPID_PUBLIC_KEY'),
+        'private_key' => env('VAPID_PRIVATE_KEY'),
+        'subject' => env('VAPID_SUBJECT', env('APP_URL', 'mailto:support@muqtaren.com')),
+    ],
+
 ];

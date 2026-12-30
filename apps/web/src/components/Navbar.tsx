@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Phone } from "lucide-react";
 import Dropdown from "./Dropdown";
 import { useStorefront } from "@/components/storefront/StorefrontProvider";
@@ -12,6 +12,20 @@ export default function Navbar() {
   const pathname = usePathname() || "/";
   const { categories, store, storeHref } = useStorefront();
   const [selectedCategory, setSelectedCategory] = useState("all");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      const params = new URLSearchParams(window.location.search);
+      const cat = params.get("category")?.trim();
+      setSelectedCategory(cat || "all");
+    });
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   const categoryOptions = useMemo(() => {
     const base = [{ value: "all", label: "جميع الأقسام" }];
@@ -60,6 +74,7 @@ export default function Navbar() {
               <li key={link.href}>
                 <Link
                   href={storeHref(link.href)}
+                  aria-current={link.active ? "page" : undefined}
                   className={
                     link.active
                       ? "text-[#0F4C3A] font-bold whitespace-nowrap"

@@ -773,4 +773,27 @@ Route::middleware(['auth:sanctum'])->prefix('saqr/voice')->group(function () {
     Route::post('tool', [\App\Http\Controllers\Api\SaqrVoiceController::class, 'executeTool']);
 });
 
+// Operational Notifications & Dual-Channel Alerts (In-App + Web Push Device)
+Route::middleware(['auth:sanctum'])->prefix('notifications')->group(function () {
+    Route::get('overview', [\App\Http\Controllers\Api\NotificationController::class, 'overview']);
+    Route::get('/', [\App\Http\Controllers\Api\NotificationController::class, 'index']);
+    Route::post('read-all', [\App\Http\Controllers\Api\NotificationController::class, 'markAllRead']);
+    Route::post('{id}/read', [\App\Http\Controllers\Api\NotificationController::class, 'markRead'])->whereNumber('id');
+    Route::get('vapid-public-key', [\App\Http\Controllers\Api\NotificationController::class, 'vapidPublicKey']);
+    Route::get('preferences', [\App\Http\Controllers\Api\NotificationController::class, 'preferences']);
+    Route::put('preferences', [\App\Http\Controllers\Api\NotificationController::class, 'updatePreferences']);
+    Route::post('push-subscriptions', [\App\Http\Controllers\Api\NotificationController::class, 'storePushSubscription']);
+    Route::delete('push-subscriptions', [\App\Http\Controllers\Api\NotificationController::class, 'destroyPushSubscription']);
+    Route::post('test', [\App\Http\Controllers\Api\NotificationController::class, 'sendTest']);
+});
 
+// Multi-Branch Management APIs
+Route::middleware(['auth:sanctum'])->prefix('branches')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\BranchController::class, 'index']);
+
+    Route::middleware(['store_manager', 'can_action:settings_general'])->group(function () {
+        Route::post('/', [\App\Http\Controllers\Api\BranchController::class, 'store']);
+        Route::put('/{id}', [\App\Http\Controllers\Api\BranchController::class, 'update'])->whereNumber('id');
+        Route::delete('/{id}', [\App\Http\Controllers\Api\BranchController::class, 'destroy'])->whereNumber('id');
+    });
+});

@@ -30,20 +30,20 @@ export function TourLauncherButton({
       type="button"
       data-tour="header-help-trigger"
       onClick={onOpenHelpCenter}
+      aria-label="مركز المساعدة والجولات التفاعلية"
       className={cn(
-        "group relative inline-flex items-center gap-1.5 bg-[#FFFBEB] hover:bg-[#FEF3C7] dark:bg-emerald-950/70 dark:hover:bg-emerald-900/70 text-[#0F4C3A] dark:text-emerald-200 px-3 py-2 rounded-xl text-xs font-extrabold border border-[#F6C667] dark:border-emerald-700/70 shadow-2xs hover:shadow-sm transition-all duration-200 active:scale-95 cursor-pointer",
+        "group relative inline-flex items-center justify-center gap-1.5 min-h-9 min-w-9 px-2.5 lg:px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-2xs transition-colors active:scale-95 cursor-pointer shrink-0",
         className,
       )}
       title="مركز المساعدة والجولات التفاعلية"
     >
-      <Compass className="size-4 text-[#0F4C3A] dark:text-[#22C55E] transition-transform group-hover:rotate-12" />
-      <span className="hidden sm:inline">المساعدة والجولات</span>
-      <span className="sm:hidden">مساعدة</span>
+      <Compass className="size-4 text-[#0F4C3A] dark:text-[#22C55E] shrink-0" />
+      <span className="hidden xl:inline whitespace-nowrap">المساعدة والجولات</span>
       {showDot && (
-        <span className="absolute -top-1 -start-1 flex size-2.5" aria-hidden="true">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-75" />
-          <span className="relative inline-flex rounded-full size-2.5 bg-[#16A34A] ring-2 ring-white dark:ring-slate-900" />
-        </span>
+        <span
+          className="absolute top-1.5 start-1.5 size-2 rounded-full bg-[#16A34A] ring-2 ring-white dark:ring-slate-900"
+          aria-hidden="true"
+        />
       )}
     </button>
   );

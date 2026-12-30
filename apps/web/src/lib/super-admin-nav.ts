@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   BookCheck,
   Compass,
+  Inbox,
 } from "lucide-react";
 
 export type SuperAdminNavLink = {
@@ -71,7 +72,7 @@ export const SUPER_ADMIN_NAV_GROUPS: SuperAdminNavGroup[] = [
     label: "التشغيل",
     items: [
       { href: "/super-admin/health", label: "صحة النظام", icon: Activity },
-      { href: "/super-admin/feedbacks", label: "المقترحات", icon: MessageSquare },
+      { href: "/super-admin/feedbacks", label: "المقترحات", icon: Inbox },
       { href: "/super-admin/pages", label: "صفحات النظام", icon: Layers },
       {
         href: "/super-admin/tours",
@@ -136,13 +137,18 @@ export function filterNavGroupsForRole(
   role: string | null | undefined,
   groups: SuperAdminNavGroup[] = SUPER_ADMIN_NAV_GROUPS,
 ): SuperAdminNavGroup[] {
-  const normalized = (role as "owner" | "support" | "billing" | undefined) || "owner";
+  const validRoles = new Set<"owner" | "support" | "billing">(["owner", "support", "billing"]);
+  const candidate = typeof role === "string" ? role.trim().toLowerCase() : "";
+  const normalized = validRoles.has(candidate as "owner" | "support" | "billing")
+    ? (candidate as "owner" | "support" | "billing")
+    : null;
 
   return groups
     .map((group) => ({
       ...group,
       items: group.items.filter((item) => {
         if (!item.roles || item.roles.length === 0) return true;
+        if (!normalized) return false;
         return item.roles.includes(normalized);
       }),
     }))

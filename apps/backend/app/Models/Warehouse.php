@@ -84,6 +84,11 @@ class Warehouse extends Model
         return $query->where('warehouse_type', self::TYPE_REGULAR);
     }
 
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class, 'branch_id');
+    }
+
     public function keeper(): BelongsTo
     {
         return $this->belongsTo(User::class, 'keeper_id');
