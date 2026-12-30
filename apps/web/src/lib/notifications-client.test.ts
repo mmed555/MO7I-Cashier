@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  NOTIFICATION_ICON_PATH,
   findNewUnreadNotifications,
   sanitizeNotificationHref,
   urlBase64ToUint8Array,
 } from "./notifications-client";
 
 describe("notifications-client", () => {
+  it("uses a lightweight PNG notification icon instead of oversized logo.png", () => {
+    assert.equal(NOTIFICATION_ICON_PATH, "/apple-icon.png");
+    assert.ok(NOTIFICATION_ICON_PATH.endsWith(".png"));
+  });
+
   it("converts base64url VAPID public keys into Uint8Array accurately", () => {
     const sample = "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U";
     const bytes = urlBase64ToUint8Array(sample);

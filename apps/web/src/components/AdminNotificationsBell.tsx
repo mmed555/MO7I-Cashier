@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   Bell,
@@ -457,8 +458,11 @@ export function AdminNotificationsBell({
           href: "/admin",
         });
 
+        const pushSent = json.data?.push?.sent ?? 0;
+        const pushFailed = json.data?.push?.failed ?? 0;
+
         let deviceShown = false;
-        if (getDeviceNotificationPermission() === "granted") {
+        if (pushSent === 0 && getDeviceNotificationPermission() === "granted") {
           deviceShown = await showLocalDeviceNotification({
             title,
             body,
@@ -468,13 +472,16 @@ export function AdminNotificationsBell({
           });
         }
 
-        const pushSent = json.data?.push?.sent ?? 0;
         if (pushSent > 0) {
-          setStatusMessage("أُرسل الإشعار داخل الموقع وعبر Web Push للجهاز");
+          setStatusMessage(
+            "أُرسل عبر Web Push للجهاز. إن لم يظهر إشعار النظام، تأكد من السماح بإشعارات Chrome في إعدادات Windows وإيقاف وضع عدم الإزعاج.",
+          );
         } else if (deviceShown) {
-          setStatusMessage("أُرسل الإشعار داخل الموقع وظهر على الجهاز بنجاح");
+          setStatusMessage("أُرسل الإشعار داخل الموقع وعبر المتصفح للجهاز.");
+        } else if (pushFailed > 0) {
+          setStatusMessage("أُرسل داخل الموقع، لكن فشل الإرسال عبر Web Push — أعد تفعيل إشعارات الجهاز.");
         } else {
-          setStatusMessage("أُرسل الإشعار داخل الموقع (فعّل إذن المتصفح ليظهر على الجهاز)");
+          setStatusMessage("أُرسل الإشعار داخل الموقع (فعّل إذن المتصفح ليظهر على الجهاز).");
         }
 
         void fetchOverview(true);
@@ -680,7 +687,7 @@ export function AdminNotificationsBell({
             </div>
 
             {/* Body */}
-            <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="sidebar-scroll max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
               {error && !data ? (
                 <div className="p-5 text-center space-y-2">
                   <p className="text-xs font-bold text-rose-600 dark:text-rose-400">{error}</p>
@@ -828,54 +835,57 @@ export function AdminNotificationsBell({
         )}
       </div>
 
-      {/* Live In-App Toast Stack */}
-      {toasts.length > 0 && (
-        <div
-          dir="rtl"
-          aria-live="polite"
-          className="fixed bottom-4 start-4 z-[70] flex flex-col gap-2 w-[min(22rem,calc(100vw-2rem))] print:hidden"
-        >
-          {toasts.map((toast) => {
-            const styles = getSeverityClasses(toast.severity);
-            return (
-              <div
-                key={toast.key}
-                role="status"
-                className={`rounded-2xl border ${styles.toastBorder} bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl p-3 flex items-start gap-2.5`}
-              >
+      {/* Live In-App Toast Stack (portaled to body to escape sticky backdrop-blur header) */}
+      {typeof document !== "undefined" &&
+        toasts.length > 0 &&
+        createPortal(
+          <div
+            dir="rtl"
+            aria-live="polite"
+            className="fixed bottom-4 start-4 z-[70] flex flex-col gap-2 w-[min(22rem,calc(100vw-2rem))] print:hidden"
+          >
+            {toasts.map((toast) => {
+              const styles = getSeverityClasses(toast.severity);
+              return (
                 <div
-                  className={`size-8 rounded-xl border flex items-center justify-center shrink-0 ${styles.iconWrap}`}
+                  key={toast.key}
+                  role="status"
+                  className={`rounded-2xl border ${styles.toastBorder} bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl p-3 flex items-start gap-2.5`}
                 >
-                  <BellRing className="size-4" />
+                  <div
+                    className={`size-8 rounded-xl border flex items-center justify-center shrink-0 ${styles.iconWrap}`}
+                  >
+                    <BellRing className="size-4" />
+                  </div>
+                  <Link
+                    href={toast.href}
+                    onClick={() => {
+                      if (toast.id) void markRead(toast.id);
+                      setToasts((prev) => prev.filter((t) => t.key !== toast.key));
+                    }}
+                    className="min-w-0 flex-1"
+                  >
+                    <p className="text-xs font-black text-slate-900 dark:text-white truncate">
+                      {toast.title}
+                    </p>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                      {toast.body}
+                    </p>
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label="إغلاق الإشعار"
+                    onClick={() => setToasts((prev) => prev.filter((t) => t.key !== toast.key))}
+                    className="inline-flex size-6 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 cursor-pointer"
+                  >
+                    <X className="size-3.5" />
+                  </button>
                 </div>
-                <Link
-                  href={toast.href}
-                  onClick={() => {
-                    if (toast.id) void markRead(toast.id);
-                    setToasts((prev) => prev.filter((t) => t.key !== toast.key));
-                  }}
-                  className="min-w-0 flex-1"
-                >
-                  <p className="text-xs font-black text-slate-900 dark:text-white truncate">
-                    {toast.title}
-                  </p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
-                    {toast.body}
-                  </p>
-                </Link>
-                <button
-                  type="button"
-                  aria-label="إغلاق الإشعار"
-                  onClick={() => setToasts((prev) => prev.filter((t) => t.key !== toast.key))}
-                  className="inline-flex size-6 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 cursor-pointer"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

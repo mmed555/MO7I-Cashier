@@ -237,6 +237,73 @@
   display: none;
 }
 
+/* Sleek custom scrollbar for sidebar and slim panels (works in Chromium, Edge, Firefox & RTL) */
+.sidebar-scroll,
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.sidebar-scroll:hover,
+.sidebar-scroll:focus-within,
+.scrollbar-thin:hover {
+  scrollbar-color: rgba(15, 76, 58, 0.28) transparent;
+}
+
+.dark .sidebar-scroll:hover,
+.dark .sidebar-scroll:focus-within,
+.dark .scrollbar-thin:hover {
+  scrollbar-color: rgba(52, 211, 153, 0.28) transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar,
+.scrollbar-thin::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track,
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+  margin-block: 6px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-button,
+.scrollbar-thin::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb,
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+  transition: background-color 180ms ease;
+}
+
+.sidebar-scroll:hover::-webkit-scrollbar-thumb,
+.sidebar-scroll:focus-within::-webkit-scrollbar-thumb,
+.scrollbar-thin:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.34);
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover,
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(15, 76, 58, 0.58);
+}
+
+.dark .sidebar-scroll:hover::-webkit-scrollbar-thumb,
+.dark .sidebar-scroll:focus-within::-webkit-scrollbar-thumb,
+.dark .scrollbar-thin:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.28);
+}
+
+.dark .sidebar-scroll::-webkit-scrollbar-thumb:hover,
+.dark .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(52, 211, 153, 0.55);
+}
+
 @keyframes saas-marquee-rtl {
   0% {
     transform: translateX(0%);
