@@ -21,6 +21,8 @@ mkdir -p \
   apps/backend/storage/logs \
   apps/backend/bootstrap/cache
 
+chown -R www:www apps/backend/storage apps/backend/bootstrap/cache || true
+
 echo "[deploy] composer install"
 (
   cd apps/backend
