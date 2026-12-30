@@ -21,7 +21,11 @@ class SendWhatsAppCampaignMessageJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 4;
+    /**
+     * Unlimited queue attempts bounded by retryUntil() so hourly/daily anti-ban
+     * rate-limit deferrals never fail campaign messages prematurely.
+     */
+    public int $tries = 0;
 
     public function __construct(
         public readonly int $campaignId,
@@ -31,6 +35,11 @@ class SendWhatsAppCampaignMessageJob implements ShouldQueue
         public readonly ?string $recipientName,
         public readonly string $messageBody,
     ) {}
+
+    public function retryUntil(): \DateTimeInterface
+    {
+        return now()->addHours(36);
+    }
 
     public function handle(WhatsAppProviderFactory $providers): void
     {
@@ -74,8 +83,9 @@ class SendWhatsAppCampaignMessageJob implements ShouldQueue
         $antiBan = app(\App\Services\WhatsApp\WhatsAppAntiBanGuard::class);
         $limit = $antiBan->checkRateLimit($session, $campaign->tenant_id ? (int) $campaign->tenant_id : null);
         if (! $limit['allowed']) {
-            if ($this->job && ! ($this->job instanceof SyncJob) && $this->attempts() < $this->tries) {
-                $this->release(300);
+            if ($this->job && ! ($this->job instanceof SyncJob)) {
+                $delay = max(60, min((int) ($limit['retry_after_seconds'] ?? 300), 86400 + 600));
+                $this->release($delay);
 
                 return;
             }
@@ -108,9 +118,9 @@ class SendWhatsAppCampaignMessageJob implements ShouldQueue
             $this->markCompletedIfDone($campaign);
         } catch (WhatsAppProviderException $e) {
             // Re-queue rate-limited messages on real async queues instead of failing immediately.
-            if ($e->isRateLimited() && $this->job && ! ($this->job instanceof SyncJob) && $this->attempts() < $this->tries) {
+            if ($e->isRateLimited() && $this->job && ! ($this->job instanceof SyncJob)) {
                 $minInterval = app(\App\Services\WhatsApp\WhatsAppConfigService::class)->wasenderMinIntervalSeconds();
-                $delay = max(5, (int) ($e->retryAfter ?? $minInterval));
+                $delay = max(5, min((int) ($e->retryAfter ?? $minInterval), 3600));
                 $this->release($delay);
 
                 return;
@@ -118,6 +128,20 @@ class SendWhatsAppCampaignMessageJob implements ShouldQueue
 
             $this->recordFailure($campaign, $session->id, $e->getMessage());
         }
+    }
+
+    public function failed(?\Throwable $exception = null): void
+    {
+        $campaign = WhatsAppCampaign::withoutGlobalScopes()->find($this->campaignId);
+        if (! $campaign || $campaign->status === 'cancelled') {
+            return;
+        }
+
+        $this->recordFailure(
+            $campaign,
+            $this->sessionId,
+            $exception?->getMessage() ?: 'انتهت مهلة الانتظار لإرسال رسالة الحملة.',
+        );
     }
 
     private function recordFailure(WhatsAppCampaign $campaign, ?int $sessionId, string $error): void

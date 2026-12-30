@@ -617,7 +617,7 @@ class WhatsAppMessageComposer
         return WhatsAppMessageLog::withoutGlobalScopes()
             ->where('tenant_id', $invoice->tenant_id)
             ->where('message_type', 'invoice')
-            ->whereIn('status', ['sent', 'delivered', 'read'])
+            ->whereIn('status', ['queued', 'sent', 'delivered', 'read'])
             ->where('message_body', 'like', "%#{$invoice->invoice_no}%")
             ->where('created_at', '>=', Carbon::now()->subMinutes($windowMinutes))
             ->exists();
