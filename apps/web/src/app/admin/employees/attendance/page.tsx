@@ -1,847 +1,801 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Clock,
-  Users,
-  Calendar,
   Search,
-  CheckCircle2,
-  AlertTriangle,
-  Plus,
   RefreshCw,
-  X,
   LogIn,
   LogOut,
+  Plus,
   Edit,
-  Wallet,
-  ReceiptText,
-  FileText,
-  Building2,
+  CheckCircle2,
   AlertCircle,
+  X,
+  Calendar,
+  ChevronRight,
+  ChevronLeft,
+  Timer,
+  UserX,
 } from "lucide-react";
+import type { AttendanceLog, AttendanceStats, AttendanceStatus, Employee } from "@mo7i/shared-types";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
-import { AttendanceLog, Employee } from "@mo7i/shared-types";
+import { HrSubNav } from "@/components/hr/HrSubNav";
+import { TableSkeleton } from "@/components/ui/table-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
+import {
+  extractApiError,
+  formatDateYmd,
+  formatTimeAr,
+  getLocalDateTimeInput,
+  getLocalToday,
+  useDebouncedValue,
+} from "@/lib/hr-utils";
 
 export default function AttendancePage() {
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  // Filters
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split("T")[0]);
-  const [employeeFilter, setEmployeeFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [searchQuery, setSearchQuery] = useState("");
-
-  // Quick Action Modals
-  const [isClockInOpen, setIsClockInOpen] = useState(false);
-  const [isClockOutOpen, setIsClockOutOpen] = useState(false);
-  const [isManualModalOpen, setIsManualModalOpen] = useState(false);
-
-  // Form states
-  const [targetEmployeeId, setTargetEmployeeId] = useState<string>("");
-  const [clockInDate, setClockInDate] = useState<string>(new Date().toISOString().split("T")[0]);
-  const [clockInTime, setClockInTime] = useState<string>("");
-  const [shiftStart, setShiftStart] = useState<string>("09:00");
-
-  const [clockOutDate, setClockOutDate] = useState<string>(new Date().toISOString().split("T")[0]);
-  const [clockOutTime, setClockOutTime] = useState<string>("");
-
-  const [manualData, setManualData] = useState({
-    employee_id: "",
-    date: new Date().toISOString().split("T")[0],
-    clock_in: "",
-    clock_out: "",
-    work_hours: 8,
-    late_minutes: 0,
-    overtime_minutes: 0,
-    status: "present",
-    notes: "",
+  const [stats, setStats] = useState<AttendanceStats>({
+    total_records: 0,
+    present_count: 0,
+    late_count: 0,
+    absent_count: 0,
+    half_day_count: 0,
+    excused_count: 0,
+    total_work_hours: 0,
+    total_late_minutes: 0,
+    total_overtime_minutes: 0,
   });
 
-  const [feedbackMsg, setFeedbackMsg] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState("");
+  const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // Load Employees for Dropdown
-  const fetchEmployeesList = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/employees?all=true`, { headers: getAuthHeaders() });
-      const data = await res.json();
-      if (data.success) {
-        setEmployees(data.data || []);
-      }
-    } catch (err) {
-      console.error(err);
-    }
+  const [filterMode, setFilterMode] = useState<"day" | "range">("day");
+  const [dateFilter, setDateFilter] = useState(getLocalToday());
+  const [fromDate, setFromDate] = useState(getLocalToday().slice(0, 8) + "01");
+  const [toDate, setToDate] = useState(getLocalToday());
+  const [statusFilter, setStatusFilter] = useState("");
+  const [employeeFilter, setEmployeeFilter] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+
+  // Quick Clock Modal
+  const [showClockModal, setShowClockModal] = useState<"in" | "out" | null>(null);
+  const [clockEmpId, setClockEmpId] = useState("");
+  const [clockTime, setClockTime] = useState(getLocalDateTimeInput());
+  const [clockShiftStart, setClockShiftStart] = useState("09:00");
+  const [clockNotes, setClockNotes] = useState("");
+  const [clockError, setClockError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Manual Entry / Edit Modal
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [manualForm, setManualForm] = useState({
+    employee_id: "",
+    date: getLocalToday(),
+    clock_in: "",
+    clock_out: "",
+    status: "present" as AttendanceStatus,
+    late_minutes: "0",
+    notes: "",
+  });
+  const [manualError, setManualError] = useState("");
+
+  const showToast = (type: "success" | "error", text: string) => {
+    setToast({ type, text });
+    setTimeout(() => setToast((prev) => (prev?.text === text ? null : prev)), 4000);
   };
 
-  // Load Attendance Logs
-  const fetchAttendance = async () => {
-    setIsLoading(true);
+  const fetchEmployees = useCallback(async () => {
     try {
-      let url = `${API_BASE}/attendance?date=${selectedDate}`;
-      if (employeeFilter !== "all") url += `&employee_id=${employeeFilter}`;
-      if (statusFilter !== "all") url += `&status=${statusFilter}`;
-      if (searchQuery) url += `&search=${encodeURIComponent(searchQuery)}`;
-
-      const res = await fetch(url, { headers: getAuthHeaders() });
-      const data = await res.json();
-      if (data.success) {
-        setLogs(data.data.data || data.data || []);
+      const res = await fetch(`${API_BASE}/employees?all=1`, { headers: getAuthHeaders() });
+      const json = await res.json().catch(() => null);
+      if (json?.success && Array.isArray(json.data)) {
+        setEmployees(json.data);
       }
-    } catch (err) {
-      console.error("Error fetching attendance:", err);
-    } finally {
-      setIsLoading(false);
+    } catch {
+      // Non-blocking
     }
-  };
-
-  useEffect(() => {
-    fetchEmployeesList();
   }, []);
 
+  const fetchLogs = useCallback(async () => {
+    setLoading(true);
+    setPageError("");
+    try {
+      const params = new URLSearchParams();
+      params.append("page", String(currentPage));
+      params.append("per_page", "25");
+      if (filterMode === "day" && dateFilter) {
+        params.append("date", dateFilter);
+      } else if (filterMode === "range") {
+        if (fromDate) params.append("from_date", fromDate);
+        if (toDate) params.append("to_date", toDate);
+      }
+      if (statusFilter) params.append("status", statusFilter);
+      if (employeeFilter) params.append("employee_id", employeeFilter);
+      if (debouncedSearch.trim()) params.append("search", debouncedSearch.trim());
+
+      const res = await fetch(`${API_BASE}/attendance?${params.toString()}`, {
+        headers: getAuthHeaders(),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setPageError(extractApiError(json, "تعذر تحميل سجلات الحضور والانصراف"));
+        return;
+      }
+
+      const paged = json.data;
+      setLogs(Array.isArray(paged?.data) ? paged.data : []);
+      setCurrentPage(paged?.current_page ?? 1);
+      setLastPage(paged?.last_page ?? 1);
+      setTotalItems(paged?.total ?? 0);
+      if (json.stats) {
+        setStats(json.stats);
+      }
+    } catch {
+      setPageError("تعذر الاتصال بالخادم أثناء تحميل سجلات الحضور");
+    } finally {
+      setLoading(false);
+    }
+  }, [currentPage, filterMode, dateFilter, fromDate, toDate, statusFilter, employeeFilter, debouncedSearch]);
+
   useEffect(() => {
-    fetchAttendance();
-  }, [selectedDate, employeeFilter, statusFilter, searchQuery]);
+    fetchEmployees();
+  }, [fetchEmployees]);
 
-  // Handle Clock In
-  const handleClockIn = async (e: React.FormEvent) => {
+  useEffect(() => {
+    fetchLogs();
+  }, [fetchLogs]);
+
+  const openClockModal = (mode: "in" | "out", empId?: number) => {
+    setShowClockModal(mode);
+    setClockEmpId(empId ? String(empId) : "");
+    setClockTime(getLocalDateTimeInput());
+    setClockShiftStart("09:00");
+    setClockNotes("");
+    setClockError("");
+  };
+
+  const handleClockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetEmployeeId) return;
-
-    setIsSubmitting(true);
-    setErrorMsg("");
-
+    if (!showClockModal) return;
+    setSubmitting(true);
+    setClockError("");
     try {
-      const payload: any = {
-        employee_id: parseInt(targetEmployeeId, 10),
-        date: clockInDate,
-        shift_start: shiftStart,
+      const endpoint = showClockModal === "in" ? "clock-in" : "clock-out";
+      const payload: Record<string, any> = {
+        employee_id: Number(clockEmpId),
+        date: clockTime ? clockTime.slice(0, 10) : getLocalToday(),
+        notes: clockNotes.trim() || null,
       };
-      if (clockInTime) {
-        payload.clock_in = `${clockInDate} ${clockInTime}:00`;
+      if (showClockModal === "in") {
+        payload.clock_in = clockTime || undefined;
+        payload.shift_start = clockShiftStart || "09:00";
+      } else {
+        payload.clock_out = clockTime || undefined;
       }
 
-      const res = await fetch(`${API_BASE}/attendance/clock-in`, {
+      const res = await fetch(`${API_BASE}/attendance/${endpoint}`, {
         method: "POST",
         headers: getAuthHeaders(),
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || "فشل تسجيل الحضور");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setClockError(extractApiError(json, "تعذر تسجيل الحركة"));
+        return;
       }
 
-      setFeedbackMsg(data.message || "تم تسجيل الحضور بنجاح");
-      setIsClockInOpen(false);
-      fetchAttendance();
-      setTimeout(() => setFeedbackMsg(""), 4000);
-    } catch (err: any) {
-      setErrorMsg(err.message || "حدث خطأ أثناء تسجيل الحضور");
+      showToast("success", json.message || "تم التسجيل بنجاح");
+      setShowClockModal(null);
+      fetchLogs();
+    } catch {
+      setClockError("تعذر الاتصال بالخادم");
     } finally {
-      setIsSubmitting(false);
+      setSubmitting(false);
     }
   };
 
-  // Handle Clock Out
-  const handleClockOut = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!targetEmployeeId) return;
-
-    setIsSubmitting(true);
-    setErrorMsg("");
-
-    try {
-      const payload: any = {
-        employee_id: parseInt(targetEmployeeId, 10),
-        date: clockOutDate,
-      };
-      if (clockOutTime) {
-        payload.clock_out = `${clockOutDate} ${clockOutTime}:00`;
-      }
-
-      const res = await fetch(`${API_BASE}/attendance/clock-out`, {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify(payload),
+  const openManualModal = (log?: AttendanceLog) => {
+    if (log) {
+      setManualForm({
+        employee_id: String(log.employee_id),
+        date: formatDateYmd(log.date) === "—" ? getLocalToday() : formatDateYmd(log.date),
+        clock_in: log.clock_in ? getLocalDateTimeInput(new Date(log.clock_in)) : "",
+        clock_out: log.clock_out ? getLocalDateTimeInput(new Date(log.clock_out)) : "",
+        status: log.status,
+        late_minutes: String(log.late_minutes ?? 0),
+        notes: log.notes || "",
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || "فشل تسجيل الانصراف");
-      }
-
-      setFeedbackMsg(data.message || "تم تسجيل الانصراف بنجاح");
-      setIsClockOutOpen(false);
-      fetchAttendance();
-      setTimeout(() => setFeedbackMsg(""), 4000);
-    } catch (err: any) {
-      setErrorMsg(err.message || "حدث خطأ أثناء تسجيل الانصراف");
-    } finally {
-      setIsSubmitting(false);
+    } else {
+      setManualForm({
+        employee_id: "",
+        date: filterMode === "day" && dateFilter ? dateFilter : getLocalToday(),
+        clock_in: "",
+        clock_out: "",
+        status: "present",
+        late_minutes: "0",
+        notes: "",
+      });
     }
+    setManualError("");
+    setShowManualModal(true);
   };
 
-  // Handle Manual Attendance
-  const handleManualSave = async (e: React.FormEvent) => {
+  const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!manualData.employee_id) return;
-
-    setIsSubmitting(true);
-    setErrorMsg("");
-
+    setSubmitting(true);
+    setManualError("");
     try {
       const payload = {
-        employee_id: parseInt(manualData.employee_id, 10),
-        date: manualData.date,
-        clock_in: manualData.clock_in ? `${manualData.date} ${manualData.clock_in}:00` : null,
-        clock_out: manualData.clock_out ? `${manualData.date} ${manualData.clock_out}:00` : null,
-        work_hours: parseFloat(manualData.work_hours.toString()) || 0,
-        late_minutes: parseInt(manualData.late_minutes.toString(), 10) || 0,
-        overtime_minutes: parseInt(manualData.overtime_minutes.toString(), 10) || 0,
-        status: manualData.status,
-        notes: manualData.notes,
+        employee_id: Number(manualForm.employee_id),
+        date: manualForm.date,
+        clock_in: manualForm.clock_in || null,
+        clock_out: manualForm.clock_out || null,
+        status: manualForm.status,
+        late_minutes: Math.max(0, parseInt(manualForm.late_minutes || "0", 10) || 0),
+        notes: manualForm.notes.trim() || null,
       };
-
       const res = await fetch(`${API_BASE}/attendance/manual`, {
         method: "POST",
         headers: getAuthHeaders(),
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || "فشل حفظ السجل يدوياً");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setManualError(extractApiError(json, "تعذر حفظ السجل"));
+        return;
       }
 
-      setFeedbackMsg("تم حفظ وتعديل سجل الحضور بنجاح");
-      setIsManualModalOpen(false);
-      fetchAttendance();
-      setTimeout(() => setFeedbackMsg(""), 4000);
-    } catch (err: any) {
-      setErrorMsg(err.message || "حدث خطأ أثناء الحفظ");
+      showToast("success", json.message || "تم حفظ سجل الحضور بنجاح");
+      setShowManualModal(false);
+      fetchLogs();
+    } catch {
+      setManualError("تعذر الاتصال بالخادم");
     } finally {
-      setIsSubmitting(false);
+      setSubmitting(false);
     }
   };
 
-  // Stats calculation
-  const presentCount = logs.filter((l) => l.status === "present" || l.status === "late").length;
-  const lateCount = logs.filter((l) => l.status === "late" || l.late_minutes > 0).length;
-  const totalLateMinutes = logs.reduce((sum, l) => sum + (l.late_minutes || 0), 0);
-  const totalOvertimeMinutes = logs.reduce((sum, l) => sum + (l.overtime_minutes || 0), 0);
-  const totalWorkHours = logs.reduce((sum, l) => sum + (Number(l.work_hours) || 0), 0);
+  const statusBadge = (status: string) => {
+    const map: Record<string, { label: string; cls: string }> = {
+      present: { label: "حاضر", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800" },
+      late: { label: "متأخر", cls: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800" },
+      half_day: { label: "نصف يوم", cls: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800" },
+      absent: { label: "غائب", cls: "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:ring-rose-800" },
+      excused: { label: "إجازة / عذر", cls: "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700" },
+    };
+    const item = map[status] || { label: status, cls: "bg-slate-100 text-slate-600 ring-slate-200" };
+    return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1 ${item.cls}`}>{item.label}</span>;
+  };
 
   return (
-    <div className="space-y-6" dir="rtl">
-      {/* Feedback Banner */}
-      {feedbackMsg && (
-        <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] text-[#0F4C3A] text-sm font-bold flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-primary" />
-            <span>{feedbackMsg}</span>
-          </div>
-          <button onClick={() => setFeedbackMsg("")} className="text-[#0A3A2C] hover:text-[#052E1C]">
-            <X className="w-4 h-4" />
+    <div dir="rtl" className="min-h-screen space-y-5 bg-slate-50/70 p-4 md:p-6 dark:bg-slate-950">
+      {toast && (
+        <div
+          className={`fixed bottom-5 start-5 z-50 flex items-center gap-2.5 rounded-xl px-4 py-3 text-xs font-bold shadow-lg ${
+            toast.type === "success" ? "bg-[#0F4C3A] text-white dark:bg-emerald-600" : "bg-rose-600 text-white"
+          }`}
+        >
+          {toast.type === "success" ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
+          <span>{toast.text}</span>
+          <button type="button" onClick={() => setToast(null)} className="ms-1 opacity-80 hover:opacity-100">
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Top HR Navigation Pill Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="flex items-center gap-2">
-          <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600">
-            <Clock className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-lg font-black text-slate-800">سجل الحضور والانصراف والورديات</h1>
-            <p className="text-xs text-slate-500">تسجيل حضور وانصراف الموظفين، احتساب التأخيرات وساعات العمل الإضافية</p>
-          </div>
+      {/* Header */}
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h1 className="flex items-center gap-2.5 text-2xl font-black text-slate-900 dark:text-white">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F4C3A] text-white shadow-sm dark:bg-emerald-600">
+              <Clock className="h-5 w-5" />
+            </span>
+            الحضور والانصراف وساعات العمل
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            تسجيل الورديات اليومية مع احتساب تلقائي للتأخير، الساعات الإضافية، والورديات الليلية.
+          </p>
         </div>
-
-        <div className="flex items-center gap-2">
-          <Link
-            href="/admin/employees"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openClockModal("in")}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F4C3A] px-3.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#0A3A2C] dark:bg-emerald-600 dark:hover:bg-emerald-700"
           >
-            <Users className="w-4 h-4 text-slate-500" />
-            <span>دليل الموظفين</span>
-          </Link>
-          <Link
-            href="/admin/employees/attendance"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-600 text-white shadow-xs"
+            <LogIn className="h-4 w-4" />
+            تسجيل حضور
+          </button>
+          <button
+            type="button"
+            onClick={() => openClockModal("out")}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-[#0F4C3A] hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
           >
-            <Clock className="w-4 h-4" />
-            <span>الحضور والانصراف</span>
-          </Link>
-          <Link
-            href="/admin/employees/advances"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+            <LogOut className="h-4 w-4" />
+            تسجيل انصراف
+          </button>
+          <button
+            type="button"
+            onClick={() => openManualModal()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
-            <Wallet className="w-4 h-4 text-purple-600" />
-            <span>السلف النقدية</span>
-          </Link>
-          <Link
-            href="/admin/employees/payroll"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
-          >
-            <ReceiptText className="w-4 h-4 text-blue-600" />
-            <span>مسيرات الرواتب</span>
-          </Link>
+            <Plus className="h-4 w-4" />
+            قيد يدوي
+          </button>
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold text-slate-500">الحاضرون اليوم</p>
-            <h3 className="text-2xl font-black text-slate-800 mt-1">{presentCount}</h3>
-            <span className="text-[11px] text-primary font-bold mt-1 inline-block">سجلات حضور مسجلة</span>
-          </div>
-          <div className="p-3 bg-[#ECFDF5] text-primary rounded-xl">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
-        </div>
+      <HrSubNav />
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold text-slate-500">ساعات العمل المحتسبة</p>
-            <h3 className="text-2xl font-black text-slate-800 mt-1">
-              {totalWorkHours.toFixed(1)} <span className="text-xs font-bold text-slate-500">ساعة</span>
-            </h3>
-            <span className="text-[11px] text-blue-600 font-bold mt-1 inline-block">
-              + {Math.round(totalOvertimeMinutes / 60)} ساعة إضافية
-            </span>
-          </div>
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
-            <Clock className="w-6 h-6" />
-          </div>
+      {pageError && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{pageError}</span>
         </div>
+      )}
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold text-slate-500">حالات التأخير</p>
-            <h3 className="text-2xl font-black text-amber-600 mt-1">{lateCount}</h3>
-            <span className="text-[11px] text-rose-600 font-bold mt-1 inline-block">
-              إجمالي {totalLateMinutes} دقيقة تأخير
-            </span>
+      {/* Server-side KPIs */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>الحاضرون</span>
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
           </div>
-          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
+          <p className="mt-2 text-2xl font-black text-emerald-700 dark:text-emerald-400">{stats.present_count}</p>
+          <p className="mt-1 text-[11px] text-slate-500">نصف يوم: {stats.half_day_count} • عذر: {stats.excused_count}</p>
         </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
-          <p className="text-xs font-bold text-slate-500">إجراءات سريعة</p>
-          <div className="flex items-center gap-2 mt-2">
-            <button
-              onClick={() => {
-                setTargetEmployeeId(employees[0]?.id ? String(employees[0].id) : "");
-                setErrorMsg("");
-                setIsClockInOpen(true);
-              }}
-              className="flex-1 flex items-center justify-center gap-1.5 bg-primary text-white text-xs font-bold py-2 rounded-xl hover:bg-[#0A3A2C] transition-colors"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>حضور</span>
-            </button>
-            <button
-              onClick={() => {
-                setTargetEmployeeId(employees[0]?.id ? String(employees[0].id) : "");
-                setErrorMsg("");
-                setIsClockOutOpen(true);
-              }}
-              className="flex-1 flex items-center justify-center gap-1.5 bg-rose-600 text-white text-xs font-bold py-2 rounded-xl hover:bg-rose-700 transition-colors"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>انصراف</span>
-            </button>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>متأخرون</span>
+            <Timer className="h-4 w-4 text-amber-600" />
           </div>
+          <p className="mt-2 text-2xl font-black text-amber-700 dark:text-amber-400">{stats.late_count}</p>
+          <p className="mt-1 text-[11px] text-slate-500">مجموع التأخير: {stats.total_late_minutes} د</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>الغياب</span>
+            <UserX className="h-4 w-4 text-rose-600" />
+          </div>
+          <p className="mt-2 text-2xl font-black text-rose-600 dark:text-rose-400">{stats.absent_count}</p>
+          <p className="mt-1 text-[11px] text-slate-500">إجمالي السجلات: {stats.total_records}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>ساعات العمل</span>
+            <Clock className="h-4 w-4 text-[#0F4C3A] dark:text-emerald-400" />
+          </div>
+          <p className="mt-2 text-2xl font-black text-slate-900 tabular-nums dark:text-white">
+            {stats.total_work_hours} س
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">إضافي: {stats.total_overtime_minutes} د</p>
         </div>
       </div>
 
-      {/* Filter and Actions Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex flex-wrap flex-1 items-center gap-3 w-full md:w-auto">
-          <div>
+      {/* Filters (includes real search input!) */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder="بحث باسم الموظف أو الكود..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 ps-9 pe-3 text-xs outline-none focus:border-[#0F4C3A] focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
 
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setFilterMode("day");
+                setCurrentPage(1);
+              }}
+              className={`rounded-lg px-3 py-1.5 font-bold ${
+                filterMode === "day" ? "bg-[#0F4C3A] text-white dark:bg-emerald-600" : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              يوم محدد
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFilterMode("range");
+                setCurrentPage(1);
+              }}
+              className={`rounded-lg px-3 py-1.5 font-bold ${
+                filterMode === "range" ? "bg-[#0F4C3A] text-white dark:bg-emerald-600" : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              نطاق تاريخ
+            </button>
+          </div>
+
+          {filterMode === "day" ? (
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => {
+                setDateFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          ) : (
+            <div className="flex items-center gap-1.5 text-xs">
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+              <span className="text-slate-400">إلى</span>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          )}
+
           <select
             value={employeeFilter}
-            onChange={(e) => setEmployeeFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+            onChange={(e) => {
+              setEmployeeFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
           >
-            <option value="all">كل الموظفين</option>
+            <option value="">كل الموظفين</option>
             {employees.map((emp) => (
-              <option key={emp.id} value={emp.id}>
-                {emp.name} ({emp.code})
+              <option key={emp.id} value={String(emp.id)}>
+                {emp.name}
               </option>
             ))}
           </select>
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
           >
-            <option value="all">كل الحالات</option>
-            <option value="present">حاضر في الموعد</option>
+            <option value="">كل الحالات</option>
+            <option value="present">حاضر</option>
             <option value="late">متأخر</option>
+            <option value="half_day">نصف يوم</option>
             <option value="absent">غائب</option>
             <option value="excused">إجازة / عذر</option>
           </select>
 
           <button
-            onClick={() => fetchAttendance()}
-            className="p-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50"
-            title="تحديث"
+            type="button"
+            onClick={fetchLogs}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
-
-        <button
-          onClick={() => {
-            setManualData({
-              employee_id: employees[0]?.id ? String(employees[0].id) : "",
-              date: selectedDate,
-              clock_in: "09:00",
-              clock_out: "17:00",
-              work_hours: 8,
-              late_minutes: 0,
-              overtime_minutes: 0,
-              status: "present",
-              notes: "",
-            });
-            setErrorMsg("");
-            setIsManualModalOpen(true);
-          }}
-          className="w-full md:w-auto flex items-center justify-center gap-2 bg-slate-900 text-white px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-slate-800 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          <span>إدخال يدوي / تسوية حضور</span>
-        </button>
       </div>
 
-      {/* Attendance Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        {isLoading ? (
-          <div className="p-12 text-center text-slate-500">
-            <div className="w-8 h-8 border-3 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-            <p className="text-xs font-bold">جاري تحميل سجل الحضور...</p>
-          </div>
-        ) : logs.length === 0 ? (
-          <div className="p-12 text-center text-slate-400">
-            <Clock className="w-12 h-12 mx-auto stroke-[1.5] mb-2 text-slate-300" />
-            <p className="text-sm font-bold text-slate-700">لا يوجد سجلات حضور لهذا التاريخ</p>
-            <p className="text-xs text-slate-400 mt-1">سجل حضور الموظفين عبر أزرار الحضور والانصراف السريعة</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+      {/* Table */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="overflow-x-auto">
+          <table className="w-full text-start text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+                <th className="px-4 py-3 text-start font-bold">الموظف</th>
+                <th className="px-4 py-3 text-start font-bold">التاريخ</th>
+                <th className="px-4 py-3 text-center font-bold">الحضور</th>
+                <th className="px-4 py-3 text-center font-bold">الانصراف</th>
+                <th className="px-4 py-3 text-center font-bold">ساعات العمل</th>
+                <th className="px-4 py-3 text-center font-bold">تأخير / إضافي</th>
+                <th className="px-4 py-3 text-center font-bold">الحالة</th>
+                <th className="px-4 py-3 text-center font-bold">إجراء</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {loading ? (
+                <TableSkeleton columns={8} rows={6} />
+              ) : logs.length === 0 ? (
                 <tr>
-                  <th className="py-3.5 px-4">الموظف</th>
-                  <th className="py-3.5 px-4">التاريخ</th>
-                  <th className="py-3.5 px-4">وقت الحضور</th>
-                  <th className="py-3.5 px-4">وقت الانصراف</th>
-                  <th className="py-3.5 px-4">ساعات العمل</th>
-                  <th className="py-3.5 px-4">دقائق التأخير</th>
-                  <th className="py-3.5 px-4">الإضافي</th>
-                  <th className="py-3.5 px-4">الحالة</th>
-                  <th className="py-3.5 px-4">ملاحظات</th>
+                  <td colSpan={8}>
+                    <EmptyState
+                      icon={Calendar}
+                      title="لا توجد سجلات حضور لهذا التحديد"
+                      description="سجّل حضور موظف الآن أو غيّر نطاق التاريخ للاطلاع على سجلات سابقة."
+                      actionLabel="تسجيل حضور"
+                      onAction={() => openClockModal("in")}
+                    />
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-slate-900">{log.employee?.name || "موظف"}</div>
-                      <div className="text-[11px] font-mono text-slate-400">{log.employee?.code}</div>
+              ) : (
+                logs.map((log) => (
+                  <tr key={log.id} className="hover:bg-emerald-50/40 dark:hover:bg-slate-800/50">
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900 dark:text-white">{log.employee?.name || "—"}</div>
+                      <div className="font-mono text-[11px] text-slate-400">{log.employee?.code || ""}</div>
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-slate-600">{log.date}</td>
-                    <td className="py-3.5 px-4 font-mono font-bold text-[#0A3A2C]">
-                      {log.clock_in ? new Date(log.clock_in).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }) : "—"}
+                    <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300">
+                      {formatDateYmd(log.date)}
                     </td>
-                    <td className="py-3.5 px-4 font-mono font-bold text-rose-700">
-                      {log.clock_out ? new Date(log.clock_out).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }) : "—"}
+                    <td className="px-4 py-3 text-center font-mono text-emerald-700 dark:text-emerald-400">
+                      {formatTimeAr(log.clock_in)}
                     </td>
-                    <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
-                      {Number(log.work_hours) > 0 ? `${Number(log.work_hours).toFixed(1)} س` : "—"}
+                    <td className="px-4 py-3 text-center font-mono text-slate-700 dark:text-slate-300">
+                      {formatTimeAr(log.clock_out)}
                     </td>
-                    <td className="py-3.5 px-4">
-                      {log.late_minutes > 0 ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                          {log.late_minutes} دقيقة
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 font-mono">0</span>
-                      )}
+                    <td className="px-4 py-3 text-center font-bold tabular-nums text-slate-900 dark:text-white">
+                      {Number(log.work_hours || 0).toFixed(2)} س
                     </td>
-                    <td className="py-3.5 px-4">
-                      {log.overtime_minutes > 0 ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]">
-                          +{log.overtime_minutes} دقيقة
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 font-mono">0</span>
-                      )}
+                    <td className="px-4 py-3 text-center text-[11px]">
+                      <span className="text-amber-600 dark:text-amber-400">{log.late_minutes || 0} د</span>
+                      <span className="mx-1 text-slate-300">/</span>
+                      <span className="text-emerald-600 dark:text-emerald-400">+{log.overtime_minutes || 0} د</span>
                     </td>
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                          log.status === "present"
-                            ? "bg-[#ECFDF5] text-[#0A3A2C] border border-[#BBF7D0]"
-                            : log.status === "late"
-                            ? "bg-amber-50 text-amber-700 border border-amber-200"
-                            : "bg-rose-50 text-rose-700 border border-rose-200"
-                        }`}
-                      >
-                        {log.status === "present"
-                          ? "حاضر في الموعد"
-                          : log.status === "late"
-                          ? "متأخر"
-                          : log.status === "absent"
-                          ? "غائب"
-                          : "إجازة"}
-                      </span>
+                    <td className="px-4 py-3 text-center">{statusBadge(log.status)}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-center gap-1">
+                        {!log.clock_out && log.clock_in && (
+                          <button
+                            type="button"
+                            onClick={() => openClockModal("out", log.employee_id)}
+                            className="rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-bold text-[#0F4C3A] hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            title="تسجيل انصراف سريع"
+                          >
+                            انصراف
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openManualModal(log)}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                          title="تعديل السجل"
+                        >
+                          <Edit className="h-4 w-4" />
+                        </button>
+                      </div>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-500 text-[11px]">{log.notes || "—"}</td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {!loading && totalItems > 0 && (
+          <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
+            <span>إجمالي السجلات: <strong className="text-slate-800 dark:text-white">{totalItems}</strong></span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold disabled:opacity-40 dark:border-slate-700"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+                السابق
+              </button>
+              <span className="font-bold">{currentPage} / {lastPage}</span>
+              <button
+                type="button"
+                disabled={currentPage >= lastPage}
+                onClick={() => setCurrentPage((p) => Math.min(lastPage, p + 1))}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold disabled:opacity-40 dark:border-slate-700"
+              >
+                التالي
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Clock In Modal */}
-      {isClockInOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-                <LogIn className="w-4 h-4 text-primary" />
-                <span>تسجيل حضور موظف (Clock In)</span>
-              </h3>
-              <button onClick={() => setIsClockInOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-4 h-4" />
+      {/* Clock In/Out Modal */}
+      {showClockModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+              <h2 className="text-base font-black text-slate-900 dark:text-white">
+                {showClockModal === "in" ? "تسجيل حضور موظف" : "تسجيل انصراف موظف"}
+              </h2>
+              <button type="button" onClick={() => setShowClockModal(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="h-5 w-5" />
               </button>
             </div>
-
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleClockIn} className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">اختر الموظف</label>
-                <select
-                  required
-                  value={targetEmployeeId}
-                  onChange={(e) => setTargetEmployeeId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                >
-                  <option value="">-- اختر الموظف --</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.code}) - {emp.job_title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
-                  <input
-                    type="date"
-                    required
-                    value={clockInDate}
-                    onChange={(e) => setClockInDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                  />
+            <form onSubmit={handleClockSubmit} className="space-y-3 p-5 text-xs">
+              {clockError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-bold text-rose-700">
+                  {clockError}
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">بداية الوردية الرسمية</label>
-                  <input
-                    type="time"
-                    value={shiftStart}
-                    onChange={(e) => setShiftStart(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                  />
-                </div>
-              </div>
-
+              )}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  وقت الحضور الفعلي (اتركه فارغاً للتوقيت الحالي)
-                </label>
-                <input
-                  type="time"
-                  value={clockInTime}
-                  onChange={(e) => setClockInTime(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsClockInOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-[#0A3A2C] transition-colors disabled:opacity-50"
-                >
-                  {isSubmitting ? "جاري التسجيل..." : "تأكيد تسجيل الحضور"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Clock Out Modal */}
-      {isClockOutOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-                <LogOut className="w-4 h-4 text-rose-600" />
-                <span>تسجيل انصراف موظف (Clock Out)</span>
-              </h3>
-              <button onClick={() => setIsClockOutOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleClockOut} className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">اختر الموظف</label>
+                <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">الموظف *</label>
                 <select
                   required
-                  value={targetEmployeeId}
-                  onChange={(e) => setTargetEmployeeId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  value={clockEmpId}
+                  onChange={(e) => setClockEmpId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
-                  <option value="">-- اختر الموظف --</option>
+                  <option value="">اختر الموظف...</option>
                   {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.code}) - {emp.job_title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
-                <input
-                  type="date"
-                  required
-                  value={clockOutDate}
-                  onChange={(e) => setClockOutDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  وقت الانصراف الفعلي (اتركه فارغاً للتوقيت الحالي)
-                </label>
-                <input
-                  type="time"
-                  value={clockOutTime}
-                  onChange={(e) => setClockOutTime(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsClockOutOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition-colors disabled:opacity-50"
-                >
-                  {isSubmitting ? "جاري التسجيل..." : "تأكيد تسجيل الانصراف"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Manual Entry Modal */}
-      {isManualModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full p-6 space-y-4 my-8">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-                <Edit className="w-4 h-4 text-slate-700" />
-                <span>إدخال وتعديل يدوي لحضور الموظف</span>
-              </h3>
-              <button onClick={() => setIsManualModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleManualSave} className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">الموظف</label>
-                <select
-                  required
-                  value={manualData.employee_id}
-                  onChange={(e) => setManualData({ ...manualData, employee_id: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                >
-                  <option value="">-- اختر الموظف --</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
+                    <option key={emp.id} value={String(emp.id)}>
                       {emp.name} ({emp.code})
                     </option>
                   ))}
                 </select>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">
+                  الوقت والتاريخ *
+                </label>
+                <input
+                  required
+                  type="datetime-local"
+                  value={clockTime}
+                  onChange={(e) => setClockTime(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              {showClockModal === "in" && (
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
+                  <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">
+                    بداية الوردية (لحساب التأخير)
+                  </label>
                   <input
-                    type="date"
+                    type="time"
+                    value={clockShiftStart}
+                    onChange={(e) => setClockShiftStart(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">ملاحظات</label>
+                <input
+                  value={clockNotes}
+                  onChange={(e) => setClockNotes(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3">
+                <button type="button" onClick={() => setShowClockModal(null)} className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                  إلغاء
+                </button>
+                <button type="submit" disabled={submitting} className="rounded-xl bg-[#0F4C3A] px-5 py-2 font-bold text-white hover:bg-[#0A3A2C] disabled:opacity-60 dark:bg-emerald-600">
+                  {submitting ? "جاري الحفظ..." : "تأكيد التسجيل"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Entry / Edit Modal */}
+      {showManualModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+              <h2 className="text-base font-black text-slate-900 dark:text-white">
+                تعديل / قيد حضور يدوي
+              </h2>
+              <button type="button" onClick={() => setShowManualModal(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleManualSubmit} className="space-y-3 p-5 text-xs">
+              {manualError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-bold text-rose-700">
+                  {manualError}
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">الموظف *</label>
+                  <select
                     required
-                    value={manualData.date}
-                    onChange={(e) => setManualData({ ...manualData, date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                    value={manualForm.employee_id}
+                    onChange={(e) => setManualForm({ ...manualForm, employee_id: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  >
+                    <option value="">اختر الموظف...</option>
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={String(emp.id)}>
+                        {emp.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">التاريخ *</label>
+                  <input
+                    required
+                    type="date"
+                    value={manualForm.date}
+                    onChange={(e) => setManualForm({ ...manualForm, date: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">حالة الحضور</label>
+                  <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">وقت الحضور</label>
+                  <input
+                    type="datetime-local"
+                    value={manualForm.clock_in}
+                    onChange={(e) => setManualForm({ ...manualForm, clock_in: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">وقت الانصراف</label>
+                  <input
+                    type="datetime-local"
+                    value={manualForm.clock_out}
+                    onChange={(e) => setManualForm({ ...manualForm, clock_out: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">الحالة *</label>
                   <select
-                    value={manualData.status}
-                    onChange={(e) => setManualData({ ...manualData, status: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                    required
+                    value={manualForm.status}
+                    onChange={(e) => setManualForm({ ...manualForm, status: e.target.value as AttendanceStatus })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   >
-                    <option value="present">حاضر في الموعد</option>
+                    <option value="present">حاضر</option>
                     <option value="late">متأخر</option>
+                    <option value="half_day">نصف يوم</option>
                     <option value="absent">غائب</option>
                     <option value="excused">إجازة / عذر</option>
                   </select>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">وقت الحضور</label>
+                  <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">دقائق التأخير</label>
                   <input
-                    type="time"
-                    value={manualData.clock_in}
-                    onChange={(e) => setManualData({ ...manualData, clock_in: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">وقت الانصراف</label>
-                  <input
-                    type="time"
-                    value={manualData.clock_out}
-                    onChange={(e) => setManualData({ ...manualData, clock_out: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                    type="number"
+                    min="0"
+                    value={manualForm.late_minutes}
+                    onChange={(e) => setManualForm({ ...manualForm, late_minutes: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>
               </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">ساعات العمل</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={manualData.work_hours}
-                    onChange={(e) => setManualData({ ...manualData, work_hours: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">دقائق التأخير</label>
-                  <input
-                    type="number"
-                    value={manualData.late_minutes}
-                    onChange={(e) => setManualData({ ...manualData, late_minutes: parseInt(e.target.value, 10) || 0 })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">دقائق الإضافي</label>
-                  <input
-                    type="number"
-                    value={manualData.overtime_minutes}
-                    onChange={(e) => setManualData({ ...manualData, overtime_minutes: parseInt(e.target.value, 10) || 0 })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                  />
-                </div>
-              </div>
-
+              <p className="text-[11px] text-slate-500">
+                يتم احتساب ساعات العمل والساعات الإضافية تلقائياً عند إدخال وقتي الحضور والانصراف.
+              </p>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">ملاحظات</label>
+                <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">ملاحظات</label>
                 <input
-                  type="text"
-                  value={manualData.notes}
-                  onChange={(e) => setManualData({ ...manualData, notes: e.target.value })}
-                  placeholder="ملاحظات الحضور أو أسباب التأخير/الغياب..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  value={manualForm.notes}
+                  onChange={(e) => setManualForm({ ...manualForm, notes: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:border-[#0F4C3A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsManualModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
-                >
+              <div className="flex justify-end gap-2 pt-3">
+                <button type="button" onClick={() => setShowManualModal(false)} className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300">
                   إلغاء
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors disabled:opacity-50"
-                >
-                  {isSubmitting ? "جاري الحفظ..." : "حفظ السجل"}
+                <button type="submit" disabled={submitting} className="rounded-xl bg-[#0F4C3A] px-5 py-2 font-bold text-white hover:bg-[#0A3A2C] disabled:opacity-60 dark:bg-emerald-600">
+                  {submitting ? "جاري الحفظ..." : "حفظ السجل"}
                 </button>
               </div>
             </form>

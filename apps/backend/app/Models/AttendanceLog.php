@@ -14,7 +14,7 @@ class AttendanceLog extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'date' => 'date',
+        'date' => 'date:Y-m-d',
         'clock_in' => 'datetime',
         'clock_out' => 'datetime',
         'work_hours' => 'decimal:2',

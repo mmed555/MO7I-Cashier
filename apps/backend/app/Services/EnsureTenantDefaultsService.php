@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Http\Controllers\Api\PermissionController;
 use App\Models\ActionPermission;
+use App\Support\PermissionCatalog;
 use App\Models\ChartOfAccount;
 use App\Models\ExpenseCategory;
 use App\Models\FiscalYear;
@@ -177,6 +177,7 @@ class EnsureTenantDefaultsService
             ['parent' => '1000', 'code' => '1111', 'name_ar' => 'الخزينة الرئيسية', 'name_en' => 'Main Safe', 'type' => 'asset', 'nature' => 'debit'],
             ['parent' => '1000', 'code' => '1112', 'name_ar' => 'درج الكاشير', 'name_en' => 'POS Drawer', 'type' => 'asset', 'nature' => 'debit'],
             ['parent' => '1000', 'code' => '1120', 'name_ar' => 'البنوك والمحافظ الإلكترونية', 'name_en' => 'Banks & Wallets', 'type' => 'asset', 'nature' => 'debit'],
+            ['parent' => '1000', 'code' => '1140', 'name_ar' => 'سلف وعهد الموظفين', 'name_en' => 'Employee Advances', 'type' => 'asset', 'nature' => 'debit'],
             ['parent' => '1000', 'code' => '1210', 'name_ar' => 'المخزون السلعي', 'name_en' => 'Inventory', 'type' => 'asset', 'nature' => 'debit'],
             ['parent' => '2000', 'code' => '2110', 'name_ar' => 'ذمم الموردين', 'name_en' => 'Accounts Payable', 'type' => 'liability', 'nature' => 'credit'],
             ['parent' => '2000', 'code' => '2120', 'name_ar' => 'ضريبة القيمة المضافة المحصلة', 'name_en' => 'Output VAT', 'type' => 'liability', 'nature' => 'credit'],
@@ -213,6 +214,7 @@ class EnsureTenantDefaultsService
     private static function ensureInventoryAdjustmentAccounts(Tenant $tenant): void
     {
         $missingAccounts = [
+            ['parent' => '1000', 'code' => '1140', 'name_ar' => 'سلف وعهد الموظفين', 'name_en' => 'Employee Advances', 'type' => 'asset', 'nature' => 'debit'],
             ['parent' => '4000', 'code' => '4200', 'name_ar' => 'أرباح تسويات جرد مخزني', 'name_en' => 'Inventory Audit Surplus Gain', 'type' => 'revenue', 'nature' => 'credit'],
             ['parent' => '5000', 'code' => '5208', 'name_ar' => 'خسائر تالف وهالك وعجز جرد', 'name_en' => 'Damaged Goods & Inventory Shortage Loss', 'type' => 'expense', 'nature' => 'debit'],
         ];
@@ -378,7 +380,7 @@ class EnsureTenantDefaultsService
             $existingMap = array_flip($existingCodes);
             $isFullAdmin = in_array($role->name_en, ['Super Admin', 'Store Admin'], true);
 
-            foreach (PermissionController::$actionDefinitions as $definition) {
+            foreach (PermissionCatalog::DEFINITIONS as $definition) {
                 if (isset($existingMap[$definition['code']])) {
                     continue;
                 }

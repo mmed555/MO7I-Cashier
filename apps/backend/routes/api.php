@@ -392,17 +392,20 @@ Route::middleware('auth:sanctum')->prefix('quotations')->group(function () {
 });
 
 // Module 10 - HR: Employees, Attendance & Payroll APIs
-Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
+// POS quick PIN switch remains accessible to any authenticated terminal user.
+Route::middleware('auth:sanctum')->post('employees/verify-pin', [\App\Http\Controllers\Api\EmployeeController::class, 'verifyPin']);
+
+Route::middleware(['auth:sanctum', 'can_action:hr_manage_employees'])->prefix('employees')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\EmployeeController::class, 'index']);
+    Route::get('user-options', [\App\Http\Controllers\Api\EmployeeController::class, 'userOptions']);
     Route::post('/', [\App\Http\Controllers\Api\EmployeeController::class, 'store']);
-    Route::post('verify-pin', [\App\Http\Controllers\Api\EmployeeController::class, 'verifyPin']);
     Route::get('{id}', [\App\Http\Controllers\Api\EmployeeController::class, 'show']);
     Route::put('{id}', [\App\Http\Controllers\Api\EmployeeController::class, 'update']);
     Route::delete('{id}', [\App\Http\Controllers\Api\EmployeeController::class, 'destroy']);
     Route::get('{id}/statement', [\App\Http\Controllers\Api\EmployeeController::class, 'statement']);
 });
 
-Route::middleware('auth:sanctum')->prefix('attendance')->group(function () {
+Route::middleware(['auth:sanctum', 'can_action:hr_manage_attendance'])->prefix('attendance')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\AttendanceController::class, 'index']);
     Route::post('clock-in', [\App\Http\Controllers\Api\AttendanceController::class, 'clockIn']);
     Route::post('clock-out', [\App\Http\Controllers\Api\AttendanceController::class, 'clockOut']);
@@ -410,29 +413,53 @@ Route::middleware('auth:sanctum')->prefix('attendance')->group(function () {
     Route::get('summary', [\App\Http\Controllers\Api\AttendanceController::class, 'summary']);
 });
 
-Route::middleware('auth:sanctum')->prefix('employee-advances')->group(function () {
+Route::middleware(['auth:sanctum', 'can_action:hr_manage_attendance'])->prefix('work-shifts')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\WorkShiftController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\WorkShiftController::class, 'store']);
+    Route::put('{id}', [\App\Http\Controllers\Api\WorkShiftController::class, 'update']);
+    Route::delete('{id}', [\App\Http\Controllers\Api\WorkShiftController::class, 'destroy']);
+});
+
+Route::middleware(['auth:sanctum', 'can_action:hr_manage_attendance'])->prefix('employee-leaves')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\EmployeeLeaveController::class, 'index']);
+    Route::post('/', [\App\Http\Controllers\Api\EmployeeLeaveController::class, 'store']);
+    Route::post('{id}/approve', [\App\Http\Controllers\Api\EmployeeLeaveController::class, 'approve']);
+    Route::post('{id}/reject', [\App\Http\Controllers\Api\EmployeeLeaveController::class, 'reject']);
+    Route::delete('{id}', [\App\Http\Controllers\Api\EmployeeLeaveController::class, 'destroy']);
+});
+
+Route::middleware(['auth:sanctum', 'can_action:hr_manage_advances'])->prefix('employee-advances')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'store']);
+    Route::post('{id}/approve', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'approve']);
     Route::post('{id}/disburse', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'disburse']);
     Route::post('{id}/reject', [\App\Http\Controllers\Api\EmployeeAdvanceController::class, 'reject']);
 });
 
-Route::middleware('auth:sanctum')->prefix('payroll')->group(function () {
+Route::middleware(['auth:sanctum', 'can_action:hr_manage_payroll'])->prefix('payroll')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\PayrollController::class, 'index']);
     Route::post('generate', [\App\Http\Controllers\Api\PayrollController::class, 'generate']);
+    Route::post('approve-bulk', [\App\Http\Controllers\Api\PayrollController::class, 'approveBulk']);
+    Route::post('pay-bulk', [\App\Http\Controllers\Api\PayrollController::class, 'payBulk']);
     Route::get('{id}', [\App\Http\Controllers\Api\PayrollController::class, 'show']);
+    Route::put('{id}', [\App\Http\Controllers\Api\PayrollController::class, 'update']);
+    Route::delete('{id}', [\App\Http\Controllers\Api\PayrollController::class, 'destroy']);
     Route::post('{id}/approve', [\App\Http\Controllers\Api\PayrollController::class, 'approve']);
     Route::post('{id}/pay', [\App\Http\Controllers\Api\PayrollController::class, 'pay']);
 });
 
 // Ticket 17: Granular Action-Level Permissions & Supervisor Overrides (RBAC)
 Route::middleware('auth:sanctum')->prefix('rbac')->group(function () {
+    Route::get('my-permissions', [\App\Http\Controllers\Api\RbacController::class, 'myPermissions']);
     Route::post('check', [\App\Http\Controllers\Api\RbacController::class, 'checkPermission']);
     Route::post('supervisor-overrides/authorize', [\App\Http\Controllers\Api\RbacController::class, 'authorizeSupervisorOverride']);
 });
 
-Route::middleware(['auth:sanctum', 'store_manager'])->prefix('rbac')->group(function () {
+Route::middleware(['auth:sanctum', 'can_action:settings_manage_roles'])->prefix('rbac')->group(function () {
     Route::get('actions', [\App\Http\Controllers\Api\RbacController::class, 'actions']);
+    Route::get('raci', [\App\Http\Controllers\Api\RbacController::class, 'raci']);
+    Route::put('raci', [\App\Http\Controllers\Api\RbacController::class, 'updateRaci']);
+    Route::post('raci/reset', [\App\Http\Controllers\Api\RbacController::class, 'resetRaci']);
     Route::get('roles', [\App\Http\Controllers\Api\RbacController::class, 'roles']);
     Route::post('roles', [\App\Http\Controllers\Api\RbacController::class, 'storeRole']);
     Route::put('roles/{id}', [\App\Http\Controllers\Api\RbacController::class, 'updateRole']);
@@ -447,12 +474,16 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('rbac')->group(func
 });
 
 Route::middleware('auth:sanctum')->prefix('permissions')->group(function () {
+    Route::get('my-permissions', [\App\Http\Controllers\Api\PermissionController::class, 'myPermissions']);
     Route::post('check', [\App\Http\Controllers\Api\PermissionController::class, 'checkPermission']);
     Route::post('supervisor-override', [\App\Http\Controllers\Api\PermissionController::class, 'authorizeSupervisorOverride']);
 });
 
-Route::middleware(['auth:sanctum', 'store_manager'])->prefix('permissions')->group(function () {
+Route::middleware(['auth:sanctum', 'can_action:settings_manage_roles'])->prefix('permissions')->group(function () {
     Route::get('actions', [\App\Http\Controllers\Api\PermissionController::class, 'actions']);
+    Route::get('raci', [\App\Http\Controllers\Api\PermissionController::class, 'raci']);
+    Route::put('raci', [\App\Http\Controllers\Api\PermissionController::class, 'updateRaci']);
+    Route::post('raci/reset', [\App\Http\Controllers\Api\PermissionController::class, 'resetRaci']);
     Route::get('roles', [\App\Http\Controllers\Api\PermissionController::class, 'roles']);
     Route::post('roles', [\App\Http\Controllers\Api\PermissionController::class, 'storeRole']);
     Route::put('roles/{id}', [\App\Http\Controllers\Api\PermissionController::class, 'updateRole']);
@@ -462,6 +493,8 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('permissions')->gro
     Route::post('toggle', [\App\Http\Controllers\Api\PermissionController::class, 'togglePermission']);
     Route::get('supervisor-overrides', [\App\Http\Controllers\Api\PermissionController::class, 'supervisorOverrides']);
     Route::get('fraud-alerts', [\App\Http\Controllers\Api\PermissionController::class, 'fraudAlerts']);
+    Route::post('fraud-alerts/{id}/resolve', [\App\Http\Controllers\Api\PermissionController::class, 'resolveFraudAlert']);
+    Route::post('shift-lockout/unlock', [\App\Http\Controllers\Api\PermissionController::class, 'unlockShift']);
 });
 
 // Protected action testing routes guarded by can_action middleware
@@ -675,7 +708,7 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('whatsapp')->group(
 });
 
 // Ticket 18: Comprehensive Reports & Analytics Engine
-Route::middleware(['auth:sanctum', 'store_manager'])->prefix('reports')->group(function () {
+Route::middleware(['auth:sanctum', 'can_action:reports_view_financial'])->prefix('reports')->group(function () {
     Route::get('dashboard-summary', [\App\Http\Controllers\Api\ReportEngineController::class, 'dashboardSummary']);
     Route::get('sales', [\App\Http\Controllers\Api\ReportEngineController::class, 'sales']);
     Route::get('purchases', [\App\Http\Controllers\Api\ReportEngineController::class, 'purchases']);

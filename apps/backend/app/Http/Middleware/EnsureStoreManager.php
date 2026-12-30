@@ -17,7 +17,7 @@ class EnsureStoreManager
     {
         $user = $request->user();
 
-        if ($user && $user->user_type === 'cashier') {
+        if ($user && in_array($user->user_type, ['cashier', 'driver', 'courier'], true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'غير مصرح لك بالوصول إلى هذه الصفحة. هذه الصلاحية مخصصة لمدير المتجر فقط.',

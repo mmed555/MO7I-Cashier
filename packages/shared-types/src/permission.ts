@@ -44,7 +44,56 @@ export interface Role {
   is_system?: boolean;
   permissions_count?: number;
   total_actions?: number;
+  employees_count?: number;
+  users_count?: number;
   action_permissions?: ActionPermission[];
+}
+
+export type RaciLetter = 'R' | 'A' | 'C' | 'I' | '—';
+
+export type EnforcementLevel = 'enforced' | 'partial' | 'planned';
+
+export interface RaciCell {
+  role_id: number;
+  role_name: string;
+  raci: RaciLetter;
+  derived_raci?: RaciLetter;
+  is_override?: boolean;
+  is_allowed: boolean;
+}
+
+export interface RaciRow {
+  action_code: GranularActionCode;
+  action_name_ar: string;
+  action_name_en: string;
+  category: string;
+  category_ar: string;
+  requires_supervisor_override: boolean;
+  enforcement: EnforcementLevel;
+  has_accountable?: boolean;
+  assignments: Record<string, RaciCell>;
+}
+
+export interface RaciResponse {
+  has_native_raci_table: boolean;
+  note_ar: string;
+  roles: Array<{
+    id: number;
+    name_ar: string;
+    name_en: string;
+    is_system: boolean;
+  }>;
+  rows: RaciRow[];
+}
+
+export interface MyPermissionsResponse {
+  is_full_admin: boolean;
+  role: {
+    id: number;
+    name_ar: string;
+    name_en: string;
+  } | null;
+  permissions: Record<string, boolean>;
 }
 
 export interface SupervisorOverride {

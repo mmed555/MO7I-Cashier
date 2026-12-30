@@ -56,6 +56,11 @@ class Role extends Model
         return $this->hasMany(Employee::class, 'role_id');
     }
 
+    public function users(): HasMany
+    {
+        return $this->hasMany(User::class, 'role_id');
+    }
+
     public function hasActionPermission(string $actionCode): bool
     {
         if (in_array($this->name_en, ['Super Admin', 'Store Admin'])) {

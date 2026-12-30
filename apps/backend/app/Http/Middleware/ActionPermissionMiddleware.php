@@ -1,9 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Middleware;
 
 use App\Models\Role;
 use App\Models\SupervisorOverride;
+use App\Support\PermissionCatalog;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -48,16 +51,15 @@ class ActionPermissionMiddleware
                 return $next($request);
             }
 
-            // Tenant store owners/admins may manage storefront themes without granular POS action matrix.
-            if ($actionCode === 'storefront.themes' && in_array($user->user_type, ['admin', 'owner'], true)) {
-                return $next($request);
-            }
-
+            // Explicit role_id matrix is strictly honored when assigned.
             if (!empty($user->role_id)) {
                 $role = Role::find($user->role_id);
                 if ($role && $role->hasActionPermission($actionCode)) {
                     return $next($request);
                 }
+            } elseif (in_array($user->user_type, ['admin', 'owner'], true)) {
+                // Transitional safety: existing store owners/admins without role_id yet are not locked out.
+                return $next($request);
             }
         }
 
@@ -72,27 +74,8 @@ class ActionPermissionMiddleware
             }
         }
 
-        // 5. Look up human-readable Arabic action name
-        $actionNames = [
-            'void_item_after_print' => 'إلغاء صنف بعد الطباعة',
-            'reprint_receipt' => 'إعادة طباعة إيصال',
-            'open_cash_drawer_manual' => 'فتح درج النقدية يدوياً',
-            'apply_custom_discount' => 'تطبيق خصم يدوي مخصص',
-            'view_cost_price' => 'معاينة سعر التكلفة والأرباح',
-            'edit_completed_invoice' => 'تعديل فاتورة مكتملة',
-            'override_credit_limit' => 'تجاوز الحد الائتماني للعميل',
-            'delete_transaction' => 'حذف حركة مالية',
-            'change_sale_price' => 'تغيير سعر البيع',
-            'void_invoice' => 'إلغاء فاتورة مبيعات',
-            'inventory_create_transfer' => 'إنشاء طلب تحويل مخزني',
-            'inventory_approve_transfer' => 'اعتماد واستلام ورفض التحويلات المخزنية',
-            'inventory_create_audit' => 'بدء جلسة جرد وتحديث العدّ',
-            'inventory_approve_audit' => 'اعتماد وتسوية الجرد مالياً',
-            'inventory_zero_audit' => 'تصفير الأصناف غير المجرودة أثناء الجرد',
-            'inventory_record_waste' => 'تسجيل واعتماد وعكس الهالك والتالف',
-            'inventory_manage_batches' => 'إدارة الدُفعات وتواريخ الصلاحية والجرد الدوري',
-        ];
-
+        // 4. Look up human-readable Arabic action name from single source of truth
+        $actionNames = PermissionCatalog::arabicNames();
         $nameAr = $actionNames[$actionCode] ?? $actionCode;
 
         return response()->json([

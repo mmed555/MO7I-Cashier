@@ -6,6 +6,7 @@ use App\Traits\BelongsToTenant;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class EmployeeAdvance extends Model
 {
@@ -15,10 +16,24 @@ class EmployeeAdvance extends Model
 
     protected $casts = [
         'amount' => 'decimal:2',
-        'request_date' => 'date',
+        'deducted_amount' => 'decimal:2',
+        'remaining_amount' => 'decimal:2',
+        'request_date' => 'date:Y-m-d',
         'disbursed_at' => 'datetime',
         'deducted_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $advance): void {
+            if (!isset($advance->deducted_amount)) {
+                $advance->deducted_amount = 0;
+            }
+            if (!isset($advance->remaining_amount)) {
+                $advance->remaining_amount = $advance->status === 'deducted' ? 0 : ($advance->amount ?? 0);
+            }
+        });
+    }
 
     public function employee(): BelongsTo
     {
@@ -33,5 +48,10 @@ class EmployeeAdvance extends Model
     public function disbursedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'disbursed_by');
+    }
+
+    public function deductions(): HasMany
+    {
+        return $this->hasMany(EmployeeAdvanceDeduction::class, 'advance_id');
     }
 }

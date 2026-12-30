@@ -370,4 +370,190 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
         $tenant2Res->assertStatus(200);
         $this->assertEmpty($tenant2Res->json('data'), 'Tenant 2 should not see Tenant 1 supervisor overrides');
     }
+
+    public function test_user_role_id_grants_action_permission_through_middleware(): void
+    {
+        $role = Role::create([
+            'tenant_id' => $this->tenant1->id,
+            'name_ar' => 'مشرف معتمد',
+            'name_en' => 'Approved Lead',
+            'is_active' => true,
+        ]);
+
+        app()->instance('current_tenant_id', $this->tenant1->id);
+        ActionPermission::create([
+            'tenant_id' => $this->tenant1->id,
+            'role_id' => $role->id,
+            'action_code' => 'void_item_after_print',
+            'is_allowed' => true,
+        ]);
+
+        $userWithRole = User::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'سالم مشرف',
+            'email' => 'salem@alnoor.com',
+            'password' => Hash::make('secret123'),
+            'user_type' => 'cashier',
+            'role_id' => $role->id,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($userWithRole, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->postJson('/api/rbac-test/void-item', ['item_id' => 99])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+    }
+
+    public function test_regular_cashier_pin_cannot_authorize_supervisor_override_even_with_supervisor_id(): void
+    {
+        // Even if client passes supervisor_id pointing to the cashier themselves,
+        // a regular cashier without supervisor role or action permission must be rejected.
+        $res = $this->asStoreAdmin()
+            ->postJson('/api/rbac/supervisor-overrides/authorize', [
+                'pin_code' => '1234',
+                'supervisor_id' => $this->cashier1->id,
+                'cashier_id' => $this->cashier1->id,
+                'action_code' => 'void_item_after_print',
+            ]);
+
+        $res->assertStatus(401);
+    }
+
+    public function test_raci_endpoint_reports_dynamic_matrix_honestly(): void
+    {
+        $res = $this->asStoreAdmin()->getJson('/api/rbac/raci');
+
+        $res->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'data' => [
+                    'has_native_raci_table' => true,
+                ],
+            ])
+            ->assertJsonStructure([
+                'data' => [
+                    'has_native_raci_table',
+                    'note_ar',
+                    'roles',
+                    'rows' => [
+                        '*' => ['action_code', 'action_name_ar', 'category', 'enforcement', 'has_accountable', 'assignments'],
+                    ],
+                ],
+            ]);
+    }
+
+    public function test_raci_update_enforces_accountable_rule_and_persists_overrides(): void
+    {
+        $initial = $this->asStoreAdmin()->getJson('/api/rbac/raci')->assertStatus(200);
+        $roles = $initial->json('data.roles');
+        $this->assertNotEmpty($roles);
+
+        // Removing Accountable (A) from all roles on an action must fail with 422
+        $noAccountablePayload = array_map(fn ($r) => [
+            'action_code' => 'void_item_after_print',
+            'role_id' => $r['id'],
+            'raci' => 'I',
+        ], $roles);
+
+        $this->asStoreAdmin()
+            ->putJson('/api/rbac/raci', ['assignments' => $noAccountablePayload])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'RACI_ACCOUNTABLE_REQUIRED');
+
+        // Valid assignment: first role is A, second (if present) is R
+        $validPayload = [];
+        foreach ($roles as $idx => $r) {
+            $validPayload[] = [
+                'action_code' => 'void_item_after_print',
+                'role_id' => $r['id'],
+                'raci' => $idx === 0 ? 'A' : ($idx === 1 ? 'R' : 'C'),
+            ];
+        }
+
+        $saved = $this->asStoreAdmin()
+            ->putJson('/api/rbac/raci', ['assignments' => $validPayload])
+            ->assertStatus(200)
+            ->assertJsonPath('data.has_native_raci_table', true);
+
+        $row = collect($saved->json('data.rows'))->firstWhere('action_code', 'void_item_after_print');
+        $this->assertNotNull($row);
+        $this->assertTrue($row['has_accountable']);
+        $firstRoleId = (string) $roles[0]['id'];
+        $this->assertSame('A', $row['assignments'][$firstRoleId]['raci']);
+        $this->assertTrue($row['assignments'][$firstRoleId]['is_override']);
+
+        // Reset restores derived values and clears is_override flags
+        $reset = $this->asStoreAdmin()
+            ->postJson('/api/rbac/raci/reset')
+            ->assertStatus(200);
+
+        $resetRow = collect($reset->json('data.rows'))->firstWhere('action_code', 'void_item_after_print');
+        $this->assertFalse($resetRow['assignments'][$firstRoleId]['is_override']);
+    }
+
+    public function test_my_permissions_and_granular_hr_route_enforcement(): void
+    {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
+        $hrAttendanceRole = Role::create([
+            'tenant_id' => $this->tenant1->id,
+            'name_ar' => 'منسق حضور',
+            'name_en' => 'Attendance Coordinator',
+            'is_active' => true,
+        ]);
+
+        ActionPermission::create([
+            'tenant_id' => $this->tenant1->id,
+            'role_id' => $hrAttendanceRole->id,
+            'action_code' => 'hr_manage_attendance',
+            'is_allowed' => true,
+        ]);
+
+        ActionPermission::create([
+            'tenant_id' => $this->tenant1->id,
+            'role_id' => $hrAttendanceRole->id,
+            'action_code' => 'hr_manage_payroll',
+            'is_allowed' => false,
+        ]);
+
+        $promotedCashier = User::create([
+            'tenant_id' => $this->tenant1->id,
+            'name' => 'ليلى حضور',
+            'email' => 'layla@alnoor.com',
+            'password' => Hash::make('secret123'),
+            'user_type' => 'cashier',
+            'role_id' => $hrAttendanceRole->id,
+            'is_active' => true,
+        ]);
+
+        $meRes = $this->actingAs($promotedCashier, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->getJson('/api/rbac/my-permissions')
+            ->assertStatus(200)
+            ->assertJsonPath('data.is_full_admin', false)
+            ->assertJsonPath('data.permissions.hr_manage_attendance', true)
+            ->assertJsonPath('data.permissions.hr_manage_payroll', false);
+
+        $this->assertSame($hrAttendanceRole->id, $meRes->json('data.role.id'));
+
+        $this->actingAs($promotedCashier, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->getJson('/api/attendance')
+            ->assertStatus(200);
+
+        $this->actingAs($promotedCashier, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => $this->tenant1->id])
+            ->getJson('/api/payroll')
+            ->assertStatus(403);
+    }
+
+    public function test_cannot_delete_role_assigned_to_employee_or_user(): void
+    {
+        $deleteRes = $this->asStoreAdmin()
+            ->deleteJson("/api/rbac/roles/{$this->cashierRole->id}");
+
+        $deleteRes->assertStatus(422)
+            ->assertJson(['success' => false]);
+    }
 }

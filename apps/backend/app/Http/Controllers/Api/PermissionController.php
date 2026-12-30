@@ -6,193 +6,26 @@ use App\Http\Controllers\Controller;
 use App\Models\ActionPermission;
 use App\Models\Employee;
 use App\Models\FraudAlert;
+use App\Models\RaciAssignment;
 use App\Models\Role;
 use App\Models\SupervisorOverride;
 use App\Models\User;
 use App\Services\EnsureTenantDefaultsService;
+use App\Support\PermissionCatalog;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class PermissionController extends Controller
 {
     /**
-     * Canonical list of action definitions with metadata
+     * Canonical list of action definitions sourced from PermissionCatalog.
      */
-    public static array $actionDefinitions = [
-        [
-            'code' => 'void_item_after_print',
-            'name_ar' => 'إلغاء صنف بعد الطباعة',
-            'name_en' => 'Void Line Item After Print',
-            'category' => 'pos',
-            'category_ar' => 'نقطة البيع',
-            'description' => 'إلغاء بند أو صنف من الفاتورة بعد إرسالها للطباعة أو تجهيزها',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor', 'مشرف الوردية'],
-        ],
-        [
-            'code' => 'reprint_receipt',
-            'name_ar' => 'إعادة طباعة إيصال بيع',
-            'name_en' => 'Reprint Receipt',
-            'category' => 'pos',
-            'category_ar' => 'نقطة البيع',
-            'description' => 'إعادة طباعة نسخة طبق الأصل من فاتورة مبيعات سابقة',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor', 'مشرف الوردية'],
-        ],
-        [
-            'code' => 'open_cash_drawer_manual',
-            'name_ar' => 'فتح درج النقدية يدوياً',
-            'name_en' => 'Open Cash Drawer Manually',
-            'category' => 'pos',
-            'category_ar' => 'نقطة البيع',
-            'description' => 'فتح درج النقود دون تسجيل عملية بيع نقدية',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor', 'مشرف الوردية'],
-        ],
-        [
-            'code' => 'apply_custom_discount',
-            'name_ar' => 'تطبيق خصم يدوي مخصص',
-            'name_en' => 'Apply Custom Discount',
-            'category' => 'pos',
-            'category_ar' => 'نقطة البيع',
-            'description' => 'تطبيق نسبة أو مبلغ خصم يدوي استثنائي على الفاتورة',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor', 'مشرف الوردية'],
-        ],
-        [
-            'code' => 'view_cost_price',
-            'name_ar' => 'معاينة سعر التكلفة والأرباح',
-            'name_en' => 'View Cost Price and Margins',
-            'category' => 'inventory',
-            'category_ar' => 'المخزون والتسعير',
-            'description' => 'إظهار أسعار الشراء وهوامش ربح المنتجات في الشاشات ونقاط البيع',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Accountant', 'محاسب مالي'],
-        ],
-        [
-            'code' => 'edit_completed_invoice',
-            'name_ar' => 'تعديل فاتورة مكتملة ومغلقة',
-            'name_en' => 'Edit Completed Invoice',
-            'category' => 'sales',
-            'category_ar' => 'المبيعات والفواتير',
-            'description' => 'تعديل أصناف أو مبالغ فاتورة مبيعات تم إغلاقها وترحيلها',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر'],
-        ],
-        [
-            'code' => 'override_credit_limit',
-            'name_ar' => 'تجاوز الحد الائتماني للعميل',
-            'name_en' => 'Override Customer Credit Limit',
-            'category' => 'customers',
-            'category_ar' => 'العملاء وحسابات الآجل',
-            'description' => 'إتمام عملية بيع بالآجل لعميل تخطى الحد الأقصى للمديونية المسموحة',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor', 'مشرف الوردية'],
-        ],
-        [
-            'code' => 'delete_transaction',
-            'name_ar' => 'حذف حركة مالية أو معاملة',
-            'name_en' => 'Delete Transaction',
-            'category' => 'treasury',
-            'category_ar' => 'الخزينة والمالية',
-            'description' => 'حذف قيد أو سند قبض/صرف مالي من سجلات الخزينة',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر'],
-        ],
-        [
-            'code' => 'change_sale_price',
-            'name_ar' => 'تغيير سعر بيع الصنف',
-            'name_en' => 'Change Unit Sale Price',
-            'category' => 'pos',
-            'category_ar' => 'نقطة البيع',
-            'description' => 'تعديل السعر الافتراضي المحدد للمنتج أثناء جلسة البيع',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor'],
-        ],
-        [
-            'code' => 'void_invoice',
-            'name_ar' => 'إلغاء فاتورة مبيعات بالكامل',
-            'name_en' => 'Void Entire Sales Invoice',
-            'category' => 'sales',
-            'category_ar' => 'المبيعات والفواتير',
-            'description' => 'إلغاء فاتورة مبيعات نشطة ورد الكميات للمخزن',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor'],
-        ],
-        [
-            'code' => 'inventory_create_transfer',
-            'name_ar' => 'إنشاء طلب تحويل مخزني',
-            'name_en' => 'Create Stock Transfer',
-            'category' => 'inventory',
-            'category_ar' => 'المخزون والمستودعات',
-            'description' => 'إنشاء طلبات تحويل الأصناف بين المستودعات والفروع دون صلاحية الاعتماد المالي',
-            'requires_supervisor_override' => false,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor', 'مشرف الوردية', 'Accountant', 'محاسب مالي'],
-        ],
-        [
-            'code' => 'inventory_approve_transfer',
-            'name_ar' => 'اعتماد واستلام ورفض التحويلات المخزنية',
-            'name_en' => 'Approve/Receive/Reject Stock Transfer',
-            'category' => 'inventory',
-            'category_ar' => 'المخزون والمستودعات',
-            'description' => 'الموافقة النهائية على أذون التحويل وترحيل الأرصدة بين المستودعات أو رفضها',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor', 'مشرف الوردية'],
-        ],
-        [
-            'code' => 'inventory_create_audit',
-            'name_ar' => 'بدء جلسة جرد وتحديث العدّ',
-            'name_en' => 'Create & Count Stock Audit',
-            'category' => 'inventory',
-            'category_ar' => 'المخزون والمستودعات',
-            'description' => 'إنشاء جلسات الجرد الفعلي وإدخال أو مسح الكميات المعدودة ميدانياً',
-            'requires_supervisor_override' => false,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor', 'مشرف الوردية', 'Accountant', 'محاسب مالي'],
-        ],
-        [
-            'code' => 'inventory_approve_audit',
-            'name_ar' => 'اعتماد وتسوية الجرد مالياً',
-            'name_en' => 'Approve & Reconcile Stock Audit',
-            'category' => 'inventory',
-            'category_ar' => 'المخزون والمستودعات',
-            'description' => 'اعتماد الفروقات وتعديل أرصدة المخزن وترحيل القيود المحاسبية للجرد',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Accountant', 'محاسب مالي'],
-        ],
-        [
-            'code' => 'inventory_zero_audit',
-            'name_ar' => 'تصفير الأصناف غير المجرودة أثناء الجرد',
-            'name_en' => 'Zero Uncounted Audit Items',
-            'category' => 'inventory',
-            'category_ar' => 'المخزون والمستودعات',
-            'description' => 'السماح بتصفير أرصدة الأصناف التي لم يتم عدّها عند إغلاق جلسة الجرد',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر'],
-        ],
-        [
-            'code' => 'inventory_record_waste',
-            'name_ar' => 'تسجيل واعتماد وعكس الهالك والتالف',
-            'name_en' => 'Record/Approve/Reverse Waste',
-            'category' => 'inventory',
-            'category_ar' => 'المخزون والمستودعات',
-            'description' => 'إنشاء سندات الهالك أو اعتمادها وخصمها من المخزون أو عكسها',
-            'requires_supervisor_override' => true,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor', 'مشرف الوردية'],
-        ],
-        [
-            'code' => 'inventory_manage_batches',
-            'name_ar' => 'إدارة الدُفعات وتواريخ الصلاحية والجرد الدوري',
-            'name_en' => 'Manage Batches & Cycle Counts',
-            'category' => 'inventory',
-            'category_ar' => 'المخزون والمستودعات',
-            'description' => 'إضافة وتعديل دفعات التشغيل وتواريخ الصلاحية وجداول الجرد الدوري ABC',
-            'requires_supervisor_override' => false,
-            'default_roles' => ['Super Admin', 'Store Admin', 'مدير المتجر', 'Supervisor', 'مشرف الوردية', 'Accountant', 'محاسب مالي'],
-        ],
-    ];
+    public static array $actionDefinitions = PermissionCatalog::DEFINITIONS;
 
     /**
      * Get list of system action definitions
@@ -206,7 +39,7 @@ class PermissionController extends Controller
     }
 
     /**
-     * List all roles with permission stats
+     * List all roles with permission and member assignment counts
      */
     public function roles(): JsonResponse
     {
@@ -214,10 +47,14 @@ class PermissionController extends Controller
 
         $tenantId = $this->resolveTenantId();
 
-        $rolesQuery = Role::with('actionPermissions')->where('is_active', true);
+        $rolesQuery = Role::with('actionPermissions')
+            ->withCount([
+                'employees' => fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q,
+                'users' => fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q,
+            ])
+            ->where('is_active', true);
+
         if ($tenantId) {
-            // Prefer tenant-scoped roles; fall back to global templates only when
-            // this tenant has not been provisioned with its own copies yet.
             $tenantRoles = (clone $rolesQuery)->where('tenant_id', $tenantId)->get();
             $roles = $tenantRoles->isNotEmpty()
                 ? $tenantRoles
@@ -226,7 +63,6 @@ class PermissionController extends Controller
             $roles = $rolesQuery->whereNull('tenant_id')->get();
         }
 
-        // Deduplicate by English name (keeps first = tenant-scoped preferred).
         $mapped = $roles
             ->unique(fn ($role) => strtolower((string) $role->name_en))
             ->values()
@@ -241,6 +77,8 @@ class PermissionController extends Controller
                     'is_system' => is_null($role->tenant_id),
                     'permissions_count' => $allowedCount,
                     'total_actions' => count(self::$actionDefinitions),
+                    'employees_count' => (int) ($role->employees_count ?? 0),
+                    'users_count' => (int) ($role->users_count ?? 0),
                 ];
             });
 
@@ -248,6 +86,312 @@ class PermissionController extends Controller
             'success' => true,
             'data' => $mapped,
         ]);
+    }
+
+    /**
+     * Authenticated user's effective permission set for frontend UI gating.
+     */
+    public function myPermissions(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $isFullAdmin = false;
+        $roleInfo = null;
+        $allowed = [];
+
+        if ($user) {
+            if (in_array($user->user_type, ['super_admin'], true) || in_array($user->role, ['super_admin'], true)) {
+                $isFullAdmin = true;
+            } elseif (!empty($user->role_id)) {
+                $role = Role::with('actionPermissions')->find($user->role_id);
+                if ($role) {
+                    $roleInfo = [
+                        'id' => $role->id,
+                        'name_ar' => $role->name_ar,
+                        'name_en' => $role->name_en,
+                    ];
+                    if (in_array($role->name_en, ['Super Admin', 'Store Admin'], true)) {
+                        $isFullAdmin = true;
+                    } else {
+                        foreach (self::$actionDefinitions as $def) {
+                            $code = $def['code'];
+                            $perm = $role->actionPermissions->firstWhere('action_code', $code);
+                            $allowed[$code] = $perm ? (bool) $perm->is_allowed : false;
+                        }
+                    }
+                }
+            } elseif (in_array($user->user_type, ['admin', 'owner'], true)) {
+                $isFullAdmin = true;
+            }
+        }
+
+        if ($isFullAdmin) {
+            foreach (self::$actionDefinitions as $def) {
+                $allowed[$def['code']] = true;
+            }
+        } else {
+            foreach (self::$actionDefinitions as $def) {
+                $allowed[$def['code']] = $allowed[$def['code']] ?? false;
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'is_full_admin' => $isFullAdmin,
+                'role' => $roleInfo,
+                'permissions' => $allowed,
+            ],
+        ]);
+    }
+
+    /**
+     * Native RACI governance matrix combining persisted overrides with derived defaults.
+     */
+    public function raci(): JsonResponse
+    {
+        EnsureTenantDefaultsService::ensureForCurrentTenant();
+
+        $tenantId = $this->resolveTenantId();
+        $roles = $this->resolveActiveRolesForRaci($tenantId);
+        $hasNativeTable = Schema::hasTable('raci_assignments');
+
+        $overrides = [];
+        if ($hasNativeTable) {
+            $query = RaciAssignment::query();
+            if ($tenantId) {
+                $query->where('tenant_id', $tenantId);
+            }
+            foreach ($query->get() as $row) {
+                $overrides["{$row->action_code}:{$row->role_id}"] = $row->raci_role === '-' ? '—' : $row->raci_role;
+            }
+        }
+
+        $rows = array_map(function ($def) use ($roles, $overrides) {
+            $code = $def['code'];
+            $cells = [];
+            $accountableCount = 0;
+
+            foreach ($roles as $role) {
+                $derived = $this->deriveRaciLetter($role, $def);
+                $overrideKey = "{$code}:{$role->id}";
+                $hasOverride = array_key_exists($overrideKey, $overrides);
+                $letter = $hasOverride ? $overrides[$overrideKey] : $derived['letter'];
+
+                if ($letter === 'A') {
+                    $accountableCount++;
+                }
+
+                $cells[(string) $role->id] = [
+                    'role_id' => $role->id,
+                    'role_name' => $role->name_ar,
+                    'raci' => $letter,
+                    'derived_raci' => $derived['letter'],
+                    'is_override' => $hasOverride,
+                    'is_allowed' => $derived['is_allowed'],
+                ];
+            }
+
+            return [
+                'action_code' => $code,
+                'action_name_ar' => $def['name_ar'],
+                'action_name_en' => $def['name_en'],
+                'category' => $def['category'],
+                'category_ar' => $def['category_ar'],
+                'requires_supervisor_override' => (bool) ($def['requires_supervisor_override'] ?? false),
+                'enforcement' => PermissionCatalog::enforcement($code),
+                'has_accountable' => $accountableCount > 0,
+                'assignments' => $cells,
+            ];
+        }, self::$actionDefinitions);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'has_native_raci_table' => $hasNativeTable,
+                'note_ar' => $hasNativeTable
+                    ? 'مصفوفة RACI محفوظة في جدول raci_assignments ويمكن تعديلها مباشرة. القيم غير المعدّلة تُشتق تلقائياً من الأدوار وصلاحيات الإجراءات الفعلية (A: المساءَل، R: المنفّذ، C: المستشار، I: المُطلَع).'
+                    : 'مصفوفة RACI مُشتقة ديناميكياً من الأدوار وصلاحيات الإجراءات الفعلية.',
+                'roles' => $roles->map(fn ($r) => [
+                    'id' => $r->id,
+                    'name_ar' => $r->name_ar,
+                    'name_en' => $r->name_en,
+                    'is_system' => is_null($r->tenant_id),
+                ])->values(),
+                'rows' => $rows,
+            ],
+        ]);
+    }
+
+    /**
+     * Save native RACI assignments with governance rule: every action must retain at least one Accountable (A) role.
+     */
+    public function updateRaci(Request $request): JsonResponse
+    {
+        if (!Schema::hasTable('raci_assignments')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'جدول raci_assignments غير متوفر بعد. يرجى تشغيل migrations أولاً.',
+            ], 503);
+        }
+
+        $tenantId = $this->resolveTenantId();
+        $validated = $request->validate([
+            'assignments' => 'required|array|min:1',
+            'assignments.*.action_code' => 'required|string|max:100',
+            'assignments.*.role_id' => 'required|integer',
+            'assignments.*.raci' => 'required|string|in:R,A,C,I,—,-',
+        ]);
+
+        $validCodes = array_flip(PermissionCatalog::codes());
+        $roles = $this->resolveActiveRolesForRaci($tenantId);
+        $validRoleIds = $roles->pluck('id')->all();
+
+        $existing = [];
+        $existingQuery = RaciAssignment::query();
+        if ($tenantId) {
+            $existingQuery->where('tenant_id', $tenantId);
+        }
+        foreach ($existingQuery->get() as $row) {
+            $existing["{$row->action_code}:{$row->role_id}"] = $row->raci_role === '-' ? '—' : $row->raci_role;
+        }
+
+        $updates = [];
+        foreach ($validated['assignments'] as $item) {
+            $code = (string) $item['action_code'];
+            $roleId = (int) $item['role_id'];
+            $letter = $item['raci'] === '-' ? '—' : (string) $item['raci'];
+
+            if (!isset($validCodes[$code]) || !in_array($roleId, $validRoleIds, true)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "بيانات غير صالحة لإجراء ({$code}) أو دور ({$roleId}).",
+                ], 422);
+            }
+
+            $updates["{$code}:{$roleId}"] = [
+                'action_code' => $code,
+                'role_id' => $roleId,
+                'letter' => $letter,
+            ];
+            $existing["{$code}:{$roleId}"] = $letter;
+        }
+
+        // Governance check: every action affected must have at least one Accountable (A) role.
+        $touchedCodes = array_unique(array_column($updates, 'action_code'));
+        $missingAccountable = [];
+        foreach ($touchedCodes as $code) {
+            $def = PermissionCatalog::find($code);
+            if (!$def) {
+                continue;
+            }
+            $hasA = false;
+            foreach ($roles as $role) {
+                $key = "{$code}:{$role->id}";
+                $effective = array_key_exists($key, $existing)
+                    ? $existing[$key]
+                    : $this->deriveRaciLetter($role, $def)['letter'];
+                if ($effective === 'A') {
+                    $hasA = true;
+                    break;
+                }
+            }
+            if (!$hasA) {
+                $missingAccountable[] = $def['name_ar'];
+            }
+        }
+
+        if (!empty($missingAccountable)) {
+            $list = implode('، ', array_slice($missingAccountable, 0, 5));
+            return response()->json([
+                'success' => false,
+                'code' => 'RACI_ACCOUNTABLE_REQUIRED',
+                'message' => "قاعدة الحوكمة: يجب تعيين دور واحد على الأقل بصلاحية المساءَل (A) لكل إجراء. الإجراءات المتأثرة: {$list}",
+                'missing_actions' => $missingAccountable,
+            ], 422);
+        }
+
+        $userId = auth()->id();
+        DB::transaction(function () use ($updates, $tenantId, $userId) {
+            foreach ($updates as $item) {
+                RaciAssignment::updateOrCreate(
+                    [
+                        'tenant_id' => $tenantId,
+                        'role_id' => $item['role_id'],
+                        'action_code' => $item['action_code'],
+                    ],
+                    [
+                        'raci_role' => $item['letter'] === '—' ? '-' : $item['letter'],
+                        'updated_by' => $userId,
+                    ]
+                );
+            }
+        });
+
+        return $this->raci();
+    }
+
+    /**
+     * Reset all tenant RACI overrides back to values derived from ActionPermissions.
+     */
+    public function resetRaci(): JsonResponse
+    {
+        if (Schema::hasTable('raci_assignments')) {
+            $tenantId = $this->resolveTenantId();
+            $query = RaciAssignment::query();
+            if ($tenantId) {
+                $query->where('tenant_id', $tenantId);
+            }
+            $query->delete();
+        }
+
+        return $this->raci();
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, Role>
+     */
+    private function resolveActiveRolesForRaci(?int $tenantId)
+    {
+        $rolesQuery = Role::with('actionPermissions')->where('is_active', true);
+        if ($tenantId) {
+            $tenantRoles = (clone $rolesQuery)->where('tenant_id', $tenantId)->get();
+            $roles = $tenantRoles->isNotEmpty()
+                ? $tenantRoles
+                : $rolesQuery->whereNull('tenant_id')->where('name_en', '!=', 'Super Admin')->get();
+        } else {
+            $roles = $rolesQuery->whereNull('tenant_id')->get();
+        }
+
+        return $roles->unique(fn ($r) => strtolower((string) $r->name_en))->values();
+    }
+
+    /**
+     * @param  array<string, mixed>  $def
+     * @return array{letter: string, is_allowed: bool}
+     */
+    private function deriveRaciLetter(Role $role, array $def): array
+    {
+        $code = (string) $def['code'];
+        $nameEn = (string) $role->name_en;
+        $nameLower = strtolower($nameEn);
+        $perm = $role->actionPermissions->firstWhere('action_code', $code);
+        $isFullAdmin = in_array($nameEn, ['Super Admin', 'Store Admin'], true);
+        $isAllowed = $perm ? (bool) $perm->is_allowed : ($isFullAdmin || in_array($nameEn, $def['default_roles'] ?? [], true));
+
+        $letter = 'I';
+        if ($isFullAdmin) {
+            $letter = 'A';
+        } elseif ($isAllowed) {
+            $letter = 'R';
+        } elseif (str_contains($nameLower, 'accountant') && in_array($def['category'], ['sales', 'treasury', 'inventory', 'hr', 'reports'], true)) {
+            $letter = 'C';
+        } elseif (str_contains($nameLower, 'supervisor') && in_array($def['category'], ['pos', 'sales', 'inventory', 'hr'], true)) {
+            $letter = 'C';
+        } elseif ($code === 'reports_view_financial' || str_contains($nameLower, 'cashier')) {
+            $letter = in_array($def['category'], ['pos', 'customers'], true) ? 'I' : '—';
+        }
+
+        return ['letter' => $letter, 'is_allowed' => $isAllowed];
     }
 
     private function resolveTenantId(): ?int
@@ -342,6 +486,18 @@ class PermissionController extends Controller
                 'success' => false,
                 'message' => 'غير مصرح بحذف هذا الدور.',
             ], 403);
+        }
+
+        $assignedEmployees = Employee::where('role_id', $role->id)->count();
+        $assignedUsers = User::where('role_id', $role->id)
+            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->count();
+
+        if ($assignedEmployees > 0 || $assignedUsers > 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "لا يمكن حذف هذا الدور لأنه مرتبط بـ {$assignedEmployees} موظف و {$assignedUsers} مستخدم. أعد تعيينهم لدور آخر أولاً.",
+            ], 422);
         }
 
         $role->delete();
@@ -614,14 +770,16 @@ class PermissionController extends Controller
                 $roleNameAr = $cand->role?->name_ar ?? '';
                 $jobTitle = strtolower($cand->job_title ?? '');
 
-                $isSupervisor = in_array($roleName, ['Super Admin', 'Store Admin', 'Supervisor']) ||
-                                in_array($roleNameAr, ['المدير الخارق', 'مدير المتجر', 'مشرف الوردية']) ||
+                $isSupervisor = in_array($roleName, ['Super Admin', 'Store Admin', 'Supervisor'], true) ||
+                                in_array($roleNameAr, ['المدير الخارق', 'مدير المتجر', 'مشرف الوردية'], true) ||
                                 str_contains($jobTitle, 'supervisor') ||
                                 str_contains($jobTitle, 'manager') ||
                                 str_contains($jobTitle, 'مشرف') ||
                                 str_contains($jobTitle, 'مدير');
 
-                if ($isSupervisor || count($candidates) === 1 || !empty($validated['supervisor_id'])) {
+                $hasExplicitAction = $cand->hasActionPermission($actionCode);
+
+                if ($isSupervisor || $hasExplicitAction) {
                     $supervisor = $cand;
                     $supervisorType = 'employee';
                     break;
@@ -651,7 +809,7 @@ class PermissionController extends Controller
                 }
 
                 if ($matched) {
-                    if (in_array($u->user_type, ['super_admin', 'admin', 'manager']) || in_array($u->role, ['super_admin', 'tenant_owner', 'manager'])) {
+                    if (in_array($u->user_type, ['super_admin', 'admin', 'manager', 'owner'], true) || in_array($u->role, ['super_admin', 'tenant_owner', 'manager'], true)) {
                         $supervisor = $u;
                         $supervisorType = 'user';
                         break;
@@ -667,11 +825,23 @@ class PermissionController extends Controller
             ], 401);
         }
 
-        // 2. Resolve Cashier
+        // 2. Resolve Cashier (strictly tenant-scoped)
         $cashierName = null;
+        $cashierType = 'employee';
         if (!empty($validated['cashier_id'])) {
-            $cashier = Employee::find($validated['cashier_id']) ?? User::find($validated['cashier_id']);
-            $cashierName = $cashier?->name;
+            $cashierEmployee = Employee::find($validated['cashier_id']);
+            if ($cashierEmployee) {
+                $cashierName = $cashierEmployee->name;
+                $cashierType = 'employee';
+            } else {
+                $cashierUser = User::query()
+                    ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+                    ->find($validated['cashier_id']);
+                if ($cashierUser) {
+                    $cashierName = $cashierUser->name;
+                    $cashierType = 'user';
+                }
+            }
         }
 
         // 3. Shift Lockout & Fraud Guard Analysis
@@ -733,7 +903,7 @@ class PermissionController extends Controller
             'supervisor_type' => $supervisorType,
             'supervisor_name' => $supervisor->name,
             'cashier_id' => $cashierId,
-            'cashier_type' => 'employee',
+            'cashier_type' => $cashierType,
             'cashier_name' => $cashierName,
             'action_name' => $actionName,
             'action_code' => $actionCode,
@@ -843,11 +1013,12 @@ class PermissionController extends Controller
     public function resolveFraudAlert(Request $request, int $id): JsonResponse
     {
         $alert = FraudAlert::findOrFail($id);
+        $actorName = $request->user()?->name ?: 'مدير المتجر';
         $alert->update([
             'is_resolved' => true,
             'shift_locked' => false,
             'resolved_at' => now(),
-            'resolved_by' => $request->input('resolved_by', 'مدير المتجر'),
+            'resolved_by' => $actorName,
         ]);
 
         return response()->json([
@@ -864,8 +1035,9 @@ class PermissionController extends Controller
     {
         $validated = $request->validate([
             'cashier_id' => 'required|integer',
-            'unlocked_by' => 'nullable|string',
         ]);
+
+        $actorName = $request->user()?->name ?: 'مدير المتجر';
 
         FraudAlert::where('cashier_id', $validated['cashier_id'])
             ->where('shift_locked', true)
@@ -873,7 +1045,7 @@ class PermissionController extends Controller
                 'shift_locked' => false,
                 'is_resolved' => true,
                 'resolved_at' => now(),
-                'resolved_by' => $validated['unlocked_by'] ?? 'مدير النظام',
+                'resolved_by' => $actorName,
             ]);
 
         return response()->json([
