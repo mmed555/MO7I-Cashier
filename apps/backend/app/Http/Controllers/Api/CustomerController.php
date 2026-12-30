@@ -3,17 +3,22 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CashVoucher;
 use App\Models\Customer;
 use App\Models\CustomerCollection;
 use App\Models\CustomerMonthlyPayment;
 use App\Models\LinkedCustomerLog;
+use App\Models\Safe;
 use App\Models\SalesInvoice;
 use App\Models\SalesReturnsInvoice;
+use App\Services\TreasuryService;
 use App\Support\CurrencyHelper;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use InvalidArgumentException;
 
 class CustomerController extends Controller
 {
@@ -454,6 +459,116 @@ class CustomerController extends Controller
     }
 
     /**
+     * Pay out / refund a customer's credit balance (صرف رصيد دائن للعميل)
+     */
+    public function payout(Request $request, $id, TreasuryService $treasuryService)
+    {
+        $tenantId = app()->bound('current_tenant_id') && app('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($request->user()?->tenant_id ? (int) $request->user()->tenant_id : null);
+
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:0.01',
+            'safe_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'payment_method' => 'nullable|in:cash,cheque,bank_transfer,electronic_wallet',
+            'category_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('safe_voucher_categories', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'shift_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('cashier_shifts', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
+            'notes' => 'nullable|string|max:1000',
+        ]);
+
+        try {
+            $result = DB::transaction(function () use ($id, $validated, $treasuryService) {
+                $customer = Customer::whereKey($id)->lockForUpdate()->firstOrFail();
+                $availableCredit = round(max(0.0, -((float) $customer->current_balance)), 2);
+                $amount = round((float) $validated['amount'], 2);
+                $sym = CurrencyHelper::symbol($customer->tenant_id);
+
+                if ($availableCredit <= 0.00) {
+                    throw new InvalidArgumentException('لا يوجد رصيد دائن متاح للصرف لهذا العميل.');
+                }
+
+                if ($amount > $availableCredit + 0.001) {
+                    throw new InvalidArgumentException(
+                        'المبلغ المطلوب صرفه (' . number_format($amount, 2) . " {$sym}) يتجاوز الرصيد الدائن المتاح للعميل (" . number_format($availableCredit, 2) . " {$sym})."
+                    );
+                }
+
+                $safe = null;
+                if (!empty($validated['safe_id'])) {
+                    $safe = Safe::whereKey((int) $validated['safe_id'])
+                        ->where('tenant_id', $customer->tenant_id)
+                        ->lockForUpdate()
+                        ->first();
+                } else {
+                    $safe = Safe::where('tenant_id', $customer->tenant_id)
+                        ->where('type', 'main_safe')
+                        ->where('status', 'active')
+                        ->lockForUpdate()
+                        ->first()
+                        ?? Safe::where('tenant_id', $customer->tenant_id)
+                            ->where('status', 'active')
+                            ->lockForUpdate()
+                            ->first();
+                }
+
+                if (!$safe) {
+                    throw new InvalidArgumentException('لا توجد خزينة نشطة لصرف المبلغ منها.');
+                }
+
+                // Single source of truth: creates CashVoucher, deducts safe (with overdraft guard),
+                // updates customer.current_balance ONCE, and posts balanced JE (DR 1130 / CR safe).
+                $voucher = $treasuryService->createVoucher([
+                    'type' => 'payment',
+                    'safe_id' => $safe->id,
+                    'amount' => $amount,
+                    'person_name' => $customer->name,
+                    'payment_method' => $validated['payment_method'] ?? 'cash',
+                    'category_id' => $validated['category_id'] ?? null,
+                    'customer_id' => $customer->id,
+                    'shift_id' => $validated['shift_id'] ?? null,
+                    'notes' => !empty($validated['notes'])
+                        ? $validated['notes']
+                        : "صرف رصيد دائن للعميل [{$customer->name}]",
+                ], auth()->id());
+
+                $freshCustomer = $customer->fresh();
+
+                return [
+                    'voucher' => $voucher->load(['safe', 'customer']),
+                    'new_balance' => (float) $freshCustomer->current_balance,
+                ];
+            });
+
+            return response()->json([
+                'status' => 'success',
+                'success' => true,
+                'message' => 'تم صرف الرصيد الدائن للعميل وإصدار سند الصرف بنجاح',
+                'data' => $result,
+            ]);
+        } catch (ModelNotFoundException $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            return response()->json([
+                'status' => 'error',
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
      * Get Detailed Customer Statement (كشف حساب العميل التفصيلي)
      */
     public function statement(Request $request, $id)
@@ -551,6 +666,31 @@ class CustomerController extends Controller
                 'debit' => 0.00,
                 'credit' => (float) $col->amount,
                 'user' => $col->collector ? $col->collector->name : 'المحاسب',
+            ]);
+        }
+
+        // 5. Payment Vouchers / Customer Cash Payouts (Debit = reduces customer credit / increases balance)
+        $payoutsQuery = CashVoucher::with('creator:id,name')
+            ->where('customer_id', $id)
+            ->where('type', 'payment')
+            ->where('is_voided', false)
+            ->where('status', '!=', 'voided');
+        if ($startDate) $payoutsQuery->where('created_at', '>=', $startDate);
+        if ($endDate) $payoutsQuery->where('created_at', '<=', $endDate);
+
+        $payouts = $payoutsQuery->get();
+        foreach ($payouts as $voucher) {
+            $entries->push([
+                'id' => 'vch-' . $voucher->id,
+                'date' => $voucher->created_at->format('Y-m-d H:i'),
+                'raw_date' => $voucher->created_at,
+                'doc_no' => $voucher->voucher_number,
+                'type' => 'سند صرف للعميل',
+                'type_key' => 'payout',
+                'description' => 'صرف نقدي للعميل (' . $voucher->payment_method . ')' . ($voucher->notes ? ' - ' . $voucher->notes : ''),
+                'debit' => (float) $voucher->amount,
+                'credit' => 0.00,
+                'user' => $voucher->creator ? $voucher->creator->name : 'المحاسب',
             ]);
         }
 
