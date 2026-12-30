@@ -456,15 +456,15 @@ class CustomerCreditPayoutTest extends TestCase
         $this->assertEquals(0, JournalEntry::where('source_document_type', 'CashVoucher')->count());
 
         // Customer collect updates customer balance ONCE (500 -> 350) and safe ONCE (1300 -> 1450)
-        $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
+        $collectRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
             ->postJson("/api/customers/{$customer->id}/collect", [
                 'amount' => 150.00,
                 'payment_method' => 'cash',
                 'safe_id' => $safe->id,
             ])
-            ->assertStatus(200)
-            ->assertJsonPath('data.new_balance', 350);
+            ->assertStatus(200);
 
+        $this->assertEquals(350.00, (float) $collectRes->json('data.new_balance'));
         $this->assertEquals(1450.00, (float) $safe->fresh()->current_balance);
         $this->assertEquals(350.00, (float) $customer->fresh()->current_balance);
     }
