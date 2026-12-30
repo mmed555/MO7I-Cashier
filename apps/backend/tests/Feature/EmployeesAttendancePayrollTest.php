@@ -133,6 +133,8 @@ class EmployeesAttendancePayrollTest extends TestCase
      */
     public function test_employee_creation_and_pin_code_verification()
     {
+        app()->instance('current_tenant_id', $this->tenant1->id);
+
         $role = Role::create([
             'name_ar' => 'كاشير رئيسي',
             'name_en' => 'Head Cashier',
