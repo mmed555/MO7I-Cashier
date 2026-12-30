@@ -239,7 +239,7 @@ final class WhatsAppPlanGate
 
         return WhatsAppMessageLog::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
-            ->where('status', '!=', 'failed')
+            ->whereIn('status', WhatsAppAntiBanGuard::SENT_STATUSES)
             ->where('created_at', '>=', now()->startOfMonth())
             ->count();
     }

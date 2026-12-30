@@ -22,6 +22,13 @@ class WhatsAppAntiBanGuard
 {
     public const VALID_ROLES = ['general', 'otp', 'marketing'];
 
+    /** @var array<int, string> */
+    public const SENT_STATUSES = ['sent', 'delivered', 'read'];
+
+    private const HOURLY_WINDOW_BUFFER_SECONDS = 20;
+
+    private const MIN_RETRY_AFTER_SECONDS = 60;
+
     /**
      * Evaluate whether a session may send right now without exceeding anti-ban caps.
      * Official Meta Cloud API sessions and OTP messages are exempt from hard blocking.
@@ -29,6 +36,8 @@ class WhatsAppAntiBanGuard
      * @return array{
      *   allowed: bool,
      *   reason: ?string,
+     *   retry_after_seconds: int,
+     *   next_available_at: ?string,
      *   sent_last_hour: int,
      *   sent_today: int,
      *   hourly_limit: int,
@@ -42,7 +51,8 @@ class WhatsAppAntiBanGuard
     {
         $settings = $this->settings($tenantId);
         $isOfficial = $session->provider === 'meta_cloud';
-        $usage = $this->sessionUsage($session->id);
+        $now = Carbon::now();
+        $usage = $this->sessionUsage($session->id, $now);
 
         $baseHourly = max(5, (int) ($settings['hourly_limit_per_session'] ?? 40));
         $baseDaily = max(10, (int) ($settings['daily_limit_per_session'] ?? 250));
@@ -56,15 +66,33 @@ class WhatsAppAntiBanGuard
 
         $allowed = true;
         $reason = null;
+        $retryAfterSeconds = 0;
+        $nextAvailableAt = null;
 
         if (! $isOfficial && ! $isOtp && ! empty($settings['anti_ban_enabled'])) {
             if ($usage['sent_today'] >= $effectiveDaily) {
                 $allowed = false;
+                $nextAvailable = $now->copy()->addDay()->startOfDay()->addMinutes(2);
+                $retryAfterSeconds = max(
+                    self::MIN_RETRY_AFTER_SECONDS,
+                    (int) ceil(max(0, $now->diffInSeconds($nextAvailable, false))),
+                );
+                $nextAvailableAt = $now->copy()->addSeconds($retryAfterSeconds)->toIso8601String();
                 $reason = $isWarmup
                     ? "تم بلوغ الحد اليومي المؤقت لفترة تسخين الرقم الجديد (اليوم {$warmupDay}: {$effectiveDaily} رسالة)."
                     : "تم بلوغ الحد اليومي لحماية الرقم ({$effectiveDaily} رسالة). حاول غداً أو اربط رقماً إضافياً.";
             } elseif ($usage['sent_last_hour'] >= $effectiveHourly) {
                 $allowed = false;
+                $overflow = max(0, $usage['sent_last_hour'] - $effectiveHourly);
+                $oldestCounting = $this->oldestHourlyMessageTimestamp($session->id, $now, $overflow);
+                $nextAvailable = $oldestCounting
+                    ? $oldestCounting->copy()->addHour()->addSeconds(self::HOURLY_WINDOW_BUFFER_SECONDS)
+                    : $now->copy()->addSeconds(self::MIN_RETRY_AFTER_SECONDS);
+                $retryAfterSeconds = max(
+                    self::MIN_RETRY_AFTER_SECONDS,
+                    (int) ceil(max(0, $now->diffInSeconds($nextAvailable, false))),
+                );
+                $nextAvailableAt = $now->copy()->addSeconds($retryAfterSeconds)->toIso8601String();
                 $reason = "تم بلوغ الحد الساعي لحماية الرقم ({$effectiveHourly} رسالة/ساعة). انتظر قليلاً قبل المتابعة.";
             }
         }
@@ -72,6 +100,8 @@ class WhatsAppAntiBanGuard
         return [
             'allowed' => $allowed,
             'reason' => $reason,
+            'retry_after_seconds' => $retryAfterSeconds,
+            'next_available_at' => $nextAvailableAt,
             'sent_last_hour' => $usage['sent_last_hour'],
             'sent_today' => $usage['sent_today'],
             'hourly_limit' => $effectiveHourly,
@@ -187,29 +217,52 @@ class WhatsAppAntiBanGuard
     /**
      * @return array{sent_last_hour: int, sent_today: int}
      */
-    private function sessionUsage(int $sessionId): array
+    private function sessionUsage(int $sessionId, ?Carbon $now = null): array
     {
         if (! Schema::hasTable('whatsapp_message_logs')) {
             return ['sent_last_hour' => 0, 'sent_today' => 0];
         }
 
-        $now = Carbon::now();
+        $now = $now ?? Carbon::now();
         $todayCount = WhatsAppMessageLog::withoutGlobalScopes()
             ->where('session_id', $sessionId)
-            ->where('status', '!=', 'failed')
-            ->where('created_at', '>=', $now->copy()->startOfDay())
+            ->whereIn('status', self::SENT_STATUSES)
+            ->whereRaw('COALESCE(sent_at, created_at) >= ?', [$now->copy()->startOfDay()->toDateTimeString()])
             ->count();
 
         $hourCount = WhatsAppMessageLog::withoutGlobalScopes()
             ->where('session_id', $sessionId)
-            ->where('status', '!=', 'failed')
-            ->where('created_at', '>=', $now->copy()->subHour())
+            ->whereIn('status', self::SENT_STATUSES)
+            ->whereRaw('COALESCE(sent_at, created_at) >= ?', [$now->copy()->subHour()->toDateTimeString()])
             ->count();
 
         return [
             'sent_last_hour' => $hourCount,
             'sent_today' => $todayCount,
         ];
+    }
+
+    private function oldestHourlyMessageTimestamp(int $sessionId, Carbon $now, int $overflow = 0): ?Carbon
+    {
+        if (! Schema::hasTable('whatsapp_message_logs')) {
+            return null;
+        }
+
+        $row = WhatsAppMessageLog::withoutGlobalScopes()
+            ->where('session_id', $sessionId)
+            ->whereIn('status', self::SENT_STATUSES)
+            ->whereRaw('COALESCE(sent_at, created_at) >= ?', [$now->copy()->subHour()->toDateTimeString()])
+            ->orderByRaw('COALESCE(sent_at, created_at) ASC')
+            ->skip(max(0, $overflow))
+            ->first(['sent_at', 'created_at']);
+
+        if (! $row) {
+            return null;
+        }
+
+        $ts = $row->sent_at ?? $row->created_at;
+
+        return $ts ? Carbon::parse($ts) : null;
     }
 
     private function warmupDay(WhatsAppSession $session): int

@@ -721,6 +721,8 @@ class WhatsAppController extends Controller
                 'success' => false,
                 'message' => $limit['reason'] ?? 'تم بلوغ حد الإرسال المؤقت لحماية الرقم.',
                 'code' => 'WHATSAPP_RATE_LIMIT',
+                'retry_after_seconds' => $limit['retry_after_seconds'],
+                'next_available_at' => $limit['next_available_at'],
             ], 429);
         }
 
@@ -816,6 +818,8 @@ class WhatsAppController extends Controller
                 'success' => false,
                 'message' => $limit['reason'] ?? 'تم بلوغ حد الإرسال المؤقت لحماية الرقم.',
                 'code' => 'WHATSAPP_RATE_LIMIT',
+                'retry_after_seconds' => $limit['retry_after_seconds'],
+                'next_available_at' => $limit['next_available_at'],
             ], 429);
         }
 
@@ -915,6 +919,8 @@ class WhatsAppController extends Controller
                 'success' => false,
                 'message' => $limit['reason'] ?? 'تم بلوغ حد الإرسال المؤقت لحماية الرقم.',
                 'code' => 'WHATSAPP_RATE_LIMIT',
+                'retry_after_seconds' => $limit['retry_after_seconds'],
+                'next_available_at' => $limit['next_available_at'],
             ], 429);
         }
 
@@ -1177,6 +1183,7 @@ class WhatsAppController extends Controller
         $this->ensureTenantBound($request);
 
         $totalLogs = WhatsAppMessageLog::count();
+        $queuedCount = WhatsAppMessageLog::where('status', 'queued')->count();
         $sentOnly = WhatsAppMessageLog::where('status', 'sent')->count();
         $deliveredOrRead = WhatsAppMessageLog::whereIn('status', ['delivered', 'read'])->count();
         $readCount = WhatsAppMessageLog::where('status', 'read')->count();
@@ -1188,6 +1195,7 @@ class WhatsAppController extends Controller
             'success' => true,
             'data' => [
                 'total_messages_sent' => $totalLogs,
+                'queued_count' => $queuedCount,
                 'sent_only_count' => $sentOnly,
                 'delivered_count' => $deliveredOrRead,
                 'read_count' => $readCount,

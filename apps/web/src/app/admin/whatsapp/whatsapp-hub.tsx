@@ -105,6 +105,10 @@ const CAMPAIGN_STATUS_MAP: Record<string, { label: string; className: string }> 
 };
 
 const LOG_STATUS_MAP: Record<string, { label: string; className: string }> = {
+  queued: {
+    label: "في انتظار الإرسال",
+    className: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+  },
   sent: {
     label: "تم الإرسال",
     className: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
@@ -1756,6 +1760,7 @@ export default function WhatsAppHubPage({
               className="px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700"
             >
               <option value="all">كل الحالات</option>
+              <option value="queued">في انتظار الإرسال</option>
               <option value="sent">تم الإرسال</option>
               <option value="delivered">تم التسليم</option>
               <option value="read">مقروءة</option>
@@ -1819,8 +1824,15 @@ export default function WhatsAppHubPage({
                           <span className={`px-2 py-0.5 rounded text-[11px] font-bold inline-block ${statusBadge.className}`}>
                             {statusBadge.label}
                           </span>
-                          {log.status === "failed" && log.error_message && (
-                            <p className="text-[10px] text-rose-600 dark:text-rose-400 mt-1 max-w-xs truncate" title={log.error_message}>
+                          {(log.status === "failed" || log.status === "queued") && log.error_message && (
+                            <p
+                              className={`text-[10px] mt-1 max-w-xs truncate ${
+                                log.status === "queued"
+                                  ? "text-amber-700 dark:text-amber-400"
+                                  : "text-rose-600 dark:text-rose-400"
+                              }`}
+                              title={log.error_message}
+                            >
                               {log.error_message}
                             </p>
                           )}
