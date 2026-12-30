@@ -660,6 +660,23 @@ class DamagedGoodsController extends Controller
                 ? 'تم تسجيل البضاعة التالفة وخصم الكمية من المخزون بنجاح'
                 : 'تم حفظ محضر الهالك قيد المراجعة بدون خصم من المخزون حتى الاعتماد';
 
+            DB::afterCommit(static function () use ($damagedGood, $tenantId): void {
+                try {
+                    app(\App\Services\NotificationDispatcher::class)->emit('damaged_goods_recorded', [
+                        'tenant_id' => $tenantId ? (int) $tenantId : null,
+                        'vars' => [
+                            'voucher_no' => (string) ($damagedGood->voucher_number ?: $damagedGood->tracking_number ?: $damagedGood->id),
+                            'amount' => number_format((float) ($damagedGood->total_cost ?? $damagedGood->estimated_loss ?? 0), 2),
+                            'reason' => (string) ($damagedGood->reason ?: 'هالك مخزني'),
+                        ],
+                        'href' => '/admin/inventory/damaged',
+                        'dedupe_key' => "damaged:{$damagedGood->id}",
+                    ]);
+                } catch (\Throwable) {
+                    // Never fail damaged goods logging due to notification errors.
+                }
+            });
+
             return response()->json([
                 'status' => 'success',
                 'message' => $message,
@@ -904,6 +921,24 @@ class DamagedGoodsController extends Controller
             $message = $shouldDeduct
                 ? "تم تسجيل فاتورة الهالك ({$voucherNumber}) بعدد {$totalLines} صنف وخصم الكميات من المخزون بنجاح"
                 : "تم حفظ فاتورة الهالك ({$voucherNumber}) قيد المراجعة بعدد {$totalLines} صنف بدون خصم من المخزون";
+
+            $voucherLoss = (float) $createdRows->sum(static fn ($r) => (float) ($r->total_cost ?? $r->estimated_loss ?? 0));
+            DB::afterCommit(static function () use ($voucherNumber, $voucherLoss, $totalLines, $tenantId): void {
+                try {
+                    app(\App\Services\NotificationDispatcher::class)->emit('damaged_goods_recorded', [
+                        'tenant_id' => $tenantId ? (int) $tenantId : null,
+                        'vars' => [
+                            'voucher_no' => (string) $voucherNumber,
+                            'amount' => number_format($voucherLoss, 2),
+                            'reason' => "فاتورة هالك ({$totalLines} صنف)",
+                        ],
+                        'href' => '/admin/inventory/damaged',
+                        'dedupe_key' => "damaged_voucher:{$voucherNumber}",
+                    ]);
+                } catch (\Throwable) {
+                    // Never fail damaged goods voucher due to notification errors.
+                }
+            });
 
             return response()->json([
                 'status' => 'success',
@@ -1305,6 +1340,25 @@ class DamagedGoodsController extends Controller
                 ->get();
 
             $key = (string) ($freshRows->first()->voucher_number ?: $freshRows->first()->tracking_number);
+            $voucherTenantId = $freshRows->first()->tenant_id ? (int) $freshRows->first()->tenant_id : null;
+            $voucherLoss = (float) $freshRows->sum(static fn ($r) => (float) ($r->total_cost ?? $r->estimated_loss ?? 0));
+            $approvedCount = $pendingRows->count();
+            DB::afterCommit(static function () use ($voucherTenantId, $key, $voucherLoss, $approvedCount, $shouldDeduct): void {
+                try {
+                    app(\App\Services\NotificationDispatcher::class)->emit('damaged_goods_recorded', [
+                        'tenant_id' => $voucherTenantId,
+                        'vars' => [
+                            'voucher_no' => $key,
+                            'amount' => number_format($voucherLoss, 2),
+                            'reason' => $shouldDeduct ? "اعتماد هالك ({$approvedCount} بند)" : "إغلاق هالك كمسترد ({$approvedCount} بند)",
+                        ],
+                        'href' => '/admin/inventory/damaged',
+                        'dedupe_key' => "damaged_approved:{$key}",
+                    ]);
+                } catch (\Throwable) {
+                    // Never fail voucher approval due to notification errors.
+                }
+            });
 
             return response()->json([
                 'status' => 'success',

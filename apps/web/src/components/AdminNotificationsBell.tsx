@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -21,17 +21,26 @@ import {
   VolumeX,
   Send,
   X,
+  Trash2,
+  SlidersHorizontal,
+  MessageSquare,
+  Wrench,
+  ShoppingBag,
+  Wallet,
 } from "lucide-react";
 import { API_BASE, getAuthHeaders } from "@/lib/api";
 import {
   disableDeviceNotifications,
   enableDeviceNotifications,
   findNewUnreadNotifications,
+  formatRelativeArabicTime,
   getDeviceNotificationPermission,
   playNotificationChime,
+  resolveTopNotificationSeverity,
   sanitizeNotificationHref,
   showLocalDeviceNotification,
   syncExistingPushSubscription,
+  unlockNotificationAudio,
   type DevicePermissionState,
 } from "@/lib/notifications-client";
 
@@ -86,22 +95,46 @@ interface ToastItem {
   href: string;
 }
 
+type FeedFilter = "all" | "unread" | "critical";
+
 const POLL_INTERVAL_MS = 30_000;
 const TOAST_TTL_MS = 7_000;
+const STATUS_TTL_MS = 5_000;
 const SEEN_STORAGE_KEY = "casher_seen_notification_ids";
 
 function getItemIcon(type: string) {
   switch (type) {
     case "low_stock":
+    case "out_of_stock":
+    case "damaged_goods_recorded":
       return AlertTriangle;
     case "expired_batches":
     case "expiring_soon":
       return CalendarClock;
     case "pending_deliveries":
     case "failed_deliveries":
+    case "new_delivery_order":
+    case "order_status_updated":
+    case "order_out_for_delivery":
+    case "order_delivered":
       return Truck;
     case "suspended_invoices":
+    case "sale_completed":
+    case "sale_returned":
       return ReceiptText;
+    case "shift_closed":
+    case "customer_payment_received":
+    case "debt_reminder":
+      return Wallet;
+    case "maintenance_created":
+    case "maintenance_update":
+    case "maintenance_ready":
+      return Wrench;
+    case "whatsapp_inbound":
+    case "whatsapp_session_disconnected":
+      return MessageSquare;
+    case "stock_transfer_updated":
+      return ShoppingBag;
     case "fraud_alerts":
       return ShieldAlert;
     case "test":
@@ -114,26 +147,32 @@ function getItemIcon(type: string) {
 function getSeverityClasses(severity: "critical" | "warning" | "info") {
   if (severity === "critical") {
     return {
+      label: "حرج",
       iconWrap:
         "bg-rose-50 text-rose-600 border-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/80",
       badge: "bg-rose-600 text-white",
+      pill: "bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300",
       toastBorder: "border-rose-300 dark:border-rose-800",
       dot: "bg-rose-500",
     };
   }
   if (severity === "warning") {
     return {
+      label: "تحذير",
       iconWrap:
         "bg-amber-50 text-amber-600 border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/80",
       badge: "bg-amber-500 text-white",
+      pill: "bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300",
       toastBorder: "border-amber-300 dark:border-amber-800",
       dot: "bg-amber-500",
     };
   }
   return {
+    label: "إشعار",
     iconWrap:
       "bg-emerald-50 text-[#0F4C3A] border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/80",
     badge: "bg-[#0F4C3A] text-white",
+    pill: "bg-emerald-100 text-[#0F4C3A] dark:bg-emerald-950/70 dark:text-emerald-300",
     toastBorder: "border-emerald-300 dark:border-emerald-800",
     dot: "bg-emerald-500",
   };
@@ -168,6 +207,7 @@ export function AdminNotificationsBell({
 }) {
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"feed" | "live">("feed");
+  const [feedFilter, setFeedFilter] = useState<FeedFilter>("all");
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);
   const [enablingPush, setEnablingPush] = useState(false);
@@ -186,13 +226,36 @@ export function AdminNotificationsBell({
   const seenIdsRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
   const prefsRef = useRef(prefs);
+  const statusTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     prefsRef.current = prefs;
   }, [prefs]);
 
+  const showStatus = useCallback((msg: string | null) => {
+    if (statusTimerRef.current) {
+      window.clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
+    }
+    setStatusMessage(msg);
+    if (msg) {
+      statusTimerRef.current = window.setTimeout(() => {
+        setStatusMessage(null);
+        statusTimerRef.current = null;
+      }, STATUS_TTL_MS);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current) {
+        window.clearTimeout(statusTimerRef.current);
+      }
+    };
+  }, []);
+
   const pushToast = useCallback((toast: ToastItem) => {
-    setToasts((prev) => [toast, ...prev.filter((t) => t.key !== toast.key)].slice(0, 4));
+    setToasts((prev) => [toast, ...prev.filter((t) => t.key !== toast.key)].slice(0, 3));
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.key !== toast.key));
     }, TOAST_TTL_MS);
@@ -207,7 +270,7 @@ export function AdminNotificationsBell({
       saveSeenIds(seenIdsRef.current);
 
       if (nextPrefs.sound_enabled) {
-        playNotificationChime();
+        playNotificationChime(resolveTopNotificationSeverity(fresh));
       }
 
       // Show up to 2 most recent new alerts to avoid flooding the screen
@@ -265,7 +328,6 @@ export function AdminNotificationsBell({
 
           const feed = payload.notifications ?? [];
           if (!initializedRef.current) {
-            // Hydrate seen IDs on first load so historical alerts don't blast toasts on refresh
             initializedRef.current = true;
             const storedSeen = loadSeenIds();
             if (storedSeen.size > 0) {
@@ -288,15 +350,130 @@ export function AdminNotificationsBell({
     [announceNewNotifications],
   );
 
+  const applyIncomingStream = useCallback(
+    (payload: {
+      unread_count: number;
+      latest_id: number;
+      notifications: PersistentNotification[];
+    }) => {
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          total: payload.unread_count,
+          unread_count: payload.unread_count,
+          notifications: payload.notifications,
+        };
+      });
+      if (!initializedRef.current) {
+        initializedRef.current = true;
+        const storedSeen = loadSeenIds();
+        if (storedSeen.size > 0) {
+          seenIdsRef.current = storedSeen;
+          announceNewNotifications(payload.notifications, prefsRef.current);
+        } else {
+          payload.notifications.forEach((n) => seenIdsRef.current.add(String(n.id)));
+          saveSeenIds(seenIdsRef.current);
+        }
+      } else {
+        announceNewNotifications(payload.notifications, prefsRef.current);
+      }
+    },
+    [announceNewNotifications],
+  );
+
   useEffect(() => {
+    unlockNotificationAudio();
     const initTimer = window.setTimeout(() => {
       setPermission(getDeviceNotificationPermission());
       void syncExistingPushSubscription();
       void fetchOverview(true);
     }, 0);
 
+    let disposed = false;
+    let sseActive = false;
+    let currentAbort: AbortController | null = null;
+    let reconnectTimer: number | null = null;
+    let lastId = 0;
+    let lastUnread = -1;
+
+    const connectStream = async () => {
+      if (disposed || document.visibilityState !== "visible") return;
+      const controller = new AbortController();
+      currentAbort = controller;
+
+      try {
+        const params = new URLSearchParams({ last_id: String(lastId) });
+        if (lastUnread >= 0) params.set("last_unread", String(lastUnread));
+        const res = await fetch(`${API_BASE}/notifications/stream?${params.toString()}`, {
+          headers: {
+            ...getAuthHeaders(),
+            Accept: "text/event-stream",
+          },
+          signal: controller.signal,
+        });
+
+        if (!res.ok || !res.body) {
+          throw new Error("SSE_UNAVAILABLE");
+        }
+
+        sseActive = true;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (!disposed) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const blocks = buffer.split("\n\n");
+          buffer = blocks.pop() ?? "";
+
+          for (const block of blocks) {
+            const lines = block.split("\n");
+            let eventName = "";
+            let dataLine = "";
+            for (const line of lines) {
+              if (line.startsWith("event:")) eventName = line.slice(6).trim();
+              if (line.startsWith("data:")) dataLine += line.slice(5).trim();
+            }
+            if (eventName === "notifications" && dataLine) {
+              const parsed = JSON.parse(dataLine) as {
+                unread_count?: number;
+                latest_id?: number;
+                notifications?: PersistentNotification[];
+              };
+              if (typeof parsed.latest_id === "number") lastId = parsed.latest_id;
+              if (typeof parsed.unread_count === "number") lastUnread = parsed.unread_count;
+              applyIncomingStream({
+                unread_count: parsed.unread_count ?? 0,
+                latest_id: parsed.latest_id ?? 0,
+                notifications: parsed.notifications ?? [],
+              });
+            }
+          }
+        }
+
+        sseActive = false;
+        if (!disposed && document.visibilityState === "visible") {
+          reconnectTimer = window.setTimeout(() => void connectStream(), 1500);
+        }
+      } catch {
+        sseActive = false;
+        if (!disposed && !controller.signal.aborted && document.visibilityState === "visible") {
+          // Retry SSE gently after backoff; fallback interval covers the gap.
+          reconnectTimer = window.setTimeout(() => void connectStream(), 15000);
+        }
+      }
+    };
+
+    const startStreamTimer = window.setTimeout(() => {
+      void connectStream();
+    }, 1200);
+
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && !sseActive) {
         void fetchOverview(true);
       }
     }, POLL_INTERVAL_MS);
@@ -305,16 +482,26 @@ export function AdminNotificationsBell({
       if (document.visibilityState === "visible") {
         setPermission(getDeviceNotificationPermission());
         void fetchOverview(true);
+        if (!sseActive) {
+          void connectStream();
+        }
+      } else {
+        currentAbort?.abort();
+        sseActive = false;
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
+      disposed = true;
       window.clearTimeout(initTimer);
+      window.clearTimeout(startStreamTimer);
       window.clearInterval(interval);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      currentAbort?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [fetchOverview]);
+  }, [fetchOverview, applyIncomingStream]);
 
   useEffect(() => {
     if (!open) return;
@@ -337,10 +524,16 @@ export function AdminNotificationsBell({
   const markRead = useCallback(async (id: number) => {
     setData((prev) => {
       if (!prev) return prev;
-      const updatedFeed = (prev.notifications ?? []).map((n) =>
-        n.id === id && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n,
-      );
-      const nextUnread = updatedFeed.filter((n) => !n.read_at).length;
+      let decremented = false;
+      const updatedFeed = (prev.notifications ?? []).map((n) => {
+        if (n.id === id && !n.read_at) {
+          decremented = true;
+          return { ...n, read_at: new Date().toISOString() };
+        }
+        return n;
+      });
+      const currentUnread = prev.unread_count ?? prev.total ?? 0;
+      const nextUnread = decremented ? Math.max(0, currentUnread - 1) : currentUnread;
       return {
         ...prev,
         notifications: updatedFeed,
@@ -348,10 +541,44 @@ export function AdminNotificationsBell({
         total: nextUnread,
       };
     });
-    await fetch(`${API_BASE}/notifications/${id}/read`, {
+    const res = await fetch(`${API_BASE}/notifications/${id}/read`, {
       method: "POST",
       headers: getAuthHeaders(),
-    }).catch(() => {});
+    }).catch(() => null);
+    const json = (await res?.json().catch(() => null)) as {
+      data?: { unread_count?: number };
+    } | null;
+    if (typeof json?.data?.unread_count === "number") {
+      const authoritative = json.data.unread_count;
+      setData((prev) => (prev ? { ...prev, unread_count: authoritative, total: authoritative } : prev));
+    }
+  }, []);
+
+  const deleteNotification = useCallback(async (id: number) => {
+    setData((prev) => {
+      if (!prev) return prev;
+      const target = (prev.notifications ?? []).find((n) => n.id === id);
+      const updatedFeed = (prev.notifications ?? []).filter((n) => n.id !== id);
+      const currentUnread = prev.unread_count ?? prev.total ?? 0;
+      const nextUnread = target && !target.read_at ? Math.max(0, currentUnread - 1) : currentUnread;
+      return {
+        ...prev,
+        notifications: updatedFeed,
+        unread_count: nextUnread,
+        total: nextUnread,
+      };
+    });
+    const res = await fetch(`${API_BASE}/notifications/${id}`, {
+      method: "DELETE",
+      headers: getAuthHeaders(),
+    }).catch(() => null);
+    const json = (await res?.json().catch(() => null)) as {
+      data?: { unread_count?: number };
+    } | null;
+    if (typeof json?.data?.unread_count === "number") {
+      const authoritative = json.data.unread_count;
+      setData((prev) => (prev ? { ...prev, unread_count: authoritative, total: authoritative } : prev));
+    }
   }, []);
 
   const markAllRead = useCallback(async () => {
@@ -372,8 +599,8 @@ export function AdminNotificationsBell({
       method: "POST",
       headers: getAuthHeaders(),
     }).catch(() => {});
-    setStatusMessage("تم تحديد كل الإشعارات كمقروءة");
-  }, []);
+    showStatus("تم تحديد كل الإشعارات كمقروءة");
+  }, [showStatus]);
 
   const updatePref = useCallback(async (patch: Partial<NotificationPreferences>) => {
     const next = { ...prefsRef.current, ...patch };
@@ -387,24 +614,24 @@ export function AdminNotificationsBell({
 
   const handleToggleDevicePush = useCallback(async () => {
     setEnablingPush(true);
-    setStatusMessage(null);
+    showStatus(null);
     try {
       if (permission === "granted" && prefs.device_enabled) {
         await disableDeviceNotifications();
         await updatePref({ device_enabled: false });
-        setStatusMessage("تم إيقاف إشعارات الجهاز لهذا الحساب");
+        showStatus("تم إيقاف إشعارات الجهاز لهذا الحساب");
         return;
       }
 
       const result = await enableDeviceNotifications();
       setPermission(result.permission);
       if (result.permission !== "granted") {
-        setStatusMessage(result.error ?? "لم يتم تفعيل إشعارات الجهاز");
+        showStatus(result.error ?? "لم يتم تفعيل إشعارات الجهاز");
         return;
       }
 
       await updatePref({ device_enabled: true });
-      setStatusMessage(
+      showStatus(
         result.subscribed
           ? "تم تفعيل إشعارات الجهاز في الخلفية بنجاح"
           : "تم تفعيل إشعارات الجهاز أثناء فتح النظام",
@@ -413,11 +640,11 @@ export function AdminNotificationsBell({
     } finally {
       setEnablingPush(false);
     }
-  }, [permission, prefs.device_enabled, updatePref, fetchOverview]);
+  }, [permission, prefs.device_enabled, updatePref, fetchOverview, showStatus]);
 
   const handleSendTest = useCallback(async () => {
     setTesting(true);
-    setStatusMessage(null);
+    showStatus(null);
     try {
       const res = await fetch(`${API_BASE}/notifications/test`, {
         method: "POST",
@@ -446,7 +673,7 @@ export function AdminNotificationsBell({
         }
 
         if (prefsRef.current.sound_enabled) {
-          playNotificationChime();
+          playNotificationChime("info");
         }
 
         pushToast({
@@ -455,7 +682,7 @@ export function AdminNotificationsBell({
           title,
           body,
           severity: "info",
-          href: "/admin",
+          href: "/admin/notifications",
         });
 
         const pushSent = json.data?.push?.sent ?? 0;
@@ -466,39 +693,43 @@ export function AdminNotificationsBell({
           deviceShown = await showLocalDeviceNotification({
             title,
             body,
-            href: "/admin",
+            href: "/admin/notifications",
             tag: notif?.id ? `mo7i-notif-${notif.id}` : `mo7i-test-${Date.now()}`,
             severity: "info",
           });
         }
 
         if (pushSent > 0) {
-          setStatusMessage(
-            "أُرسل عبر Web Push للجهاز. إن لم يظهر إشعار النظام، تأكد من السماح بإشعارات Chrome في إعدادات Windows وإيقاف وضع عدم الإزعاج.",
-          );
+          showStatus("أُرسل الإشعار داخل الموقع وعبر Web Push للجهاز بنجاح.");
         } else if (deviceShown) {
-          setStatusMessage("أُرسل الإشعار داخل الموقع وعبر المتصفح للجهاز.");
+          showStatus("أُرسل الإشعار داخل الموقع وعبر المتصفح للجهاز.");
         } else if (pushFailed > 0) {
-          setStatusMessage("أُرسل داخل الموقع، لكن فشل الإرسال عبر Web Push — أعد تفعيل إشعارات الجهاز.");
+          showStatus("أُرسل داخل الموقع، وفشل Web Push — أعد تفعيل إشعارات الجهاز.");
         } else {
-          setStatusMessage("أُرسل الإشعار داخل الموقع (فعّل إذن المتصفح ليظهر على الجهاز).");
+          showStatus("أُرسل داخل الموقع (فعّل إذن المتصفح ليظهر على الجهاز).");
         }
 
         void fetchOverview(true);
       } else {
-        setStatusMessage("تعذّر إرسال الإشعار التجريبي");
+        showStatus("تعذّر إرسال الإشعار التجريبي");
       }
     } catch {
-      setStatusMessage("حدث خطأ أثناء إرسال الإشعار التجريبي");
+      showStatus("حدث خطأ أثناء إرسال الإشعار التجريبي");
     } finally {
       setTesting(false);
     }
-  }, [pushToast, fetchOverview]);
+  }, [pushToast, fetchOverview, showStatus]);
 
-  const notifications = data?.notifications ?? [];
+  const notifications = useMemo(() => data?.notifications ?? [], [data?.notifications]);
   const liveItems = data?.items ?? [];
   const unreadCount = data?.unread_count ?? 0;
   const total = data?.total ?? 0;
+  const filteredNotifications = useMemo(() => {
+    if (feedFilter === "unread") return notifications.filter((n) => !n.read_at);
+    if (feedFilter === "critical") return notifications.filter((n) => n.severity === "critical");
+    return notifications;
+  }, [notifications, feedFilter]);
+
   const hasCritical = Boolean(
     notifications.some((n) => !n.read_at && n.severity === "critical") ||
       liveItems.some((i) => i.severity === "critical"),
@@ -546,13 +777,13 @@ export function AdminNotificationsBell({
             role="dialog"
             aria-label="مركز الإشعارات والتنبيهات"
             dir="rtl"
-            className="fixed sm:absolute top-16 sm:top-full end-3 sm:end-0 sm:mt-2 w-[min(24rem,calc(100vw-1.5rem))] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-50 overflow-hidden"
+            className="fixed sm:absolute top-16 sm:top-full end-3 sm:end-0 sm:mt-2 w-[min(26rem,calc(100vw-1.5rem))] max-h-[min(34rem,calc(100vh-5rem))] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-50 overflow-hidden"
           >
             {/* Header */}
-            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 shrink-0">
               <div className="min-w-0">
                 <p className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>الإشعارات والتنبيهات</span>
+                  <span>مركز الإشعارات</span>
                   {unreadCount > 0 && (
                     <span
                       className={`inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full text-[10px] font-black tabular-nums ${
@@ -561,12 +792,12 @@ export function AdminNotificationsBell({
                           : "bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300"
                       }`}
                     >
-                      {unreadCount}
+                      {unreadCount} غير مقروء
                     </span>
                   )}
                 </p>
                 <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  إشعارات داخل الموقع + إشعارات الجهاز الفورية
+                  الموقع · الجهاز (Push) · واتساب
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
@@ -583,7 +814,13 @@ export function AdminNotificationsBell({
                 )}
                 <button
                   type="button"
-                  onClick={() => void updatePref({ sound_enabled: !prefs.sound_enabled })}
+                  onClick={() => {
+                    const nextEnabled = !prefs.sound_enabled;
+                    if (nextEnabled) {
+                      playNotificationChime("info");
+                    }
+                    void updatePref({ sound_enabled: nextEnabled });
+                  }}
                   title={prefs.sound_enabled ? "كتم صوت الإشعارات" : "تفعيل صوت الإشعارات"}
                   aria-label={prefs.sound_enabled ? "كتم صوت الإشعارات" : "تفعيل صوت الإشعارات"}
                   className="inline-flex items-center justify-center size-8 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors cursor-pointer"
@@ -606,35 +843,28 @@ export function AdminNotificationsBell({
               </div>
             </div>
 
-            {/* Device Push Control Strip */}
-            <div className="px-3.5 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2">
+            {/* Compact Device Push Strip */}
+            <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  {deviceActive ? (
-                    <span className="inline-flex size-6 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 shrink-0">
-                      <BellRing className="size-3.5" />
-                    </span>
-                  ) : (
-                    <span className="inline-flex size-6 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 shrink-0">
-                      <BellOff className="size-3.5" />
-                    </span>
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">
-                      {deviceActive
-                        ? "إشعارات الجهاز مفعّلة"
-                        : permission === "denied"
-                          ? "إشعارات الجهاز محظورة"
-                          : permission === "unsupported"
-                            ? "المتصفح لا يدعم الإشعارات"
-                            : "إشعارات الجهاز غير مفعّلة"}
-                    </p>
-                    {data?.device_push && !data.device_push.configured && deviceActive && (
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                        تعمل أثناء فتح المتصفح (أضف VAPID للخلفية)
-                      </p>
-                    )}
-                  </div>
+                  <span
+                    className={`inline-flex size-6 items-center justify-center rounded-lg shrink-0 ${
+                      deviceActive
+                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                        : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                    }`}
+                  >
+                    {deviceActive ? <BellRing className="size-3.5" /> : <BellOff className="size-3.5" />}
+                  </span>
+                  <p className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">
+                    {deviceActive
+                      ? "إشعارات الجهاز مفعّلة"
+                      : permission === "denied"
+                        ? "إشعارات الجهاز محظورة من المتصفح"
+                        : permission === "unsupported"
+                          ? "المتصفح لا يدعم الإشعارات"
+                          : "فعّل إشعارات الجهاز للتنبيهات الفورية"}
+                  </p>
                 </div>
 
                 {permission !== "unsupported" && (
@@ -654,40 +884,75 @@ export function AdminNotificationsBell({
               </div>
 
               {statusMessage && (
-                <p className="text-[10px] font-bold text-[#0F4C3A] dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40 rounded-lg px-2.5 py-1.5">
-                  {statusMessage}
-                </p>
+                <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-[#0F4C3A] dark:text-emerald-300 bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-800/50 rounded-lg px-2.5 py-1.5">
+                  <span className="leading-snug">{statusMessage}</span>
+                  <button
+                    type="button"
+                    onClick={() => showStatus(null)}
+                    aria-label="إخفاء الرسالة"
+                    className="text-emerald-700/70 hover:text-emerald-900 dark:hover:text-emerald-200 shrink-0 cursor-pointer"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </div>
               )}
             </div>
 
-            {/* Tabs */}
-            <div className="grid grid-cols-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/20 p-1 gap-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab("feed")}
-                className={`h-8 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                  activeTab === "feed"
-                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
-                }`}
-              >
-                الواردة ({notifications.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("live")}
-                className={`h-8 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                  activeTab === "live"
-                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
-                }`}
-              >
-                ملخص حي ({liveItems.length})
-              </button>
+            {/* Tabs + Filter Chips */}
+            <div className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 px-2.5 py-1.5 space-y-1.5 shrink-0">
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("feed")}
+                  className={`h-7 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                    activeTab === "feed"
+                      ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+                      : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                  }`}
+                >
+                  الإشعارات ({notifications.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("live")}
+                  className={`h-7 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                    activeTab === "live"
+                      ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+                      : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                  }`}
+                >
+                  حالة المتجر ({liveItems.length})
+                </button>
+              </div>
+
+              {activeTab === "feed" && notifications.length > 0 && (
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { key: "all", label: "الكل" },
+                      { key: "unread", label: "غير مقروء" },
+                      { key: "critical", label: "حرج" },
+                    ] as const
+                  ).map((chip) => (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onClick={() => setFeedFilter(chip.key)}
+                      className={`h-6 px-2.5 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
+                        feedFilter === chip.key
+                          ? "bg-[#0F4C3A] text-white"
+                          : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-slate-300"
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {/* Body */}
-            <div className="sidebar-scroll max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            {/* Scrollable Body */}
+            <div className="sidebar-scroll flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
               {error && !data ? (
                 <div className="p-5 text-center space-y-2">
                   <p className="text-xs font-bold text-rose-600 dark:text-rose-400">{error}</p>
@@ -704,61 +969,88 @@ export function AdminNotificationsBell({
                   جاري فحص الإشعارات...
                 </div>
               ) : activeTab === "feed" ? (
-                notifications.length === 0 ? (
+                filteredNotifications.length === 0 ? (
                   <div className="p-6 text-center space-y-2">
                     <div className="size-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
                       <CheckCircle2 className="size-5" />
                     </div>
                     <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      لا توجد إشعارات محفوظة بعد
+                      {feedFilter === "all"
+                        ? "لا توجد إشعارات محفوظة بعد"
+                        : "لا توجد إشعارات مطابقة للتصفية"}
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      اضغط «إرسال إشعار تجريبي» بالأسفل لتجربة النظام فوراً.
+                      يمكنك إدارة الأحداث وقوالب الإرسال من «إدارة الإشعارات والقوالب».
                     </p>
                   </div>
                 ) : (
-                  notifications.map((item) => {
+                  filteredNotifications.map((item) => {
                     const Icon = getItemIcon(item.type);
                     const styles = getSeverityClasses(item.severity);
                     const isUnread = !item.read_at;
+                    const relTime = formatRelativeArabicTime(item.created_at);
                     return (
-                      <Link
+                      <div
                         key={item.id}
-                        href={sanitizeNotificationHref(item.href)}
-                        onClick={() => {
-                          if (isUnread) void markRead(item.id);
-                          setOpen(false);
-                        }}
-                        className={`flex items-start gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors ${
+                        className={`group flex items-start gap-2.5 px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors ${
                           isUnread ? "bg-emerald-50/35 dark:bg-emerald-950/20" : ""
                         }`}
                       >
-                        <div
-                          className={`relative size-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${styles.iconWrap}`}
+                        <Link
+                          href={sanitizeNotificationHref(item.href)}
+                          onClick={() => {
+                            if (isUnread) void markRead(item.id);
+                            setOpen(false);
+                          }}
+                          className="flex items-start gap-2.5 min-w-0 flex-1"
                         >
-                          <Icon className="size-4" />
-                          {isUnread && (
-                            <span
-                              className={`absolute -top-0.5 -start-0.5 size-2 rounded-full ring-2 ring-white dark:ring-slate-900 ${styles.dot}`}
-                            />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p
-                            className={`text-xs truncate ${
-                              isUnread
-                                ? "font-black text-slate-950 dark:text-white"
-                                : "font-bold text-slate-700 dark:text-slate-300"
-                            }`}
+                          <div
+                            className={`relative size-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${styles.iconWrap}`}
                           >
-                            {item.title}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                            {item.body}
-                          </p>
-                        </div>
-                        <ChevronLeft className="size-3.5 text-slate-400 shrink-0 mt-2.5" />
-                      </Link>
+                            <Icon className="size-4" />
+                            {isUnread && (
+                              <span
+                                className={`absolute -top-0.5 -start-0.5 size-2 rounded-full ring-2 ring-white dark:ring-slate-900 ${styles.dot}`}
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p
+                                className={`text-xs leading-snug ${
+                                  isUnread
+                                    ? "font-black text-slate-950 dark:text-white"
+                                    : "font-bold text-slate-700 dark:text-slate-300"
+                                }`}
+                              >
+                                {item.title}
+                              </p>
+                              {relTime && (
+                                <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
+                                  {relTime}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2">
+                              {item.body}
+                            </p>
+                            <div className="flex items-center gap-1.5 pt-0.5">
+                              <span className={`inline-flex px-1.5 py-0.5 rounded-md text-[9px] font-bold ${styles.pill}`}>
+                                {styles.label}
+                              </span>
+                            </div>
+                          </div>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => void deleteNotification(item.id)}
+                          title="حذف الإشعار"
+                          aria-label="حذف الإشعار"
+                          className="inline-flex size-7 items-center justify-center rounded-lg text-slate-400 opacity-60 group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-300 shrink-0 mt-1 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
                     );
                   })
                 )
@@ -789,7 +1081,7 @@ export function AdminNotificationsBell({
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
                             {item.title}
                           </p>
                           <span
@@ -798,7 +1090,7 @@ export function AdminNotificationsBell({
                             {item.count}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
                           {item.description}
                         </p>
                       </div>
@@ -810,15 +1102,24 @@ export function AdminNotificationsBell({
             </div>
 
             {/* Footer */}
-            <div className="p-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center gap-2">
+            <div className="p-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 flex items-center gap-2 shrink-0">
+              <Link
+                href="/admin/notifications"
+                onClick={() => setOpen(false)}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 rounded-xl text-xs font-bold text-white bg-[#0F4C3A] hover:bg-[#0A3A2C] transition-colors"
+              >
+                <SlidersHorizontal className="size-3.5" />
+                <span>إدارة الإشعارات والقوالب</span>
+              </Link>
               <button
                 type="button"
                 disabled={testing}
                 onClick={() => void handleSendTest()}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 rounded-xl text-xs font-bold text-white bg-[#0F4C3A] hover:bg-[#0A3A2C] transition-colors cursor-pointer disabled:opacity-50"
+                title="إرسال إشعار تجريبي"
+                className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-xl text-xs font-bold text-[#0F4C3A] dark:text-emerald-300 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 border border-slate-200 dark:border-slate-700 transition-colors shrink-0 cursor-pointer disabled:opacity-50"
               >
                 <Send className="size-3.5" />
-                <span>{testing ? "جاري الإرسال..." : "إرسال إشعار تجريبي"}</span>
+                <span>{testing ? "..." : "تجريبي"}</span>
               </button>
               {showNovaLink && (
                 <Link
@@ -835,14 +1136,14 @@ export function AdminNotificationsBell({
         )}
       </div>
 
-      {/* Live In-App Toast Stack (portaled to body to escape sticky backdrop-blur header) */}
+      {/* Live In-App Toast Stack (portaled to body, bottom-left in RTL so it never covers header or sidebar) */}
       {typeof document !== "undefined" &&
         toasts.length > 0 &&
         createPortal(
           <div
             dir="rtl"
             aria-live="polite"
-            className="fixed bottom-4 start-4 z-[70] flex flex-col gap-2 w-[min(22rem,calc(100vw-2rem))] print:hidden"
+            className="fixed bottom-4 end-4 z-[70] flex flex-col gap-2 w-[min(22rem,calc(100vw-2rem))] print:hidden"
           >
             {toasts.map((toast) => {
               const styles = getSeverityClasses(toast.severity);
@@ -865,7 +1166,7 @@ export function AdminNotificationsBell({
                     }}
                     className="min-w-0 flex-1"
                   >
-                    <p className="text-xs font-black text-slate-900 dark:text-white truncate">
+                    <p className="text-xs font-black text-slate-900 dark:text-white leading-snug">
                       {toast.title}
                     </p>
                     <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">

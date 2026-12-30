@@ -186,10 +186,31 @@ class MaintenanceTicketController extends Controller
                 'created_by' => $request->user()?->id,
             ]);
 
+            $ticket->load(['customer:id,name,phone', 'technician:id,name']);
+
+            DB::afterCommit(static function () use ($ticket): void {
+                try {
+                    app(\App\Services\NotificationDispatcher::class)->emit('maintenance_created', [
+                        'tenant_id' => $ticket->tenant_id ? (int) $ticket->tenant_id : null,
+                        'vars' => [
+                            'client_name' => (string) ($ticket->customer_name ?? $ticket->customer?->name ?? 'عميلنا العزيز'),
+                            'ticket_no' => (string) ($ticket->ticket_number ?? $ticket->id),
+                            'invoice_no' => (string) ($ticket->ticket_number ?? $ticket->id),
+                        ],
+                        'href' => '/admin/maintenance',
+                        'dedupe_key' => "maint_new:{$ticket->id}",
+                        'whatsapp_phone' => $ticket->customer_phone ?? $ticket->customer?->phone ?? null,
+                        'whatsapp_name' => $ticket->customer_name ?? $ticket->customer?->name ?? null,
+                    ]);
+                } catch (\Throwable) {
+                    // Never fail ticket creation due to notification errors.
+                }
+            });
+
             return response()->json([
                 'success' => true,
                 'message' => 'تم استلام الجهاز وإنشاء تذكرة الصيانة بنجاح',
-                'data' => $ticket->load(['customer:id,name,phone', 'technician:id,name']),
+                'data' => $ticket,
             ], 201);
         });
     }
@@ -340,6 +361,41 @@ class MaintenanceTicketController extends Controller
                     }
                 } catch (\Throwable) {
                     // Never fail ticket status update due to WhatsApp notification errors.
+                }
+                try {
+                    if ($freshTicket) {
+                        $rawStatus = strtolower((string) ($freshTicket->status ?? ''));
+                        $statusLabels = [
+                            'received' => 'تم الاستلام',
+                            'diagnosing' => 'جاري الفحص',
+                            'waiting_parts' => 'بانتظار قطع غيار',
+                            'in_progress' => 'قيد الصيانة',
+                            'ready' => 'جاهز للاستلام',
+                            'ready_for_pickup' => 'جاهز للاستلام',
+                            'completed' => 'مكتمل',
+                            'delivered' => 'تم التسليم',
+                            'cancelled' => 'ملغي',
+                        ];
+                        $eventCode = in_array($rawStatus, ['ready', 'ready_for_pickup'], true)
+                            ? 'maintenance_ready'
+                            : 'maintenance_update';
+                        $ticketNo = (string) ($freshTicket->ticket_number ?? $freshTicket->id);
+                        app(\App\Services\NotificationDispatcher::class)->emit($eventCode, [
+                            'tenant_id' => $freshTicket->tenant_id ? (int) $freshTicket->tenant_id : null,
+                            'vars' => [
+                                'client_name' => (string) ($freshTicket->customer_name ?? $freshTicket->customer?->name ?? 'عميلنا العزيز'),
+                                'ticket_no' => $ticketNo,
+                                'invoice_no' => $ticketNo,
+                                'amount' => number_format((float) ($freshTicket->total_price ?? $freshTicket->cost_estimate ?? 0), 2),
+                                'status' => $statusLabels[$rawStatus] ?? ($freshTicket->status ?? ''),
+                            ],
+                            'href' => '/admin/maintenance',
+                            'dedupe_key' => "maint_status:{$freshTicket->id}:{$rawStatus}",
+                            'force_channels' => ['whatsapp' => false],
+                        ]);
+                    }
+                } catch (\Throwable) {
+                    // Never fail ticket status update due to notification errors.
                 }
             });
 

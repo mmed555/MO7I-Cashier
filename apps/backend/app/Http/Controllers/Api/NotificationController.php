@@ -6,20 +6,25 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AppNotification;
+use App\Models\NotificationEventRule;
 use App\Models\NotificationPreference;
 use App\Models\PushSubscription;
 use App\Services\NotificationDispatcher;
+use App\Services\Notifications\NotificationEventRegistry;
+use App\Services\Notifications\OperationalAlertService;
 use App\Services\WebPushService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class NotificationController extends Controller
 {
     public function __construct(
         private readonly WebPushService $webPush,
         private readonly NotificationDispatcher $dispatcher,
+        private readonly NotificationEventRegistry $registry,
+        private readonly OperationalAlertService $operationalAlerts,
     ) {
     }
 
@@ -38,182 +43,29 @@ class NotificationController extends Controller
         return $id ? (int) $id : null;
     }
 
-    /**
-     * Collect real-time operational alert items and counts for the current tenant.
-     *
-     * @return array{counts: array<string, int>, items: array<int, array<string, mixed>>}
-     */
-    private function collectOperationalAlerts(Request $request, ?int $tenantId): array
+    private function canManageRules(Request $request): bool
     {
-        $applyTenant = static function ($query, ?int $tenantId, string $column = 'tenant_id') {
-            if ($tenantId !== null) {
-                $query->where($column, $tenantId);
-            } else {
-                $query->whereNull($column);
+        $user = $request->user();
+        if (! $user) {
+            return false;
+        }
+        if (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) {
+            return true;
+        }
+        $userType = strtolower((string) ($user->user_type ?? ''));
+        $role = $user->role_id ? \App\Models\Role::find($user->role_id) : null;
+        $roleNameEn = strtolower(trim((string) ($role?->name_en ?? '')));
+
+        if ($role) {
+            if (! $role->is_active || in_array($roleNameEn, ['cashier', 'driver', 'courier'], true)) {
+                return false;
             }
-        };
-
-        $items = [];
-        $counts = [
-            'low_stock' => 0,
-            'expiring_soon' => 0,
-            'expired_batches' => 0,
-            'pending_deliveries' => 0,
-            'failed_deliveries' => 0,
-            'suspended_invoices' => 0,
-            'fraud_alerts' => 0,
-        ];
-
-        // 1. Low stock products across active warehouses
-        if (
-            Schema::hasTable('warehouse_inventory')
-            && Schema::hasTable('warehouses')
-            && Schema::hasTable('products')
-        ) {
-            $availExpr = 'CASE WHEN (COALESCE(wi.quantity, 0) - COALESCE(wi.reserved_quantity, 0)) > 0 THEN (COALESCE(wi.quantity, 0) - COALESCE(wi.reserved_quantity, 0)) ELSE 0 END';
-            $minStockExpr = Schema::hasColumn('warehouse_inventory', 'min_stock_level')
-                ? 'COALESCE(wi.min_stock_level, p.min_stock_level, 0)'
-                : 'COALESCE(p.min_stock_level, 0)';
-            $lowStockQuery = DB::table('warehouse_inventory as wi')
-                ->join('warehouses as w', 'w.id', '=', 'wi.warehouse_id')
-                ->join('products as p', 'p.id', '=', 'wi.product_id')
-                ->where('w.status', 'active')
-                ->whereRaw("{$minStockExpr} > 0")
-                ->whereRaw("({$availExpr}) <= {$minStockExpr}");
-            $applyTenant($lowStockQuery, $tenantId, 'w.tenant_id');
-            $applyTenant($lowStockQuery, $tenantId, 'p.tenant_id');
-
-            $counts['low_stock'] = (int) (clone $lowStockQuery)->count();
-            if ($counts['low_stock'] > 0) {
-                $items[] = [
-                    'id' => 'low_stock',
-                    'severity' => 'critical',
-                    'title' => 'أصناف وصلت لحد النفاذ أو إعادة الطلب',
-                    'description' => "يوجد {$counts['low_stock']} رصيد مخزني منخفض بحاجة لإعادة تموين.",
-                    'count' => $counts['low_stock'],
-                    'href' => '/admin/inventory/matrix',
-                ];
+            if (in_array($roleNameEn, ['super admin', 'store admin', 'manager', 'supervisor', 'accountant'], true)) {
+                return true;
             }
         }
 
-        // 2. Expiring / expired product batches (next 30 days)
-        if (Schema::hasTable('product_batches')) {
-            $today = now()->toDateString();
-            $threshold = now()->addDays(30)->toDateString();
-
-            $expiredQuery = DB::table('product_batches')
-                ->where('remaining_quantity', '>', 0)
-                ->whereNotNull('expiry_date')
-                ->where('expiry_date', '<', $today);
-            $applyTenant($expiredQuery, $tenantId);
-            $counts['expired_batches'] = (int) $expiredQuery->count();
-
-            $expiringQuery = DB::table('product_batches')
-                ->where('remaining_quantity', '>', 0)
-                ->whereNotNull('expiry_date')
-                ->whereBetween('expiry_date', [$today, $threshold]);
-            $applyTenant($expiringQuery, $tenantId);
-            $counts['expiring_soon'] = (int) $expiringQuery->count();
-
-            if ($counts['expired_batches'] > 0) {
-                $items[] = [
-                    'id' => 'expired_batches',
-                    'severity' => 'critical',
-                    'title' => 'دفعات منتهية الصلاحية',
-                    'description' => "يوجد {$counts['expired_batches']} دفعة منتهية الصلاحية وبرصيد متاح.",
-                    'count' => $counts['expired_batches'],
-                    'href' => '/admin/inventory/batches',
-                ];
-            }
-            if ($counts['expiring_soon'] > 0) {
-                $items[] = [
-                    'id' => 'expiring_soon',
-                    'severity' => 'warning',
-                    'title' => 'صلاحيات قريبة الانتهاء (30 يوماً)',
-                    'description' => "يوجد {$counts['expiring_soon']} دفعة تنتهي صلاحيتها خلال 30 يوماً.",
-                    'count' => $counts['expiring_soon'],
-                    'href' => '/admin/inventory/batches',
-                ];
-            }
-        }
-
-        // 3. Pending & failed delivery orders
-        if (Schema::hasTable('delivery_orders')) {
-            $pendingDeliveryQuery = DB::table('delivery_orders')
-                ->where('status', 'pending');
-            $applyTenant($pendingDeliveryQuery, $tenantId);
-            $counts['pending_deliveries'] = (int) $pendingDeliveryQuery->count();
-
-            $failedDeliveryQuery = DB::table('delivery_orders')
-                ->where('status', 'failed');
-            $applyTenant($failedDeliveryQuery, $tenantId);
-            $counts['failed_deliveries'] = (int) $failedDeliveryQuery->count();
-
-            if ($counts['pending_deliveries'] > 0) {
-                $items[] = [
-                    'id' => 'pending_deliveries',
-                    'severity' => 'info',
-                    'title' => 'طلبات توصيل بانتظار التوجيه',
-                    'description' => "يوجد {$counts['pending_deliveries']} طلب توصيل معلق.",
-                    'count' => $counts['pending_deliveries'],
-                    'href' => '/admin/delivery',
-                ];
-            }
-            if ($counts['failed_deliveries'] > 0) {
-                $items[] = [
-                    'id' => 'failed_deliveries',
-                    'severity' => 'warning',
-                    'title' => 'طلبات توصيل فاشلة',
-                    'description' => "يوجد {$counts['failed_deliveries']} طلب توصيل يحتاج متابعة أو إعادة جدولة.",
-                    'count' => $counts['failed_deliveries'],
-                    'href' => '/admin/delivery',
-                ];
-            }
-        }
-
-        // 4. Suspended / held sales invoices
-        if (Schema::hasTable('sales_invoices')) {
-            $suspendedQuery = DB::table('sales_invoices')
-                ->where('status', 'suspended');
-            $applyTenant($suspendedQuery, $tenantId);
-            $counts['suspended_invoices'] = (int) $suspendedQuery->count();
-
-            if ($counts['suspended_invoices'] > 0) {
-                $items[] = [
-                    'id' => 'suspended_invoices',
-                    'severity' => 'info',
-                    'title' => 'فواتير بيع معلّقة',
-                    'description' => "يوجد {$counts['suspended_invoices']} فاتورة معلّقة بانتظار الإغلاق.",
-                    'count' => $counts['suspended_invoices'],
-                    'href' => '/admin/sales/held-invoices',
-                ];
-            }
-        }
-
-        // 5. Unresolved fraud/security alerts (if user has management role)
-        $userType = strtolower((string) ($request->user()?->user_type ?? ''));
-        $canViewSecurity = in_array($userType, ['super_admin', 'owner', 'admin', 'tenant_admin', 'manager'], true)
-            || ($request->user() && $request->user()->hasActionPermission('settings_general'));
-
-        if ($canViewSecurity && Schema::hasTable('fraud_alerts')) {
-            $fraudQuery = DB::table('fraud_alerts')
-                ->where('is_resolved', false);
-            $applyTenant($fraudQuery, $tenantId);
-            $counts['fraud_alerts'] = (int) $fraudQuery->count();
-
-            if ($counts['fraud_alerts'] > 0) {
-                $items[] = [
-                    'id' => 'fraud_alerts',
-                    'severity' => 'critical',
-                    'title' => 'تنبيهات أمان ومخالفات غير محلولة',
-                    'description' => "يوجد {$counts['fraud_alerts']} تنبيه أمان يحتاج مراجعة الإدارة.",
-                    'count' => $counts['fraud_alerts'],
-                    'href' => '/admin/settings/roles',
-                ];
-            }
-        }
-
-        return ['counts' => $counts, 'items' => $items];
+        return in_array($userType, ['super_admin', 'owner', 'admin', 'tenant_admin', 'manager', 'accountant'], true);
     }
 
     private function scopeVisibleNotifications($query, ?int $tenantId, ?int $userId)
@@ -230,40 +82,22 @@ class NotificationController extends Controller
     }
 
     /**
-     * Aggregated real operational alerts + persistent in-app notifications feed + push status.
+     * Read-only aggregated operational alerts + persistent in-app notifications feed + push status.
+     * DB sync and Web Push dispatch run via scheduled `notifications:sync-operational` and real-time events.
      */
     public function overview(Request $request): JsonResponse
     {
         $tenantId = $this->resolveTenantId($request);
         $userId = $this->resolveUserId($request);
 
-        ['counts' => $counts, 'items' => $items] = $this->collectOperationalAlerts($request, $tenantId);
+        $userType = strtolower((string) ($request->user()?->user_type ?? ''));
+        $canViewSecurity = in_array($userType, ['super_admin', 'owner', 'admin', 'tenant_admin', 'manager'], true)
+            || ($request->user() && $request->user()->hasActionPermission('settings_general'));
+
+        ['counts' => $counts, 'items' => $items] = $this->operationalAlerts->collect($tenantId, $canViewSecurity);
 
         $preferences = $this->dispatcher->resolvePreferences($userId);
         $hasNotifTable = Schema::hasTable('app_notifications');
-        $today = now()->toDateString();
-
-        // Sync active operational alerts into persistent app_notifications (idempotent per day + user + alert type)
-        if ($hasNotifTable && $userId !== null && $preferences['in_app_enabled']) {
-            $allowedTypes = $preferences['alert_types'];
-            foreach ($items as $item) {
-                if (is_array($allowedTypes) && !in_array($item['id'], $allowedTypes, true)) {
-                    continue;
-                }
-                $this->dispatcher->send([
-                    'tenant_id' => $tenantId,
-                    'user_id' => $userId,
-                    'type' => (string) $item['id'],
-                    'severity' => (string) $item['severity'],
-                    'title' => (string) $item['title'],
-                    'body' => (string) $item['description'],
-                    'href' => (string) $item['href'],
-                    'dedupe_key' => $item['id'] . ':' . $today,
-                    'meta' => ['count' => $item['count']],
-                    'send_device' => true,
-                ]);
-            }
-        }
 
         $notifications = [];
         $unreadCount = 0;
@@ -286,6 +120,8 @@ class NotificationController extends Controller
                 ->where('user_id', $userId);
             if ($tenantId !== null) {
                 $subQuery->where('tenant_id', $tenantId);
+            } else {
+                $subQuery->whereNull('tenant_id');
             }
             $subscriptionCount = (int) $subQuery->count();
         }
@@ -315,6 +151,78 @@ class NotificationController extends Controller
     }
 
     /**
+     * Lightweight Server-Sent Events (SSE) stream for real-time notification updates.
+     * Caps each connection at ~24s to stay friendly with PHP-FPM workers; clients reconnect cleanly.
+     */
+    public function stream(Request $request): StreamedResponse
+    {
+        $tenantId = $this->resolveTenantId($request);
+        $userId = $this->resolveUserId($request);
+        $lastSeenId = max(0, (int) $request->query('last_id', 0));
+        $lastUnread = $request->has('last_unread') ? (int) $request->query('last_unread', -1) : -1;
+
+        return response()->stream(function () use ($tenantId, $userId, $lastSeenId, $lastUnread) {
+            if (! $userId || ! Schema::hasTable('app_notifications')) {
+                echo ": disabled\n\n";
+                @ob_flush();
+                flush();
+                return;
+            }
+
+            $deadline = time() + 24;
+            $currentLatest = $lastSeenId;
+            $currentUnread = $lastUnread;
+            $sentInitial = false;
+
+            while (! connection_aborted() && time() < $deadline) {
+                $baseQuery = AppNotification::query();
+                $this->scopeVisibleNotifications($baseQuery, $tenantId, $userId);
+
+                $unreadCount = (int) (clone $baseQuery)->whereNull('read_at')->count();
+                $latestId = (int) ((clone $baseQuery)->max('id') ?? 0);
+
+                if (! $sentInitial || $latestId !== $currentLatest || $unreadCount !== $currentUnread) {
+                    $sentInitial = true;
+                    $currentLatest = $latestId;
+                    $currentUnread = $unreadCount;
+                    $latest = (clone $baseQuery)
+                        ->orderByDesc('id')
+                        ->limit(20)
+                        ->get(['id', 'type', 'severity', 'title', 'body', 'href', 'meta', 'read_at', 'created_at'])
+                        ->toArray();
+
+                    $payload = json_encode([
+                        'unread_count' => $unreadCount,
+                        'latest_id' => $latestId,
+                        'notifications' => $latest,
+                        'ts' => now()->toIso8601String(),
+                    ], JSON_UNESCAPED_UNICODE);
+
+                    echo "event: notifications\n";
+                    echo "data: {$payload}\n\n";
+                } else {
+                    echo ": ping\n\n";
+                }
+
+                if (ob_get_level() > 0) {
+                    @ob_flush();
+                }
+                flush();
+
+                if (time() + 3 >= $deadline) {
+                    break;
+                }
+                sleep(3);
+            }
+        }, 200, [
+            'Content-Type' => 'text/event-stream; charset=utf-8',
+            'Cache-Control' => 'no-cache, no-transform',
+            'Connection' => 'keep-alive',
+            'X-Accel-Buffering' => 'no',
+        ]);
+    }
+
+    /**
      * Paginated list of persistent in-app notifications.
      */
     public function index(Request $request): JsonResponse
@@ -336,6 +244,22 @@ class NotificationController extends Controller
         if ($request->boolean('unread_only')) {
             $query->whereNull('read_at');
         }
+        $severity = trim((string) $request->input('severity', ''));
+        if (in_array($severity, ['info', 'warning', 'critical'], true)) {
+            $query->where('severity', $severity);
+        }
+        $type = trim((string) $request->input('type', ''));
+        if ($type !== '') {
+            $query->where('type', $type);
+        }
+        $search = trim((string) $request->input('q', ''));
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search) {
+                $sub->where('title', 'like', "%{$search}%")
+                    ->orWhere('body', 'like', "%{$search}%")
+                    ->orWhere('type', 'like', "%{$search}%");
+            });
+        }
 
         $perPage = min(50, max(5, (int) $request->input('per_page', 20)));
         $rows = $query->orderByDesc('id')->paginate($perPage);
@@ -353,6 +277,59 @@ class NotificationController extends Controller
                 'last_page' => $rows->lastPage(),
                 'total' => $rows->total(),
             ],
+        ]);
+    }
+
+    /**
+     * Delete a single notification visible to the current user.
+     */
+    public function destroy(Request $request, int $id): JsonResponse
+    {
+        $tenantId = $this->resolveTenantId($request);
+        $userId = $this->resolveUserId($request);
+
+        if (!$userId || !Schema::hasTable('app_notifications')) {
+            return response()->json(['status' => 'error', 'message' => 'غير متاح حالياً.'], 404);
+        }
+
+        $query = AppNotification::query()->where('id', $id);
+        $this->scopeVisibleNotifications($query, $tenantId, $userId);
+        $notification = $query->firstOrFail();
+        $notification->delete();
+
+        $unreadQuery = AppNotification::query();
+        $this->scopeVisibleNotifications($unreadQuery, $tenantId, $userId);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم حذف الإشعار.',
+            'data' => [
+                'id' => $id,
+                'unread_count' => (int) $unreadQuery->whereNull('read_at')->count(),
+            ],
+        ]);
+    }
+
+    /**
+     * Clear all read notifications visible to the current user.
+     */
+    public function clearRead(Request $request): JsonResponse
+    {
+        $tenantId = $this->resolveTenantId($request);
+        $userId = $this->resolveUserId($request);
+
+        if (!$userId || !Schema::hasTable('app_notifications')) {
+            return response()->json(['status' => 'success', 'data' => ['deleted' => 0]]);
+        }
+
+        $query = AppNotification::query()->whereNotNull('read_at');
+        $this->scopeVisibleNotifications($query, $tenantId, $userId);
+        $deleted = $query->delete();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم تنظيف الإشعارات المقروءة.',
+            'data' => ['deleted' => $deleted],
         ]);
     }
 
@@ -561,6 +538,8 @@ class NotificationController extends Controller
         $query = PushSubscription::query()->where('user_id', $userId);
         if ($tenantId !== null) {
             $query->where('tenant_id', $tenantId);
+        } else {
+            $query->whereNull('tenant_id');
         }
 
         if ($endpoint !== '') {
@@ -577,7 +556,187 @@ class NotificationController extends Controller
     }
 
     /**
+     * List all unified notification events with resolved per-tenant channels and templates.
+     */
+    public function events(Request $request): JsonResponse
+    {
+        $tenantId = $this->resolveTenantId($request);
+
+        return response()->json([
+            'status' => 'success',
+            'data' => [
+                'categories' => NotificationEventRegistry::CATEGORIES,
+                'events' => $this->registry->listResolved($tenantId),
+                'rules_table_ready' => Schema::hasTable('notification_event_rules'),
+                'can_manage_rules' => $this->canManageRules($request),
+            ],
+        ]);
+    }
+
+    /**
+     * Update channel toggles and/or templates for a specific unified event.
+     */
+    public function updateEvent(Request $request, string $code): JsonResponse
+    {
+        $def = NotificationEventRegistry::find($code);
+        if (!$def) {
+            return response()->json(['status' => 'error', 'message' => 'الحدث غير موجود.'], 404);
+        }
+
+        if (!Schema::hasTable('notification_event_rules')) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'جدول قواعد وقوالب الإشعارات غير مفعّل بعد. يرجى تشغيل الترحيلات.',
+            ], 503);
+        }
+
+        $tenantId = $this->resolveTenantId($request);
+        $userId = $this->resolveUserId($request);
+
+        $validated = $request->validate([
+            'is_active' => ['sometimes', 'boolean'],
+            'in_app_enabled' => ['sometimes', 'boolean'],
+            'device_enabled' => ['sometimes', 'boolean'],
+            'whatsapp_enabled' => ['sometimes', 'boolean'],
+            'severity' => ['sometimes', 'nullable', 'in:info,warning,critical'],
+            'title_template' => ['sometimes', 'nullable', 'string', 'max:190'],
+            'body_template' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'whatsapp_template' => ['sometimes', 'nullable', 'string', 'max:4000'],
+        ]);
+
+        $defaults = $def['default_channels'];
+        $ruleQuery = NotificationEventRule::query()->where('event_code', $code);
+        if ($tenantId !== null) {
+            $ruleQuery->where('tenant_id', $tenantId);
+        } else {
+            $ruleQuery->whereNull('tenant_id');
+        }
+        $rule = $ruleQuery->first();
+        if (!$rule) {
+            $rule = new NotificationEventRule([
+                'tenant_id' => $tenantId,
+                'event_code' => $code,
+                'is_active' => true,
+                'in_app_enabled' => (bool) ($defaults['in_app'] ?? false),
+                'device_enabled' => (bool) ($defaults['device'] ?? false),
+                'whatsapp_enabled' => (bool) ($defaults['whatsapp'] ?? false),
+            ]);
+        }
+
+        foreach (['is_active', 'in_app_enabled', 'device_enabled', 'whatsapp_enabled', 'severity', 'title_template', 'body_template', 'whatsapp_template'] as $field) {
+            if (array_key_exists($field, $validated)) {
+                $val = $validated[$field];
+                if (is_string($val) && trim($val) === '' && in_array($field, ['severity', 'title_template', 'body_template', 'whatsapp_template'], true)) {
+                    $val = null;
+                }
+                $rule->{$field} = $val;
+            }
+        }
+        $rule->updated_by = $userId;
+        $rule->save();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم حفظ إعدادات وقالب الحدث بنجاح.',
+            'data' => $this->registry->resolve($tenantId, $code),
+        ]);
+    }
+
+    /**
+     * Reset a specific event back to canonical defaults.
+     */
+    public function resetEvent(Request $request, string $code): JsonResponse
+    {
+        if (!NotificationEventRegistry::find($code)) {
+            return response()->json(['status' => 'error', 'message' => 'الحدث غير موجود.'], 404);
+        }
+
+        $tenantId = $this->resolveTenantId($request);
+        if (Schema::hasTable('notification_event_rules')) {
+            $query = NotificationEventRule::query()->where('event_code', $code);
+            if ($tenantId !== null) {
+                $query->where('tenant_id', $tenantId);
+            } else {
+                $query->whereNull('tenant_id');
+            }
+            $query->delete();
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تمت إعادة الحدث إلى القالب الافتراضي.',
+            'data' => $this->registry->resolve($tenantId, $code),
+        ]);
+    }
+
+    /**
+     * Send a real test notification for a specific event across enabled channels
+     * (in-app + device push + optional WhatsApp test phone).
+     */
+    public function testEvent(Request $request, string $code): JsonResponse
+    {
+        if (!NotificationEventRegistry::find($code)) {
+            return response()->json(['status' => 'error', 'message' => 'الحدث غير موجود.'], 404);
+        }
+
+        $tenantId = $this->resolveTenantId($request);
+        $userId = $this->resolveUserId($request);
+        if (!$userId) {
+            return response()->json(['status' => 'error', 'message' => 'غير مصرح.'], 401);
+        }
+
+        $sampleVars = [
+            'client_name' => 'عميل تجريبي',
+            'invoice_no' => 'INV-TEST-101',
+            'order_no' => 'ORD-TEST-202',
+            'ticket_no' => 'MNT-TEST-303',
+            'shift_no' => 'SHF-12',
+            'voucher_no' => 'DMG-05',
+            'transfer_no' => 'TRF-09',
+            'cashier_name' => (string) ($request->user()?->name ?: 'كاشير'),
+            'amount' => '250.00 ج.م',
+            'paid_amount' => '250.00 ج.م',
+            'remaining_amount' => '0.00 ج.م',
+            'difference' => '0.00 ج.م',
+            'status' => 'قيد التجهيز',
+            'reason' => 'تجربة النظام',
+            'count' => '5',
+            'product_name' => 'منتج تجريبي',
+            'warehouse_name' => 'المخزن الرئيسي',
+            'session_name' => 'جلسة المتجر',
+            'days_left' => '3',
+            'otp_code' => '482913',
+            'ttl_minutes' => '5',
+            'message_preview' => 'مرحباً، هل المنتج متوفر حالياً؟',
+            'phone' => '+201000000000',
+            'pdf_url' => rtrim((string) config('app.url', ''), '/') . '/admin/sales/invoices',
+        ];
+
+        $waPhone = trim((string) $request->input('whatsapp_phone', ''));
+        $result = $this->dispatcher->emit($code, [
+            'tenant_id' => $tenantId,
+            'user_id' => $userId,
+            'vars' => $sampleVars,
+            'whatsapp_phone' => $waPhone !== '' ? $waPhone : null,
+            'whatsapp_name' => 'عميل تجريبي',
+            'sync' => true,
+            'force_channels' => [
+                'in_app' => $request->boolean('in_app', true),
+                'device' => $request->boolean('device', true),
+                'whatsapp' => $waPhone !== '',
+            ],
+        ]);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم إرسال تجربة الحدث بنجاح.',
+            'data' => $result,
+        ]);
+    }
+
+    /**
      * Send a real test notification (persisted in-app + dispatched to device push subscriptions).
+     * Uses a daily dedupe key when ?replace=1 so repeated tests never flood the unread badge.
      */
     public function sendTest(Request $request): JsonResponse
     {
@@ -588,18 +747,19 @@ class NotificationController extends Controller
             return response()->json(['status' => 'error', 'message' => 'غير مصرح.'], 401);
         }
 
-        $title = trim((string) $request->input('title', 'إشعار تجريبي من مُقترن'));
-        $body = trim((string) $request->input('body', 'تم التحقق بنجاح من عمل إشعارات داخل الموقع وإشعارات الجهاز.'));
+        $title = trim((string) $request->input('title', 'إشعار تجريبي من مُقترن كاشير'));
+        $body = trim((string) $request->input('body', 'يعمل نظام الإشعارات داخل الموقع وعلى الجهاز بنجاح.'));
 
         $result = $this->dispatcher->send([
             'tenant_id' => $tenantId,
             'user_id' => $userId,
             'type' => 'test',
             'severity' => 'info',
-            'title' => $title !== '' ? $title : 'إشعار تجريبي من مُقترن',
+            'title' => $title !== '' ? $title : 'إشعار تجريبي من مُقترن كاشير',
             'body' => $body !== '' ? $body : 'تم التحقق بنجاح من عمل نظام الإشعارات.',
-            'href' => '/admin',
+            'href' => '/admin/notifications',
             'send_device' => true,
+            'sync' => true,
         ]);
 
         return response()->json([

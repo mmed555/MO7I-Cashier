@@ -200,6 +200,23 @@ class CustomerController extends Controller
             'is_active' => true,
         ]);
 
+        try {
+            if (! empty($customer->phone_1)) {
+                app(\App\Services\NotificationDispatcher::class)->emit('welcome_coupon', [
+                    'tenant_id' => $tenantId,
+                    'vars' => [
+                        'client_name' => (string) ($customer->name ?: 'عميلنا العزيز'),
+                    ],
+                    'href' => '/admin/customers',
+                    'dedupe_key' => "welcome_coupon:{$customer->id}",
+                    'whatsapp_phone' => (string) $customer->phone_1,
+                    'whatsapp_name' => (string) $customer->name,
+                ]);
+            }
+        } catch (\Throwable) {
+            // Never fail customer creation due to notification errors.
+        }
+
         return response()->json([
             'status' => 'success',
             'message' => 'تم إضافة العميل بنجاح',
@@ -440,6 +457,23 @@ class CustomerController extends Controller
             }
 
             DB::commit();
+
+            try {
+                app(\App\Services\NotificationDispatcher::class)->emit('customer_payment_received', [
+                    'tenant_id' => $customer->tenant_id ? (int) $customer->tenant_id : null,
+                    'vars' => [
+                        'client_name' => (string) ($customer->name ?: 'عميل'),
+                        'amount' => number_format((float) $amount, 2),
+                        'remaining_amount' => number_format((float) ($customer->current_balance ?? 0), 2),
+                    ],
+                    'href' => '/admin/customers',
+                    'dedupe_key' => "customer_payment:{$collection->id}",
+                    'whatsapp_phone' => $customer->phone_1 ?: null,
+                    'whatsapp_name' => $customer->name ?: null,
+                ]);
+            } catch (\Throwable) {
+                // Never fail a completed collection due to notification errors.
+            }
 
             return response()->json([
                 'status' => 'success',

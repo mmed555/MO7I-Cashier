@@ -243,6 +243,27 @@ class WhatsAppAutomationService
             'meta' => $meta ?: null,
         ]);
 
+        if (! $isOptOut) {
+            try {
+                app(\App\Services\NotificationDispatcher::class)->emit('whatsapp_inbound', [
+                    'tenant_id' => $tenantId,
+                    'vars' => [
+                        'client_name' => $resolvedName ?: $phone,
+                        'phone' => $phone,
+                        'message_preview' => $preview,
+                    ],
+                    'href' => '/admin/whatsapp/inbox',
+                    'dedupe_key' => $externalMessageId ? "wa_in:{$externalMessageId}" : null,
+                    'meta' => [
+                        'conversation_id' => $conversation->id,
+                        'phone' => $phone,
+                    ],
+                ]);
+            } catch (\Throwable) {
+                // Never fail inbound webhook persistence due to notification errors.
+            }
+        }
+
         if (! $isOptOut && $trimmed !== '') {
             $this->tryNovaAutoReply($session, $conversation, $trimmed);
         }
@@ -438,15 +459,35 @@ class WhatsAppAutomationService
             return false;
         }
 
+        $rawStatus = strtolower((string) ($ticket->status ?? ''));
+        $statusMap = [
+            'received' => 'تم الاستلام',
+            'diagnosing' => 'جاري الفحص',
+            'waiting_parts' => 'بانتظار قطع غيار',
+            'in_progress' => 'قيد الصيانة',
+            'ready' => 'جاهز للاستلام',
+            'ready_for_pickup' => 'جاهز للاستلام',
+            'completed' => 'مكتمل',
+            'delivered' => 'تم التسليم',
+            'cancelled' => 'ملغي',
+        ];
+        $statusLabel = $statusMap[$rawStatus] ?? ($ticket->status ?? '');
+        $eventCode = in_array($rawStatus, ['ready', 'ready_for_pickup'], true) ? 'maintenance_ready' : 'maintenance_update';
+        $templateCode = $eventCode;
+
         $ctx = $this->composer->resolveStoreContext($tenantId);
         $clientName = (string) ($ticket->customer_name ?? $ticket->customer?->name ?? 'عميلنا العزيز');
+        $ticketNo = (string) ($ticket->ticket_number ?? $ticket->id);
+        $amount = number_format((float) ($ticket->total_price ?? $ticket->cost_estimate ?? 0), 2);
         $body = $this->renderTemplateOrDefault(
             $tenantId,
-            'maintenance_update',
+            $templateCode,
             [
                 'client_name' => $clientName,
-                'invoice_no' => (string) ($ticket->ticket_number ?? $ticket->id),
-                'status' => (string) ($ticket->status ?? ''),
+                'ticket_no' => $ticketNo,
+                'invoice_no' => $ticketNo,
+                'amount' => $amount,
+                'status' => (string) $statusLabel,
                 'date' => Carbon::now()->format('Y-m-d'),
                 'store_name' => $ctx['store_name'],
                 'store_url' => $ctx['store_url'],
@@ -479,22 +520,43 @@ class WhatsAppAutomationService
             return false;
         }
 
+        $rawStatus = strtolower((string) ($order->status ?? ''));
+        $statusMap = [
+            'pending' => 'بانتظار التجهيز',
+            'assigned' => 'تم تعيين مندوب',
+            'ready' => 'جاهز للتسليم',
+            'dispatched' => 'خرج مع المندوب',
+            'in_transit' => 'في الطريق إليك',
+            'delivered' => 'تم التسليم بنجاح',
+            'failed' => 'تعذّر التسليم',
+            'cancelled' => 'ملغي',
+        ];
+        $statusLabel = $statusMap[$rawStatus] ?? ($order->status ?? '');
+        $templateCode = match ($rawStatus) {
+            'dispatched', 'in_transit' => 'order_out_for_delivery',
+            'delivered' => 'order_delivered',
+            'failed' => 'order_failed',
+            default => 'order_ready',
+        };
+
         $ctx = $this->composer->resolveStoreContext($tenantId);
         $clientName = (string) ($order->customer_name ?? 'عميلنا العزيز');
+        $orderNo = (string) ($order->delivery_order_number ?? $order->id);
         $body = $this->renderTemplateOrDefault(
             $tenantId,
-            'order_ready',
+            $templateCode,
             [
                 'client_name' => $clientName,
-                'invoice_no' => (string) ($order->delivery_order_number ?? $order->id),
+                'order_no' => $orderNo,
+                'invoice_no' => $orderNo,
                 'amount' => number_format((float) ($order->total_to_collect ?? $order->order_amount ?? 0), 2),
-                'status' => (string) ($order->status ?? ''),
+                'status' => (string) $statusLabel,
                 'date' => Carbon::now()->format('Y-m-d'),
                 'store_name' => $ctx['store_name'],
                 'store_url' => $ctx['store_url'],
                 'support_phone' => $ctx['support_phone'],
             ],
-            "مرحباً {client_name}، تحديث على طلبك رقم #{invoice_no} من {store_name}: الطلب جاهز الآن للمتابعة.",
+            "مرحباً {client_name}، تحديث على طلبك رقم #{order_no} من {store_name}: {status}.",
         );
 
         return $this->sendTenantSystemMessage($tenantId, $phone, $clientName, $body, 'order');
@@ -595,6 +657,28 @@ class WhatsAppAutomationService
 
             return false;
         }
+    }
+
+    /**
+     * Public bridge allowing NotificationDispatcher::emit() to dispatch WhatsApp
+     * messages through the same anti-ban guard, branding footer, and logging pipeline.
+     */
+    public function sendFormattedMessage(
+        int $tenantId,
+        string $rawPhone,
+        ?string $recipientName,
+        string $body,
+        string $messageType,
+        ?string $mediaUrl = null,
+    ): bool {
+        $phone = PhoneNormalizer::toE164($rawPhone, $tenantId);
+        if ($phone === '') {
+            return false;
+        }
+        if (Schema::hasTable('whatsapp_opt_outs') && WhatsAppOptOut::isOptedOut($tenantId, $phone)) {
+            return false;
+        }
+        return $this->sendTenantSystemMessage($tenantId, $phone, $recipientName, $body, $messageType, $mediaUrl);
     }
 
     private function sendTenantSystemMessage(

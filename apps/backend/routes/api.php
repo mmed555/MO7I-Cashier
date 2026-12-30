@@ -773,12 +773,21 @@ Route::middleware(['auth:sanctum'])->prefix('saqr/voice')->group(function () {
     Route::post('tool', [\App\Http\Controllers\Api\SaqrVoiceController::class, 'executeTool']);
 });
 
-// Operational Notifications & Dual-Channel Alerts (In-App + Web Push Device)
+// Operational Notifications & Unified Multi-Channel Hub (In-App + Web Push + WhatsApp)
 Route::middleware(['auth:sanctum'])->prefix('notifications')->group(function () {
     Route::get('overview', [\App\Http\Controllers\Api\NotificationController::class, 'overview']);
+    Route::get('stream', [\App\Http\Controllers\Api\NotificationController::class, 'stream']);
     Route::get('/', [\App\Http\Controllers\Api\NotificationController::class, 'index']);
     Route::post('read-all', [\App\Http\Controllers\Api\NotificationController::class, 'markAllRead']);
+    Route::delete('clear-read', [\App\Http\Controllers\Api\NotificationController::class, 'clearRead']);
     Route::post('{id}/read', [\App\Http\Controllers\Api\NotificationController::class, 'markRead'])->whereNumber('id');
+    Route::delete('{id}', [\App\Http\Controllers\Api\NotificationController::class, 'destroy'])->whereNumber('id');
+    Route::get('events', [\App\Http\Controllers\Api\NotificationController::class, 'events']);
+    Route::middleware(['store_manager'])->group(function () {
+        Route::put('events/{code}', [\App\Http\Controllers\Api\NotificationController::class, 'updateEvent']);
+        Route::delete('events/{code}', [\App\Http\Controllers\Api\NotificationController::class, 'resetEvent']);
+        Route::post('events/{code}/test', [\App\Http\Controllers\Api\NotificationController::class, 'testEvent']);
+    });
     Route::get('vapid-public-key', [\App\Http\Controllers\Api\NotificationController::class, 'vapidPublicKey']);
     Route::get('preferences', [\App\Http\Controllers\Api\NotificationController::class, 'preferences']);
     Route::put('preferences', [\App\Http\Controllers\Api\NotificationController::class, 'updatePreferences']);

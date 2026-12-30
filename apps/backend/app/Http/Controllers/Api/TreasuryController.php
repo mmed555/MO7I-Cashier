@@ -928,6 +928,25 @@ class TreasuryController extends Controller
         $expectedCash = $result['expected_cash'];
         $variance = $result['variance'];
 
+        try {
+            $closedShift = \App\Models\CashierShift::find($validated['shift_id']);
+            if ($closedShift) {
+                app(\App\Services\NotificationDispatcher::class)->emit('shift_closed', [
+                    'tenant_id' => $closedShift->tenant_id ? (int) $closedShift->tenant_id : null,
+                    'vars' => [
+                        'shift_no' => (string) ($closedShift->shift_number ?: $closedShift->id),
+                        'cashier_name' => (string) ($request->user()?->name ?: 'كاشير'),
+                        'amount' => number_format((float) $totalActualCash, 2),
+                        'difference' => number_format((float) $variance, 2),
+                    ],
+                    'href' => '/admin/treasury',
+                    'dedupe_key' => "shift_closed:{$closedShift->id}",
+                ]);
+            }
+        } catch (\Throwable) {
+            // Never fail shift closing due to notification errors.
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'تم إنهاء وتسوية الوردية بنجاح بنظام العد الأعمى',
