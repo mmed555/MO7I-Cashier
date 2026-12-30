@@ -355,6 +355,22 @@ class StockTransferController extends Controller
                 'approved_at' => now(),
             ]);
 
+            DB::afterCommit(static function () use ($transfer): void {
+                try {
+                    app(\App\Services\NotificationDispatcher::class)->emit('stock_transfer_updated', [
+                        'tenant_id' => $transfer->tenant_id ? (int) $transfer->tenant_id : null,
+                        'vars' => [
+                            'transfer_no' => (string) ($transfer->transfer_number ?: $transfer->id),
+                            'status' => 'تم الاعتماد',
+                        ],
+                        'href' => '/admin/inventory/transfers',
+                        'dedupe_key' => "stock_transfer:{$transfer->id}:approved",
+                    ]);
+                } catch (\Throwable) {
+                    // Never fail transfer approval due to notification errors.
+                }
+            });
+
             return response()->json([
                 'status' => 'success',
                 'message' => 'تمت الموافقة على طلب التحويل، والطلب جاهز للاستلام بالمخزن الوجهة.',
@@ -466,6 +482,22 @@ class StockTransferController extends Controller
                 'received_at' => now(),
             ]);
 
+            DB::afterCommit(static function () use ($transfer): void {
+                try {
+                    app(\App\Services\NotificationDispatcher::class)->emit('stock_transfer_updated', [
+                        'tenant_id' => $transfer->tenant_id ? (int) $transfer->tenant_id : null,
+                        'vars' => [
+                            'transfer_no' => (string) ($transfer->transfer_number ?: $transfer->id),
+                            'status' => 'تم الاستلام',
+                        ],
+                        'href' => '/admin/inventory/transfers',
+                        'dedupe_key' => "stock_transfer:{$transfer->id}:received",
+                    ]);
+                } catch (\Throwable) {
+                    // Never fail transfer receive due to notification errors.
+                }
+            });
+
             return response()->json([
                 'status' => 'success',
                 'message' => 'تم استلام التحويل وترحيل حركة المخزون بين المخزنين بنجاح',
@@ -517,6 +549,22 @@ class StockTransferController extends Controller
                 'status' => 'rejected',
                 'notes' => ($transfer->notes ? $transfer->notes . ' | ' : '') . 'تم رفض التحويل' . $reason,
             ]);
+
+            DB::afterCommit(static function () use ($transfer): void {
+                try {
+                    app(\App\Services\NotificationDispatcher::class)->emit('stock_transfer_updated', [
+                        'tenant_id' => $transfer->tenant_id ? (int) $transfer->tenant_id : null,
+                        'vars' => [
+                            'transfer_no' => (string) ($transfer->transfer_number ?: $transfer->id),
+                            'status' => 'مرفوض',
+                        ],
+                        'href' => '/admin/inventory/transfers',
+                        'dedupe_key' => "stock_transfer:{$transfer->id}:rejected",
+                    ]);
+                } catch (\Throwable) {
+                    // Never fail transfer reject due to notification errors.
+                }
+            });
 
             return response()->json([
                 'status' => 'success',

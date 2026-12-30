@@ -53,6 +53,7 @@ import {
   ClipboardList,
   Route,
   UserCog,
+  Bell,
 } from "lucide-react";
 import { canAccessAdminPath, type AccessContext } from "./access-policy";
 
@@ -289,6 +290,11 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
         title: "عروض الأسعار الرسمية",
         url: "/admin/quotations",
         icon: FileText,
+      },
+      {
+        title: "الإشعارات وقوالب الإرسال",
+        url: "/admin/notifications",
+        icon: Bell,
       },
       {
         title: "واتساب والتسويق الآلي",

@@ -34,8 +34,24 @@ class SendWhatsAppRemindersCommand extends Command
                     if ($dryRun) {
                         $this->line("[DRY-RUN] SaaS alert -> {$tenant->name} ({$daysLeft}d left)");
                         $saasSent++;
-                    } elseif ($automation->sendSaasAlertToTenant($tenant, "sub_expiry_{$daysLeft}d", $msg)) {
-                        $saasSent++;
+                    } else {
+                        if ($automation->sendSaasAlertToTenant($tenant, "sub_expiry_{$daysLeft}d", $msg)) {
+                            $saasSent++;
+                        }
+                        try {
+                            app(\App\Services\NotificationDispatcher::class)->emit('subscription_expiring', [
+                                'tenant_id' => (int) $tenant->id,
+                                'vars' => [
+                                    'days_left' => (string) $daysLeft,
+                                    'store_name' => (string) $tenant->name,
+                                ],
+                                'href' => '/admin/settings/subscription',
+                                'dedupe_key' => "sub_exp:{$daysLeft}d:" . now()->toDateString(),
+                                'force_channels' => ['whatsapp' => false],
+                            ]);
+                        } catch (\Throwable) {
+                            // Never fail scheduled command due to push errors.
+                        }
                     }
                 }
             }

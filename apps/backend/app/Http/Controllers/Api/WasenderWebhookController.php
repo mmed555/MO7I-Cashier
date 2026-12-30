@@ -107,6 +107,19 @@ class WasenderWebhookController extends Controller
                     "session_disconnected_{$session->id}",
                     "تنبيه: تم فصل جلسة الواتساب ({$session->session_name}) الخاصة بمتجرك. يرجى إعادة الربط من لوحة التحكم لاستمرار الإشعارات والحملات.",
                 );
+                try {
+                    app(\App\Services\NotificationDispatcher::class)->emit('whatsapp_session_disconnected', [
+                        'tenant_id' => (int) $tenant->id,
+                        'vars' => [
+                            'session_name' => (string) $session->session_name,
+                        ],
+                        'href' => '/admin/whatsapp',
+                        'dedupe_key' => "wa_disc:{$session->id}:" . now()->toDateString(),
+                        'force_channels' => ['whatsapp' => false],
+                    ]);
+                } catch (\Throwable) {
+                    // Never fail webhook handling due to notification errors.
+                }
             }
         }
     }

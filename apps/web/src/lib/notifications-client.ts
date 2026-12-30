@@ -278,32 +278,193 @@ export async function showLocalDeviceNotification(
   }
 }
 
+export type NotificationChimeSeverity = "info" | "warning" | "critical";
+
+export interface ChimeNote {
+  frequency: number;
+  harmonicMultiplier: number;
+  startOffset: number;
+  duration: number;
+  gain: number;
+  harmonicGain: number;
+}
+
 /**
- * Play a gentle non-intrusive notification chime using Web Audio API.
+ * Bright, high-clarity bell presets tuned to the 780Hz-2.6kHz presence band so
+ * notifications cut cleanly through store/POS background noise without clipping.
  */
-export function playNotificationChime(): void {
+export const NOTIFICATION_CHIME_PRESETS: Record<NotificationChimeSeverity, readonly ChimeNote[]> = {
+  info: [
+    { frequency: 783.99, harmonicMultiplier: 2, startOffset: 0, duration: 0.24, gain: 0.34, harmonicGain: 0.16 },
+    { frequency: 1046.5, harmonicMultiplier: 2, startOffset: 0.1, duration: 0.28, gain: 0.38, harmonicGain: 0.18 },
+    { frequency: 1318.51, harmonicMultiplier: 2, startOffset: 0.2, duration: 0.48, gain: 0.4, harmonicGain: 0.18 },
+  ],
+  warning: [
+    { frequency: 783.99, harmonicMultiplier: 2, startOffset: 0, duration: 0.22, gain: 0.38, harmonicGain: 0.18 },
+    { frequency: 1046.5, harmonicMultiplier: 2, startOffset: 0.14, duration: 0.22, gain: 0.4, harmonicGain: 0.2 },
+    { frequency: 880, harmonicMultiplier: 2, startOffset: 0.28, duration: 0.42, gain: 0.4, harmonicGain: 0.18 },
+  ],
+  critical: [
+    { frequency: 880, harmonicMultiplier: 2, startOffset: 0, duration: 0.16, gain: 0.42, harmonicGain: 0.22 },
+    { frequency: 1174.66, harmonicMultiplier: 2, startOffset: 0.1, duration: 0.2, gain: 0.44, harmonicGain: 0.24 },
+    { frequency: 880, harmonicMultiplier: 2, startOffset: 0.34, duration: 0.16, gain: 0.42, harmonicGain: 0.22 },
+    { frequency: 1174.66, harmonicMultiplier: 2, startOffset: 0.44, duration: 0.36, gain: 0.44, harmonicGain: 0.24 },
+  ],
+};
+
+export function resolveTopNotificationSeverity(
+  items: ReadonlyArray<{ severity?: NotificationChimeSeverity | string }>,
+): NotificationChimeSeverity {
+  if (items.some((item) => item.severity === "critical")) return "critical";
+  if (items.some((item) => item.severity === "warning")) return "warning";
+  return "info";
+}
+
+let sharedAudioCtx: AudioContext | null = null;
+let audioUnlockBound = false;
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+    sharedAudioCtx = new AudioCtx();
+  }
+  return sharedAudioCtx;
+}
+
+/**
+ * Unlock the shared Web Audio API context on the first user gesture so chimes
+ * triggered later by background polling play reliably.
+ */
+export function unlockNotificationAudio(): void {
+  if (typeof window === "undefined" || audioUnlockBound) return;
+  audioUnlockBound = true;
+
+  const handleGesture = () => {
+    try {
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
+      if (ctx.state === "suspended") {
+        void ctx.resume().then(() => {
+          if (ctx.state === "running") {
+            window.removeEventListener("pointerdown", handleGesture);
+            window.removeEventListener("keydown", handleGesture);
+          }
+        }).catch(() => {});
+      } else if (ctx.state === "running") {
+        window.removeEventListener("pointerdown", handleGesture);
+        window.removeEventListener("keydown", handleGesture);
+      }
+    } catch {
+      // ignore autoplay restriction errors
+    }
+  };
+
+  window.addEventListener("pointerdown", handleGesture, { passive: true });
+  window.addEventListener("keydown", handleGesture, { passive: true });
+}
+
+function scheduleChimeNotes(ctx: AudioContext, notes: readonly ChimeNote[]): void {
+  const baseTime = ctx.currentTime + 0.01;
+  const compressor =
+    typeof ctx.createDynamicsCompressor === "function" ? ctx.createDynamicsCompressor() : null;
+
+  const output: AudioNode = compressor ?? ctx.destination;
+  if (compressor) {
+    compressor.threshold.setValueAtTime(-10, baseTime);
+    compressor.knee.setValueAtTime(12, baseTime);
+    compressor.ratio.setValueAtTime(6, baseTime);
+    compressor.attack.setValueAtTime(0.003, baseTime);
+    compressor.release.setValueAtTime(0.15, baseTime);
+    compressor.connect(ctx.destination);
+  }
+
+  for (const note of notes) {
+    const start = baseTime + note.startOffset;
+    const end = start + note.duration;
+    const attackEnd = Math.min(start + 0.012, end - 0.02);
+
+    // Primary triangle tone carries much better on laptop/POS speakers than pure sine.
+    const fundamental = ctx.createOscillator();
+    const fundamentalGain = ctx.createGain();
+    fundamental.type = "triangle";
+    fundamental.frequency.setValueAtTime(note.frequency, start);
+    fundamentalGain.gain.setValueAtTime(0.0001, start);
+    fundamentalGain.gain.linearRampToValueAtTime(note.gain, attackEnd);
+    fundamentalGain.gain.exponentialRampToValueAtTime(0.0001, end);
+    fundamental.connect(fundamentalGain);
+    fundamentalGain.connect(output);
+    fundamental.start(start);
+    fundamental.stop(end + 0.02);
+
+    // Second harmonic sine shimmer adds crisp bell-like clarity.
+    const overtone = ctx.createOscillator();
+    const overtoneGain = ctx.createGain();
+    overtone.type = "sine";
+    overtone.frequency.setValueAtTime(note.frequency * note.harmonicMultiplier, start);
+    overtoneGain.gain.setValueAtTime(0.0001, start);
+    overtoneGain.gain.linearRampToValueAtTime(note.harmonicGain, attackEnd);
+    overtoneGain.gain.exponentialRampToValueAtTime(0.0001, end);
+    overtone.connect(overtoneGain);
+    overtoneGain.connect(output);
+    overtone.start(start);
+    overtone.stop(end + 0.02);
+  }
+}
+
+/**
+ * Play a loud, clear multi-tone notification chime using Web Audio API.
+ */
+export function playNotificationChime(severity: NotificationChimeSeverity = "info"): void {
   if (typeof window === "undefined") return;
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(660, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
-    gain.gain.setValueAtTime(0.06, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.28);
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 400);
+    unlockNotificationAudio();
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    const notes = NOTIFICATION_CHIME_PRESETS[severity] ?? NOTIFICATION_CHIME_PRESETS.info;
+
+    if (ctx.state === "suspended") {
+      void ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === "running") {
+            scheduleChimeNotes(ctx, notes);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    scheduleChimeNotes(ctx, notes);
   } catch {
     // Ignore autoplay restriction errors
   }
+}
+
+/**
+ * Format an ISO timestamp as a concise Arabic relative label (e.g. "الآن", "منذ 5 د", "منذ ساعتين").
+ */
+export function formatRelativeArabicTime(
+  iso: string | null | undefined,
+  nowMs: number = Date.now(),
+): string {
+  if (!iso) return "";
+  const timeMs = Date.parse(iso);
+  if (Number.isNaN(timeMs)) return "";
+
+  const diffSec = Math.max(0, Math.floor((nowMs - timeMs) / 1000));
+  if (diffSec < 45) return "الآن";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `منذ ${diffMin} د`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours === 1) return "منذ ساعة";
+  if (diffHours === 2) return "منذ ساعتين";
+  if (diffHours < 24) return `منذ ${diffHours} س`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) return "أمس";
+  if (diffDays < 7) return `منذ ${diffDays} أيام`;
+  return new Date(timeMs).toISOString().slice(0, 10);
 }

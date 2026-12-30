@@ -312,6 +312,26 @@ class DeliveryController extends Controller
 
             $order->load(['agent', 'invoice']);
 
+            DB::afterCommit(static function () use ($order): void {
+                try {
+                    app(\App\Services\NotificationDispatcher::class)->emit('new_delivery_order', [
+                        'tenant_id' => $order->tenant_id ? (int) $order->tenant_id : null,
+                        'vars' => [
+                            'client_name' => (string) ($order->customer_name ?? 'عميلنا العزيز'),
+                            'order_no' => (string) ($order->delivery_order_number ?? $order->id),
+                            'amount' => number_format((float) ($order->total_to_collect ?? $order->order_amount ?? 0), 2),
+                            'status' => 'طلب جديد',
+                        ],
+                        'href' => '/admin/delivery',
+                        'dedupe_key' => "delivery_new:{$order->id}",
+                        'whatsapp_phone' => $order->customer_phone ?? null,
+                        'whatsapp_name' => $order->customer_name ?? null,
+                    ]);
+                } catch (\Throwable) {
+                    // Never fail delivery creation due to notification errors.
+                }
+            });
+
             return response()->json([
                 'success' => true,
                 'message' => 'تم إنشاء أمر التوصيل بنجاح',
@@ -526,6 +546,42 @@ class DeliveryController extends Controller
                     app(\App\Services\WhatsApp\WhatsAppAutomationService::class)->sendOrderStatusUpdate($order);
                 } catch (\Throwable) {
                     // Never fail delivery status update due to WhatsApp notification errors.
+                }
+                try {
+                    $rawStatus = strtolower((string) ($order->status ?? ''));
+                    $statusLabels = [
+                        'pending' => 'بانتظار التجهيز',
+                        'assigned' => 'تم تعيين مندوب',
+                        'ready' => 'جاهز للتسليم',
+                        'dispatched' => 'خرج مع المندوب',
+                        'in_transit' => 'في الطريق إليك',
+                        'delivered' => 'تم التسليم بنجاح',
+                        'failed' => 'تعذّر التسليم',
+                        'cancelled' => 'ملغي',
+                    ];
+                    $eventCode = match ($rawStatus) {
+                        'dispatched', 'in_transit' => 'order_out_for_delivery',
+                        'delivered' => 'order_delivered',
+                        'failed' => 'failed_deliveries',
+                        default => 'order_status_updated',
+                    };
+                    $orderNo = (string) ($order->delivery_order_number ?? $order->id);
+                    app(\App\Services\NotificationDispatcher::class)->emit($eventCode, [
+                        'tenant_id' => $order->tenant_id ? (int) $order->tenant_id : null,
+                        'vars' => [
+                            'client_name' => (string) ($order->customer_name ?? 'عميلنا العزيز'),
+                            'order_no' => $orderNo,
+                            'invoice_no' => $orderNo,
+                            'amount' => number_format((float) ($order->total_to_collect ?? $order->order_amount ?? 0), 2),
+                            'status' => $statusLabels[$rawStatus] ?? ($order->status ?? ''),
+                            'count' => '1',
+                        ],
+                        'href' => '/admin/delivery',
+                        'dedupe_key' => "delivery_status:{$order->id}:{$rawStatus}",
+                        'force_channels' => ['whatsapp' => false],
+                    ]);
+                } catch (\Throwable) {
+                    // Never fail delivery status update due to notification errors.
                 }
             });
 

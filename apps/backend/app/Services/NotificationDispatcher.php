@@ -59,11 +59,15 @@ class NotificationDispatcher
 
         if ($prefs['in_app_enabled'] && Schema::hasTable('app_notifications')) {
             if ($dedupeKey !== null && $dedupeKey !== '') {
-                $existing = AppNotification::query()
-                    ->where('tenant_id', $tenantId)
+                $existingQuery = AppNotification::query()
                     ->where('user_id', $userId)
-                    ->where('dedupe_key', $dedupeKey)
-                    ->first();
+                    ->where('dedupe_key', $dedupeKey);
+                if ($tenantId !== null) {
+                    $existingQuery->where('tenant_id', $tenantId);
+                } else {
+                    $existingQuery->whereNull('tenant_id');
+                }
+                $existing = $existingQuery->first();
 
                 if ($existing) {
                     $existing->update([
@@ -107,6 +111,7 @@ class NotificationDispatcher
             'sent' => 0,
             'failed' => 0,
             'expired' => 0,
+            'queued' => false,
             'configured' => $this->webPush->isConfigured(),
         ];
 
@@ -117,32 +122,234 @@ class NotificationDispatcher
             && $this->webPush->isConfigured();
 
         if ($shouldSendPush) {
-            $subsQuery = PushSubscription::query()->active();
-            if ($tenantId !== null) {
-                $subsQuery->where('tenant_id', $tenantId);
-            }
-            if ($userId !== null) {
-                $subsQuery->where('user_id', $userId);
-            }
-            $subscriptions = $subsQuery->get();
+            $pushPayload = [
+                'id' => $notification?->id,
+                'tag' => $dedupeKey ?: ('notif-' . ($notification?->id ?? uniqid('', true))),
+                'type' => $type,
+                'severity' => $severity,
+                'title' => $title,
+                'body' => $body,
+                'href' => $href ?: '/admin',
+                'sent_at' => now()->toIso8601String(),
+            ];
 
-            if ($subscriptions->isNotEmpty()) {
-                $pushResult = $this->webPush->sendToMany($subscriptions, [
-                    'id' => $notification?->id,
-                    'tag' => $dedupeKey ?: ('notif-' . ($notification?->id ?? uniqid('', true))),
-                    'type' => $type,
-                    'severity' => $severity,
-                    'title' => $title,
-                    'body' => $body,
-                    'href' => $href ?: '/admin',
-                    'sent_at' => now()->toIso8601String(),
-                ]);
+            $runSync = (bool) ($data['sync'] ?? false)
+                || config('queue.default') === 'sync';
+
+            if ($runSync) {
+                $subsQuery = PushSubscription::query()->active();
+                if ($tenantId !== null) {
+                    $subsQuery->where('tenant_id', $tenantId);
+                } else {
+                    $subsQuery->whereNull('tenant_id');
+                }
+                if ($userId !== null) {
+                    $subsQuery->where('user_id', $userId);
+                }
+                $subscriptions = $subsQuery->get();
+
+                if ($subscriptions->isNotEmpty()) {
+                    $pushResult = array_merge(
+                        ['queued' => false],
+                        $this->webPush->sendToMany($subscriptions, $pushPayload),
+                    );
+                }
+            } else {
+                \App\Jobs\SendWebPushNotificationJob::dispatch(
+                    $tenantId !== null ? (int) $tenantId : null,
+                    $userId !== null ? (int) $userId : null,
+                    $pushPayload,
+                );
+                $pushResult['queued'] = true;
             }
         }
 
         return [
             'notification' => $notification,
             'push' => $pushResult,
+        ];
+    }
+
+    /**
+     * Broadcast an in-app + device notification to all active users matching roles within a tenant.
+     *
+     * @param  array<int, string>  $roles
+     * @param  array<string, mixed>  $payload
+     * @return array{users: int, push_sent: int, push_failed: int}
+     */
+    public function sendToRoles(?int $tenantId, array $roles, array $payload): array
+    {
+        if (! Schema::hasTable('users')) {
+            return ['users' => 0, 'push_sent' => 0, 'push_failed' => 0];
+        }
+
+        $query = \App\Models\User::query();
+        if ($tenantId !== null) {
+            $query->where('tenant_id', $tenantId);
+        } else {
+            $query->whereNull('tenant_id');
+        }
+        if (Schema::hasColumn('users', 'is_active')) {
+            $query->where('is_active', true);
+        }
+        if (! empty($roles)) {
+            $query->whereIn('user_type', $roles);
+        }
+
+        $userIds = $query->pluck('id')->all();
+        $pushSent = 0;
+        $pushFailed = 0;
+
+        foreach ($userIds as $uid) {
+            $res = $this->send(array_merge($payload, [
+                'tenant_id' => $tenantId,
+                'user_id' => (int) $uid,
+            ]));
+            $pushSent += (int) ($res['push']['sent'] ?? 0);
+            $pushFailed += (int) ($res['push']['failed'] ?? 0);
+        }
+
+        return [
+            'users' => count($userIds),
+            'push_sent' => $pushSent,
+            'push_failed' => $pushFailed,
+        ];
+    }
+
+    /**
+     * Unified 3-channel event emitter: In-App + Device Web Push + WhatsApp.
+     * Driven by `NotificationEventRegistry` and per-tenant `notification_event_rules`.
+     *
+     * @param  array{
+     *   tenant_id: int|null,
+     *   user_id?: int|null,
+     *   roles?: array<int, string>|null,
+     *   vars?: array<string, scalar|null>,
+     *   href?: string|null,
+     *   dedupe_key?: string|null,
+     *   meta?: array<string, mixed>|null,
+     *   whatsapp_phone?: string|null,
+     *   whatsapp_name?: string|null,
+     *   whatsapp_media_url?: string|null,
+     *   whatsapp_message_type?: string|null,
+     *   force_channels?: array{in_app?: bool, device?: bool, whatsapp?: bool}|null,
+     * }  $context
+     * @return array{event: string, users_notified: int, push_sent: int, whatsapp_sent: bool, title: string, body: string}
+     */
+    public function emit(string $eventCode, array $context): array
+    {
+        $tenantId = isset($context['tenant_id']) ? (int) $context['tenant_id'] : null;
+        $vars = $context['vars'] ?? [];
+        $registry = app(\App\Services\Notifications\NotificationEventRegistry::class);
+
+        if ($tenantId && ! isset($vars['store_name'])) {
+            $ctx = app(\App\Services\WhatsApp\WhatsAppMessageComposer::class)->resolveStoreContext($tenantId);
+            $vars['store_name'] = $ctx['store_name'];
+            $vars['store_url'] = $vars['store_url'] ?? $ctx['store_url'];
+            $vars['support_phone'] = $vars['support_phone'] ?? $ctx['support_phone'];
+        }
+        $vars['date'] = $vars['date'] ?? now()->format('Y-m-d H:i');
+
+        $rendered = $registry->render($eventCode, $vars, $tenantId);
+        $rule = $rendered['rule'];
+        $force = $context['force_channels'] ?? null;
+
+        if (empty($rule['is_active']) && $force === null) {
+            return [
+                'event' => $eventCode,
+                'users_notified' => 0,
+                'push_sent' => 0,
+                'whatsapp_sent' => false,
+                'title' => $rendered['title'],
+                'body' => $rendered['body'],
+            ];
+        }
+
+        $inAppEnabled = is_array($force) && array_key_exists('in_app', $force)
+            ? (bool) $force['in_app']
+            : (bool) ($rule['in_app_enabled'] ?? false);
+        $deviceEnabled = is_array($force) && array_key_exists('device', $force)
+            ? (bool) $force['device']
+            : (bool) ($rule['device_enabled'] ?? false);
+        $whatsappEnabled = is_array($force) && array_key_exists('whatsapp', $force)
+            ? (bool) $force['whatsapp']
+            : (bool) ($rule['whatsapp_enabled'] ?? false);
+
+        $usersNotified = 0;
+        $pushSent = 0;
+        $runSync = (bool) ($context['sync'] ?? false) || config('queue.default') === 'sync';
+
+        if ($inAppEnabled || $deviceEnabled) {
+            $payload = [
+                'type' => $eventCode,
+                'severity' => $rendered['severity'],
+                'title' => $rendered['title'],
+                'body' => $rendered['body'],
+                'href' => $context['href'] ?? $rendered['href'],
+                'dedupe_key' => $context['dedupe_key'] ?? null,
+                'meta' => $context['meta'] ?? null,
+                'send_device' => $deviceEnabled,
+                'sync' => $runSync,
+            ];
+
+            if (! empty($context['user_id'])) {
+                $res = $this->send(array_merge($payload, [
+                    'tenant_id' => $tenantId,
+                    'user_id' => (int) $context['user_id'],
+                ]));
+                $usersNotified = $res['notification'] ? 1 : 0;
+                $pushSent = (int) ($res['push']['sent'] ?? 0);
+            } else {
+                $audience = (string) ($rule['audience'] ?? 'admin');
+                $defaultRoles = $audience === 'staff' || $audience === 'both'
+                    ? ['owner', 'admin', 'tenant_admin', 'manager', 'cashier', 'supervisor']
+                    : ['owner', 'admin', 'tenant_admin', 'manager'];
+                $roles = $context['roles'] ?? $defaultRoles;
+                $res = $this->sendToRoles($tenantId, $roles, $payload);
+                $usersNotified = $res['users'];
+                $pushSent = $res['push_sent'];
+            }
+        }
+
+        $whatsappSent = false;
+        $whatsappQueued = false;
+        $waPhone = trim((string) ($context['whatsapp_phone'] ?? ''));
+        if ($whatsappEnabled && $tenantId && $waPhone !== '' && trim($rendered['whatsapp']) !== '') {
+            try {
+                if ($runSync) {
+                    $whatsappSent = app(\App\Services\WhatsApp\WhatsAppAutomationService::class)->sendFormattedMessage(
+                        $tenantId,
+                        $waPhone,
+                        $context['whatsapp_name'] ?? null,
+                        $rendered['whatsapp'],
+                        (string) ($context['whatsapp_message_type'] ?? $eventCode),
+                        $context['whatsapp_media_url'] ?? null,
+                    );
+                } else {
+                    \App\Jobs\SendUnifiedWhatsAppJob::dispatch(
+                        $tenantId,
+                        $waPhone,
+                        $context['whatsapp_name'] ?? null,
+                        $rendered['whatsapp'],
+                        (string) ($context['whatsapp_message_type'] ?? $eventCode),
+                        $context['whatsapp_media_url'] ?? null,
+                    );
+                    $whatsappQueued = true;
+                }
+            } catch (\Throwable) {
+                $whatsappSent = false;
+                $whatsappQueued = false;
+            }
+        }
+
+        return [
+            'event' => $eventCode,
+            'users_notified' => $usersNotified,
+            'push_sent' => $pushSent,
+            'whatsapp_sent' => $whatsappSent,
+            'whatsapp_queued' => $whatsappQueued,
+            'title' => $rendered['title'],
+            'body' => $rendered['body'],
         ];
     }
 

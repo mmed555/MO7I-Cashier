@@ -566,6 +566,21 @@ class SalesController extends Controller
                     } catch (\Throwable) {
                         // Never fail a completed POS sale due to WhatsApp notification errors.
                     }
+                    try {
+                        app(\App\Services\NotificationDispatcher::class)->emit('sale_completed', [
+                            'tenant_id' => $invoice->tenant_id ? (int) $invoice->tenant_id : null,
+                            'vars' => [
+                                'client_name' => (string) ($invoice->client_name ?: 'عميل نقدي'),
+                                'invoice_no' => (string) ($invoice->invoice_no ?: $invoice->id),
+                                'amount' => number_format((float) ($invoice->total_net ?? 0), 2),
+                            ],
+                            'href' => '/admin/sales/invoices',
+                            'dedupe_key' => "sale_done:{$invoice->id}",
+                            'force_channels' => ['whatsapp' => false],
+                        ]);
+                    } catch (\Throwable) {
+                        // Never fail a completed POS sale due to notification errors.
+                    }
                 });
 
                 $warehouse = $this->resolveSaleWarehouse($request);
@@ -1331,6 +1346,29 @@ class SalesController extends Controller
                     round($returnedCostTotal, 2)
                 );
 
+                DB::afterCommit(static function () use ($returnInvoice): void {
+                    try {
+                        $waPhone = $returnInvoice->customer_id
+                            ? Customer::whereKey($returnInvoice->customer_id)->value('phone_1')
+                            : null;
+                        app(\App\Services\NotificationDispatcher::class)->emit('sale_returned', [
+                            'tenant_id' => $returnInvoice->tenant_id ? (int) $returnInvoice->tenant_id : null,
+                            'vars' => [
+                                'client_name' => (string) ($returnInvoice->client_name ?: 'عميل نقدي'),
+                                'invoice_no' => (string) ($returnInvoice->return_no ?: $returnInvoice->original_invoice_no ?: $returnInvoice->id),
+                                'amount' => number_format((float) ($returnInvoice->net_refund_amount ?? $returnInvoice->total_return_amount ?? 0), 2),
+                                'reason' => (string) ($returnInvoice->reason ?: 'مرتجع مبيعات'),
+                            ],
+                            'href' => '/admin/sales/returns',
+                            'dedupe_key' => "sale_returned:{$returnInvoice->id}",
+                            'whatsapp_phone' => $waPhone ? (string) $waPhone : null,
+                            'whatsapp_name' => $returnInvoice->client_name ?: null,
+                        ]);
+                    } catch (\Throwable) {
+                        // Never fail a completed return due to notification errors.
+                    }
+                });
+
                 return response()->json([
                     'status' => 'success',
                     'message' => 'تم اعتماد فاتورة المرتجع واسترداد المخزون والخزينة بنجاح',
@@ -1584,6 +1622,38 @@ class SalesController extends Controller
             userId: auth()->id(),
             allowNegative: true,
         );
+
+        try {
+            if ($warehouse && \Illuminate\Support\Facades\Schema::hasTable('warehouse_inventory')) {
+                $invRow = \Illuminate\Support\Facades\DB::table('warehouse_inventory')
+                    ->where('warehouse_id', $warehouse->id)
+                    ->where('product_id', $product->id)
+                    ->first(['quantity', 'reserved_quantity']);
+                $avail = $invRow ? ((float) $invRow->quantity - (float) ($invRow->reserved_quantity ?? 0)) : 0.0;
+                if ($invRow && $avail <= 0) {
+                    $productName = (string) $product->name;
+                    $warehouseName = (string) ($warehouse->name ?: 'المخزن');
+                    $today = now()->toDateString();
+                    \Illuminate\Support\Facades\DB::afterCommit(static function () use ($tenantId, $product, $productName, $warehouse, $warehouseName, $today): void {
+                        try {
+                            app(\App\Services\NotificationDispatcher::class)->emit('out_of_stock', [
+                                'tenant_id' => $tenantId > 0 ? $tenantId : null,
+                                'vars' => [
+                                    'product_name' => $productName,
+                                    'warehouse_name' => $warehouseName,
+                                ],
+                                'href' => '/admin/inventory/matrix',
+                                'dedupe_key' => "out_of_stock:{$product->id}:{$warehouse->id}:{$today}",
+                            ]);
+                        } catch (\Throwable) {
+                            // Never fail a completed sale due to stock alert errors.
+                        }
+                    });
+                }
+            }
+        } catch (\Throwable) {
+            // Never fail a completed sale due to stock alert checks.
+        }
     }
 
     protected function incrementStockForAdjustment(
