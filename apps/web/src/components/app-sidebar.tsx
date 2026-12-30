@@ -78,14 +78,114 @@ interface SidebarBranch {
   is_active: boolean;
 }
 
+interface SidebarSectionTheme {
+  container: string;
+  collapsedContainer: string;
+  bar: string;
+  label: string;
+  countChip: string;
+  iconIdle: string;
+  iconHover: string;
+  divider: string;
+}
+
+const DEFAULT_SECTION_THEME: SidebarSectionTheme = {
+  container:
+    "bg-slate-50/70 dark:bg-slate-800/30 border-slate-200/75 dark:border-slate-700/60",
+  collapsedContainer:
+    "bg-slate-50/80 dark:bg-slate-800/35 border-slate-200/80 dark:border-slate-700/65",
+  bar: "bg-slate-400 dark:bg-slate-500",
+  label: "text-slate-600 dark:text-slate-300",
+  countChip:
+    "bg-slate-200/70 text-slate-600 dark:bg-slate-700/70 dark:text-slate-300",
+  iconIdle: "text-slate-500 dark:text-slate-400",
+  iconHover: "group-hover/menu-item:text-slate-800 dark:group-hover/menu-item:text-slate-200",
+  divider: "border-slate-200/60 dark:border-slate-700/50",
+};
+
+const SIDEBAR_SECTION_THEMES: Record<string, SidebarSectionTheme> = {
+  "quick-ops": {
+    container:
+      "bg-emerald-50/45 dark:bg-emerald-950/20 border-emerald-200/70 dark:border-emerald-800/45",
+    collapsedContainer:
+      "bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-200/80 dark:border-emerald-800/50",
+    bar: "bg-[#0F4C3A] dark:bg-emerald-400",
+    label: "text-[#0F4C3A] dark:text-emerald-300",
+    countChip:
+      "bg-emerald-100/90 text-[#0F4C3A] dark:bg-emerald-900/60 dark:text-emerald-200",
+    iconIdle: "text-emerald-700/80 dark:text-emerald-400/85",
+    iconHover: "group-hover/menu-item:text-[#0F4C3A] dark:group-hover/menu-item:text-emerald-300",
+    divider: "border-emerald-200/60 dark:border-emerald-800/40",
+  },
+  "catalog-inventory": {
+    container:
+      "bg-sky-50/45 dark:bg-sky-950/20 border-sky-200/70 dark:border-sky-800/45",
+    collapsedContainer:
+      "bg-sky-50/60 dark:bg-sky-950/25 border-sky-200/80 dark:border-sky-800/50",
+    bar: "bg-sky-500 dark:bg-sky-400",
+    label: "text-sky-800 dark:text-sky-300",
+    countChip:
+      "bg-sky-100/90 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200",
+    iconIdle: "text-sky-700/80 dark:text-sky-400/85",
+    iconHover: "group-hover/menu-item:text-sky-800 dark:group-hover/menu-item:text-sky-300",
+    divider: "border-sky-200/60 dark:border-sky-800/40",
+  },
+  "sales-finance": {
+    container:
+      "bg-amber-50/50 dark:bg-amber-950/20 border-amber-200/75 dark:border-amber-800/45",
+    collapsedContainer:
+      "bg-amber-50/65 dark:bg-amber-950/25 border-amber-200/85 dark:border-amber-800/50",
+    bar: "bg-amber-500 dark:bg-amber-400",
+    label: "text-amber-800 dark:text-amber-300",
+    countChip:
+      "bg-amber-100/90 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200",
+    iconIdle: "text-amber-700/80 dark:text-amber-400/85",
+    iconHover: "group-hover/menu-item:text-amber-800 dark:group-hover/menu-item:text-amber-300",
+    divider: "border-amber-200/60 dark:border-amber-800/40",
+  },
+  "marketing-service": {
+    container:
+      "bg-violet-50/45 dark:bg-violet-950/20 border-violet-200/70 dark:border-violet-800/45",
+    collapsedContainer:
+      "bg-violet-50/60 dark:bg-violet-950/25 border-violet-200/80 dark:border-violet-800/50",
+    bar: "bg-violet-500 dark:bg-violet-400",
+    label: "text-violet-800 dark:text-violet-300",
+    countChip:
+      "bg-violet-100/90 text-violet-800 dark:bg-violet-900/60 dark:text-violet-200",
+    iconIdle: "text-violet-700/80 dark:text-violet-400/85",
+    iconHover: "group-hover/menu-item:text-violet-800 dark:group-hover/menu-item:text-violet-300",
+    divider: "border-violet-200/60 dark:border-violet-800/40",
+  },
+  "people-reports": {
+    container:
+      "bg-teal-50/45 dark:bg-teal-950/20 border-teal-200/70 dark:border-teal-800/45",
+    collapsedContainer:
+      "bg-teal-50/60 dark:bg-teal-950/25 border-teal-200/80 dark:border-teal-800/50",
+    bar: "bg-teal-600 dark:bg-teal-400",
+    label: "text-teal-800 dark:text-teal-300",
+    countChip:
+      "bg-teal-100/90 text-teal-800 dark:bg-teal-900/60 dark:text-teal-200",
+    iconIdle: "text-teal-700/80 dark:text-teal-400/85",
+    iconHover: "group-hover/menu-item:text-teal-800 dark:group-hover/menu-item:text-teal-300",
+    divider: "border-teal-200/60 dark:border-teal-800/40",
+  },
+  "system-settings": DEFAULT_SECTION_THEME,
+};
+
+function getSectionTheme(sectionId: string): SidebarSectionTheme {
+  return SIDEBAR_SECTION_THEMES[sectionId] ?? DEFAULT_SECTION_THEME;
+}
+
 function SidebarCollapsedFlyout({
   item,
   activeHref,
   isAnyChildActive,
+  sectionTheme,
 }: {
   item: AdminNavItem;
   activeHref: string | null;
   isAnyChildActive: boolean;
+  sectionTheme: SidebarSectionTheme;
 }) {
   const ItemIcon = item.icon;
   const [open, setOpen] = React.useState(false);
@@ -178,7 +278,7 @@ function SidebarCollapsedFlyout({
           className={
             isAnyChildActive
               ? "text-white"
-              : "text-slate-500 dark:text-slate-400"
+              : `${sectionTheme.iconIdle} ${sectionTheme.iconHover} transition-colors`
           }
         />
       </SidebarMenuButton>
@@ -195,8 +295,9 @@ function SidebarCollapsedFlyout({
           className="fixed z-50 w-56 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-1.5 overflow-hidden"
         >
           <div className="px-2.5 py-2 mb-1 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-            <span className="text-xs font-black text-slate-900 dark:text-white truncate">
-              {item.title}
+            <span className="text-xs font-black text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+              <span className={`w-1 h-3.5 rounded-full shrink-0 ${sectionTheme.bar}`} />
+              <span className="truncate">{item.title}</span>
             </span>
             {item.badge && (
               <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#0F4C3A] dark:bg-emerald-950 dark:text-emerald-300 shrink-0">
@@ -204,7 +305,7 @@ function SidebarCollapsedFlyout({
               </span>
             )}
           </div>
-          <div className="max-h-[min(22rem,70vh)] overflow-y-auto space-y-0.5">
+          <div className="sidebar-scroll max-h-[min(22rem,70vh)] overflow-y-auto space-y-0.5">
             {item.items!.map((subItem) => {
               const SubIcon = subItem.icon;
               const isSubActive = subItem.url === activeHref;
@@ -223,7 +324,7 @@ function SidebarCollapsedFlyout({
                 >
                   <SubIcon
                     className={`size-3.5 shrink-0 ${
-                      isSubActive ? "text-white" : "text-slate-400 dark:text-slate-500"
+                      isSubActive ? "text-white" : sectionTheme.iconIdle
                     }`}
                   />
                   <span className="truncate">{subItem.title}</span>
@@ -733,144 +834,191 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             </button>
           </div>
         ) : (
-          filteredSections.map((section, idx) => (
-            <SidebarGroup key={section.id}>
-              {!isCollapsed ? (
-                <SidebarGroupLabel>{section.groupTitle}</SidebarGroupLabel>
-              ) : (
-                idx > 0 && <div className="w-8 h-px bg-slate-200 dark:bg-slate-700 my-1.5 mx-auto" />
-              )}
-
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {section.items.map((item) => {
-                    const ItemIcon = item.icon;
-                    const hasChildren = Boolean(item.items && item.items.length > 0);
-
-                    // 1. Single Direct Link
-                    if (!hasChildren) {
-                      const isActive = item.url === activeHref;
-                      return (
-                        <SidebarMenuItem key={item.title}>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={isActive}
-                            tooltip={item.title}
-                          >
-                            <Link
-                              href={item.url!}
-                              aria-current={isActive ? "page" : undefined}
-                            >
-                              <ItemIcon
-                                className={
-                                  isActive
-                                    ? "text-white"
-                                    : "text-slate-500 dark:text-slate-400"
-                                }
-                              />
-                              {!isCollapsed && <span>{item.title}</span>}
-                            </Link>
-                          </SidebarMenuButton>
-                          {!isCollapsed && item.badge && (
-                            <SidebarMenuBadge>{item.badge}</SidebarMenuBadge>
-                          )}
-                        </SidebarMenuItem>
-                      );
-                    }
-
-                    const isAnyChildActive = item.items!.some((sub) => sub.url === activeHref);
-
-                    // 2. Collapsed Icon Mode: Interactive Flyout Popover with sub-items
-                    if (isCollapsed) {
-                      return (
-                        <SidebarCollapsedFlyout
-                          key={item.title}
-                          item={item}
-                          activeHref={activeHref}
-                          isAnyChildActive={isAnyChildActive}
-                        />
-                      );
-                    }
-
-                    // 3. Expanded Mode: Controlled Collapsible Accordion
-                    const isGroupOpen = isSearching || Boolean(openGroups[item.title]);
-
-                    return (
-                      <Collapsible
-                        key={item.title}
-                        asChild
-                        open={isGroupOpen}
-                        onOpenChange={(nextOpen) => {
-                          if (isSearching) return;
-                          setOpenGroups((prev) => ({ ...prev, [item.title]: nextOpen }));
-                        }}
-                        className="group/collapsible"
+          filteredSections.map((section) => {
+            const theme = getSectionTheme(section.id);
+            return (
+              <SidebarGroup
+                key={section.id}
+                className={
+                  isCollapsed
+                    ? `rounded-2xl border py-1.5 px-1 gap-1 ${theme.collapsedContainer}`
+                    : `rounded-2xl border p-1.5 ${theme.container}`
+                }
+              >
+                {!isCollapsed ? (
+                  <SidebarGroupLabel
+                    className={`justify-between gap-2 h-7 px-2 mb-1 pb-1 border-b rounded-none ${theme.divider}`}
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className={`w-1.5 h-3.5 rounded-full shrink-0 ${theme.bar}`} />
+                      <span className={`truncate text-[11px] font-black ${theme.label}`}>
+                        {section.groupTitle}
+                      </span>
+                    </span>
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${theme.countChip}`}
+                    >
+                      {section.items.length}
+                    </span>
+                  </SidebarGroupLabel>
+                ) : (
+                  <Tooltip delayDuration={80}>
+                    <TooltipTrigger asChild>
+                      <div
+                        aria-label={section.groupTitle}
+                        className="flex w-full items-center justify-center py-0.5 cursor-default"
                       >
-                        <SidebarMenuItem>
-                          <CollapsibleTrigger asChild>
+                        <span className={`w-5 h-1 rounded-full ${theme.bar}`} />
+                      </div>
+                    </TooltipTrigger>
+                    <TooltipContent
+                      side="left"
+                      align="center"
+                      sideOffset={10}
+                      className="bg-slate-900 text-white border-slate-800 text-[11px] font-bold px-2.5 py-1 shadow-xl rounded-lg z-50"
+                    >
+                      {section.groupTitle}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
+
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {section.items.map((item) => {
+                      const ItemIcon = item.icon;
+                      const hasChildren = Boolean(item.items && item.items.length > 0);
+
+                      // 1. Single Direct Link
+                      if (!hasChildren) {
+                        const isActive = item.url === activeHref;
+                        return (
+                          <SidebarMenuItem key={item.title}>
                             <SidebarMenuButton
+                              asChild
+                              isActive={isActive}
                               tooltip={item.title}
                               className={
-                                isAnyChildActive
-                                  ? "text-[#052E1C] dark:text-emerald-200 font-extrabold bg-[#ECFDF5] dark:bg-emerald-950/60 border border-[#BBF7D0]/80 dark:border-emerald-800/80 hover:bg-[#DCFCE7] dark:hover:bg-emerald-950/80 hover:text-[#052E1C] dark:hover:text-emerald-100"
-                                  : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white font-bold border border-transparent"
+                                isActive
+                                  ? ""
+                                  : "hover:bg-white/90 dark:hover:bg-slate-800/80"
                               }
                             >
-                              <ItemIcon
+                              <Link
+                                href={item.url!}
+                                aria-current={isActive ? "page" : undefined}
+                              >
+                                <ItemIcon
+                                  className={
+                                    isActive
+                                      ? "text-white"
+                                      : `${theme.iconIdle} ${theme.iconHover} transition-colors`
+                                  }
+                                />
+                                {!isCollapsed && <span>{item.title}</span>}
+                              </Link>
+                            </SidebarMenuButton>
+                            {!isCollapsed && item.badge && (
+                              <SidebarMenuBadge>{item.badge}</SidebarMenuBadge>
+                            )}
+                          </SidebarMenuItem>
+                        );
+                      }
+
+                      const isAnyChildActive = item.items!.some((sub) => sub.url === activeHref);
+
+                      // 2. Collapsed Icon Mode: Interactive Flyout Popover with sub-items
+                      if (isCollapsed) {
+                        return (
+                          <SidebarCollapsedFlyout
+                            key={item.title}
+                            item={item}
+                            activeHref={activeHref}
+                            isAnyChildActive={isAnyChildActive}
+                            sectionTheme={theme}
+                          />
+                        );
+                      }
+
+                      // 3. Expanded Mode: Controlled Collapsible Accordion
+                      const isGroupOpen = isSearching || Boolean(openGroups[item.title]);
+
+                      return (
+                        <Collapsible
+                          key={item.title}
+                          asChild
+                          open={isGroupOpen}
+                          onOpenChange={(nextOpen) => {
+                            if (isSearching) return;
+                            setOpenGroups((prev) => ({ ...prev, [item.title]: nextOpen }));
+                          }}
+                          className="group/collapsible"
+                        >
+                          <SidebarMenuItem>
+                            <CollapsibleTrigger asChild>
+                              <SidebarMenuButton
+                                tooltip={item.title}
                                 className={
                                   isAnyChildActive
-                                    ? "text-[#0A3A2C] dark:text-emerald-300"
-                                    : "text-slate-500 dark:text-slate-400"
+                                    ? "text-[#052E1C] dark:text-emerald-200 font-extrabold bg-white dark:bg-emerald-950/60 border border-[#BBF7D0]/90 dark:border-emerald-800/80 hover:bg-[#DCFCE7] dark:hover:bg-emerald-950/80 hover:text-[#052E1C] dark:hover:text-emerald-100 shadow-2xs"
+                                    : "text-slate-700 dark:text-slate-300 hover:bg-white/90 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white font-bold border border-transparent"
                                 }
-                              />
-                              <span>{item.title}</span>
-                              <ChevronDown className="ms-auto size-3.5 text-slate-400 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-180 group-data-[state=open]/collapsible:text-[#0A3A2C] dark:group-data-[state=open]/collapsible:text-emerald-300" />
-                            </SidebarMenuButton>
-                          </CollapsibleTrigger>
+                              >
+                                <ItemIcon
+                                  className={
+                                    isAnyChildActive
+                                      ? "text-[#0A3A2C] dark:text-emerald-300"
+                                      : `${theme.iconIdle} ${theme.iconHover} transition-colors`
+                                  }
+                                />
+                                <span>{item.title}</span>
+                                <ChevronDown className="ms-auto size-3.5 text-slate-400 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-180 group-data-[state=open]/collapsible:text-[#0A3A2C] dark:group-data-[state=open]/collapsible:text-emerald-300" />
+                              </SidebarMenuButton>
+                            </CollapsibleTrigger>
 
-                          {item.badge && (
-                            <SidebarMenuBadge>{item.badge}</SidebarMenuBadge>
-                          )}
+                            {item.badge && (
+                              <SidebarMenuBadge>{item.badge}</SidebarMenuBadge>
+                            )}
 
-                          <CollapsibleContent>
-                            <SidebarMenuSub>
-                              {item.items!.map((subItem) => {
-                                const SubIcon = subItem.icon;
-                                const isSubActive = subItem.url === activeHref;
+                            <CollapsibleContent>
+                              <SidebarMenuSub className={theme.divider}>
+                                {item.items!.map((subItem) => {
+                                  const SubIcon = subItem.icon;
+                                  const isSubActive = subItem.url === activeHref;
 
-                                return (
-                                  <SidebarMenuSubItem key={subItem.url}>
-                                    <SidebarMenuSubButton
-                                      asChild
-                                      isActive={isSubActive}
-                                    >
-                                      <Link
-                                        href={subItem.url}
-                                        aria-current={isSubActive ? "page" : undefined}
+                                  return (
+                                    <SidebarMenuSubItem key={subItem.url}>
+                                      <SidebarMenuSubButton
+                                        asChild
+                                        isActive={isSubActive}
                                       >
-                                        <SubIcon
-                                          className={
-                                            isSubActive
-                                              ? "text-white"
-                                              : "text-slate-400 dark:text-slate-500"
-                                          }
-                                        />
-                                        <span>{subItem.title}</span>
-                                      </Link>
-                                    </SidebarMenuSubButton>
-                                  </SidebarMenuSubItem>
-                                );
-                              })}
-                            </SidebarMenuSub>
-                          </CollapsibleContent>
-                        </SidebarMenuItem>
-                      </Collapsible>
-                    );
-                  })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          ))
+                                        <Link
+                                          href={subItem.url}
+                                          aria-current={isSubActive ? "page" : undefined}
+                                        >
+                                          <SubIcon
+                                            className={
+                                              isSubActive
+                                                ? "text-white"
+                                                : theme.iconIdle
+                                            }
+                                          />
+                                          <span>{subItem.title}</span>
+                                        </Link>
+                                      </SidebarMenuSubButton>
+                                    </SidebarMenuSubItem>
+                                  );
+                                })}
+                              </SidebarMenuSub>
+                            </CollapsibleContent>
+                          </SidebarMenuItem>
+                        </Collapsible>
+                      );
+                    })}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            );
+          })
         )}
       </SidebarContent>
 

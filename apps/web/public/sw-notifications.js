@@ -25,8 +25,8 @@ self.addEventListener("push", (event) => {
 
   const options = {
     body: payload.body || "",
-    icon: "/logo.png",
-    badge: "/icon.svg",
+    icon: "/apple-icon.png",
+    badge: "/apple-icon.png",
     tag: payload.tag || (payload.id ? `mo7i-notif-${payload.id}` : "mo7i-notif"),
     renotify: true,
     dir: "rtl",
@@ -35,7 +35,15 @@ self.addEventListener("push", (event) => {
     data: { href, id: payload.id || null },
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    self.registration.showNotification(title, options).catch(() =>
+      self.registration.showNotification(title, {
+        body: options.body,
+        tag: options.tag,
+        data: options.data,
+      }),
+    ),
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {

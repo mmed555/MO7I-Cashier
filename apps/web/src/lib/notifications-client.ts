@@ -18,6 +18,7 @@ export interface EnableDeviceNotificationsResult {
 }
 
 const SW_SCRIPT_PATH = "/sw-notifications.js";
+export const NOTIFICATION_ICON_PATH = "/apple-icon.png";
 
 /**
  * Convert a base64url VAPID public key into a Uint8Array suitable for PushManager.subscribe.
@@ -72,15 +73,39 @@ export async function registerNotificationsServiceWorker(): Promise<ServiceWorke
     return null;
   }
   try {
-    return await navigator.serviceWorker.register(SW_SCRIPT_PATH, { scope: "/" });
+    const reg = await navigator.serviceWorker.register(SW_SCRIPT_PATH, { scope: "/" });
+    void reg.update().catch(() => {});
+    return reg;
   } catch {
     return null;
   }
 }
 
+async function getActiveServiceWorkerRegistration(
+  timeoutMs = 3000,
+): Promise<ServiceWorkerRegistration | null> {
+  const registered = await registerNotificationsServiceWorker();
+  if (!registered || typeof window === "undefined" || !("serviceWorker" in navigator)) {
+    return registered;
+  }
+  if (registered.active) return registered;
+
+  try {
+    const ready = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => {
+        window.setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
+    return ready ?? registered;
+  } catch {
+    return registered;
+  }
+}
+
 export async function syncExistingPushSubscription(): Promise<boolean> {
   if (getDeviceNotificationPermission() !== "granted") return false;
-  const registration = await registerNotificationsServiceWorker();
+  const registration = await getActiveServiceWorkerRegistration();
   if (!registration || !("pushManager" in registration)) return false;
   const existing = await registration.pushManager.getSubscription().catch(() => null);
   if (!existing) return false;
@@ -128,7 +153,7 @@ export async function enableDeviceNotifications(): Promise<EnableDeviceNotificat
     };
   }
 
-  const registration = await registerNotificationsServiceWorker();
+  const registration = await getActiveServiceWorkerRegistration();
   let vapidConfigured = false;
   let subscribed = false;
 
@@ -194,7 +219,7 @@ export async function disableDeviceNotifications(): Promise<void> {
 }
 
 /**
- * Show a real OS/device notification immediately via Service Worker (preferred)
+ * Show a real OS/device notification immediately via active Service Worker (preferred)
  * or fallback Notification constructor.
  */
 export async function showLocalDeviceNotification(
@@ -202,11 +227,12 @@ export async function showLocalDeviceNotification(
 ): Promise<boolean> {
   if (getDeviceNotificationPermission() !== "granted") return false;
   const href = sanitizeNotificationHref(payload.href);
+  const tag = payload.tag || `mo7i-notif-${Date.now()}`;
   const options: NotificationOptions & { renotify?: boolean } = {
     body: payload.body,
-    icon: "/logo.png",
-    badge: "/icon.svg",
-    tag: payload.tag || `mo7i-notif-${Date.now()}`,
+    icon: NOTIFICATION_ICON_PATH,
+    badge: NOTIFICATION_ICON_PATH,
+    tag,
     renotify: true,
     dir: "rtl",
     lang: "ar",
@@ -215,17 +241,32 @@ export async function showLocalDeviceNotification(
   };
 
   try {
-    const registration = await registerNotificationsServiceWorker();
+    const registration = await getActiveServiceWorkerRegistration();
     if (registration && "showNotification" in registration) {
-      await registration.showNotification(payload.title, options);
-      return true;
+      try {
+        await registration.showNotification(payload.title, options);
+        return true;
+      } catch {
+        await registration.showNotification(payload.title, {
+          body: payload.body,
+          tag,
+          data: { href },
+        });
+        return true;
+      }
     }
   } catch {
     // Fall back to window.Notification
   }
 
   try {
-    const notif = new Notification(payload.title, options);
+    const notif = new Notification(payload.title, {
+      body: payload.body,
+      icon: NOTIFICATION_ICON_PATH,
+      tag,
+      dir: "rtl",
+      lang: "ar",
+    });
     notif.onclick = () => {
       window.focus();
       window.location.href = href;
