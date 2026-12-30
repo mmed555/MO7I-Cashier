@@ -150,7 +150,7 @@ function PosPageContent() {
   const [selectedBrand, setSelectedBrand] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearch = useDeferredValue(searchQuery);
-  const catalogSearch = looksLikeBarcodeQuery(deferredSearch.trim()) ? "" : deferredSearch;
+  const catalogSearch = deferredSearch;
 
   const [catalogPage, setCatalogPage] = useState(1);
   const [catalogLastPage, setCatalogLastPage] = useState(1);
@@ -758,8 +758,7 @@ function PosPageContent() {
 
   // Deferred Filtering & Grid Entries
   const filteredProducts = useMemo(() => {
-    const rawQ = catalogSearch.trim();
-    const q = rawQ.toLowerCase();
+    const q = catalogSearch.trim().toLowerCase();
     if (activeCategory === DIGITAL_SERVICES_CATEGORY && !q) return [];
     const source =
       !q && activeCategory === POS_QUICK_PICK_CATEGORY ? quickPickProducts : catalogProducts;
@@ -775,14 +774,14 @@ function PosPageContent() {
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
-        p.barcode.includes(rawQ) ||
+        (p.barcode || "").toLowerCase().includes(q) ||
         Boolean(p.sku?.toLowerCase().includes(q)) ||
         Boolean(p.brand?.toLowerCase().includes(q)) ||
         Boolean(
           p.units?.some(
             (u) =>
-              (u.barcode || "").includes(rawQ) ||
-              Boolean(u.barcodes?.some((bc) => bc.barcode.includes(rawQ))),
+              (u.barcode || "").toLowerCase().includes(q) ||
+              Boolean(u.barcodes?.some((bc) => (bc.barcode || "").toLowerCase().includes(q))),
           ),
         )
       );
@@ -872,12 +871,11 @@ function PosPageContent() {
       entries.push({ kind: "product", key: `product-${p.id}`, product: p });
     }
 
-    const rawQ = catalogSearch.trim();
-    const q = rawQ.toLowerCase();
+    const q = catalogSearch.trim().toLowerCase();
     for (const family of familyById.values()) {
       if (seenFamilyIds.has(family.id)) continue;
       const catName = family.category?.name || "عام";
-      const matchesCat = activeCategory === "الكل" || catName === activeCategory;
+      const matchesCat = Boolean(q) || activeCategory === "الكل" || catName === activeCategory;
       const matchesBr = matchesBrandFilter(family.brand_id ?? family.brand?.id, family.brand?.name);
       if (!matchesCat || !matchesBr) continue;
       const matchesQ =
@@ -887,12 +885,12 @@ function PosPageContent() {
         family.members.some(
           (m) =>
             m.name.toLowerCase().includes(q) ||
-            (m.barcode || "").includes(rawQ) ||
+            (m.barcode || "").toLowerCase().includes(q) ||
             Boolean(
               m.units?.some(
                 (u) =>
-                  (u.barcode || "").includes(rawQ) ||
-                  Boolean(u.barcodes?.some((bc) => bc.barcode.includes(rawQ))),
+                  (u.barcode || "").toLowerCase().includes(q) ||
+                  Boolean(u.barcodes?.some((bc) => (bc.barcode || "").toLowerCase().includes(q))),
               ),
             ),
         );
