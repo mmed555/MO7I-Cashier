@@ -375,6 +375,27 @@ class QaAuditFixesUnit1Test extends TestCase
             ->assertJsonPath('data.business_type', 'supermarket')
             ->assertJsonPath('data.plan_slug', 'basic');
 
+        // Unpaid direct upgrade to paid plan must be rejected with 402
+        $this->asTenantA()->postJson('/api/store/subscription/change-plan', [
+            'plan_slug' => 'pro',
+        ])->assertStatus(402)
+            ->assertJsonPath('code', 'PAYMENT_REQUIRED');
+
+        // Once a verified active paid PlatformInvoice exists for the target plan, activation succeeds
+        \App\Models\PlatformInvoice::create([
+            'invoice_number' => 'INV-QA-PRO-001',
+            'tenant_id' => $this->tenantA->id,
+            'plan_id' => $this->proPlan->id,
+            'amount' => 299.00,
+            'currency' => 'SAR',
+            'status' => 'paid',
+            'gateway' => 'stripe',
+            'external_reference' => 'stripe_qa_pro_001',
+            'period_start' => now()->subMinute(),
+            'period_end' => now()->addMonth(),
+            'paid_at' => now()->subMinute(),
+        ]);
+
         $changeRes = $this->asTenantA()->postJson('/api/store/subscription/change-plan', [
             'plan_slug' => 'pro',
         ]);
