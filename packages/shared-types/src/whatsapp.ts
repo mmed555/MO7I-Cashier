@@ -133,6 +133,7 @@ export interface WhatsAppMessageLog {
 
 export interface WhatsAppStats {
   total_messages_sent: number;
+  queued_count?: number;
   sent_only_count?: number;
   delivered_count: number;
   read_count?: number;
@@ -140,6 +141,23 @@ export interface WhatsAppStats {
   delivery_rate: number;
   active_sessions_count: number;
   total_campaigns_count: number;
+}
+
+export interface WhatsAppResendItemResult {
+  log_id: number;
+  new_log_id: number | null;
+  outcome: 'sent' | 'queued' | 'failed' | 'skipped';
+  status: string | null;
+  reason: string | null;
+}
+
+export interface WhatsAppResendResult {
+  requested_count: number;
+  sent_count: number;
+  queued_count: number;
+  failed_count: number;
+  skipped_count: number;
+  results: WhatsAppResendItemResult[];
 }
 
 export interface WhatsAppConversation {

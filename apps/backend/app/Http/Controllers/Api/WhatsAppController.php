@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\DispatchWhatsAppCampaignJob;
+use App\Jobs\SendUnifiedWhatsAppJob;
 use App\Models\Customer;
 use App\Models\SalesInvoice;
 use App\Models\WhatsAppCampaign;
@@ -22,6 +23,7 @@ use App\Support\PhoneNormalizer;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -1178,6 +1180,117 @@ class WhatsAppController extends Controller
         ]);
     }
 
+    public function resendLogs(Request $request): JsonResponse
+    {
+        $tenantId = $this->ensureTenantBound($request);
+        $this->planGate->assertEnabled($tenantId);
+
+        $sessionRule = Rule::exists('whatsapp_sessions', 'id');
+        if ($tenantId !== null) {
+            $sessionRule = $sessionRule->where(fn ($query) => $query->where('tenant_id', $tenantId));
+        }
+
+        $validated = $request->validate([
+            'log_ids' => 'required|array|min:1|max:50',
+            'log_ids.*' => 'required|integer|distinct',
+            'session_id' => ['nullable', 'integer', $sessionRule],
+        ]);
+
+        $preferredSessionId = isset($validated['session_id']) ? (int) $validated['session_id'] : null;
+
+        if ($preferredSessionId !== null) {
+            $explicitSession = WhatsAppSession::find($preferredSessionId);
+            if (! $explicitSession || $explicitSession->status !== 'connected') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'الجلسة المحددة غير متصلة حالياً. اختر جلسة متصلة أو اترك الاختيار تلقائياً.',
+                ], 422);
+            }
+        }
+
+        $logIds = array_values(array_map('intval', $validated['log_ids']));
+        $logs = WhatsAppMessageLog::whereIn('id', $logIds)->get()->keyBy('id');
+
+        if ($logs->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لم يتم العثور على أي رسائل مطابقة لإعادة الإرسال.',
+            ], 404);
+        }
+
+        $hasGeneralSession = $this->antiBan->pickSessionForPurpose($tenantId, 'general', $preferredSessionId) !== null;
+        $hasAnyOtpSession = $hasGeneralSession
+            || $this->antiBan->pickSessionForPurpose($tenantId, 'otp', $preferredSessionId) !== null;
+
+        if (! $hasAnyOtpSession) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا توجد جلسة واتساب متصلة لإعادة الإرسال.',
+            ], 422);
+        }
+
+        $results = [];
+        $sentCount = 0;
+        $queuedCount = 0;
+        $failedCount = 0;
+        $skippedCount = 0;
+
+        foreach ($logIds as $logId) {
+            /** @var WhatsAppMessageLog|null $log */
+            $log = $logs->get($logId);
+            if (! $log) {
+                $skippedCount++;
+                $results[] = [
+                    'log_id' => $logId,
+                    'new_log_id' => null,
+                    'outcome' => 'skipped',
+                    'status' => null,
+                    'reason' => 'السجل غير موجود أو غير متاح.',
+                ];
+                continue;
+            }
+
+            $itemResult = $this->resendSingleLog($log, $tenantId, $preferredSessionId);
+            $results[] = $itemResult;
+
+            match ($itemResult['outcome']) {
+                'sent' => $sentCount++,
+                'queued' => $queuedCount++,
+                'failed' => $failedCount++,
+                default => $skippedCount++,
+            };
+        }
+
+        $parts = [];
+        if ($sentCount > 0) {
+            $parts[] = "تم إعادة إرسال {$sentCount} رسالة بنجاح";
+        }
+        if ($queuedCount > 0) {
+            $parts[] = "تم وضع {$queuedCount} رسالة في انتظار الإرسال";
+        }
+        if ($failedCount > 0) {
+            $parts[] = "فشل إرسال {$failedCount} رسالة";
+        }
+        if ($skippedCount > 0) {
+            $parts[] = "تم تخطي {$skippedCount} رسالة";
+        }
+
+        $message = $parts !== [] ? implode('، ', $parts).'.' : 'لم تتم إعادة إرسال أي رسائل.';
+
+        return response()->json([
+            'success' => ($sentCount + $queuedCount) > 0,
+            'message' => $message,
+            'data' => [
+                'requested_count' => count($logIds),
+                'sent_count' => $sentCount,
+                'queued_count' => $queuedCount,
+                'failed_count' => $failedCount,
+                'skipped_count' => $skippedCount,
+                'results' => $results,
+            ],
+        ]);
+    }
+
     public function stats(Request $request): JsonResponse
     {
         $this->ensureTenantBound($request);
@@ -1261,6 +1374,333 @@ class WhatsAppController extends Controller
             'status' => 'failed',
             'error_message' => $error,
             'sent_at' => Carbon::now(),
+        ]);
+    }
+
+    /**
+     * @return array{log_id: int, new_log_id: ?int, outcome: string, status: ?string, reason: ?string}
+     */
+    private function resendSingleLog(
+        WhatsAppMessageLog $log,
+        ?int $tenantId,
+        ?int $preferredSessionId = null,
+    ): array {
+        $logTenantId = $log->tenant_id !== null ? (int) $log->tenant_id : $tenantId;
+        $phone = PhoneNormalizer::toE164($log->recipient_phone, $logTenantId);
+        if ($phone === '') {
+            return [
+                'log_id' => (int) $log->id,
+                'new_log_id' => null,
+                'outcome' => 'skipped',
+                'status' => null,
+                'reason' => 'رقم هاتف المستلم غير صالح.',
+            ];
+        }
+
+        $body = (string) $log->message_body;
+        if (trim($body) === '') {
+            return [
+                'log_id' => (int) $log->id,
+                'new_log_id' => null,
+                'outcome' => 'skipped',
+                'status' => null,
+                'reason' => 'محتوى الرسالة فارغ.',
+            ];
+        }
+
+        $messageType = (string) ($log->message_type ?: 'custom');
+        $isOtp = $messageType === 'otp';
+        $isMarketing = in_array($messageType, ['campaign', 'marketing'], true);
+
+        if ($isMarketing
+            && Schema::hasTable('whatsapp_opt_outs')
+            && WhatsAppOptOut::isOptedOut($logTenantId, $phone)
+        ) {
+            return [
+                'log_id' => (int) $log->id,
+                'new_log_id' => null,
+                'outcome' => 'skipped',
+                'status' => null,
+                'reason' => 'العميل ضمن قائمة إلغاء الاشتراك (Opt-out).',
+            ];
+        }
+
+        if ($logTenantId !== null && ! $this->planGate->canSendInBackground($logTenantId)) {
+            return [
+                'log_id' => (int) $log->id,
+                'new_log_id' => null,
+                'outcome' => 'skipped',
+                'status' => null,
+                'reason' => 'تم إيقاف الإرسال: تجاوز الحصة الشهرية أو تعطيل الخدمة إدارياً.',
+            ];
+        }
+
+        $purpose = $isOtp ? 'otp' : ($isMarketing ? 'marketing' : 'general');
+        $session = $this->antiBan->pickSessionForPurpose($logTenantId, $purpose, $preferredSessionId);
+        if (! $session) {
+            return [
+                'log_id' => (int) $log->id,
+                'new_log_id' => null,
+                'outcome' => 'skipped',
+                'status' => null,
+                'reason' => 'لا توجد جلسة واتساب متصلة للإرسال.',
+            ];
+        }
+
+        $isQueued = $log->status === 'queued';
+        $lock = null;
+        $targetExisting = null;
+
+        if ($isQueued) {
+            $lock = Cache::lock("wa_log_dispatch:{$log->id}", 30);
+            if (! $lock->get()) {
+                return [
+                    'log_id' => (int) $log->id,
+                    'new_log_id' => null,
+                    'outcome' => 'skipped',
+                    'status' => 'queued',
+                    'reason' => 'جاري إرسال هذه الرسالة بالفعل.',
+                ];
+            }
+        }
+
+        try {
+            if ($isQueued) {
+                $targetExisting = WhatsAppMessageLog::withoutGlobalScopes()->find($log->id);
+                if (! $targetExisting || $targetExisting->status !== 'queued') {
+                    return [
+                        'log_id' => (int) $log->id,
+                        'new_log_id' => $targetExisting?->id ? (int) $targetExisting->id : null,
+                        'outcome' => 'skipped',
+                        'status' => $targetExisting?->status,
+                        'reason' => 'تمت معالجة هذه الرسالة بالفعل.',
+                    ];
+                }
+            }
+
+            $limit = $this->antiBan->checkRateLimit($session, $logTenantId, $isOtp);
+            if (! $limit['allowed']) {
+                $retryAfter = max(60, min((int) ($limit['retry_after_seconds'] ?? 60), 86400 + 600));
+                $nextAt = $limit['next_available_at'] ?? Carbon::now()->addSeconds($retryAfter)->toIso8601String();
+                $reason = $limit['reason'] ?? 'تم بلوغ حد الإرسال المؤقت لحماية الرقم.';
+                $queuedMessage = "{$reason} سيتم الإرسال تلقائياً بعد فتح نافذة الإرسال ({$nextAt}).";
+
+                $queuedLog = $this->deferResendLog(
+                    existingLog: $targetExisting,
+                    tenantId: $logTenantId,
+                    sessionId: $session->id,
+                    phone: $phone,
+                    recipientName: $log->recipient_name,
+                    body: $body,
+                    mediaUrl: $log->media_url ?: null,
+                    messageType: $messageType,
+                    reason: $queuedMessage,
+                    retryAfterSeconds: $retryAfter,
+                );
+
+                return [
+                    'log_id' => (int) $log->id,
+                    'new_log_id' => (int) $queuedLog->id,
+                    'outcome' => 'queued',
+                    'status' => 'queued',
+                    'reason' => $queuedMessage,
+                ];
+            }
+
+            $mediaUrl = $log->media_url ?: null;
+            $dispatch = $this->providers->forSession($session)->sendText($session, $phone, $body, $mediaUrl);
+            $dispatchStatus = (string) ($dispatch['status'] ?? 'sent');
+            $externalId = $dispatch['external_message_id'] ?? null;
+
+            $attributes = [
+                'session_id' => $session->id,
+                'recipient_phone' => $phone,
+                'recipient_name' => $log->recipient_name,
+                'message_body' => $body,
+                'media_url' => $mediaUrl,
+                'message_type' => $messageType,
+                'status' => $dispatchStatus,
+                'external_message_id' => $externalId,
+                'error_message' => null,
+                'sent_at' => Carbon::now(),
+            ];
+
+            if ($targetExisting) {
+                $targetExisting->update($attributes);
+                $savedLog = $targetExisting;
+            } else {
+                $savedLog = WhatsAppMessageLog::withoutGlobalScopes()->create($attributes + [
+                    'tenant_id' => $logTenantId,
+                    'campaign_id' => null,
+                ]);
+            }
+
+            return [
+                'log_id' => (int) $log->id,
+                'new_log_id' => (int) $savedLog->id,
+                'outcome' => 'sent',
+                'status' => $dispatchStatus,
+                'reason' => null,
+            ];
+        } catch (WhatsAppProviderException $e) {
+            if ($e->isRateLimited()) {
+                $retryAfter = max(10, min((int) ($e->retryAfter ?? 60), 3600));
+                $queuedLog = $this->deferResendLog(
+                    existingLog: $targetExisting,
+                    tenantId: $logTenantId,
+                    sessionId: $session->id,
+                    phone: $phone,
+                    recipientName: $log->recipient_name,
+                    body: $body,
+                    mediaUrl: $log->media_url ?: null,
+                    messageType: $messageType,
+                    reason: $e->getMessage(),
+                    retryAfterSeconds: $retryAfter,
+                );
+
+                return [
+                    'log_id' => (int) $log->id,
+                    'new_log_id' => (int) $queuedLog->id,
+                    'outcome' => 'queued',
+                    'status' => 'queued',
+                    'reason' => $e->getMessage(),
+                ];
+            }
+
+            $failedLog = $this->recordResendFailure(
+                existingLog: $targetExisting,
+                tenantId: $logTenantId,
+                sessionId: $session->id,
+                phone: $phone,
+                recipientName: $log->recipient_name,
+                body: $body,
+                mediaUrl: $log->media_url ?: null,
+                messageType: $messageType,
+                error: $e->getMessage(),
+            );
+
+            return [
+                'log_id' => (int) $log->id,
+                'new_log_id' => (int) $failedLog->id,
+                'outcome' => 'failed',
+                'status' => 'failed',
+                'reason' => $e->getMessage(),
+            ];
+        } catch (\Throwable $e) {
+            $failedLog = $this->recordResendFailure(
+                existingLog: $targetExisting,
+                tenantId: $logTenantId,
+                sessionId: $session->id,
+                phone: $phone,
+                recipientName: $log->recipient_name,
+                body: $body,
+                mediaUrl: $log->media_url ?: null,
+                messageType: $messageType,
+                error: $e->getMessage(),
+            );
+
+            return [
+                'log_id' => (int) $log->id,
+                'new_log_id' => (int) $failedLog->id,
+                'outcome' => 'failed',
+                'status' => 'failed',
+                'reason' => $e->getMessage(),
+            ];
+        } finally {
+            $lock?->release();
+        }
+    }
+
+    private function deferResendLog(
+        ?WhatsAppMessageLog $existingLog,
+        ?int $tenantId,
+        int $sessionId,
+        string $phone,
+        ?string $recipientName,
+        string $body,
+        ?string $mediaUrl,
+        string $messageType,
+        string $reason,
+        int $retryAfterSeconds,
+    ): WhatsAppMessageLog {
+        if ($existingLog) {
+            $existingLog->update([
+                'session_id' => $sessionId,
+                'recipient_phone' => $phone,
+                'recipient_name' => $recipientName,
+                'message_body' => $body,
+                'media_url' => $mediaUrl,
+                'message_type' => $messageType,
+                'status' => 'queued',
+                'error_message' => $reason,
+            ]);
+            $log = $existingLog;
+        } else {
+            $log = WhatsAppMessageLog::withoutGlobalScopes()->create([
+                'tenant_id' => $tenantId,
+                'session_id' => $sessionId,
+                'campaign_id' => null,
+                'recipient_phone' => $phone,
+                'recipient_name' => $recipientName,
+                'message_body' => $body,
+                'media_url' => $mediaUrl,
+                'message_type' => $messageType,
+                'status' => 'queued',
+                'error_message' => $reason,
+                'sent_at' => null,
+            ]);
+        }
+
+        if ($tenantId !== null && config('queue.default') !== 'sync') {
+            SendUnifiedWhatsAppJob::dispatch(
+                tenantId: $tenantId,
+                phone: $phone,
+                recipientName: $recipientName,
+                message: $body,
+                messageType: $messageType,
+                mediaUrl: $mediaUrl,
+                logId: $log->id,
+                providerAttempts: 0,
+                alreadyDecorated: true,
+            )->delay(Carbon::now()->addSeconds($retryAfterSeconds));
+        }
+
+        return $log;
+    }
+
+    private function recordResendFailure(
+        ?WhatsAppMessageLog $existingLog,
+        ?int $tenantId,
+        int $sessionId,
+        string $phone,
+        ?string $recipientName,
+        string $body,
+        ?string $mediaUrl,
+        string $messageType,
+        string $error,
+    ): WhatsAppMessageLog {
+        if ($existingLog) {
+            $existingLog->update([
+                'session_id' => $sessionId,
+                'status' => 'failed',
+                'error_message' => $error,
+            ]);
+
+            return $existingLog;
+        }
+
+        return WhatsAppMessageLog::withoutGlobalScopes()->create([
+            'tenant_id' => $tenantId,
+            'session_id' => $sessionId,
+            'campaign_id' => null,
+            'recipient_phone' => $phone,
+            'recipient_name' => $recipientName,
+            'message_body' => $body,
+            'media_url' => $mediaUrl,
+            'message_type' => $messageType,
+            'status' => 'failed',
+            'error_message' => $error,
+            'sent_at' => null,
         ]);
     }
 }
