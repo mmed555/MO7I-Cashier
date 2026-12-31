@@ -897,7 +897,7 @@ class SyncController extends Controller implements HasMiddleware
         if (count($lines) >= 2) {
             $this->accountingService->postEntry([
                 'entry_date' => Carbon::now()->toDateString(),
-                'type' => 'sales',
+                'type' => 'automated',
                 'source_document_type' => 'SalesInvoice',
                 'source_document_id' => $invoice->id,
                 'source_document_number' => $invoice->invoice_no,

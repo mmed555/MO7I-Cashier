@@ -24,7 +24,7 @@ class MaintenanceTicketController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = MaintenanceTicket::with([
-            'customer:id,name,phone',
+            'customer:id,name,phone_1,phone_2',
             'partsUsed',
             'technician:id,name',
             'warranties:id,maintenance_ticket_id,status,start_date,end_date',
@@ -186,7 +186,7 @@ class MaintenanceTicketController extends Controller
                 'created_by' => $request->user()?->id,
             ]);
 
-            $ticket->load(['customer:id,name,phone', 'technician:id,name']);
+            $ticket->load(['customer:id,name,phone_1,phone_2', 'technician:id,name']);
 
             DB::afterCommit(static function () use ($ticket): void {
                 try {

@@ -45,7 +45,7 @@ class BillingUpgradeSecurityTest extends TestCase
             'currency' => 'SAR',
             'plan_id' => $plan->id,
             'subscription_plan' => $plan->slug,
-            'subscription_status' => 'trial',
+            'subscription_status' => 'trialing',
             'is_active' => true,
             'onboarding_completed_at' => now(),
         ]);

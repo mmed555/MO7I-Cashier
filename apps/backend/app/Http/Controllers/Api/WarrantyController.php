@@ -24,7 +24,7 @@ class WarrantyController extends Controller
             'policy',
             'product:id,name,barcode',
             'ticket:id,ticket_number,status',
-            'customer:id,name,phone',
+            'customer:id,name,phone_1,phone_2',
         ]);
 
         if ($request->filled('status')) {
@@ -130,7 +130,7 @@ class WarrantyController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'تم تسجيل شهادة الضمان بنجاح',
-            'data' => $warranty->load(['policy', 'product:id,name', 'customer:id,name,phone']),
+            'data' => $warranty->load(['policy', 'product:id,name', 'customer:id,name,phone_1,phone_2']),
         ], 201);
     }
 
