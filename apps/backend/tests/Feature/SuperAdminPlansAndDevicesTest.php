@@ -429,6 +429,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
             DB::table('branches')->insert([
                 'tenant_id' => $tenant->id,
                 'name' => 'Main Branch',
+                'code' => 'MAIN',
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);

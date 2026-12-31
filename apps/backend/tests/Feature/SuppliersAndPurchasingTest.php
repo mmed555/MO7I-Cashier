@@ -64,6 +64,7 @@ class SuppliersAndPurchasingTest extends TestCase
             'name' => 'Manager 1',
             'email' => 'manager1@store1.com',
             'password' => Hash::make('secret'),
+            'user_type' => 'admin',
             'is_active' => true,
         ]);
 
@@ -72,6 +73,7 @@ class SuppliersAndPurchasingTest extends TestCase
             'name' => 'Manager 2',
             'email' => 'manager2@store2.com',
             'password' => Hash::make('secret'),
+            'user_type' => 'admin',
             'is_active' => true,
         ]);
 

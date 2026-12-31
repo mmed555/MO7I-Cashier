@@ -48,6 +48,7 @@ class InvoiceTemplatesAndPdfTest extends TestCase
             'name' => 'Manager ' . $slug,
             'email' => 'manager-' . $slug . '@example.com',
             'password' => Hash::make('secret123'),
+            'user_type' => 'admin',
             'is_active' => true,
         ]);
 
