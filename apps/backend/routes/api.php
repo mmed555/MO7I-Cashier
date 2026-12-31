@@ -110,14 +110,17 @@ Route::get('public/invoices/{token}.pdf', [\App\Http\Controllers\Api\PrintContro
 // Invoice & Receipt Print Templates + Server-side PDF Rendering Engine
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('invoice-templates', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'index']);
-    Route::post('invoice-templates/preview-html', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'previewHtml']);
-    Route::post('invoice-templates/preview-pdf', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'previewPdf']);
     Route::get('invoice-templates/{id}', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'show'])->whereNumber('id');
 
     Route::get('print/{documentType}/{id}/pdf', [\App\Http\Controllers\Api\PrintController::class, 'documentPdf'])->whereNumber('id');
-    Route::post('print/report/pdf', [\App\Http\Controllers\Api\PrintController::class, 'reportPdf']);
+    Route::post('print/report/pdf', [\App\Http\Controllers\Api\PrintController::class, 'reportPdf'])
+        ->middleware('throttle:30,1');
 
     Route::middleware(['store_manager', 'can_action:settings_general'])->group(function () {
+        Route::post('invoice-templates/preview-html', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'previewHtml'])
+            ->middleware('throttle:30,1');
+        Route::post('invoice-templates/preview-pdf', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'previewPdf'])
+            ->middleware('throttle:15,1');
         Route::post('invoice-templates', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'store']);
         Route::patch('invoice-templates/{id}', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'update'])->whereNumber('id');
         Route::put('invoice-templates/{id}', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'update'])->whereNumber('id');
