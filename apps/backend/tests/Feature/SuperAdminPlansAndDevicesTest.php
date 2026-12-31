@@ -147,7 +147,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
         $this->asGuest()->getJson('/api/super-admin/plans')->assertStatus(401);
         $this->asBearer($merchantToken)->getJson('/api/super-admin/plans')->assertStatus(403);
 
-        $superAdmin = $this->createSuperAdmin('admin');
+        $superAdmin = $this->createSuperAdmin('owner');
         $adminToken = $this->issueToken($superAdmin);
 
         $listRes = $this->asBearer($adminToken)->getJson('/api/super-admin/plans');
@@ -225,7 +225,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
 
     public function test_tenant_override_crud_supports_key_aliases_and_audit_logging(): void
     {
-        $superAdmin = $this->createSuperAdmin('admin');
+        $superAdmin = $this->createSuperAdmin('owner');
         $adminToken = $this->issueToken($superAdmin);
         $tenant = $this->createTenant('override-store');
 
@@ -297,7 +297,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
         $tenant = $this->createTenant('quota-store', ['plan_id' => $restrictedPlan->id]);
         $merchant = $this->createTenantUser($tenant);
         $merchantToken = $this->issueToken($merchant);
-        $superAdmin = $this->createSuperAdmin('admin');
+        $superAdmin = $this->createSuperAdmin('owner');
         $adminToken = $this->issueToken($superAdmin);
 
         // 1. Employees quota (max 1)
@@ -451,7 +451,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
 
         $tenant = $this->createTenant('device-store', ['plan_id' => $plan->id]);
         $cashier = $this->createTenantUser($tenant, ['email' => 'cashier@device-store.test']);
-        $superAdmin = $this->createSuperAdmin('admin');
+        $superAdmin = $this->createSuperAdmin('owner');
         $adminToken = $this->issueToken($superAdmin);
 
         // 1. Login binds device 1
@@ -638,7 +638,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
 
     public function test_custom_domain_update_normalization_uniqueness_and_cname_verification(): void
     {
-        $superAdmin = $this->createSuperAdmin('admin');
+        $superAdmin = $this->createSuperAdmin('owner');
         $adminToken = $this->issueToken($superAdmin);
 
         $tenantA = $this->createTenant('domain-a');

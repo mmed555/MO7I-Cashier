@@ -259,7 +259,7 @@ class SuperAdminOpsTest extends TestCase
             failedAt: now()->toDateTimeString(),
         );
 
-        $listRes = $this->asSuperAdmin('support')->getJson('/api/super-admin/queue/failed-jobs');
+        $listRes = $this->asSuperAdmin('owner')->getJson('/api/super-admin/queue/failed-jobs');
         $listRes->assertStatus(200)->assertJsonCount(3);
 
         $rawBody = $listRes->getContent();
@@ -342,7 +342,7 @@ class SuperAdminOpsTest extends TestCase
         file_put_contents($logFile, $logContent);
 
         // Fetch all logs from our test file
-        $res = $this->asSuperAdmin('support')->getJson('/api/super-admin/error-logs?limit=10');
+        $res = $this->asSuperAdmin('owner')->getJson('/api/super-admin/error-logs?limit=10');
         $res->assertStatus(200);
 
         $body = (string) $res->getContent();
@@ -374,16 +374,16 @@ class SuperAdminOpsTest extends TestCase
         $this->assertStringContainsString('#0 /app/Services/Gateway.php(42)', $entries[1]['context']);
 
         // Level filter
-        $errorOnly = $this->asSuperAdmin('support')->getJson('/api/super-admin/error-logs?level=error&search=Gateway');
+        $errorOnly = $this->asSuperAdmin('owner')->getJson('/api/super-admin/error-logs?level=error&search=Gateway');
         $errorOnly->assertStatus(200)->assertJsonCount(1);
         $this->assertSame('ERROR', $errorOnly->json('0.level'));
 
         // Search must NOT match redacted secret text
-        $secretProbe = $this->asSuperAdmin('support')->getJson('/api/super-admin/error-logs?search=PgSuperSecret');
+        $secretProbe = $this->asSuperAdmin('owner')->getJson('/api/super-admin/error-logs?search=PgSuperSecret');
         $secretProbe->assertStatus(200)->assertJsonCount(0);
 
         // Limit enforcement
-        $limited = $this->asSuperAdmin('support')->getJson('/api/super-admin/error-logs?limit=1');
+        $limited = $this->asSuperAdmin('owner')->getJson('/api/super-admin/error-logs?limit=1');
         $limited->assertStatus(200)->assertJsonCount(1);
     }
 
@@ -434,8 +434,13 @@ class SuperAdminOpsTest extends TestCase
             'target_id' => $pgFilename,
         ]);
 
-        // 3. List backups newest-first
-        $listRes = $this->asSuperAdmin('support')->getJson('/api/super-admin/backups');
+        // 3. List backups newest-first (owner-only)
+        $this->asSuperAdmin('support')
+            ->getJson('/api/super-admin/backups')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'INSUFFICIENT_PLATFORM_ROLE');
+
+        $listRes = $this->asSuperAdmin('owner')->getJson('/api/super-admin/backups');
         $listRes->assertStatus(200);
         $backups = $listRes->json();
         $this->assertGreaterThanOrEqual(2, count($backups));

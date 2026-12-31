@@ -8,13 +8,25 @@ use App\Http\Controllers\Api\SuperAdmin\TenantOverrideController;
 use App\Http\Controllers\PlanController;
 use Illuminate\Support\Facades\Route;
 
-Route::apiResource('plans', PlanController::class)->names('super-admin.plans');
+Route::middleware('super_admin:owner,billing')->group(function (): void {
+    Route::apiResource('plans', PlanController::class)
+        ->only(['index', 'show'])
+        ->names('super-admin.plans');
+});
 
-Route::prefix('tenants/{tenantId}')->group(function (): void {
-    Route::get('overrides', [TenantOverrideController::class, 'index']);
-    Route::post('overrides', [TenantOverrideController::class, 'store']);
-    Route::delete('overrides/{overrideId}', [TenantOverrideController::class, 'destroy']);
+Route::middleware('super_admin:owner')->group(function (): void {
+    Route::apiResource('plans', PlanController::class)
+        ->only(['store', 'update', 'destroy'])
+        ->names('super-admin.plans');
 
+    Route::prefix('tenants/{tenantId}')->group(function (): void {
+        Route::get('overrides', [TenantOverrideController::class, 'index']);
+        Route::post('overrides', [TenantOverrideController::class, 'store']);
+        Route::delete('overrides/{overrideId}', [TenantOverrideController::class, 'destroy']);
+    });
+});
+
+Route::middleware('super_admin:owner,support')->prefix('tenants/{tenantId}')->group(function (): void {
     Route::get('devices', [RegisteredDeviceController::class, 'index']);
     Route::post('devices/{deviceId}/approve', [RegisteredDeviceController::class, 'approve']);
     Route::post('devices/{deviceId}/revoke', [RegisteredDeviceController::class, 'revoke']);

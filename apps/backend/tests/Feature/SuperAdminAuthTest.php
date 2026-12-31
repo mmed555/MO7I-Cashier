@@ -206,14 +206,19 @@ class SuperAdminAuthTest extends TestCase
             ->assertStatus(403)
             ->assertJsonPath('code', 'INSUFFICIENT_PLATFORM_ROLE');
 
-        // Support & billing CAN access general super_admin routes
+        // Support & billing CAN access general read-only super_admin routes, but billing is denied owner-only audit-logs
         $this->asBearer($supportToken)
             ->getJson('/api/tenants')
             ->assertStatus(200);
 
         $this->asBearer($billingToken)
-            ->getJson('/api/super-admin/audit-logs')
+            ->getJson('/api/super-admin/analytics')
             ->assertStatus(200);
+
+        $this->asBearer($billingToken)
+            ->getJson('/api/super-admin/audit-logs')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'INSUFFICIENT_PLATFORM_ROLE');
 
         // Owner creates new billing staff
         $createRes = $this->asBearer($ownerToken)
@@ -521,10 +526,11 @@ class SuperAdminAuthTest extends TestCase
         $ownerToken = $owner->createToken('web')->plainTextToken;
         $nullRoleToken = $nullRoleAdmin->createToken('web')->plainTextToken;
 
-        // SuperAdmin with null platform_role passes general super_admin routes, but is denied owner-only staff routes
+        // SuperAdmin with null platform_role fails closed across all super_admin routes (deny-by-default)
         $this->asBearer($nullRoleToken)
             ->getJson('/api/tenants')
-            ->assertStatus(200);
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'INSUFFICIENT_PLATFORM_ROLE');
 
         $this->asBearer($nullRoleToken)
             ->getJson('/api/super-admin/staff')

@@ -84,8 +84,9 @@ class IdentifyTenant
             }
         }
 
-        // Check user-scoped KillSwitch immediately for authenticated user
-        if ($user) {
+        // Check user-scoped KillSwitch immediately for authenticated user (platform owners are exempt from lockout)
+        $isPlatformOwner = $user && $user->isSuperAdmin() && $user->is_active && $user->platform_role === 'owner';
+        if ($user && !$isPlatformOwner) {
             $userKillSwitch = KillSwitch::where('is_active', true)
                 ->where('scope', 'user')
                 ->where(function ($query) use ($user) {

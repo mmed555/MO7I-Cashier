@@ -41,7 +41,28 @@ class EnsureSuperAdmin
             ], 403);
         }
 
-        if (!empty($roles) && !$user->hasPlatformRole($roles)) {
+        $userRole = is_string($user->platform_role) ? strtolower(trim($user->platform_role)) : '';
+        if ($userRole === '' || !in_array($userRole, \App\Models\User::PLATFORM_ROLES, true)) {
+            return response()->json([
+                'message' => 'غير مصرح. دور المنصة غير صالح أو غير مخصص.',
+                'code' => 'INSUFFICIENT_PLATFORM_ROLE',
+            ], 403);
+        }
+
+        // Normalize explicit middleware role parameters; deny-by-default to owner-only if empty/blank/malformed.
+        $allowedRoles = [];
+        foreach ($roles as $roleGroup) {
+            foreach (preg_split('/[,|]/', $roleGroup) ?: [] as $part) {
+                $normalized = strtolower(trim((string) $part));
+                if ($normalized !== '' && in_array($normalized, \App\Models\User::PLATFORM_ROLES, true)) {
+                    $allowedRoles[] = $normalized;
+                }
+            }
+        }
+
+        $effectiveRoles = !empty($allowedRoles) ? array_values(array_unique($allowedRoles)) : ['owner'];
+
+        if (!in_array($userRole, $effectiveRoles, true)) {
             return response()->json([
                 'message' => 'غير مصرح. دور المنصة غير كافٍ لتنفيذ هذا الإجراء.',
                 'code' => 'INSUFFICIENT_PLATFORM_ROLE',

@@ -21,23 +21,39 @@ Route::middleware('super_admin:owner,billing')->group(function (): void {
     Route::put('invoices/{id}', [PlatformInvoiceController::class, 'update']);
 });
 
-// SaaS Analytics & Telemetry
-Route::get('analytics', [AnalyticsController::class, 'index']);
+// SaaS Analytics & Telemetry (dashboard overview for all platform roles)
+Route::middleware('super_admin:owner,support,billing')->group(function (): void {
+    Route::get('analytics', [AnalyticsController::class, 'index']);
+});
 
-// CMS: System Pages & Page Sections
-Route::get('system-pages/manifest', [SystemPageController::class, 'manifest']);
-Route::apiResource('system-pages', SystemPageController::class)->names('super-admin.system-pages');
-Route::apiResource('page-sections', PageSectionController::class)->names('super-admin.page-sections');
+// Read-only CMS view & Cross-tenant Customer Feedback Board Management (owner & support)
+Route::middleware('super_admin:owner,support')->group(function (): void {
+    Route::get('system-pages/manifest', [SystemPageController::class, 'manifest']);
+    Route::apiResource('system-pages', SystemPageController::class)
+        ->only(['index', 'show'])
+        ->names('super-admin.system-pages');
+    Route::apiResource('page-sections', PageSectionController::class)
+        ->only(['index', 'show'])
+        ->names('super-admin.page-sections');
+    Route::apiResource('feedbacks', FeedbackController::class)
+        ->only(['index', 'show', 'update', 'destroy'])
+        ->names('super-admin.feedbacks');
+});
 
-// Cross-tenant Customer Feedback Board Management
-Route::apiResource('feedbacks', FeedbackController::class)->only(['index', 'show', 'update', 'destroy'])->names('super-admin.feedbacks');
+// Sensitive platform settings, CMS mutations, AI integration tests & Theme Engine CRUD (owner only)
+Route::middleware('super_admin:owner')->group(function (): void {
+    Route::apiResource('system-pages', SystemPageController::class)
+        ->only(['store', 'update', 'destroy'])
+        ->names('super-admin.system-pages');
+    Route::apiResource('page-sections', PageSectionController::class)
+        ->only(['store', 'update', 'destroy'])
+        ->names('super-admin.page-sections');
 
-// Grouped System Settings & Secret Masking
-Route::get('settings', [SystemSettingController::class, 'index']);
-Route::post('settings', [SystemSettingController::class, 'update']);
-Route::post('settings/nova/test-voice', [SaqrSettingsTestController::class, 'testVoice']);
-Route::post('settings/nova/test-text', [SaqrSettingsTestController::class, 'testText']);
-Route::post('settings/nova/sync-elevenlabs', [SaqrSettingsTestController::class, 'syncElevenLabs']);
+    Route::get('settings', [SystemSettingController::class, 'index']);
+    Route::post('settings', [SystemSettingController::class, 'update']);
+    Route::post('settings/nova/test-voice', [SaqrSettingsTestController::class, 'testVoice']);
+    Route::post('settings/nova/test-text', [SaqrSettingsTestController::class, 'testText']);
+    Route::post('settings/nova/sync-elevenlabs', [SaqrSettingsTestController::class, 'syncElevenLabs']);
 
-// Isolated Theme Engine CRUD
-Route::apiResource('themes', ThemeController::class)->names('super-admin.themes');
+    Route::apiResource('themes', ThemeController::class)->names('super-admin.themes');
+});
