@@ -17,6 +17,10 @@ class User extends Authenticatable
 
     protected $guarded = [];
 
+    protected $attributes = [
+        'is_active' => true,
+    ];
+
     protected $hidden = [
         'password',
         'remember_token',

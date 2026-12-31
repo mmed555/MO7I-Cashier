@@ -59,7 +59,23 @@ class EnsureStoreManager
 
         // Defense-in-depth: non-super-admin store actors MUST have an authoritative tenant_id
         // matching the bound tenant context.
-        if (empty($user->tenant_id) || ($boundTenantId !== null && (int) $user->tenant_id !== $boundTenantId)) {
+        if (empty($user->tenant_id)) {
+            if ($boundTenantId !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
+                    'code' => 'TENANT_MISMATCH',
+                ], 403);
+            }
+
+            return response()->json([
+                'success' => false,
+                'message' => 'سياق المتجر مطلوب لتنفيذ هذا الإجراء.',
+                'code' => 'TENANT_REQUIRED',
+            ], 403);
+        }
+
+        if ($boundTenantId !== null && (int) $user->tenant_id !== $boundTenantId) {
             return response()->json([
                 'success' => false,
                 'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',

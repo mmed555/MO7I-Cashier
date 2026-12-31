@@ -347,13 +347,19 @@ class TenantIsolationRegressionTest extends TestCase
 
         Sanctum::actingAs($orphanOwner);
 
-        // DELETE /api/customers/{id} uses store_manager middleware
+        // DELETE /api/customers/{id} uses store_manager middleware (no tenant context -> 403 TENANT_REQUIRED)
         $this->deleteJson('/api/customers/' . $this->customerB->id)
             ->assertForbidden()
-            ->assertJsonPath('code', 'TENANT_MISMATCH');
+            ->assertJsonPath('code', 'TENANT_REQUIRED');
 
         // GET /api/treasury/dashboard uses store_manager + can_action:treasury_manage
         $this->getJson('/api/treasury/dashboard')
+            ->assertForbidden()
+            ->assertJsonPath('code', 'TENANT_REQUIRED');
+
+        // Spoofing another tenant header as an orphan user MUST still return 403 TENANT_MISMATCH
+        $this->withHeader('X-Tenant-ID', (string) $this->tenantB->id)
+            ->deleteJson('/api/customers/' . $this->customerB->id)
             ->assertForbidden()
             ->assertJsonPath('code', 'TENANT_MISMATCH');
     }
