@@ -28,17 +28,11 @@ class InventoryLedgerService
     }
 
     /**
-     * Resolve the effective unit conversion factor from explicit input or matched ProductUnit.
+     * Resolve the effective unit conversion factor exclusively from the authoritative DB ProductUnit.
+     * Any untrusted client-supplied explicit factor is ignored; base units default to 1.0.
      */
     public function resolveConversionFactor(?ProductUnit $unit, mixed $explicitFactor = null): float
     {
-        if ($explicitFactor !== null && $explicitFactor !== '' && is_numeric($explicitFactor)) {
-            $factor = (float) $explicitFactor;
-            if ($factor > 0) {
-                return round($factor, 4);
-            }
-        }
-
         if ($unit !== null && $unit->factor !== null && (float) $unit->factor > 0) {
             return round((float) $unit->factor, 4);
         }

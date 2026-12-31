@@ -421,6 +421,17 @@ class BrandAndBarcodeRegistryTest extends TestCase
             'reserved_quantity' => 0.00,
         ]);
 
+        \App\Models\RegisteredDevice::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $user->id,
+            'device_name' => 'POS-TEST-1',
+            'device_fingerprint' => 'fp-brand-sync-1',
+            'status' => 'approved',
+            'is_approved' => true,
+            'is_revoked' => false,
+            'last_seen_at' => now(),
+        ]);
+
         Sanctum::actingAs($user);
         $this->app->instance('current_tenant_id', $tenant->id);
 
@@ -428,6 +439,7 @@ class BrandAndBarcodeRegistryTest extends TestCase
         $res = $this->withHeader('X-Tenant-ID', (string) $tenant->id)
             ->postJson('/api/sync/batch', [
                 'terminal_id' => 'POS-TEST-1',
+                'device_fingerprint' => 'fp-brand-sync-1',
                 'events' => [
                     [
                         'event_id' => $eventId,

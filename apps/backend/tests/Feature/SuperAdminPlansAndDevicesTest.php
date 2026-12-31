@@ -472,7 +472,8 @@ class SuperAdminPlansAndDevicesTest extends TestCase
             'device_name' => 'Front Desk POS',
             'platform' => 'tauri-windows',
             'is_revoked' => false,
-            'is_approved' => true,
+            'is_approved' => false,
+            'status' => 'pending',
         ]);
 
         // Re-login with same fingerprint touches existing seat instead of failing
@@ -513,7 +514,30 @@ class SuperAdminPlansAndDevicesTest extends TestCase
             ->assertJsonPath('code', 'PLAN_LIMIT_REACHED')
             ->assertJsonPath('resource', 'devices');
 
-        // Sync batch with registered fingerprint succeeds and touches device
+        // Pending device cannot sync until approved by administrator
+        $this->asBearer($posToken, ['X-Tenant-ID' => (string) $tenant->id])
+            ->postJson('/api/sync/batch', [
+                'terminal_id' => 'term-1',
+                'device_fingerprint' => 'fp-pos-001',
+                'events' => [
+                    [
+                        'event_id' => (string) Str::uuid(),
+                        'event_type' => 'sale_created',
+                        'payload' => ['items' => [['product_name' => 'Tea', 'quantity' => 1, 'unit_price' => 5]], 'total' => 5],
+                        'timestamp' => now()->toIso8601String(),
+                    ],
+                ],
+            ])
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'DEVICE_PENDING_APPROVAL');
+
+        // Approve device 1 via RegisteredDevice update, then sync succeeds
+        \App\Models\RegisteredDevice::withoutGlobalScopes()
+            ->where('tenant_id', $tenant->id)
+            ->where('device_fingerprint', 'fp-pos-001')
+            ->update(['status' => 'approved', 'is_approved' => true]);
+
+        // Sync batch with approved fingerprint succeeds and touches device
         $this->asBearer($posToken, ['X-Tenant-ID' => (string) $tenant->id])
             ->postJson('/api/sync/batch', [
                 'terminal_id' => 'term-1',

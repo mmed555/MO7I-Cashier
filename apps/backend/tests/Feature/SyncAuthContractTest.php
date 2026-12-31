@@ -120,7 +120,19 @@ class SyncAuthContractTest extends TestCase
             'name' => 'Cashier Sync 1',
             'email' => 'sync1@example.com',
             'password' => Hash::make('secret123'),
+            'user_type' => 'cashier',
             'is_active' => true,
+        ]);
+
+        \App\Models\RegisteredDevice::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant1->id,
+            'user_id' => $cashier1->id,
+            'device_name' => 'POS-DESK-01',
+            'device_fingerprint' => 'mo7i-fp-desktop-01',
+            'status' => 'approved',
+            'is_approved' => true,
+            'is_revoked' => false,
+            'last_seen_at' => now(),
         ]);
 
         app()->instance('current_tenant_id', $tenant1->id);
