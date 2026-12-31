@@ -18,6 +18,7 @@ use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\Role;
 use App\Models\Safe;
+use App\Models\SafeTransaction;
 use App\Models\SupervisorOverride;
 use App\Models\Tenant;
 use App\Models\User;
@@ -28,6 +29,7 @@ use App\Services\Inventory\InventoryLedgerService;
 use App\Services\QuotaGuardService;
 use App\Services\TreasuryService;
 use App\Support\VatCalculator;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -220,6 +222,10 @@ class SalesController extends Controller
      */
     public function store(Request $request)
     {
+        if ($denied = $this->ensurePosSalesAuthorized($request)) {
+            return $denied;
+        }
+
         $tenantId = app()->bound('current_tenant_id')
             ? app('current_tenant_id')
             : $request->user()?->tenant_id;
@@ -235,21 +241,21 @@ class SalesController extends Controller
             'items.*.digital_service_id' => 'nullable|integer',
             'items.*.digital_wallet_id' => ['nullable', 'integer', $walletExistsRule],
             'items.*.customer_identifier' => 'nullable|string|max:120',
-            'items.*.service_amount' => 'nullable|numeric|min:0',
-            'items.*.customer_paid' => 'nullable|numeric|min:0',
-            'items.*.service_fee' => 'nullable|numeric|min:0',
-            'items.*.quantity' => 'nullable|numeric|gt:0',
-            'items.*.unit_price' => 'nullable|numeric|gte:0',
-            'items.*.cost_price' => 'nullable|numeric|gte:0',
-            'items.*.discount_amount' => 'nullable|numeric|gte:0',
-            'items.*.conversion_factor' => 'nullable|numeric|gt:0',
+            'items.*.service_amount' => 'nullable|numeric|min:0|max:999999999',
+            'items.*.customer_paid' => 'nullable|numeric|min:0|max:999999999',
+            'items.*.service_fee' => 'nullable|numeric|min:0|max:999999999',
+            'items.*.quantity' => 'nullable|numeric|gt:0|max:999999999',
+            'items.*.unit_price' => 'nullable|numeric|gte:0|max:999999999',
+            'items.*.cost_price' => 'nullable|numeric|gte:0|max:999999999',
+            'items.*.discount_amount' => 'nullable|numeric|gte:0|max:999999999',
+            'items.*.conversion_factor' => 'nullable|numeric|gt:0|max:999999',
             'payment_method' => 'required|string|in:cash,card,visa,mastercard,credit,mixed,split,wallet,vodafone_cash,instapay,bank_transfer',
-            'paid_amount' => 'nullable|numeric|min:0',
-            'cash_amount' => 'nullable|numeric|min:0',
-            'card_amount' => 'nullable|numeric|min:0',
+            'paid_amount' => 'nullable|numeric|min:0|max:999999999',
+            'cash_amount' => 'nullable|numeric|min:0|max:999999999',
+            'card_amount' => 'nullable|numeric|min:0|max:999999999',
             'invoice_type' => 'nullable|string|max:50',
-            'discount_amount' => 'nullable|numeric|min:0',
-            'delivery_fee' => 'nullable|numeric|min:0',
+            'discount_amount' => 'nullable|numeric|min:0|max:999999999',
+            'delivery_fee' => 'nullable|numeric|min:0|max:999999999',
             'customer_id' => 'nullable|integer',
         ]);
 
@@ -288,6 +294,8 @@ class SalesController extends Controller
                 $totalProfit = 0.0;
                 $normalizedItems = [];
                 $lockedWallets = [];
+                $priceOverrideAuthorized = false;
+                $discountOverrideAuthorized = false;
 
                 foreach ($request->items as $item) {
                     $isDigitalService = (($item['item_type'] ?? null) === 'digital_service') || !empty($item['digital_service_id']);
@@ -323,6 +331,7 @@ class SalesController extends Controller
                         $serviceAmount = isset($item['service_amount']) && $item['service_amount'] !== null
                             ? round((float) $item['service_amount'], 2)
                             : 0.0;
+                        $allowsVariableFee = (bool) $service->allow_variable_fee || $service->service_mode === 'bill_payment';
 
                         if (isset($item['customer_paid']) && $item['customer_paid'] !== null) {
                             $price = round((float) $item['customer_paid'], 2);
@@ -334,7 +343,6 @@ class SalesController extends Controller
                             }
                             $customerFee = round($price - $serviceAmount, 2);
                         } else {
-                            $allowsVariableFee = (bool) $service->allow_variable_fee || $service->service_mode === 'bill_payment';
                             $customerFee = ($allowsVariableFee && isset($item['service_fee']) && $item['service_fee'] !== null)
                                 ? round(max(0.0, (float) $item['service_fee']), 2)
                                 : round((float) $service->customer_fee, 2);
@@ -365,6 +373,22 @@ class SalesController extends Controller
                             if ($serviceAmount > (float) $service->max_amount) {
                                 throw new \InvalidArgumentException("الحد الأقصى للمخصوم من الماكينة لخدمة ({$service->name}) هو {$service->max_amount}");
                             }
+
+                            if (!$allowsVariableFee && $customerFee < round((float) $service->customer_fee, 2) - 0.001) {
+                                if (!$priceOverrideAuthorized) {
+                                    $denied = $this->authorizeSensitiveAction(
+                                        $request,
+                                        ['change_sale_price', 'apply_custom_discount'],
+                                        $tenantId ? (int) $tenantId : null,
+                                        'تخفيض رسوم الخدمة الرقمية عن السعر المحدد يتطلب صلاحية أو موافقة المشرف.',
+                                        'change_sale_price'
+                                    );
+                                    if ($denied) {
+                                        throw new HttpResponseException($denied);
+                                    }
+                                    $priceOverrideAuthorized = true;
+                                }
+                            }
                         }
 
                         if (!$wallet->hasSufficientBalance($serviceAmount)) {
@@ -375,7 +399,25 @@ class SalesController extends Controller
                         $wallet->save();
 
                         $qty = 1.0;
-                        $lineDiscount = (float) ($item['discount_amount'] ?? 0);
+                        $lineDiscount = min($price, max(0.0, round((float) ($item['discount_amount'] ?? 0), 2)));
+                        if ($lineDiscount > 0.001) {
+                            if (!$discountOverrideAuthorized) {
+                                $denied = $this->authorizeSensitiveAction(
+                                    $request,
+                                    ['apply_custom_discount'],
+                                    $tenantId ? (int) $tenantId : null,
+                                    'تطبيق خصم على الخدمات الرقمية يتطلب صلاحية أو موافقة المشرف.',
+                                    'apply_custom_discount'
+                                );
+                                if ($denied) {
+                                    throw new HttpResponseException($denied);
+                                }
+                                $discountOverrideAuthorized = true;
+                            }
+                            if (($price - $lineDiscount) < ($serviceAmount - 0.001)) {
+                                throw new \InvalidArgumentException('لا يمكن أن يقل صافي الخدمة الرقمية بعد الخصم عن المبلغ المخصوم من المحفظة.');
+                            }
+                        }
                         $lineTotal = max(0.0, round($price - $lineDiscount, 2));
                         $providerCommission = (float) $service->calculateCommission($serviceAmount);
                         $commissionEarned = round($providerCommission + $customerFee, 2);
@@ -431,9 +473,46 @@ class SalesController extends Controller
                         }
                     }
 
-                    $price = isset($item['unit_price']) && $item['unit_price'] !== null
-                        ? max(0.0, (float) $item['unit_price'])
-                        : (float) ($matchedUnit?->selling_price ?? $product?->selling_price ?? $product?->sale_price ?? $product?->price ?? 0);
+                    $catalogPrice = $this->resolveCatalogUnitPrice($product, $matchedUnit);
+                    $hasRequestedPrice = isset($item['unit_price']) && $item['unit_price'] !== null && $item['unit_price'] !== '';
+                    $requestedPrice = $hasRequestedPrice ? max(0.0, round((float) $item['unit_price'], 2)) : null;
+
+                    if ($product) {
+                        if ($requestedPrice !== null && abs($requestedPrice - $catalogPrice) > 0.01) {
+                            if (!$priceOverrideAuthorized) {
+                                $denied = $this->authorizeSensitiveAction(
+                                    $request,
+                                    ['change_sale_price'],
+                                    $tenantId ? (int) $tenantId : null,
+                                    'تغيير سعر بيع الصنف عن سعر الكتالوج يتطلب صلاحية أو موافقة المشرف.',
+                                    'change_sale_price'
+                                );
+                                if ($denied) {
+                                    throw new HttpResponseException($denied);
+                                }
+                                $priceOverrideAuthorized = true;
+                            }
+                            $price = $requestedPrice;
+                        } else {
+                            $price = $catalogPrice;
+                        }
+                    } else {
+                        // Ad-hoc line without catalog product_id requires price override privilege
+                        if (!$priceOverrideAuthorized) {
+                            $denied = $this->authorizeSensitiveAction(
+                                $request,
+                                ['change_sale_price'],
+                                $tenantId ? (int) $tenantId : null,
+                                'إضافة صنف بسعر يدوي خارج الكتالوج يتطلب صلاحية أو موافقة المشرف.',
+                                'change_sale_price'
+                            );
+                            if ($denied) {
+                                throw new HttpResponseException($denied);
+                            }
+                            $priceOverrideAuthorized = true;
+                        }
+                        $price = $requestedPrice ?? 0.0;
+                    }
 
                     $baseUnitModel = $product?->units?->firstWhere('unit_type', 'base') ?? $product?->units?->first();
                     $defaultBaseCost = $baseUnitModel && (float) $baseUnitModel->purchase_price > 0
@@ -445,14 +524,25 @@ class SalesController extends Controller
                         : (array_key_exists('cost_price', $item) && $item['cost_price'] !== null ? max(0.0, (float) $item['cost_price']) : 0.0);
 
                     $lineGross = round($qty * $price, 2);
-                    $lineDiscount = min($lineGross, max(0.0, (float) ($item['discount_amount'] ?? 0)));
+                    $lineDiscount = min($lineGross, max(0.0, round((float) ($item['discount_amount'] ?? 0), 2)));
+                    if ($lineDiscount > 0.001 && !$discountOverrideAuthorized) {
+                        $denied = $this->authorizeSensitiveAction(
+                            $request,
+                            ['apply_custom_discount'],
+                            $tenantId ? (int) $tenantId : null,
+                            'تطبيق خصم يدوي مخصص على الصنف يتطلب صلاحية أو موافقة المشرف.',
+                            'apply_custom_discount'
+                        );
+                        if ($denied) {
+                            throw new HttpResponseException($denied);
+                        }
+                        $discountOverrideAuthorized = true;
+                    }
                     $lineTotal = max(0.0, round($lineGross - $lineDiscount, 2));
+                    // Conversion factor MUST come strictly from DB ProductUnit (ignore client conversion_factor)
                     $conversionFactor = $matchedUnit && (float) ($matchedUnit->factor ?? 0) > 0
                         ? round((float) $matchedUnit->factor, 4)
-                        : $this->inventoryLedger->resolveConversionFactor(
-                            $matchedUnit,
-                            $item['conversion_factor'] ?? null
-                        );
+                        : 1.0;
                     $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $conversionFactor);
                     $lineCost = round($baseQty * $cost, 2);
                     $lineProfit = round($lineTotal - $lineCost, 2);
@@ -481,10 +571,26 @@ class SalesController extends Controller
                     ];
                 }
 
-                $discount = min($subtotal, max(0.0, (float) ($request->discount_amount ?? 0)));
+                $discount = min($subtotal, max(0.0, round((float) ($request->discount_amount ?? 0), 2)));
+                if ($discount > 0.001 && !$discountOverrideAuthorized) {
+                    $denied = $this->authorizeSensitiveAction(
+                        $request,
+                        ['apply_custom_discount'],
+                        $tenantId ? (int) $tenantId : null,
+                        'تطبيق خصم يدوي مخصص على الفاتورة يتطلب صلاحية أو موافقة المشرف.',
+                        'apply_custom_discount'
+                    );
+                    if ($denied) {
+                        throw new HttpResponseException($denied);
+                    }
+                    $discountOverrideAuthorized = true;
+                }
                 $deliveryFee = max(0.0, (float) ($request->delivery_fee ?? 0));
                 $productDiscount = min($productSubtotal, $discount);
                 $remainingDiscount = max(0.0, $discount - $productSubtotal);
+                if ($remainingDiscount > 0.001 && ($digitalServicesSubtotal - $remainingDiscount) < ($digitalWalletOutTotal - 0.001)) {
+                    throw new \InvalidArgumentException('لا يمكن تطبيق خصم يقلل صافي الخدمات الرقمية عن المبلغ المخصوم من المحفظة.');
+                }
                 $taxableBase = max(0.0, (float) $productSubtotal - $productDiscount);
 
                 $tenant = $tenantId ? Tenant::find($tenantId) : null;
@@ -514,9 +620,48 @@ class SalesController extends Controller
                 $remaining = max(0.0, round($totalNet - $paid, 2));
                 $change = max(0.0, round($paid - $totalNet, 2));
 
-                $customer = $request->filled('customer_id')
-                    ? Customer::find((int) $request->customer_id)
-                    : null;
+                $customer = null;
+                if ($request->filled('customer_id')) {
+                    $customer = Customer::whereKey((int) $request->customer_id)->lockForUpdate()->first();
+                    if (!$customer) {
+                        throw new \InvalidArgumentException('العميل المحدد غير موجود أو لا ينتمي لهذا المتجر.');
+                    }
+                }
+
+                if ($request->payment_method === 'credit' && !$customer) {
+                    throw new \InvalidArgumentException('البيع الآجل يتطلب تحديد عميل مسجل.');
+                }
+
+                if ($remaining > 0.01 && !$customer) {
+                    throw new \InvalidArgumentException('لا يمكن تسجيل مبلغ متبقٍ آجل بدون تحديد عميل مسجل.');
+                }
+
+                if ($customer && ($remaining > 0.001 || $request->payment_method === 'credit')) {
+                    if (
+                        $customer->is_active === false
+                        || strtolower((string) ($customer->credit_status ?? '')) === 'blacklisted'
+                        || (bool) ($customer->blacklisted ?? false)
+                    ) {
+                        throw new \InvalidArgumentException('لا يمكن إتمام بيع آجل لعميل محظور أو غير نشط.');
+                    }
+
+                    $creditLimit = (float) ($customer->credit_limit ?? 0);
+                    if ($remaining > 0.001 && $creditLimit > 0) {
+                        $projectedBalance = round((float) ($customer->current_balance ?? 0) + $remaining, 2);
+                        if ($projectedBalance > $creditLimit + 0.001) {
+                            $denied = $this->authorizeSensitiveAction(
+                                $request,
+                                ['override_credit_limit'],
+                                $tenantId ? (int) $tenantId : null,
+                                'تجاوز العميل الحد الائتماني المسموح به. يتطلب موافقة المشرف.',
+                                'override_credit_limit'
+                            );
+                            if ($denied) {
+                                throw new HttpResponseException($denied);
+                            }
+                        }
+                    }
+                }
 
                 $clientName = $request->customer_name
                     ?? $request->client_name
@@ -866,7 +1011,9 @@ class SalesController extends Controller
                     continue;
                 }
                 $unreturnedQty = max(0.0, (float) $item->quantity - (float) ($item->returned_quantity ?? 0));
-                $factor = $this->inventoryLedger->resolveConversionFactor(null, $item->conversion_factor);
+                $factor = (float) ($item->conversion_factor ?? 0) > 0
+                    ? round((float) $item->conversion_factor, 4)
+                    : 1.0;
                 $restoreBaseQty = $this->inventoryLedger->calculateBaseQuantity($unreturnedQty, $factor);
                 if ($restoreBaseQty > 0) {
                     $this->incrementStockForAdjustment(
@@ -893,10 +1040,71 @@ class SalesController extends Controller
                 if ($balanceToReverse > 0) {
                     $customer = Customer::whereKey($invoice->customer_id)->lockForUpdate()->first();
                     if ($customer) {
-                        $customer->current_balance = max(0.0, round((float) $customer->current_balance - $balanceToReverse, 2));
+                        // Preserve signed customer balance (do not clamp negative customer credits to 0)
+                        $customer->current_balance = round((float) $customer->current_balance - $balanceToReverse, 2);
                         $customer->save();
                     }
                 }
+            }
+
+            // Reverse treasury safe inflows recorded for this invoice (net of actual SafeTransaction credit payouts for its non-voided returns)
+            $nonVoidedReturnIds = SalesReturnsInvoice::query()
+                ->where('original_invoice_id', $invoice->id)
+                ->where(function ($q) {
+                    $q->whereNull('status')->orWhere('status', '!=', 'voided');
+                })
+                ->pluck('id');
+
+            $alreadyPaidOutReturns = $nonVoidedReturnIds->isNotEmpty()
+                ? (float) SafeTransaction::query()
+                    ->where('source_document_type', 'SalesReturnsInvoice')
+                    ->whereIn('source_document_id', $nonVoidedReturnIds)
+                    ->where('type', 'credit')
+                    ->where('is_reversal', false)
+                    ->sum('amount')
+                : 0.0;
+
+            $origSafeTxs = SafeTransaction::query()
+                ->where('source_document_type', 'SalesInvoice')
+                ->where('source_document_id', $invoice->id)
+                ->where('is_reversal', false)
+                ->lockForUpdate()
+                ->orderBy('id')
+                ->get();
+
+            $remainingReturnOffset = round(max(0.0, $alreadyPaidOutReturns), 2);
+            foreach ($origSafeTxs as $origTx) {
+                $origAmount = round((float) $origTx->amount, 2);
+                if ($origAmount <= 0) {
+                    continue;
+                }
+                $offsetHere = min($origAmount, $remainingReturnOffset);
+                $remainingReturnOffset = round(max(0.0, $remainingReturnOffset - $offsetHere), 2);
+                $reverseAmount = round($origAmount - $offsetHere, 2);
+                if ($reverseAmount <= 0.001) {
+                    continue;
+                }
+
+                $this->treasuryService->recordTransaction(
+                    (int) $origTx->safe_id,
+                    $origTx->type === 'debit' ? 'credit' : 'debit',
+                    'sales_void_reversal',
+                    $reverseAmount,
+                    "عكس تحصيل إلغاء فاتورة مبيعات [{$invoice->invoice_no}]",
+                    [
+                        'shift_id' => $invoice->shift_id,
+                        'source_document_type' => 'SalesInvoice',
+                        'source_document_id' => $invoice->id,
+                        'source_document_number' => $invoice->invoice_no,
+                        'entity_type' => 'customer',
+                        'entity_id' => $invoice->customer_id,
+                        'entity_name' => $invoice->client_name,
+                        'is_reversal' => true,
+                        'reversed_transaction_id' => $origTx->id,
+                        'allow_overdraft' => true,
+                        'created_by' => auth()->id(),
+                    ]
+                );
             }
 
             $voidReason = $request->reason ?? 'بناءً على طلب المدير';
@@ -1077,12 +1285,12 @@ class SalesController extends Controller
 
                 $orig = null;
                 if ($request->filled('original_invoice_id')) {
-                    $orig = SalesInvoice::with('items')->lockForUpdate()->find((int) $request->original_invoice_id);
+                    $orig = SalesInvoice::lockForUpdate()->find((int) $request->original_invoice_id);
                     if (!$orig) {
                         throw new \InvalidArgumentException('الفاتورة الأصلية غير موجودة أو لا تنتمي لهذا المتجر.');
                     }
                 } elseif ($request->filled('original_invoice_no')) {
-                    $orig = SalesInvoice::with('items')->lockForUpdate()
+                    $orig = SalesInvoice::lockForUpdate()
                         ->where('invoice_no', (string) $request->original_invoice_no)
                         ->first();
                     if (!$orig) {
@@ -1090,8 +1298,15 @@ class SalesController extends Controller
                     }
                 }
 
-                if ($orig && $orig->status === 'voided') {
-                    throw new \InvalidArgumentException('لا يمكن عمل مرتجع على فاتورة ملغاة.');
+                if ($orig) {
+                    if ($orig->status === 'voided') {
+                        throw new \InvalidArgumentException('لا يمكن عمل مرتجع على فاتورة ملغاة.');
+                    }
+                    // Row-level lock on original invoice items prevents concurrent & duplicate-line over-return
+                    $lockedOrigItems = SalesInvoiceItem::where('invoice_id', $orig->id)
+                        ->lockForUpdate()
+                        ->get();
+                    $orig->setRelation('items', $lockedOrigItems);
                 }
 
                 $customerId = $request->filled('customer_id')
@@ -1109,10 +1324,14 @@ class SalesController extends Controller
                 }
 
                 $resolvedItems = [];
+                $requestedQtyByInvoiceItem = [];
                 $subtotal = 0.0;
                 $itemLevelDiscountTotal = 0.0;
                 foreach ($request->items as $item) {
                     $qty = (float) $item['quantity'];
+                    if ($qty <= 0) {
+                        throw new \InvalidArgumentException('كمية الصنف المرتجع يجب أن تكون أكبر من صفر.');
+                    }
                     $productId = isset($item['product_id']) ? (int) $item['product_id'] : null;
                     $invoiceItem = null;
                     if ($orig) {
@@ -1131,11 +1350,13 @@ class SalesController extends Controller
                         }
                         $alreadyReturned = (float) ($invoiceItem->returned_quantity ?? 0);
                         $remainingQty = round((float) $invoiceItem->quantity - $alreadyReturned, 4);
-                        if ($qty > $remainingQty + 0.0001) {
+                        $cumulativeQty = round(($requestedQtyByInvoiceItem[$invoiceItem->id] ?? 0.0) + $qty, 4);
+                        if ($cumulativeQty > $remainingQty + 0.0001) {
                             throw new \InvalidArgumentException(
-                                "الكمية المطلوب إرجاعها ({$qty}) تتجاوز الكمية المتبقية ({$remainingQty}) للصنف [{$invoiceItem->product_name}]."
+                                "الكمية المطلوب إرجاعها ({$cumulativeQty}) تتجاوز الكمية المتبقية ({$remainingQty}) للصنف [{$invoiceItem->product_name}]."
                             );
                         }
+                        $requestedQtyByInvoiceItem[$invoiceItem->id] = $cumulativeQty;
                     }
 
                     // For linked returns, lock unit_price to original invoice item price (prevent tampering)
@@ -1145,8 +1366,10 @@ class SalesController extends Controller
 
                     $lineGross = round($qty * $unitPrice, 2);
                     $lineDiscount = 0.0;
-                    if ($orig && $invoiceItem && (float) $invoiceItem->quantity > 0 && (float) ($invoiceItem->discount_amount ?? 0) > 0) {
-                        $lineDiscount = round(((float) $invoiceItem->discount_amount / (float) $invoiceItem->quantity) * $qty, 2);
+                    if ($orig && $invoiceItem) {
+                        if ((float) $invoiceItem->quantity > 0 && (float) ($invoiceItem->discount_amount ?? 0) > 0) {
+                            $lineDiscount = round(((float) $invoiceItem->discount_amount / (float) $invoiceItem->quantity) * $qty, 2);
+                        }
                     } elseif (isset($item['discount_amount']) && $item['discount_amount'] !== null) {
                         $lineDiscount = min($lineGross, max(0.0, round((float) $item['discount_amount'], 2)));
                     }
@@ -1164,13 +1387,14 @@ class SalesController extends Controller
                 }
                 $subtotal = round($subtotal, 2);
 
-                // Compute discount reverted (prorate invoice-level discount for linked returns when not explicitly provided)
-                if ($request->filled('discount_reverted')) {
-                    $discountReverted = min($subtotal, max(0.0, round((float) $request->discount_reverted, 2)));
-                } elseif ($orig && (float) $orig->subtotal > 0 && (float) $orig->discount_amount > 0) {
-                    $origRatio = min(1.0, max(0.0, ($subtotal - $itemLevelDiscountTotal) / (float) $orig->subtotal));
-                    $proratedInvDiscount = round((float) $orig->discount_amount * $origRatio, 2);
+                // For linked returns, compute discount_reverted STRICTLY server-side (never allow client discount_reverted=0 override)
+                if ($orig) {
+                    $proratedInvDiscount = ((float) $orig->subtotal > 0 && (float) $orig->discount_amount > 0)
+                        ? round((float) $orig->discount_amount * min(1.0, max(0.0, ($subtotal - $itemLevelDiscountTotal) / (float) $orig->subtotal)), 2)
+                        : 0.0;
                     $discountReverted = min($subtotal, round($itemLevelDiscountTotal + $proratedInvDiscount, 2));
+                } elseif ($request->filled('discount_reverted')) {
+                    $discountReverted = min($subtotal, max(0.0, round((float) $request->discount_reverted, 2)));
                 } else {
                     $discountReverted = min($subtotal, round($itemLevelDiscountTotal, 2));
                 }
@@ -1246,12 +1470,12 @@ class SalesController extends Controller
                             ->first();
                     }
 
-                    // Lock conversion factor to original invoice item or matched unit (prevent client tampering)
+                    // Lock conversion factor to original invoice item or matched unit (never trust client conversion_factor)
                     $factor = ($orig && $invoiceItem && (float) ($invoiceItem->conversion_factor ?? 0) > 0)
                         ? round((float) $invoiceItem->conversion_factor, 4)
                         : ($matchedUnit && (float) ($matchedUnit->factor ?? 0) > 0
                             ? round((float) $matchedUnit->factor, 4)
-                            : $this->inventoryLedger->resolveConversionFactor($matchedUnit, $item['conversion_factor'] ?? null));
+                            : 1.0);
                     $baseQty = $this->inventoryLedger->calculateBaseQuantity($qty, $factor);
 
                     SalesReturnItem::create([
@@ -2016,6 +2240,80 @@ class SalesController extends Controller
     }
 
     /**
+     * Authorize POS sales creation (reject non-POS roles such as driver/customer).
+     */
+    protected function ensurePosSalesAuthorized(Request $request): ?\Illuminate\Http\JsonResponse
+    {
+        $user = $request->user();
+        if (!$user) {
+            return response()->json([
+                'status' => 'error',
+                'success' => false,
+                'message' => 'غير مصرح. يرجى تسجيل الدخول.',
+            ], 401);
+        }
+
+        if ($user->isSuperAdmin() || in_array($user->user_type, ['owner', 'admin', 'tenant_admin', 'super_admin'], true)) {
+            return null;
+        }
+
+        $tenantId = app()->bound('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($user->tenant_id ? (int) $user->tenant_id : null);
+
+        if (!empty($user->role_id)) {
+            $role = Role::find($user->role_id);
+            if ($role && !$role->is_active) {
+                return response()->json([
+                    'status' => 'error',
+                    'success' => false,
+                    'message' => 'الدور الوظيفي المعيّن لهذا الحساب غير مفعل.',
+                    'code' => 'ROLE_INACTIVE',
+                ], 403);
+            }
+            if (
+                $role
+                && $role->is_active
+                && ($role->tenant_id === null || !$tenantId || (int) $role->tenant_id === $tenantId)
+                && ($role->hasActionPermission('sales_create_invoice') || $role->hasActionPermission('create_sales'))
+            ) {
+                return null;
+            }
+        }
+
+        if (in_array($user->user_type, ['manager', 'supervisor', 'cashier'], true)) {
+            return null;
+        }
+
+        return response()->json([
+            'status' => 'error',
+            'success' => false,
+            'message' => 'غير مصرح لك بإنشاء فواتير مبيعات.',
+            'code' => 'POS_SALES_FORBIDDEN',
+        ], 403);
+    }
+
+    /**
+     * Resolve authoritative server-side catalog selling price from DB unit or product.
+     */
+    protected function resolveCatalogUnitPrice(?Product $product, ?ProductUnit $matchedUnit): float
+    {
+        if ($matchedUnit && (float) ($matchedUnit->selling_price ?? 0) > 0) {
+            return round((float) $matchedUnit->selling_price, 2);
+        }
+
+        if ($product) {
+            foreach ([$product->selling_price, $product->sale_price, $product->price] as $candidate) {
+                if ($candidate !== null && (float) $candidate > 0) {
+                    return round((float) $candidate, 2);
+                }
+            }
+        }
+
+        return 0.0;
+    }
+
+    /**
      * Authorize a sensitive sales operation via role privilege or single-use supervisor override token.
      *
      * @param  array<int, string>  $allowedActions
@@ -2036,7 +2334,11 @@ class SalesController extends Controller
 
             if (!empty($user->role_id)) {
                 $role = Role::find($user->role_id);
-                if ($role) {
+                if (
+                    $role
+                    && $role->is_active
+                    && ($role->tenant_id === null || !$tenantId || (int) $role->tenant_id === $tenantId)
+                ) {
                     foreach ($allowedActions as $code) {
                         if ($role->hasActionPermission($code)) {
                             return null;
