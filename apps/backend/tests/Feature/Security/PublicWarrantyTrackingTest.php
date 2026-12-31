@@ -418,7 +418,7 @@ class PublicWarrantyTrackingTest extends TestCase
         $this->assertStringNotContainsString('Sensitive Customer Name', (string) $track->getContent());
     }
 
-    public function test_inactive_and_cross_tenant_authenticated_users_cannot_obtain_staff_view(): void
+    public function test_inactive_authenticated_user_is_rejected_before_warranty_or_ticket_lookup(): void
     {
         $inactiveAdmin = User::create([
             'tenant_id' => $this->tenantA->id,
@@ -430,11 +430,25 @@ class PublicWarrantyTrackingTest extends TestCase
         ]);
 
         Sanctum::actingAs($inactiveAdmin);
-        $this->withHeader('X-Tenant-ID', (string) $this->tenantA->id)
-            ->getJson('/api/warranties/check?query=MT-20261231-0001')
-            ->assertStatus(422)
-            ->assertJsonPath('code', 'PHONE_VERIFICATION_REQUIRED');
 
+        $warrantyRes = $this->withHeader('X-Tenant-ID', (string) $this->tenantA->id)
+            ->getJson('/api/warranties/check?query=MT-20261231-0001')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'ACCOUNT_INACTIVE');
+        $warrantyRes->assertDontSee('998877');
+        $warrantyRes->assertDontSee('1099887766');
+        $warrantyRes->assertDontSee('Sensitive Customer Name');
+
+        $trackRes = $this->withHeader('X-Tenant-ID', (string) $this->tenantA->id)
+            ->getJson('/api/maintenance-tickets/track/MT-20261231-0001?phone_last4=4567')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'ACCOUNT_INACTIVE');
+        $trackRes->assertDontSee('998877');
+        $trackRes->assertDontSee('Internal board note confidential');
+    }
+
+    public function test_cross_tenant_authenticated_user_is_rejected_before_warranty_or_ticket_lookup(): void
+    {
         $tenantBAdmin = User::create([
             'tenant_id' => $this->tenantB->id,
             'name' => 'Beta Admin',
@@ -445,11 +459,23 @@ class PublicWarrantyTrackingTest extends TestCase
         ]);
 
         Sanctum::actingAs($tenantBAdmin);
-        $this->flushHeaders()
+
+        $warrantyRes = $this->flushHeaders()
             ->withHeader('X-Tenant-Slug', $this->tenantA->slug)
             ->getJson('/api/warranties/check?query=MT-20261231-0001')
-            ->assertStatus(422)
-            ->assertJsonPath('code', 'PHONE_VERIFICATION_REQUIRED');
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'TENANT_MISMATCH');
+        $warrantyRes->assertDontSee('998877');
+        $warrantyRes->assertDontSee('1099887766');
+        $warrantyRes->assertDontSee('Sensitive Customer Name');
+
+        $trackRes = $this->flushHeaders()
+            ->withHeader('X-Tenant-Slug', $this->tenantA->slug)
+            ->getJson('/api/maintenance-tickets/track/MT-20261231-0001?phone_last4=4567')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'TENANT_MISMATCH');
+        $trackRes->assertDontSee('998877');
+        $trackRes->assertDontSee('Internal board note confidential');
     }
 
     public function test_impersonation_session_is_strictly_bound_to_impersonated_tenant(): void
