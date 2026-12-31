@@ -61,8 +61,12 @@ class TenantScope implements Scope
             return;
         }
 
-        // Avoid recursive user lookup: only inspect an already-resolved user
-        if (auth()->hasUser() && (auth()->user()?->user_type ?? null) === 'super_admin') {
+        // Avoid recursive user lookup: only inspect an already-resolved active super_admin user
+        if (
+            auth()->hasUser()
+            && (auth()->user()?->user_type ?? null) === 'super_admin'
+            && (bool) (auth()->user()?->is_active ?? false)
+        ) {
             return;
         }
 

@@ -16,6 +16,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 class IdentifyTenant
 {
+    private const RESERVED_SUBDOMAINS = ['app', 'admin', 'api', 'www', 'localhost', 'landing'];
+
+    private const RESERVED_DOMAINS = ['localhost', '127.0.0.1'];
+
     /**
      * Handle an incoming request and resolve the tenant context.
      *
@@ -23,8 +27,27 @@ class IdentifyTenant
      */
     public function handle(Request $request, Closure $next): Response
     {
+        // Always reset container/config tenant context at request start to prevent cross-request leakage.
+        app()->forgetInstance('current_tenant');
+        app()->forgetInstance('current_tenant_id');
+        app()->forgetInstance('current_branch_id');
+        config([
+            'tenant.current_id' => null,
+            'tenant.current' => null,
+            'tenant.current_branch_id' => null,
+        ]);
+
         $tenant = null;
         $user = $request->user() ?? $request->user('sanctum');
+
+        // Reject deactivated authenticated accounts immediately before any tenant binding or scope bypass.
+        if ($user && !$user->is_active) {
+            return response()->json([
+                'message' => 'حساب المستخدم غير نشط.',
+                'code' => 'ACCOUNT_INACTIVE',
+            ], 403);
+        }
+
         $isSuperAdmin = $user && $user->user_type === 'super_admin' && $user->is_active;
         $impersonationSession = null;
 
@@ -80,73 +103,52 @@ class IdentifyTenant
             }
         }
 
-        // 1. If impersonating, bind the impersonated session's tenant
+        // 1. Authoritative tenant binding for impersonation sessions and authenticated non-super-admin users.
+        // Client-controlled headers (X-Tenant-ID, X-Tenant-Slug, X-Tenant-Custom-Domain, Host) can NEVER
+        // switch an authenticated tenant user or impersonated session into another tenant.
         if ($impersonationSession) {
-            $headerTenantId = $request->header('X-Tenant-ID');
-            if (!empty($headerTenantId) && (string) $headerTenantId !== (string) $impersonationSession->tenant_id) {
-                return response()->json([
-                    'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
-                    'code' => 'TENANT_MISMATCH',
-                ], 403);
+            $expectedTenantId = (int) $impersonationSession->tenant_id;
+            if ($mismatch = $this->rejectMismatchedTenantSelectors($request, $expectedTenantId)) {
+                return $mismatch;
             }
-            $tenant = $impersonationSession->tenant ?? Tenant::find($impersonationSession->tenant_id);
-        }
+            $tenant = $impersonationSession->tenant ?? Tenant::find($expectedTenantId);
+        } elseif ($user && !$isSuperAdmin) {
+            $expectedTenantId = $user->tenant_id ? (int) $user->tenant_id : null;
+            if ($mismatch = $this->rejectMismatchedTenantSelectors($request, $expectedTenantId)) {
+                return $mismatch;
+            }
+            if ($expectedTenantId) {
+                $tenant = Tenant::find($expectedTenantId);
+            }
+        } else {
+            // 2. Unauthenticated requests (e.g. Public Storefront) or authorized non-impersonating SuperAdmin:
+            // resolve tenant from explicit headers or Host.
+            $headerTenantId = $this->normalizedHeader($request, 'X-Tenant-ID');
+            if ($headerTenantId !== null && ctype_digit($headerTenantId)) {
+                $tenant = Tenant::find((int) $headerTenantId);
+            }
 
-        // 2. Check explicit X-Tenant-ID header (used by Desktop POS, Mobile App, and inter-service calls)
-        if (!$tenant) {
-            $headerTenantId = $request->header('X-Tenant-ID');
-            if (!empty($headerTenantId)) {
-                if ($user && !$isSuperAdmin && (string) $user->tenant_id !== (string) $headerTenantId) {
-                    return response()->json([
-                        'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
-                        'code' => 'TENANT_MISMATCH',
-                    ], 403);
+            if (!$tenant) {
+                $headerSlug = $this->normalizedHeader($request, 'X-Tenant-Slug', true);
+                if ($headerSlug !== null && !in_array($headerSlug, self::RESERVED_SUBDOMAINS, true)) {
+                    $tenant = Tenant::where('slug', $headerSlug)->orWhere('subdomain', $headerSlug)->first();
                 }
-                $tenant = Tenant::find($headerTenantId);
-            }
-        }
-
-        // 2b. Check X-Tenant-Slug header (passed from Next.js Edge Middleware)
-        if (!$tenant) {
-            $headerSlug = $request->header('X-Tenant-Slug');
-            if (!empty($headerSlug) && !in_array($headerSlug, ['app', 'admin', 'api', 'www', 'localhost', 'landing'], true)) {
-                $tenant = Tenant::where('slug', $headerSlug)->orWhere('subdomain', $headerSlug)->first();
-            }
-        }
-
-        // 2c. Check X-Tenant-Custom-Domain header (passed from Next.js Edge Middleware)
-        if (!$tenant) {
-            $headerDomain = $request->header('X-Tenant-Custom-Domain');
-            if (!empty($headerDomain) && !in_array($headerDomain, ['localhost', '127.0.0.1'], true)) {
-                $tenant = Tenant::where('domain', $headerDomain)->first();
-            }
-        }
-
-        // 3. If not found by header, check subdomain or custom domain from Host header
-        if (!$tenant) {
-            $host = $request->getHost();
-            $subdomain = $this->extractSubdomain($host);
-
-            if ($subdomain && !in_array($subdomain, ['app', 'admin', 'api', 'www', 'localhost', 'landing'], true)) {
-                $tenant = Tenant::where('slug', $subdomain)->orWhere('subdomain', $subdomain)->first();
             }
 
-            // Check custom domain mapping
-            if (!$tenant && !in_array($host, ['localhost', '127.0.0.1'], true)) {
-                $tenant = Tenant::where('domain', $host)->first();
+            if (!$tenant) {
+                $headerDomain = $this->normalizeHost($this->normalizedHeader($request, 'X-Tenant-Custom-Domain', true));
+                if ($headerDomain !== null && !in_array($headerDomain, self::RESERVED_DOMAINS, true)) {
+                    $tenant = Tenant::where('domain', $headerDomain)->first();
+                }
             }
 
-            if ($tenant && $user && !$isSuperAdmin && (int) $user->tenant_id !== (int) $tenant->id) {
-                return response()->json([
-                    'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
-                    'code' => 'TENANT_MISMATCH',
-                ], 403);
+            if (!$tenant) {
+                $tenant = $this->resolveTenantFromHost($request);
             }
-        }
 
-        // 4. Fallback: If user is authenticated with a tenant_id, use user's tenant
-        if (!$tenant && $user && $user->tenant_id) {
-            $tenant = Tenant::find($user->tenant_id);
+            if (!$tenant && $user && $user->tenant_id) {
+                $tenant = Tenant::find($user->tenant_id);
+            }
         }
 
         // 5. Global KillSwitch check (allows non-impersonating SuperAdmin & auth login/OTP endpoints)
@@ -293,6 +295,156 @@ class IdentifyTenant
         }
 
         return $next($request);
+    }
+
+    /**
+     * Validate every client-supplied tenant selector (including duplicate header values)
+     * against the authoritative tenant ID.
+     */
+    private function rejectMismatchedTenantSelectors(Request $request, ?int $expectedTenantId): ?Response
+    {
+        $tenantIdValues = $this->normalizedHeaderValues($request, 'X-Tenant-ID');
+        if ($tenantIdValues === false) {
+            return $this->tenantMismatchResponse();
+        }
+        foreach ($tenantIdValues as $headerTenantId) {
+            if (!$expectedTenantId || !ctype_digit($headerTenantId) || (int) $headerTenantId !== $expectedTenantId) {
+                return $this->tenantMismatchResponse();
+            }
+        }
+
+        $slugValues = $this->normalizedHeaderValues($request, 'X-Tenant-Slug', true);
+        if ($slugValues === false) {
+            return $this->tenantMismatchResponse();
+        }
+        foreach ($slugValues as $headerSlug) {
+            if (in_array($headerSlug, self::RESERVED_SUBDOMAINS, true)) {
+                continue;
+            }
+            $matchesExpected = $expectedTenantId !== null
+                && Tenant::where('id', $expectedTenantId)
+                    ->where(function ($query) use ($headerSlug) {
+                        $query->where('slug', $headerSlug)
+                            ->orWhere('subdomain', $headerSlug);
+                    })
+                    ->exists();
+            if (!$matchesExpected) {
+                return $this->tenantMismatchResponse();
+            }
+        }
+
+        $domainValues = $this->normalizedHeaderValues($request, 'X-Tenant-Custom-Domain', true);
+        if ($domainValues === false) {
+            return $this->tenantMismatchResponse();
+        }
+        foreach ($domainValues as $rawDomain) {
+            $headerDomain = $this->normalizeHost($rawDomain);
+            if ($headerDomain === null || in_array($headerDomain, self::RESERVED_DOMAINS, true)) {
+                continue;
+            }
+            $matchesExpected = $expectedTenantId !== null
+                && Tenant::where('id', $expectedTenantId)
+                    ->where('domain', $headerDomain)
+                    ->exists();
+            if (!$matchesExpected) {
+                return $this->tenantMismatchResponse();
+            }
+        }
+
+        $hostTenant = $this->resolveTenantFromHost($request);
+        if ($hostTenant && (!$expectedTenantId || (int) $hostTenant->id !== $expectedTenantId)) {
+            return $this->tenantMismatchResponse();
+        }
+
+        return null;
+    }
+
+    private function resolveTenantFromHost(Request $request): ?Tenant
+    {
+        $host = $this->normalizeHost($request->getHost());
+        if ($host === null) {
+            return null;
+        }
+
+        // Exact custom domain takes precedence over subdomain extraction to avoid label collisions.
+        if (!in_array($host, self::RESERVED_DOMAINS, true)) {
+            $domainTenant = Tenant::where('domain', $host)->first();
+            if ($domainTenant) {
+                return $domainTenant;
+            }
+        }
+
+        $subdomain = $this->extractSubdomain($host);
+        if ($subdomain && !in_array($subdomain, self::RESERVED_SUBDOMAINS, true)) {
+            return Tenant::where('slug', $subdomain)->orWhere('subdomain', $subdomain)->first();
+        }
+
+        return null;
+    }
+
+    private function normalizeHost(?string $host): ?string
+    {
+        if ($host === null) {
+            return null;
+        }
+
+        $normalized = strtolower(trim($host));
+        if ($normalized === '') {
+            return null;
+        }
+
+        // Strip optional :port suffix (IPv4/hostname) and trailing DNS dot.
+        if (!str_starts_with($normalized, '[') && str_contains($normalized, ':')) {
+            $normalized = explode(':', $normalized, 2)[0];
+        }
+        $normalized = rtrim($normalized, '.');
+
+        return $normalized !== '' ? $normalized : null;
+    }
+
+    /**
+     * Return all non-empty header values for $headerName, or false if malformed (non-string).
+     *
+     * @return list<string>|false
+     */
+    private function normalizedHeaderValues(Request $request, string $headerName, bool $lowercase = false): array|false
+    {
+        $rawValues = $request->headers->all($headerName);
+        $normalized = [];
+
+        foreach ($rawValues as $value) {
+            if ($value === null) {
+                continue;
+            }
+            if (!is_string($value)) {
+                return false;
+            }
+            $trimmed = trim($value);
+            if ($trimmed === '') {
+                continue;
+            }
+            $normalized[] = $lowercase ? strtolower($trimmed) : $trimmed;
+        }
+
+        return $normalized;
+    }
+
+    private function normalizedHeader(Request $request, string $headerName, bool $lowercase = false): ?string
+    {
+        $values = $this->normalizedHeaderValues($request, $headerName, $lowercase);
+        if ($values === false || $values === []) {
+            return null;
+        }
+
+        return $values[0];
+    }
+
+    private function tenantMismatchResponse(): Response
+    {
+        return response()->json([
+            'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
+            'code' => 'TENANT_MISMATCH',
+        ], 403);
     }
 
     /**
