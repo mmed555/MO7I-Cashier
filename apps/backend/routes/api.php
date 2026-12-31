@@ -606,8 +606,10 @@ Route::middleware(['auth:sanctum', 'store_manager', 'can_action:purchases_manage
 });
 
 // Ticket 13: Maintenance, Repair Operations & Warranty Tracking APIs
-Route::get('maintenance-tickets/track/{ticketNumber}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'track']);
-Route::get('warranties/check', [\App\Http\Controllers\Api\WarrantyController::class, 'check']);
+Route::get('maintenance-tickets/track/{ticketNumber}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'track'])
+    ->middleware('throttle:10,1,public_ticket_track');
+Route::get('warranties/check', [\App\Http\Controllers\Api\WarrantyController::class, 'check'])
+    ->middleware('throttle:10,1,public_warranty_check');
 
 Route::middleware(['auth:sanctum', 'can_action:maintenance_manage'])->prefix('maintenance-tickets')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'index']);

@@ -53,10 +53,7 @@ class TenantScope implements Scope
             'api/feedbacks',
             'api/feedbacks/*',
             'api/media/*',
-            'api/mobile-audit/*',
-            'api/maintenance-tickets/track/*',
-            'api/warranties/check',
-            'api/warranties/check/*'
+            'api/mobile-audit/*'
         )) {
             return;
         }

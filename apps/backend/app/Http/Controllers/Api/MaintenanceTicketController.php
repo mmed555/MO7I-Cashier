@@ -229,6 +229,8 @@ class MaintenanceTicketController extends Controller
             'creator:id,name',
         ])->findOrFail($id);
 
+        $ticket->makeVisible('passcode');
+
         return response()->json([
             'success' => true,
             'data' => $ticket,
@@ -550,27 +552,63 @@ class MaintenanceTicketController extends Controller
     }
 
     /**
-     * Public Customer Status Tracking Portal.
+     * Public Customer Status Tracking Portal (strictly tenant-scoped).
      */
-    public function track($ticketNumber): JsonResponse
+    public function track(Request $request, $ticketNumber): JsonResponse
     {
-        $ticket = MaintenanceTicket::withoutGlobalScope(TenantScope::class)
-            ->with(['warranties'])
-            ->where('ticket_number', trim($ticketNumber))
+        $tenantId = app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null;
+        if (!$tenantId) {
+            return response()->json([
+                'success' => false,
+                'code' => 'TENANT_CONTEXT_REQUIRED',
+                'message' => 'يتطلب تتبع التذكرة تحديد المتجر أولاً.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'phone_last4' => 'nullable|string|max:10',
+        ]);
+
+        $normalizedTicketNumber = trim((string) $ticketNumber);
+        $isAuthorizedStaff = $this->isAuthorizedMaintenanceStaff($request, $tenantId);
+
+        $phoneLast4 = null;
+        $attemptLockKey = null;
+        if (!$isAuthorizedStaff) {
+            $rawPhoneLast4 = $this->normalizeDigits(trim((string) ($validated['phone_last4'] ?? '')));
+            if (!preg_match('/^\d{4}\z/', $rawPhoneLast4)) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'PHONE_VERIFICATION_REQUIRED',
+                    'message' => 'يرجى إدخال آخر 4 أرقام من رقم الهاتف المسجل للتحقق.',
+                ], 422);
+            }
+            $phoneLast4 = $rawPhoneLast4;
+
+            // Per-(tenant, ticketNumber) brute-force cap independent of client IP (max 5 failed attempts / 15 min)
+            $attemptLockKey = 'ticket_track_fail:' . $tenantId . ':' . hash('sha256', mb_strtolower($normalizedTicketNumber, 'UTF-8'));
+            if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($attemptLockKey, 5)) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'TOO_MANY_ATTEMPTS',
+                    'message' => 'تم تجاوز الحد الأقصى لمحاولات التحقق لهذه التذكرة. يرجى المحاولة لاحقاً.',
+                ], 429);
+            }
+        }
+
+        $ticket = MaintenanceTicket::where('tenant_id', $tenantId)
+            ->where('ticket_number', $normalizedTicketNumber)
             ->first();
 
-        if (!$ticket) {
+        if (!$ticket || (!$isAuthorizedStaff && !$this->matchesPhoneLast4($ticket->customer_phone, $phoneLast4))) {
+            if ($attemptLockKey !== null) {
+                \Illuminate\Support\Facades\RateLimiter::hit($attemptLockKey, 900);
+            }
             return response()->json([
                 'success' => false,
                 'message' => 'لم يتم العثور على تذكرة صيانة بهذا الرقم',
             ], 404);
         }
-
-        // Mask phone for customer privacy
-        $phone = $ticket->customer_phone;
-        $maskedPhone = strlen($phone) > 4
-            ? substr($phone, 0, 3) . '****' . substr($phone, -3)
-            : $phone;
 
         $statusLabels = [
             'received' => ['ar' => 'تم الاستلام والفحص الأولي', 'en' => 'Received'],
@@ -584,28 +622,105 @@ class MaintenanceTicketController extends Controller
             'cancelled' => ['ar' => 'تم إلغاء طلب الصيانة', 'en' => 'Cancelled'],
         ];
 
+        $data = [
+            'ticket_number' => $ticket->ticket_number,
+            'created_at' => $ticket->created_at?->toIso8601String(),
+            'device_type' => $ticket->device_type,
+            'brand' => $ticket->brand,
+            'model' => $ticket->model,
+            'serial_number_masked' => $this->maskLast4($ticket->serial_number),
+            'status' => $ticket->status,
+            'status_label' => $statusLabels[$ticket->status] ?? ['ar' => $ticket->status, 'en' => $ticket->status],
+            'reported_fault' => $ticket->reported_fault,
+            'cost_estimate' => $ticket->cost_estimate,
+            'total_price' => $ticket->total_price,
+            'is_ready' => in_array($ticket->status, [MaintenanceTicket::STATUS_READY_FOR_PICKUP, MaintenanceTicket::STATUS_DELIVERED], true),
+            'warranty_duration_days' => $ticket->warranty_duration_days,
+            'completed_at' => $ticket->completed_at?->toIso8601String(),
+            'delivered_at' => $ticket->delivered_at?->toIso8601String(),
+        ];
+
+        if ($isAuthorizedStaff) {
+            $phone = (string) ($ticket->customer_phone ?? '');
+            $data['customer_name'] = $ticket->customer_name;
+            $data['customer_phone'] = mb_strlen($phone, 'UTF-8') > 4
+                ? mb_substr($phone, 0, 3, 'UTF-8') . '****' . mb_substr($phone, -3, null, 'UTF-8')
+                : $phone;
+            $data['diagnosis_notes'] = $ticket->diagnosis_notes;
+        }
+
         return response()->json([
             'success' => true,
-            'data' => [
-                'ticket_number' => $ticket->ticket_number,
-                'created_at' => $ticket->created_at->toIso8601String(),
-                'customer_name' => $ticket->customer_name,
-                'customer_phone' => $maskedPhone,
-                'device_type' => $ticket->device_type,
-                'brand' => $ticket->brand,
-                'model' => $ticket->model,
-                'serial_number' => $ticket->serial_number,
-                'status' => $ticket->status,
-                'status_label' => $statusLabels[$ticket->status] ?? ['ar' => $ticket->status, 'en' => $ticket->status],
-                'reported_fault' => $ticket->reported_fault,
-                'diagnosis_notes' => $ticket->diagnosis_notes,
-                'cost_estimate' => $ticket->cost_estimate,
-                'total_price' => $ticket->total_price,
-                'is_ready' => in_array($ticket->status, [MaintenanceTicket::STATUS_READY_FOR_PICKUP, MaintenanceTicket::STATUS_DELIVERED]),
-                'warranty_duration_days' => $ticket->warranty_duration_days,
-                'completed_at' => $ticket->completed_at?->toIso8601String(),
-                'delivered_at' => $ticket->delivered_at?->toIso8601String(),
-            ],
+            'data' => $data,
         ]);
+    }
+
+    private function isAuthorizedMaintenanceStaff(Request $request, int $tenantId): bool
+    {
+        $user = $request->user() ?? $request->user('sanctum');
+        if (!$user || !(bool) $user->is_active) {
+            return false;
+        }
+
+        $impersonationSession = $request->attributes->get('impersonation_session');
+        if ($impersonationSession) {
+            return $user->isSuperAdmin() && (int) $impersonationSession->tenant_id === $tenantId;
+        }
+
+        if ($user->isSuperAdmin()) {
+            return $user->hasPlatformRole('owner', 'support');
+        }
+
+        if ((int) $user->tenant_id !== $tenantId) {
+            return false;
+        }
+
+        if (!empty($user->role_id)) {
+            $role = $user->relationLoaded('role') ? $user->role : \App\Models\Role::find($user->role_id);
+            return $role !== null
+                && (bool) $role->is_active
+                && ($role->tenant_id === null || (int) $role->tenant_id === $tenantId)
+                && $role->hasActionPermission('maintenance_manage');
+        }
+
+        return in_array($user->user_type, ['owner', 'admin', 'tenant_admin'], true);
+    }
+
+    private function matchesPhoneLast4(?string $storedPhone, ?string $providedLast4): bool
+    {
+        if (!$storedPhone || !$providedLast4) {
+            return false;
+        }
+
+        $digits = preg_replace('/\D+/', '', $this->normalizeDigits($storedPhone)) ?? '';
+        if (strlen($digits) < 4) {
+            return false;
+        }
+
+        return hash_equals(substr($digits, -4), $providedLast4);
+    }
+
+    private function normalizeDigits(string $value): string
+    {
+        return strtr($value, [
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+            '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
+            '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+        ]);
+    }
+
+    private function maskLast4(?string $value): ?string
+    {
+        $trimmed = trim((string) ($value ?? ''));
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $len = mb_strlen($trimmed, 'UTF-8');
+
+        return $len <= 4
+            ? str_repeat('*', $len)
+            : '****' . mb_substr($trimmed, -4, null, 'UTF-8');
     }
 }

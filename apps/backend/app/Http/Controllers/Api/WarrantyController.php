@@ -177,27 +177,68 @@ class WarrantyController extends Controller
     }
 
     /**
-     * Check warranty validity by serial number or invoice barcode.
+     * Check warranty validity by serial number or invoice barcode (strictly tenant-scoped).
      */
     public function check(Request $request): JsonResponse
     {
+        $tenantId = app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null;
+        if (!$tenantId) {
+            return response()->json([
+                'success' => false,
+                'code' => 'TENANT_CONTEXT_REQUIRED',
+                'message' => 'يتطلب فحص الضمان تحديد المتجر أولاً.',
+            ], 403);
+        }
+
         $validated = $request->validate([
-            'serial_number' => 'nullable|string',
-            'invoice_barcode' => 'nullable|string',
-            'query' => 'nullable|string',
+            'serial_number' => 'nullable|string|max:120',
+            'invoice_barcode' => 'nullable|string|max:120',
+            'query' => 'nullable|string|max:120',
+            'phone_last4' => 'nullable|string|max:10',
         ]);
 
         $queryStr = trim($validated['query'] ?? $validated['serial_number'] ?? $validated['invoice_barcode'] ?? '');
 
-        if (empty($queryStr)) {
+        if ($queryStr === '') {
             return response()->json([
                 'success' => false,
                 'message' => 'يرجى إدخال الرقم التسلسلي (Serial/IMEI) أو باركود الفاتورة للتحقق.',
             ], 422);
         }
 
-        // Search in product warranties
-        $warranty = ProductWarranty::with(['policy', 'product', 'customer', 'ticket'])
+        $isAuthorizedStaff = $this->isAuthorizedMaintenanceStaff($request, $tenantId);
+
+        $phoneLast4 = null;
+        $attemptLockKey = null;
+        if (!$isAuthorizedStaff) {
+            $rawPhoneLast4 = $this->normalizeDigits(trim((string) ($validated['phone_last4'] ?? '')));
+            if (!preg_match('/^\d{4}\z/', $rawPhoneLast4)) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'PHONE_VERIFICATION_REQUIRED',
+                    'message' => 'يرجى إدخال آخر 4 أرقام من رقم الهاتف المسجل للتحقق.',
+                ], 422);
+            }
+            $phoneLast4 = $rawPhoneLast4;
+
+            // Per-(tenant, query) brute-force cap independent of client IP (max 5 failed attempts / 15 min)
+            $attemptLockKey = 'warranty_check_fail:' . $tenantId . ':' . hash('sha256', mb_strtolower($queryStr, 'UTF-8'));
+            if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($attemptLockKey, 5)) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'TOO_MANY_ATTEMPTS',
+                    'message' => 'تم تجاوز الحد الأقصى لمحاولات التحقق لهذا السجل. يرجى المحاولة لاحقاً.',
+                ], 429);
+            }
+        }
+
+        // Search strictly within the resolved tenant's product warranties
+        $warranty = ProductWarranty::with([
+            'policy:id,name',
+            'customer:id,phone_1,phone_2',
+            'ticket:id,customer_phone',
+        ])
+            ->where('tenant_id', $tenantId)
             ->where(function ($q) use ($queryStr) {
                 $q->where('serial_number', $queryStr)
                     ->orWhere('invoice_barcode', $queryStr);
@@ -208,46 +249,113 @@ class WarrantyController extends Controller
         $today = Carbon::today();
 
         if ($warranty) {
+            if (!$isAuthorizedStaff) {
+                $candidatePhones = [
+                    $warranty->customer_phone,
+                    $warranty->customer?->phone_1,
+                    $warranty->customer?->phone_2,
+                    $warranty->ticket?->customer_phone,
+                ];
+                if (!$this->matchesAnyPhoneLast4($candidatePhones, $phoneLast4)) {
+                    if ($attemptLockKey !== null) {
+                        \Illuminate\Support\Facades\RateLimiter::hit($attemptLockKey, 900);
+                    }
+                    return $this->warrantyNotFoundResponse();
+                }
+            }
+
             $endDate = Carbon::parse($warranty->end_date)->endOfDay();
             $isValid = ($warranty->status === 'active') && $endDate->gte($today);
             $daysRemaining = $isValid ? (int) $today->diffInDays($endDate) : 0;
+            $effectiveStatus = ($warranty->status === 'active' && !$isValid) ? 'expired' : $warranty->status;
 
-            if ($warranty->status === 'active' && !$isValid) {
+            // Only authorized maintenance staff requests may persist lazy expiry state transitions.
+            if ($isAuthorizedStaff && $warranty->status === 'active' && !$isValid) {
                 $warranty->status = 'expired';
                 $warranty->save();
             }
 
-            $statusText = match ($warranty->status) {
+            $statusText = match ($effectiveStatus) {
                 'active' => $isValid ? "الضمان سارٍ وصالح (متبقي {$daysRemaining} يوم)" : 'انتهت فترة سريان الضمان',
                 'expired' => 'الضمان منتهي الصلاحية',
                 'voided' => 'تم إلغاء الضمان لسوء الاستخدام أو فتح الجهاز خارج المركز',
                 'claimed' => 'تمت المطالبة بالضمان مسبقاً',
-                default => $warranty->status,
+                default => $effectiveStatus,
             };
+
+            $dto = $isAuthorizedStaff
+                ? [
+                    'id' => $warranty->id,
+                    'source' => 'product_warranty',
+                    'serial_number' => $warranty->serial_number,
+                    'invoice_barcode' => $warranty->invoice_barcode,
+                    'product_name' => $warranty->product_name,
+                    'customer_name' => $warranty->customer_name,
+                    'policy_name' => $warranty->policy?->name,
+                    'start_date' => $warranty->start_date,
+                    'end_date' => $warranty->end_date,
+                    'status' => $effectiveStatus,
+                    'terms' => $warranty->terms,
+                ]
+                : [
+                    'source' => 'product_warranty',
+                    'product_name' => $warranty->product_name,
+                    'serial_number_masked' => $this->maskLast4($warranty->serial_number),
+                    'start_date' => $warranty->start_date,
+                    'end_date' => $warranty->end_date,
+                    'status' => $effectiveStatus,
+                    'is_valid' => $isValid,
+                ];
 
             return response()->json([
                 'success' => true,
                 'found' => true,
                 'is_valid' => $isValid,
-                'status' => $warranty->status,
+                'status' => $effectiveStatus,
                 'days_remaining' => $daysRemaining,
                 'message' => $statusText,
-                'data' => $warranty,
+                'data' => $dto,
             ]);
         }
 
-        // Fallback: Check if there's a maintenance ticket matching the serial number or ticket number
-        $ticket = MaintenanceTicket::where(function ($q) use ($queryStr) {
-            $q->where('serial_number', $queryStr)
-              ->orWhere('ticket_number', $queryStr);
-        })
-        ->latest('id')
-        ->first();
+        // Fallback: Check strictly within the resolved tenant's maintenance tickets
+        $ticket = MaintenanceTicket::where('tenant_id', $tenantId)
+            ->where(function ($q) use ($queryStr) {
+                $q->where('serial_number', $queryStr)
+                    ->orWhere('ticket_number', $queryStr);
+            })
+            ->latest('id')
+            ->first();
 
         if ($ticket && $ticket->warranty_expires_at) {
+            if (!$isAuthorizedStaff && !$this->matchesAnyPhoneLast4([$ticket->customer_phone], $phoneLast4)) {
+                if ($attemptLockKey !== null) {
+                    \Illuminate\Support\Facades\RateLimiter::hit($attemptLockKey, 900);
+                }
+                return $this->warrantyNotFoundResponse();
+            }
+
             $warrantyExpiry = Carbon::parse($ticket->warranty_expires_at)->endOfDay();
             $isValid = $warrantyExpiry->gte($today);
             $daysRemaining = $isValid ? (int) $today->diffInDays($warrantyExpiry) : 0;
+
+            $ticketDto = $isAuthorizedStaff
+                ? [
+                    'source' => 'maintenance_ticket',
+                    'ticket_number' => $ticket->ticket_number,
+                    'serial_number' => $ticket->serial_number,
+                    'customer_name' => $ticket->customer_name,
+                    'device' => trim("{$ticket->brand} {$ticket->model}"),
+                    'warranty_expires_at' => $ticket->warranty_expires_at,
+                    'is_valid' => $isValid,
+                ]
+                : [
+                    'source' => 'maintenance_ticket',
+                    'device' => trim("{$ticket->brand} {$ticket->model}"),
+                    'serial_number_masked' => $this->maskLast4($ticket->serial_number ?: $ticket->ticket_number),
+                    'warranty_expires_at' => $ticket->warranty_expires_at,
+                    'is_valid' => $isValid,
+                ];
 
             return response()->json([
                 'success' => true,
@@ -256,20 +364,52 @@ class WarrantyController extends Controller
                 'status' => $isValid ? 'active' : 'expired',
                 'days_remaining' => $daysRemaining,
                 'message' => $isValid
-                    ? "الضمان سارٍ بناءً على تذكرة صيانة رقم {$ticket->ticket_number} (متبقي {$daysRemaining} يوم)"
-                    : "الضمان منتهي بناءً على تذكرة صيانة رقم {$ticket->ticket_number}",
-                'data' => [
-                    'source' => 'maintenance_ticket',
-                    'ticket_number' => $ticket->ticket_number,
-                    'serial_number' => $ticket->serial_number,
-                    'customer_name' => $ticket->customer_name,
-                    'device' => "{$ticket->brand} {$ticket->model}",
-                    'warranty_expires_at' => $ticket->warranty_expires_at,
-                    'is_valid' => $isValid,
-                ],
+                    ? "الضمان سارٍ بناءً على تذكرة صيانة (متبقي {$daysRemaining} يوم)"
+                    : 'الضمان منتهي الصلاحية',
+                'data' => $ticketDto,
             ]);
         }
 
+        if ($attemptLockKey !== null) {
+            \Illuminate\Support\Facades\RateLimiter::hit($attemptLockKey, 900);
+        }
+
+        return $this->warrantyNotFoundResponse();
+    }
+
+    private function isAuthorizedMaintenanceStaff(Request $request, int $tenantId): bool
+    {
+        $user = $request->user() ?? $request->user('sanctum');
+        if (!$user || !(bool) $user->is_active) {
+            return false;
+        }
+
+        $impersonationSession = $request->attributes->get('impersonation_session');
+        if ($impersonationSession) {
+            return $user->isSuperAdmin() && (int) $impersonationSession->tenant_id === $tenantId;
+        }
+
+        if ($user->isSuperAdmin()) {
+            return $user->hasPlatformRole('owner', 'support');
+        }
+
+        if ((int) $user->tenant_id !== $tenantId) {
+            return false;
+        }
+
+        if (!empty($user->role_id)) {
+            $role = $user->relationLoaded('role') ? $user->role : \App\Models\Role::find($user->role_id);
+            return $role !== null
+                && (bool) $role->is_active
+                && ($role->tenant_id === null || (int) $role->tenant_id === $tenantId)
+                && $role->hasActionPermission('maintenance_manage');
+        }
+
+        return in_array($user->user_type, ['owner', 'admin', 'tenant_admin'], true);
+    }
+
+    private function warrantyNotFoundResponse(): JsonResponse
+    {
         return response()->json([
             'success' => true,
             'found' => false,
@@ -277,6 +417,52 @@ class WarrantyController extends Controller
             'message' => 'لم يتم العثور على ضمان مسجل بهذا الرقم التسلسلي أو الباركود.',
             'data' => null,
         ]);
+    }
+
+    /**
+     * @param  array<int, string|null>  $phones
+     */
+    private function matchesAnyPhoneLast4(array $phones, ?string $providedLast4): bool
+    {
+        if (!$providedLast4) {
+            return false;
+        }
+
+        foreach ($phones as $phone) {
+            if (!is_string($phone) || $phone === '') {
+                continue;
+            }
+            $digits = preg_replace('/\D+/', '', $this->normalizeDigits($phone)) ?? '';
+            if (strlen($digits) >= 4 && hash_equals(substr($digits, -4), $providedLast4)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function normalizeDigits(string $value): string
+    {
+        return strtr($value, [
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+            '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
+            '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+        ]);
+    }
+
+    private function maskLast4(?string $value): ?string
+    {
+        $trimmed = trim((string) ($value ?? ''));
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $len = mb_strlen($trimmed, 'UTF-8');
+
+        return $len <= 4
+            ? str_repeat('*', $len)
+            : '****' . mb_substr($trimmed, -4, null, 'UTF-8');
     }
 
     /**
