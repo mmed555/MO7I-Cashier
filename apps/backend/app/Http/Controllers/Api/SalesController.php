@@ -1435,7 +1435,7 @@ class SalesController extends Controller
                 $user = auth()->user();
                 $isFreeReturn = !$orig;
                 $requiresOverride = !$user
-                    || (!in_array($user->user_type, ['admin', 'owner', 'super_admin'], true)
+                    || (!in_array($user->user_type, ['admin', 'owner', 'tenant_admin', 'super_admin'], true)
                         && ($isFreeReturn || $netRefund > 500 || $user->user_type === 'cashier'));
                 if ($requiresOverride) {
                     $denied = $this->authorizeSensitiveAction(
@@ -2328,7 +2328,7 @@ class SalesController extends Controller
         $user = auth()->user();
 
         if ($user) {
-            if (in_array($user->user_type, ['admin', 'owner', 'super_admin'], true) || in_array($user->role ?? null, ['super_admin'], true)) {
+            if (in_array($user->user_type, ['admin', 'owner', 'tenant_admin', 'super_admin'], true)) {
                 return null;
             }
 
