@@ -568,17 +568,19 @@ class WhatsAppAutomationTest extends TestCase
 
     public function test_seed_default_arabic_templates_is_idempotent(): void
     {
+        $expectedCount = count(\App\Services\WhatsApp\WhatsAppMessageComposer::defaultTemplates());
+
         $first = $this->postJson('/api/whatsapp/templates/seed-defaults');
         $first->assertStatus(200)
             ->assertJsonPath('success', true)
-            ->assertJsonPath('created_count', 6);
+            ->assertJsonPath('created_count', $expectedCount);
 
         $second = $this->postJson('/api/whatsapp/templates/seed-defaults');
         $second->assertStatus(200)
             ->assertJsonPath('success', true)
             ->assertJsonPath('created_count', 0);
 
-        $this->assertEquals(6, WhatsAppTemplate::count());
+        $this->assertEquals($expectedCount, WhatsAppTemplate::count());
     }
 
     public function test_opt_out_excludes_recipient_from_campaign_and_marketing_send(): void

@@ -729,6 +729,7 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('whatsapp')->group(
 
     // Delivery Logs & Stats
     Route::get('logs', [\App\Http\Controllers\Api\WhatsAppController::class, 'listLogs']);
+    Route::post('logs/resend', [\App\Http\Controllers\Api\WhatsAppController::class, 'resendLogs']);
     Route::get('stats', [\App\Http\Controllers\Api\WhatsAppController::class, 'stats']);
 });
 

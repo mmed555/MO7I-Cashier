@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   MessageSquare,
   QrCode,
@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
+  RotateCcw,
   Plus,
   Play,
   Smartphone,
@@ -27,6 +28,7 @@ import {
   Inbox,
   Bot,
   Check,
+  CheckSquare,
   Copy,
   Webhook,
   ShieldCheck,
@@ -50,6 +52,7 @@ import {
   WhatsAppTemplate,
   WhatsAppCampaign,
   WhatsAppMessageLog,
+  WhatsAppResendResult,
   WhatsAppStats,
   WhatsAppAutomationSettings,
   WhatsAppResolvedStore,
@@ -153,6 +156,11 @@ export default function WhatsAppHubPage({
   const [logs, setLogs] = useState<WhatsAppMessageLog[]>([]);
   const [logsPagination, setLogsPagination] = useState({ total: 0, current_page: 1, last_page: 1 });
   const [logFilters, setLogFilters] = useState({ search: "", status: "all", message_type: "all", page: 1 });
+  const [selectedLogIds, setSelectedLogIds] = useState<number[]>([]);
+  const [isResending, setIsResending] = useState(false);
+  const [resendingLogId, setResendingLogId] = useState<number | null>(null);
+  const [resendSessionId, setResendSessionId] = useState<string>("");
+  const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -687,7 +695,122 @@ export default function WhatsAppHubPage({
   const applyLogFilters = (patch: Partial<typeof logFilters>) => {
     const next = { ...logFilters, ...patch };
     setLogFilters(next);
+    setSelectedLogIds([]);
     fetchLogs(next);
+  };
+
+  const visibleLogIds = logs.map((log) => log.id);
+  const selectedVisibleCount = visibleLogIds.filter((id) => selectedLogIds.includes(id)).length;
+  const allVisibleSelected = logs.length > 0 && selectedVisibleCount === logs.length;
+  const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
+  const connectedSessions = sessions.filter((s) => s.status === "connected");
+  const failedVisibleLogs = logs.filter((log) => log.status === "failed");
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = someVisibleSelected;
+    }
+  }, [someVisibleSelected]);
+
+  const toggleLogSelection = (logId: number) => {
+    setSelectedLogIds((prev) =>
+      prev.includes(logId) ? prev.filter((id) => id !== logId) : [...prev, logId],
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedLogIds([]);
+    } else {
+      setSelectedLogIds(visibleLogIds);
+    }
+  };
+
+  const selectFailedVisible = () => {
+    setSelectedLogIds(failedVisibleLogs.map((log) => log.id));
+  };
+
+  const clearLogSelection = () => {
+    setSelectedLogIds([]);
+  };
+
+  const handleResendLogs = async (logIds: number[], singleLog?: WhatsAppMessageLog) => {
+    if (logIds.length === 0 || isResending) return;
+
+    if (connectedSessions.length === 0) {
+      notify("error", "لا توجد جلسة واتساب متصلة لإعادة الإرسال.");
+      return;
+    }
+
+    const targets = logs.filter((log) => logIds.includes(log.id));
+    const alreadyDeliveredCount = targets.filter((log) =>
+      ["sent", "delivered", "read"].includes(log.status),
+    ).length;
+
+    if (alreadyDeliveredCount > 0) {
+      const confirmMessage = singleLog
+        ? `تم إرسال هذه الرسالة مسبقاً إلى ${singleLog.recipient_phone}. هل تريد إعادة إرسالها مرة أخرى؟`
+        : `تتضمن الرسائل المحددة ${alreadyDeliveredCount} رسالة سبق إرسالها أو تسليمها للعملاء. هل تريد إعادة إرسالها مرة أخرى؟`;
+      if (!window.confirm(confirmMessage)) return;
+    }
+
+    setIsResending(true);
+    setResendingLogId(singleLog ? singleLog.id : null);
+
+    try {
+      const res = await fetch(`${API_BASE}/whatsapp/logs/resend`, {
+        method: "POST",
+        headers: {
+          ...getAuthHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          log_ids: logIds,
+          session_id: resendSessionId ? Number(resendSessionId) : undefined,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        message?: string;
+        data?: WhatsAppResendResult;
+      };
+
+      if (res.ok && json.data) {
+        const result = json.data;
+        const okCount = result.sent_count + result.queued_count;
+        notify(
+          okCount > 0 ? "success" : "error",
+          json.message || "تمت معالجة طلب إعادة الإرسال.",
+        );
+
+        const failedOrSkippedIds = result.results
+          .filter((item) => item.outcome === "failed" || item.outcome === "skipped")
+          .map((item) => item.log_id);
+
+        if (singleLog) {
+          if (okCount > 0) {
+            setSelectedLogIds((prev) => prev.filter((id) => id !== singleLog.id));
+          }
+        } else {
+          setSelectedLogIds(failedOrSkippedIds);
+        }
+
+        const [statsRes] = await Promise.all([
+          fetch(`${API_BASE}/whatsapp/stats`, { headers: getAuthHeaders() }),
+          fetchLogs(),
+        ]);
+        if (statsRes.ok) {
+          setStats((await statsRes.json()).data || null);
+        }
+      } else {
+        notify("error", readApiError(json, "تعذر إعادة إرسال الرسائل المحددة."));
+      }
+    } catch {
+      notify("error", "تعذر الاتصال بالخادم لإعادة إرسال الرسائل.");
+    } finally {
+      setIsResending(false);
+      setResendingLogId(null);
+    }
   };
 
   return (
@@ -849,18 +972,27 @@ export default function WhatsAppHubPage({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("logs");
+              applyLogFilters({ status: "failed", page: 1 });
+            }}
+            className="text-right bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 hover:border-rose-300 dark:hover:border-rose-700 shadow-sm flex items-center justify-between transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
             <div>
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">الرسائل الفاشلة</span>
               <h3 className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">
                 {stats.failed_count}
               </h3>
-              <span className="text-[11px] text-slate-400 mt-1 inline-block">أرقام غير صحيحة أو حدود معدل</span>
+              <span className="text-[11px] text-rose-600 dark:text-rose-400 font-bold mt-1 inline-block">
+                عرض وإعادة إرسال الرسائل
+              </span>
             </div>
             <div className="w-12 h-12 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 flex items-center justify-center text-rose-600 dark:text-rose-400">
               <AlertTriangle className="w-6 h-6" />
             </div>
-          </div>
+          </button>
         </div>
       )}
 
@@ -1779,24 +1911,117 @@ export default function WhatsAppHubPage({
               <option value="catalog">كتالوج</option>
               <option value="custom">مخصصة</option>
             </select>
+            <button
+              type="button"
+              disabled={logs.length === 0 || isResending}
+              onClick={toggleSelectAllVisible}
+              className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 disabled:opacity-40 transition-colors"
+            >
+              <CheckSquare className="w-3.5 h-3.5 text-primary dark:text-[#22C55E]" />
+              {allVisibleSelected ? "إلغاء تحديد الكل" : "تحديد الرسائل"}
+            </button>
+            {failedVisibleLogs.length > 0 && (
+              <button
+                type="button"
+                disabled={isResending}
+                onClick={selectFailedVisible}
+                className="px-3 py-2 text-xs font-bold rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 flex items-center gap-1.5 disabled:opacity-40 transition-colors"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {`تحديد الفاشلة (${failedVisibleLogs.length})`}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isResending}
+              onClick={() => fetchLogs()}
+              aria-label="تحديث سجل الرسائل"
+              title="تحديث السجل"
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 transition-colors"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
           </div>
+
+          {selectedLogIds.length > 0 && (
+            <div className="px-4 py-3 border-b border-[#BBF7D0] dark:border-[#166534]/60 bg-[#ECFDF5] dark:bg-[#052E1C]/40 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#0F4C3A] dark:text-[#86EFAC]">
+                <CheckSquare className="w-4 h-4" />
+                <span>{`تم تحديد ${selectedLogIds.length} رسالة`}</span>
+                <button
+                  type="button"
+                  disabled={isResending}
+                  onClick={clearLogSelection}
+                  className="mr-1 text-[11px] underline opacity-80 hover:opacity-100 disabled:opacity-40"
+                >
+                  إلغاء التحديد
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {connectedSessions.length > 1 && (
+                  <select
+                    value={resendSessionId}
+                    disabled={isResending}
+                    onChange={(e) => setResendSessionId(e.target.value)}
+                    aria-label="اختر جلسة الإرسال"
+                    className="px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-[#BBF7D0] dark:border-[#166534] text-slate-800 dark:text-slate-200"
+                  >
+                    <option value="">أفضل جلسة متصلة تلقائياً</option>
+                    {connectedSessions.map((session) => (
+                      <option key={session.id} value={String(session.id)}>
+                        {session.session_name}
+                        {session.phone_number ? ` (${session.phone_number})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  disabled={isResending || connectedSessions.length === 0}
+                  onClick={() => handleResendLogs(selectedLogIds)}
+                  className="px-4 py-2 rounded-xl bg-primary hover:bg-[#0A3A2C] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm disabled:opacity-50 transition-colors"
+                >
+                  {isResending && resendingLogId === null ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  )}
+                  {isResending && resendingLogId === null
+                    ? "جاري إعادة الإرسال..."
+                    : `إعادة إرسال المحدد (${selectedLogIds.length})`}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                 <tr>
+                  <th className="py-3 px-4 w-10 text-center">
+                    <input
+                      ref={selectAllCheckboxRef}
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      disabled={logs.length === 0 || isResending}
+                      onChange={toggleSelectAllVisible}
+                      aria-label="تحديد جميع الرسائل المعروضة"
+                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 accent-[#0F4C3A] cursor-pointer disabled:opacity-40"
+                    />
+                  </th>
                   <th className="py-3 px-4 font-bold">رقم المستلم</th>
                   <th className="py-3 px-4 font-bold">اسم المستلم</th>
                   <th className="py-3 px-4 font-bold">النوع</th>
                   <th className="py-3 px-4 font-bold">نص الرسالة</th>
                   <th className="py-3 px-4 font-bold">الحالة / الخطأ</th>
                   <th className="py-3 px-4 font-bold">وقت الإرسال</th>
+                  <th className="py-3 px-4 font-bold w-28">إجراءات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {logs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-400 font-bold">
+                    <td colSpan={8} className="py-10 text-center text-slate-400 font-bold">
                       لا توجد سجلات مطابقة للفلاتر الحالية
                     </td>
                   </tr>
@@ -1806,8 +2031,27 @@ export default function WhatsAppHubPage({
                       label: log.status,
                       className: "bg-slate-100 text-slate-700",
                     };
+                    const isSelected = selectedLogIds.includes(log.id);
+                    const isRowResending = isResending && resendingLogId === log.id;
                     return (
-                      <tr key={log.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                      <tr
+                        key={log.id}
+                        className={
+                          isSelected
+                            ? "bg-[#ECFDF5]/60 dark:bg-[#052E1C]/20"
+                            : "hover:bg-slate-50/50 dark:hover:bg-slate-800/40"
+                        }
+                      >
+                        <td className="py-3 px-4 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            disabled={isResending}
+                            onChange={() => toggleLogSelection(log.id)}
+                            aria-label={`تحديد رسالة ${log.recipient_phone}`}
+                            className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 accent-[#0F4C3A] cursor-pointer disabled:opacity-40"
+                          />
+                        </td>
                         <td className="py-3 px-4 font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
                           {log.recipient_phone}
                         </td>
@@ -1839,6 +2083,26 @@ export default function WhatsAppHubPage({
                         </td>
                         <td className="py-3 px-4 text-slate-400 font-mono text-[11px]">
                           {log.created_at ? formatArDate(log.created_at, true) : "-"}
+                        </td>
+                        <td className="py-3 px-4">
+                          <button
+                            type="button"
+                            disabled={isResending || connectedSessions.length === 0}
+                            onClick={() => handleResendLogs([log.id], log)}
+                            title={
+                              connectedSessions.length === 0
+                                ? "لا توجد جلسة واتساب متصلة"
+                                : "إعادة إرسال هذه الرسالة"
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-primary hover:text-primary dark:hover:border-[#22C55E] dark:hover:text-[#22C55E] text-slate-700 dark:text-slate-200 font-bold text-[11px] inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-40 transition-colors"
+                          >
+                            {isRowResending ? (
+                              <RefreshCw className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <RotateCcw className="w-3 h-3" />
+                            )}
+                            إعادة إرسال
+                          </button>
                         </td>
                       </tr>
                     );

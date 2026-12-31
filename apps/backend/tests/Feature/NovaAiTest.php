@@ -59,6 +59,7 @@ class NovaAiTest extends TestCase
             'email' => 'admin@moatamad.test',
             'password' => bcrypt('password123'),
             'tenant_id' => $this->tenant->id,
+            'user_type' => 'admin',
         ]);
 
         $this->warehouse = Warehouse::create([
@@ -467,7 +468,7 @@ class NovaAiTest extends TestCase
             'email' => 'orphan-nova@mo7i.test',
             'password' => bcrypt('password123'),
             'tenant_id' => null,
-            'user_type' => 'tenant_user',
+            'user_type' => 'admin',
             'is_active' => true,
         ]);
 

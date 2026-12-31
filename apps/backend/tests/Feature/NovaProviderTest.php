@@ -57,6 +57,7 @@ class NovaProviderTest extends TestCase
             'email' => 'admin@moatamad.test',
             'password' => bcrypt('password123'),
             'tenant_id' => $this->tenant->id,
+            'user_type' => 'admin',
         ]);
 
         Warehouse::create([
