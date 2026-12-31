@@ -58,13 +58,23 @@ class TenantScope implements Scope
             return;
         }
 
-        // Avoid recursive user lookup: only inspect an already-resolved active super_admin user
+        // Avoid recursive user lookup: only inspect an already-resolved active, non-impersonating super_admin user
         if (
             auth()->hasUser()
             && (auth()->user()?->user_type ?? null) === 'super_admin'
             && (bool) (auth()->user()?->is_active ?? false)
+            && !$request->attributes->has('impersonation_session')
         ) {
-            return;
+            $user = auth()->user();
+            $token = $user && method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
+            $abilities = is_array($token?->abilities ?? null) ? $token->abilities : [];
+            $isImpersonationToken = in_array('impersonation', $abilities, true)
+                || in_array('tenant:impersonate', $abilities, true)
+                || (is_string($token?->name ?? null) && str_starts_with($token->name, 'impersonation:'));
+
+            if (!$isImpersonationToken) {
+                return;
+            }
         }
 
         // Fail closed: prevent cross-tenant data leakage when tenant context is missing

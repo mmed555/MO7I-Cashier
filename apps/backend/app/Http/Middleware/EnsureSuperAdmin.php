@@ -41,6 +41,13 @@ class EnsureSuperAdmin
             ], 403);
         }
 
+        if ($this->isImpersonationContext($request, $user) && !$this->isAllowedImpersonationEndRoute($request)) {
+            return response()->json([
+                'message' => 'غير مصرح باستخدام توكن جلسة الانتحال للوصول إلى لوحة إدارة المنصة.',
+                'code' => 'IMPERSONATION_SUPER_ADMIN_FORBIDDEN',
+            ], 403);
+        }
+
         $userRole = is_string($user->platform_role) ? strtolower(trim($user->platform_role)) : '';
         if ($userRole === '' || !in_array($userRole, \App\Models\User::PLATFORM_ROLES, true)) {
             return response()->json([
@@ -70,5 +77,47 @@ class EnsureSuperAdmin
         }
 
         return $next($request);
+    }
+
+    private function isImpersonationContext(Request $request, object $user): bool
+    {
+        if ($request->attributes->has('impersonation_session')) {
+            return true;
+        }
+
+        $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
+        if (!$token) {
+            return false;
+        }
+
+        $abilities = is_array($token->abilities ?? null) ? $token->abilities : [];
+        if (
+            in_array('impersonation', $abilities, true)
+            || in_array('tenant:impersonate', $abilities, true)
+        ) {
+            return true;
+        }
+
+        if (is_string($token->name ?? null) && str_starts_with($token->name, 'impersonation:')) {
+            return true;
+        }
+
+        $tokenId = $token->id ?? null;
+        if ($tokenId !== null && \App\Models\ImpersonationSession::where('token_id', $tokenId)->exists()) {
+            return true;
+        }
+
+        return false;
+    }
+
+    private function isAllowedImpersonationEndRoute(Request $request): bool
+    {
+        if (!$request->isMethod('POST')) {
+            return false;
+        }
+
+        $actionName = $request->route()?->getActionName();
+
+        return $actionName === \App\Http\Controllers\Api\SuperAdmin\ImpersonationController::class.'@end';
     }
 }

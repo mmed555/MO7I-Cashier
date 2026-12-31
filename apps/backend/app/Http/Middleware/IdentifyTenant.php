@@ -55,7 +55,9 @@ class IdentifyTenant
         $token = $user?->currentAccessToken();
         if ($token) {
             $abilities = is_array($token->abilities ?? null) ? $token->abilities : [];
-            $hasImpersonationAbility = in_array('impersonation', $abilities, true);
+            $hasImpersonationAbility = in_array('impersonation', $abilities, true)
+                || in_array('tenant:impersonate', $abilities, true)
+                || (is_string($token->name ?? null) && str_starts_with($token->name, 'impersonation:'));
             $tokenId = $token->id ?? null;
             $sessionByToken = $tokenId
                 ? ImpersonationSession::with('tenant')->where('token_id', $tokenId)->first()
@@ -72,7 +74,18 @@ class IdentifyTenant
                         ->first();
                 }
 
-                if (!$session || $session->ended_at !== null || !$session->expires_at || !$session->expires_at->isFuture()) {
+                $tokenExpiresAt = $token->expires_at ?? null;
+                $tokenExpired = $tokenExpiresAt instanceof Carbon
+                    ? !$tokenExpiresAt->isFuture()
+                    : ($tokenExpiresAt !== null && !Carbon::parse($tokenExpiresAt)->isFuture());
+
+                if (
+                    !$session
+                    || $session->ended_at !== null
+                    || !$session->expires_at
+                    || !$session->expires_at->isFuture()
+                    || $tokenExpired
+                ) {
                     return response()->json([
                         'message' => 'انتهت صلاحية جلسة الانتحال أو تم إنهاؤها.',
                         'code' => 'IMPERSONATION_EXPIRED',
@@ -109,10 +122,16 @@ class IdentifyTenant
         // switch an authenticated tenant user or impersonated session into another tenant.
         if ($impersonationSession) {
             $expectedTenantId = (int) $impersonationSession->tenant_id;
+            $tenant = $impersonationSession->tenant ?? Tenant::find($expectedTenantId);
+            if (!$tenant) {
+                return response()->json([
+                    'message' => 'المتجر المرتبط بجلسة الانتحال غير موجود.',
+                    'code' => 'TENANT_MISMATCH',
+                ], 403);
+            }
             if ($mismatch = $this->rejectMismatchedTenantSelectors($request, $expectedTenantId)) {
                 return $mismatch;
             }
-            $tenant = $impersonationSession->tenant ?? Tenant::find($expectedTenantId);
         } elseif ($user && !$isSuperAdmin) {
             $expectedTenantId = $user->tenant_id ? (int) $user->tenant_id : null;
             if ($mismatch = $this->rejectMismatchedTenantSelectors($request, $expectedTenantId)) {
@@ -299,7 +318,7 @@ class IdentifyTenant
     }
 
     /**
-     * Validate every client-supplied tenant selector (including duplicate header values)
+     * Validate every client-supplied tenant selector (including duplicate or comma-separated header values)
      * against the authoritative tenant ID.
      */
     private function rejectMismatchedTenantSelectors(Request $request, ?int $expectedTenantId): ?Response
@@ -404,13 +423,14 @@ class IdentifyTenant
     }
 
     /**
-     * Return all non-empty header values for $headerName, or false if malformed (non-string).
+     * Return all non-empty header values for $headerName (splitting comma-coalesced values),
+     * or false if malformed (non-string).
      *
      * @return list<string>|false
      */
     private function normalizedHeaderValues(Request $request, string $headerName, bool $lowercase = false): array|false
     {
-        $rawValues = $request->headers->all($headerName);
+        $rawValues = $request->headers->all(strtolower($headerName));
         $normalized = [];
 
         foreach ($rawValues as $value) {
@@ -420,11 +440,13 @@ class IdentifyTenant
             if (!is_string($value)) {
                 return false;
             }
-            $trimmed = trim($value);
-            if ($trimmed === '') {
-                continue;
+            foreach (explode(',', $value) as $part) {
+                $trimmed = trim($part);
+                if ($trimmed === '') {
+                    continue;
+                }
+                $normalized[] = $lowercase ? strtolower($trimmed) : $trimmed;
             }
-            $normalized[] = $lowercase ? strtolower($trimmed) : $trimmed;
         }
 
         return $normalized;
@@ -467,3 +489,4 @@ class IdentifyTenant
         return null;
     }
 }
+

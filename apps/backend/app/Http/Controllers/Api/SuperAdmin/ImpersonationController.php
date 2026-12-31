@@ -15,6 +15,11 @@ use Laravel\Sanctum\PersonalAccessToken;
 
 class ImpersonationController extends Controller
 {
+    public const IMPERSONATION_TTL_MINUTES = 30;
+
+    /** @var list<string> */
+    public const IMPERSONATION_ABILITIES = ['impersonation', 'tenant:impersonate'];
+
     public function __construct(
         private readonly AuditLogService $auditLogService,
     ) {
@@ -22,15 +27,22 @@ class ImpersonationController extends Controller
 
     public function start(Request $request, int|string $id): JsonResponse
     {
-        $tenant = Tenant::with('plan')->findOrFail($id);
         $actor = $request->user();
+        if ($this->isImpersonationToken($request, $actor)) {
+            return response()->json([
+                'message' => 'غير مصرح ببدء جلسة انتحال جديدة من داخل جلسة انتحال نشطة.',
+                'code' => 'IMPERSONATION_SUPER_ADMIN_FORBIDDEN',
+            ], 403);
+        }
+
+        $tenant = Tenant::with('plan')->findOrFail($id);
 
         $startedAt = Carbon::now();
-        $expiresAt = $startedAt->copy()->addMinutes(30);
+        $expiresAt = $startedAt->copy()->addMinutes(self::IMPERSONATION_TTL_MINUTES);
 
         $newToken = $actor->createToken(
             'impersonation:tenant:' . $tenant->id,
-            ['impersonation'],
+            self::IMPERSONATION_ABILITIES,
             $expiresAt,
         );
 
@@ -84,7 +96,29 @@ class ImpersonationController extends Controller
 
         $session = null;
 
-        if ($sessionId !== null && $sessionId !== '') {
+        if ($this->isImpersonationToken($request, $actor)) {
+            /** @var ImpersonationSession|null $ownSession */
+            $ownSession = $request->attributes->get('impersonation_session');
+            if (!$ownSession && $currentToken && isset($currentToken->id)) {
+                $ownSession = ImpersonationSession::where('token_id', $currentToken->id)->first();
+            }
+
+            if (!$ownSession) {
+                return response()->json([
+                    'message' => 'غير مصرح بإنهاء جلسة انتحال أخرى.',
+                    'code' => 'IMPERSONATION_FORBIDDEN',
+                ], 403);
+            }
+
+            if ($sessionId !== null && $sessionId !== '' && (!is_scalar($sessionId) || (string) $sessionId !== (string) $ownSession->id)) {
+                return response()->json([
+                    'message' => 'غير مصرح بإنهاء جلسة انتحال أخرى باستخدام توكن الانتحال الحالي.',
+                    'code' => 'IMPERSONATION_FORBIDDEN',
+                ], 403);
+            }
+
+            $session = $ownSession;
+        } elseif ($sessionId !== null && $sessionId !== '') {
             $session = ImpersonationSession::find($sessionId);
             if ($session && $actor && $session->actor_id !== $actor->id && $actor->platform_role !== 'owner') {
                 return response()->json([
@@ -137,4 +171,35 @@ class ImpersonationController extends Controller
             'message' => 'تم إنهاء جلسة الانتحال بنجاح',
         ]);
     }
+
+    private function isImpersonationToken(Request $request, ?object $actor): bool
+    {
+        if ($request->attributes->has('impersonation_session')) {
+            return true;
+        }
+
+        $token = $actor && method_exists($actor, 'currentAccessToken')
+            ? $actor->currentAccessToken()
+            : null;
+        if (!$token) {
+            return false;
+        }
+
+        $abilities = is_array($token->abilities ?? null) ? $token->abilities : [];
+        if (
+            in_array('impersonation', $abilities, true)
+            || in_array('tenant:impersonate', $abilities, true)
+        ) {
+            return true;
+        }
+
+        if (is_string($token->name ?? null) && str_starts_with($token->name, 'impersonation:')) {
+            return true;
+        }
+
+        $tokenId = $token->id ?? null;
+
+        return $tokenId !== null && ImpersonationSession::where('token_id', $tokenId)->exists();
+    }
 }
+
