@@ -4,55 +4,160 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\FeedbackAuthorType;
+use App\Enums\FeedbackEffort;
+use App\Enums\FeedbackImpactArea;
+use App\Enums\FeedbackPriority;
+use App\Enums\FeedbackSeverity;
+use App\Enums\FeedbackStatus;
+use App\Enums\FeedbackType;
+use App\Enums\FeedbackUpdateVisibility;
+use App\Enums\FeedbackVisibility;
+use App\Enums\FeedbackWebhookStatus;
 use App\Models\CustomerFeedback;
+use App\Models\FeedbackUpdate;
 use App\Models\FeedbackVote;
 use App\Services\AuditLogService;
-use Carbon\Carbon;
+use App\Services\Feedback\FeedbackNotificationService;
+use App\Services\Feedback\FeedbackPriorityCalculator;
+use App\Services\Feedback\FeedbackTransitionException;
+use App\Services\Feedback\FeedbackTransitionService;
+use App\Services\Feedback\FeedbackValidators;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 class FeedbackController extends Controller
 {
     public function __construct(
         private readonly AuditLogService $auditLogService,
+        private readonly FeedbackTransitionService $transitionService,
+        private readonly FeedbackPriorityCalculator $priorityCalculator,
+        private readonly FeedbackNotificationService $notificationService,
     ) {}
 
     public function index(Request $request): JsonResponse
     {
         $isSuperAdminRoute = $request->is('api/super-admin/*');
 
-        $query = $isSuperAdminRoute
-            ? CustomerFeedback::withoutGlobalScopes()->with(['tenant', 'user'])
-            : CustomerFeedback::with(['tenant', 'user']);
+        if ($isSuperAdminRoute) {
+            return $this->superAdminIndex($request);
+        }
+
+        $user = $request->user('sanctum') ?? $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        $tenantId = $this->resolveAuthenticatedTenantId($request);
+        if (! $tenantId) {
+            return response()->json([]);
+        }
+
+        $query = CustomerFeedback::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->with(['tenant', 'user', 'publicUpdates', 'attachments']);
 
         if ($request->filled('status')) {
-            $query->where('status', (string) $request->query('status'));
+            $query->where('status', $this->normalizeStatusFilter((string) $request->query('status')));
         }
 
         if ($request->filled('type')) {
-            $query->where('type', (string) $request->query('type'));
+            $query->where('type', $this->normalizeTypeFilter((string) $request->query('type')));
         }
 
-        if ($isSuperAdminRoute && $request->filled('tenant_id')) {
+        $items = $query->orderByDesc('id')->get();
+        $votedIds = $this->resolveVotedIds($user->id, $items->pluck('id')->all());
+
+        $items->each(static function (CustomerFeedback $item) use ($votedIds): void {
+            $item->setAttribute('has_voted', isset($votedIds[(int) $item->id]));
+        });
+
+        return response()->json($items);
+    }
+
+    private function superAdminIndex(Request $request): JsonResponse
+    {
+        $query = CustomerFeedback::withoutGlobalScopes()
+            ->with(['tenant', 'user', 'attachments', 'duplicateOf'])
+            ->withCount(['allUpdates', 'attachments']);
+
+        if ($request->filled('status')) {
+            $query->where('status', $this->normalizeStatusFilter((string) $request->query('status')));
+        }
+
+        if ($request->filled('type')) {
+            $query->where('type', $this->normalizeTypeFilter((string) $request->query('type')));
+        }
+
+        if ($request->filled('priority')) {
+            $query->where('priority', (string) $request->query('priority'));
+        }
+
+        if ($request->filled('severity')) {
+            $query->where('severity', (string) $request->query('severity'));
+        }
+
+        if ($request->filled('impact_area')) {
+            $query->where('impact_area', (string) $request->query('impact_area'));
+        }
+
+        if ($request->filled('visibility')) {
+            $query->where('visibility', (string) $request->query('visibility'));
+        }
+
+        if ($request->filled('webhook_status')) {
+            $query->where('webhook_status', (string) $request->query('webhook_status'));
+        }
+
+        if ($request->filled('tenant_id')) {
             $query->where('tenant_id', $request->integer('tenant_id'));
         }
 
-        return response()->json($query->orderByDesc('id')->get());
+        if ($request->filled('q')) {
+            $term = mb_substr(trim((string) $request->query('q')), 0, 100);
+            if ($term !== '') {
+                $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term);
+                $operator = DB::getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
+                $query->where(static function ($sub) use ($escaped, $operator): void {
+                    $sub->where('title', $operator, "%{$escaped}%")
+                        ->orWhere('description', $operator, "%{$escaped}%");
+                });
+            }
+        }
+
+        $sort = (string) $request->query('sort', 'priority_score');
+        match ($sort) {
+            'newest' => $query->orderByDesc('created_at')->orderByDesc('id'),
+            'tenants' => $query->orderByDesc('unique_tenants_count')->orderByDesc('priority_score')->orderByDesc('id'),
+            'votes' => $query->orderByDesc('votes_count')->orderByDesc('priority_score')->orderByDesc('id'),
+            default => $query->orderByDesc('priority_score')->orderByDesc('unique_tenants_count')->orderByDesc('id'),
+        };
+
+        $perPage = min(100, max(1, (int) $request->query('per_page', 25)));
+        $paginator = $query->paginate($perPage);
+
+        return response()->json([
+            'data' => $paginator->items(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+        ]);
     }
 
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'type' => ['required', 'string', 'in:bug,feature,feature_request,suggestion,general'],
-            'title' => ['required', 'string', 'max:255'],
-            'description' => ['required', 'string', 'max:5000'],
-        ]);
-
         $user = $request->user('sanctum') ?? $request->user();
-        $tenantId = (app()->bound('current_tenant_id') ? app('current_tenant_id') : null)
-            ?? $user?->tenant_id;
+        if (! $user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
 
+        // Derive tenant_id strictly from authenticated user (or verified impersonation session).
+        $tenantId = $this->resolveAuthenticatedTenantId($request);
         if (! $tenantId) {
             return response()->json([
                 'message' => 'Tenant context is required to submit feedback.',
@@ -60,68 +165,303 @@ class FeedbackController extends Controller
             ], 422);
         }
 
-        $feedback = CustomerFeedback::create([
-            'tenant_id' => $tenantId,
-            'user_id' => $user?->id,
-            'type' => $validated['type'],
-            'title' => $validated['title'],
-            'description' => $validated['description'],
-            'status' => 'pending',
-            'votes_count' => 0,
+        $validated = $request->validate([
+            'type' => ['required', 'string', 'in:'.implode(',', FeedbackType::acceptedInputValues())],
+            'title' => ['required', 'string', 'max:160'],
+            'description' => ['required', 'string', 'max:5000'],
+            'impact_area' => ['nullable', 'string', 'in:'.implode(',', FeedbackImpactArea::values())],
+            'severity' => ['nullable', 'string', 'in:'.implode(',', FeedbackSeverity::values())],
+            'context_json' => ['nullable'],
         ]);
 
-        return response()->json($feedback->load(['tenant', 'user']), 201);
+        $normalizedType = FeedbackType::normalizeLegacy((string) $validated['type']);
+        $severity = $normalizedType === FeedbackType::BUG
+            ? ($validated['severity'] ?? null)
+            : null;
+        $priorityScore = $this->priorityCalculator->format($severity, 1, null, $normalizedType);
+
+        $feedback = CustomerFeedback::withoutGlobalScopes()->create([
+            'tenant_id' => $tenantId,
+            'user_id' => $user->id,
+            'type' => $normalizedType->value,
+            'title' => trim((string) $validated['title']),
+            'description' => trim((string) $validated['description']),
+            'status' => FeedbackStatus::PENDING->value,
+            'visibility' => FeedbackVisibility::PRIVATE->value,
+            'impact_area' => $validated['impact_area'] ?? FeedbackImpactArea::OTHER->value,
+            'severity' => $severity,
+            'priority' => FeedbackPriority::MEDIUM->value,
+            'effort' => null,
+            'priority_score' => $priorityScore,
+            'votes_count' => 0,
+            'unique_tenants_count' => 0,
+            'webhook_status' => FeedbackWebhookStatus::SKIPPED->value,
+            'webhook_attempts' => 0,
+        ]);
+
+        $this->auditLogService->record(
+            action: 'feedback.created',
+            actor: $user,
+            targetType: 'customer_feedback',
+            targetId: $feedback->id,
+            tenantId: $tenantId,
+            metadata: [
+                'type' => $feedback->type,
+                'impact_area' => $feedback->impact_area,
+                'severity' => $feedback->severity,
+            ],
+            request: $request,
+        );
+
+        return response()->json(
+            $feedback->fresh(['tenant', 'user', 'publicUpdates', 'attachments']),
+            201,
+        );
     }
 
     public function show(Request $request, int $id): JsonResponse
     {
         $isSuperAdminRoute = $request->is('api/super-admin/*');
 
-        $query = $isSuperAdminRoute
-            ? CustomerFeedback::withoutGlobalScopes()->with(['tenant', 'user'])
-            : CustomerFeedback::with(['tenant', 'user']);
+        if ($isSuperAdminRoute) {
+            $feedback = CustomerFeedback::withoutGlobalScopes()
+                ->with(['tenant', 'user', 'allUpdates.author', 'attachments', 'duplicateOf', 'webhookEvents'])
+                ->findOrFail($id);
 
-        return response()->json($query->findOrFail($id));
+            return response()->json($feedback);
+        }
+
+        $user = $request->user('sanctum') ?? $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        $feedback = CustomerFeedback::withoutGlobalScopes()
+            ->with(['tenant', 'user', 'publicUpdates', 'attachments', 'duplicateOf'])
+            ->find($id);
+
+        if (! $feedback || ! Gate::forUser($user)->allows('view', $feedback)) {
+            return response()->json(['message' => 'Feedback not found.'], 404);
+        }
+
+        $voted = FeedbackVote::query()
+            ->where('feedback_id', $feedback->id)
+            ->where('user_id', $user->id)
+            ->exists();
+        $feedback->setAttribute('has_voted', $voted);
+
+        return response()->json($feedback);
     }
 
     public function update(Request $request, int $id): JsonResponse
     {
+        $user = $request->user('sanctum') ?? $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
         $feedback = CustomerFeedback::withoutGlobalScopes()->findOrFail($id);
 
         $validated = $request->validate([
-            'status' => ['sometimes', 'string', 'in:pending,reviewed,in_progress,completed,rejected'],
+            'status' => ['sometimes', 'string', 'in:'.implode(',', array_merge(FeedbackStatus::values(), ['reviewed', 'completed']))],
+            'priority' => ['sometimes', 'string', 'in:'.implode(',', FeedbackPriority::values())],
+            'effort' => ['sometimes', 'nullable', 'string', 'in:'.implode(',', FeedbackEffort::values())],
+            'severity' => ['sometimes', 'nullable', 'string', 'in:'.implode(',', FeedbackSeverity::values())],
+            'visibility' => ['sometimes', 'string', 'in:private,public'],
+            'duplicate_of_id' => ['sometimes', 'nullable', 'integer'],
+            'public_resolution_note' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'external_ref' => ['sometimes', 'nullable', FeedbackValidators::externalRefRule()],
             'admin_reply' => ['sometimes', 'nullable', 'string', 'max:5000'],
         ]);
 
-        $updates = [];
-        if (array_key_exists('status', $validated)) {
-            $updates['status'] = $validated['status'];
+        $previousVisibility = (string) $feedback->visibility;
+        $statusChanged = false;
+        $statusFrom = null;
+        $statusTo = null;
+        $createdReplyUpdate = null;
+
+        try {
+            if (array_key_exists('status', $validated)) {
+                $targetStatus = FeedbackStatus::normalizeLegacy((string) $validated['status']);
+                $duplicateOfId = array_key_exists('duplicate_of_id', $validated)
+                    ? ($validated['duplicate_of_id'] !== null ? (int) $validated['duplicate_of_id'] : null)
+                    : ($feedback->duplicate_of_id !== null ? (int) $feedback->duplicate_of_id : null);
+
+                $result = $this->transitionService->transition(
+                    feedbackId: $feedback->id,
+                    toStatus: $targetStatus,
+                    actorRole: FeedbackTransitionService::ACTOR_SUPER_ADMIN,
+                    duplicateOfId: $duplicateOfId,
+                );
+
+                $feedback = $result['feedback'];
+                $statusChanged = $result['changed'];
+                $statusFrom = $result['from'];
+                $statusTo = $result['to'];
+            }
+        } catch (FeedbackTransitionException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'code' => $e->errorCode,
+            ], $e->statusCode);
         }
-        if (array_key_exists('admin_reply', $validated)) {
-            $updates['admin_reply'] = $validated['admin_reply'];
-            $updates['replied_at'] = $validated['admin_reply'] !== null && trim($validated['admin_reply']) !== ''
-                ? Carbon::now()
+
+        $updates = [];
+
+        if (array_key_exists('priority', $validated)) {
+            $updates['priority'] = $validated['priority'];
+        }
+        if (array_key_exists('effort', $validated)) {
+            $updates['effort'] = $validated['effort'];
+        }
+        if (array_key_exists('severity', $validated)) {
+            $updates['severity'] = $feedback->type === FeedbackType::BUG->value
+                ? $validated['severity']
+                : null;
+        }
+        if (array_key_exists('visibility', $validated)) {
+            $updates['visibility'] = $validated['visibility'];
+        }
+        if (array_key_exists('public_resolution_note', $validated)) {
+            $updates['public_resolution_note'] = $validated['public_resolution_note'];
+        }
+        if (array_key_exists('external_ref', $validated)) {
+            $updates['external_ref'] = $validated['external_ref'] !== null
+                ? trim((string) $validated['external_ref'])
                 : null;
         }
 
-        $feedback->update($updates);
+        // Legacy admin_reply support: mirror into feedback_updates (public) as single source of truth.
+        if (array_key_exists('admin_reply', $validated)) {
+            $replyText = $validated['admin_reply'] !== null ? trim((string) $validated['admin_reply']) : '';
+            $updates['admin_reply'] = $replyText !== '' ? $replyText : null;
+            $updates['replied_at'] = $replyText !== '' ? now() : null;
 
-        if ($request->user()) {
+            if ($replyText !== '') {
+                $createdReplyUpdate = FeedbackUpdate::create([
+                    'feedback_id' => $feedback->id,
+                    'author_id' => $user->id,
+                    'author_type' => FeedbackAuthorType::STAFF->value,
+                    'visibility' => FeedbackUpdateVisibility::PUBLIC->value,
+                    'body' => $replyText,
+                    'status_from' => $statusChanged ? $statusFrom?->value : null,
+                    'status_to' => $statusChanged ? $statusTo?->value : null,
+                ]);
+            }
+        }
+
+        if (
+            array_key_exists('severity', $updates)
+            || array_key_exists('effort', $updates)
+        ) {
+            $nextSeverity = array_key_exists('severity', $updates) ? $updates['severity'] : $feedback->severity;
+            $nextEffort = array_key_exists('effort', $updates) ? $updates['effort'] : $feedback->effort;
+            $updates['priority_score'] = $this->priorityCalculator->format(
+                severity: $nextSeverity,
+                uniqueTenantsCount: (int) ($feedback->unique_tenants_count ?? 0),
+                effort: $nextEffort,
+                type: (string) $feedback->type,
+            );
+        }
+
+        if ($updates !== []) {
+            $feedback->update($updates);
+        }
+
+        $fresh = $feedback->fresh(['tenant', 'user', 'allUpdates.author', 'attachments', 'duplicateOf']);
+
+        if (array_key_exists('visibility', $validated) && $validated['visibility'] !== $previousVisibility) {
             $this->auditLogService->record(
-                action: 'feedback.updated',
-                actor: $request->user(),
+                action: 'feedback.visibility_changed',
+                actor: $user,
                 targetType: 'customer_feedback',
                 targetId: $feedback->id,
                 tenantId: $feedback->tenant_id,
                 metadata: [
-                    'status' => $feedback->status,
-                    'has_reply' => ! empty($feedback->admin_reply),
+                    'from' => $previousVisibility,
+                    'to' => $validated['visibility'],
                 ],
                 request: $request,
             );
         }
 
-        return response()->json($feedback->fresh(['tenant', 'user']));
+        $this->auditLogService->record(
+            action: 'feedback.updated',
+            actor: $user,
+            targetType: 'customer_feedback',
+            targetId: $feedback->id,
+            tenantId: $feedback->tenant_id,
+            metadata: [
+                'status' => $fresh?->status,
+                'priority' => $fresh?->priority,
+                'effort' => $fresh?->effort,
+                'severity' => $fresh?->severity,
+                'visibility' => $fresh?->visibility,
+                'has_reply' => $createdReplyUpdate !== null,
+            ],
+            request: $request,
+        );
+
+        if ($statusChanged && $fresh && $statusFrom && $statusTo) {
+            $this->notificationService->notifyStatusChanged($fresh, $statusFrom, $statusTo);
+        }
+        if ($createdReplyUpdate && $fresh) {
+            $this->notificationService->notifyPublicUpdate($fresh, $createdReplyUpdate);
+        }
+
+        return response()->json($fresh);
+    }
+
+    public function storeUpdate(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user('sanctum') ?? $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        $feedback = CustomerFeedback::withoutGlobalScopes()->findOrFail($id);
+
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'max:5000'],
+            'visibility' => ['nullable', 'string', 'in:internal_note,public'],
+        ]);
+
+        $visibility = (string) ($validated['visibility'] ?? FeedbackUpdateVisibility::INTERNAL_NOTE->value);
+        $body = trim((string) $validated['body']);
+
+        $update = FeedbackUpdate::create([
+            'feedback_id' => $feedback->id,
+            'author_id' => $user->id,
+            'author_type' => FeedbackAuthorType::STAFF->value,
+            'visibility' => $visibility,
+            'body' => $body,
+            'status_from' => null,
+            'status_to' => null,
+        ]);
+
+        if ($visibility === FeedbackUpdateVisibility::PUBLIC->value) {
+            $feedback->update([
+                'admin_reply' => $body,
+                'replied_at' => now(),
+            ]);
+
+            $this->notificationService->notifyPublicUpdate($feedback, $update);
+        }
+
+        $this->auditLogService->record(
+            action: 'feedback.updated',
+            actor: $user,
+            targetType: 'customer_feedback',
+            targetId: $feedback->id,
+            tenantId: $feedback->tenant_id,
+            metadata: [
+                'update_id' => $update->id,
+                'update_visibility' => $visibility,
+            ],
+            request: $request,
+        );
+
+        return response()->json($update->load('author'), 201);
     }
 
     public function destroy(Request $request, int $id): JsonResponse
@@ -157,10 +497,20 @@ class FeedbackController extends Controller
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        $feedback = CustomerFeedback::findOrFail($id);
+        $feedback = CustomerFeedback::withoutGlobalScopes()->find($id);
+        if (! $feedback || ! Gate::forUser($user)->allows('vote', $feedback)) {
+            return response()->json(['message' => 'Feedback not found.'], 404);
+        }
 
         $result = DB::transaction(function () use ($feedback, $user): array {
-            $existingVote = FeedbackVote::where('feedback_id', $feedback->id)
+            /** @var CustomerFeedback $locked */
+            $locked = CustomerFeedback::withoutGlobalScopes()
+                ->whereKey($feedback->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $existingVote = FeedbackVote::query()
+                ->where('feedback_id', $locked->id)
                 ->where('user_id', $user->id)
                 ->first();
 
@@ -169,22 +519,97 @@ class FeedbackController extends Controller
                 $voted = false;
             } else {
                 FeedbackVote::create([
-                    'feedback_id' => $feedback->id,
+                    'feedback_id' => $locked->id,
                     'user_id' => $user->id,
                 ]);
                 $voted = true;
             }
 
-            $count = FeedbackVote::where('feedback_id', $feedback->id)->count();
-            $feedback->update(['votes_count' => $count]);
+            $stats = DB::table('feedback_votes')
+                ->leftJoin('users', 'users.id', '=', 'feedback_votes.user_id')
+                ->where('feedback_votes.feedback_id', $locked->id)
+                ->selectRaw('COUNT(feedback_votes.id) as votes_count')
+                ->selectRaw('COUNT(DISTINCT users.tenant_id) as unique_tenants_count')
+                ->first();
+
+            $votesCount = (int) ($stats->votes_count ?? 0);
+            $uniqueTenantsCount = (int) ($stats->unique_tenants_count ?? 0);
+            $priorityScore = $this->priorityCalculator->format(
+                severity: $locked->severity,
+                uniqueTenantsCount: $uniqueTenantsCount,
+                effort: $locked->effort,
+                type: (string) $locked->type,
+            );
+
+            $locked->update([
+                'votes_count' => $votesCount,
+                'unique_tenants_count' => $uniqueTenantsCount,
+                'priority_score' => $priorityScore,
+            ]);
 
             return [
-                'feedback_id' => $feedback->id,
+                'feedback_id' => $locked->id,
                 'voted' => $voted,
-                'votes_count' => $count,
+                'votes_count' => $votesCount,
+                'unique_tenants_count' => $uniqueTenantsCount,
+                'priority_score' => (float) $priorityScore,
             ];
         });
 
         return response()->json($result);
+    }
+
+    private function resolveAuthenticatedTenantId(Request $request): ?int
+    {
+        $impersonation = $request->attributes->get('impersonation_session');
+        if ($impersonation && isset($impersonation->tenant_id)) {
+            return (int) $impersonation->tenant_id;
+        }
+
+        $user = $request->user('sanctum') ?? $request->user();
+
+        return $user?->tenant_id !== null ? (int) $user->tenant_id : null;
+    }
+
+    private function normalizeStatusFilter(string $raw): string
+    {
+        try {
+            return FeedbackStatus::normalizeLegacy($raw)->value;
+        } catch (\ValueError) {
+            return $raw;
+        }
+    }
+
+    private function normalizeTypeFilter(string $raw): string
+    {
+        try {
+            return FeedbackType::normalizeLegacy($raw)->value;
+        } catch (\ValueError) {
+            return $raw;
+        }
+    }
+
+    /**
+     * @param  array<int, int|string>  $feedbackIds
+     * @return array<int, true>
+     */
+    private function resolveVotedIds(int $userId, array $feedbackIds): array
+    {
+        if ($feedbackIds === []) {
+            return [];
+        }
+
+        $map = [];
+        $ids = FeedbackVote::query()
+            ->where('user_id', $userId)
+            ->whereIn('feedback_id', $feedbackIds)
+            ->pluck('feedback_id')
+            ->all();
+
+        foreach ($ids as $fid) {
+            $map[(int) $fid] = true;
+        }
+
+        return $map;
     }
 }

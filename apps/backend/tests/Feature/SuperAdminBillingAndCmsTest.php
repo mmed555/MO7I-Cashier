@@ -610,11 +610,19 @@ class SuperAdminBillingAndCmsTest extends TestCase
             ->assertStatus(200)
             ->assertJson(['voted' => false, 'votes_count' => 0]);
 
-        // SuperAdmin sees feedbacks across ALL tenants
+        // SuperAdmin sees feedbacks across ALL tenants (paginated data/meta shape)
         $adminList = $this->asBearer($adminToken)
             ->getJson('/api/super-admin/feedbacks')
             ->assertStatus(200);
-        $this->assertCount(2, $adminList->json());
+        $this->assertCount(2, $adminList->json('data'));
+
+        // State machine: pending -> triaged -> in_progress
+        $this->asBearer($adminToken)
+            ->putJson("/api/super-admin/feedbacks/{$feedbackAId}", [
+                'status' => 'triaged',
+            ])
+            ->assertStatus(200)
+            ->assertJson(['status' => 'triaged']);
 
         // SuperAdmin updates status & adds two-way reply
         $replyRes = $this->asBearer($adminToken)

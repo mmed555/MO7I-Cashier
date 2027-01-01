@@ -107,6 +107,12 @@ Route::post('public/storefront/orders', [\App\Http\Controllers\Api\PublicStorefr
 Route::get('public/invoices/{token}.pdf', [\App\Http\Controllers\Api\PrintController::class, 'publicInvoicePdf'])
     ->middleware('throttle:60,1');
 
+// Public ProductFeedback roadmap & voting board (strict allowlist Resource, zero PII)
+Route::middleware('throttle:feedback-public')->prefix('public/feedbacks')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\PublicFeedbackController::class, 'index']);
+    Route::get('{id}', [\App\Http\Controllers\Api\PublicFeedbackController::class, 'show'])->whereNumber('id');
+});
+
 // Invoice & Receipt Print Templates + Server-side PDF Rendering Engine
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('invoice-templates', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'index']);
@@ -130,7 +136,6 @@ Route::middleware('auth:sanctum')->group(function () {
 // Public Theme & PageGuard Read-Only APIs
 Route::get('theme/active', [\App\Http\Controllers\ThemeController::class, 'active']);
 Route::apiResource('themes', \App\Http\Controllers\ThemeController::class)->only(['index', 'show']);
-Route::apiResource('feedbacks', \App\Http\Controllers\FeedbackController::class)->only(['index', 'show']);
 Route::get('system-pages/manifest', [\App\Http\Controllers\SystemPageController::class, 'manifest']);
 Route::apiResource('system-pages', \App\Http\Controllers\SystemPageController::class)->only(['index', 'show']);
 Route::apiResource('page-sections', \App\Http\Controllers\PageSectionController::class)->only(['index', 'show']);
@@ -163,10 +168,15 @@ Route::post('webhooks/meta/{sessionId}', [\App\Http\Controllers\Api\MetaWebhookC
 // SuperAdmin Control Plane Routes
 require __DIR__ . '/super_admin.php';
 
-// Tenant-facing Feedback Submission & Upvote Routes (must come after legacy super_admin.php resource)
+// Tenant-facing ProductFeedback routes (strictly authenticated & tenant-isolated)
 Route::middleware('auth:sanctum')->group(function () {
-    Route::post('feedbacks', [\App\Http\Controllers\FeedbackController::class, 'store']);
-    Route::post('feedbacks/{id}/vote', [\App\Http\Controllers\FeedbackController::class, 'toggleVote']);
+    Route::get('feedbacks', [\App\Http\Controllers\FeedbackController::class, 'index']);
+    Route::get('feedbacks/{id}', [\App\Http\Controllers\FeedbackController::class, 'show'])->whereNumber('id');
+    Route::post('feedbacks', [\App\Http\Controllers\FeedbackController::class, 'store'])
+        ->middleware('throttle:feedback-submit');
+    Route::post('feedbacks/{id}/vote', [\App\Http\Controllers\FeedbackController::class, 'toggleVote'])
+        ->whereNumber('id')
+        ->middleware('throttle:feedback-vote');
 });
 
 // Module 02 - Sales Management APIs

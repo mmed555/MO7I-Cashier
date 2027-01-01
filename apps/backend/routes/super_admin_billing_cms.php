@@ -29,8 +29,9 @@ Route::get('system-pages/manifest', [SystemPageController::class, 'manifest']);
 Route::apiResource('system-pages', SystemPageController::class)->names('super-admin.system-pages');
 Route::apiResource('page-sections', PageSectionController::class)->names('super-admin.page-sections');
 
-// Cross-tenant Customer Feedback Board Management
+// Cross-tenant ProductFeedback Management
 Route::apiResource('feedbacks', FeedbackController::class)->only(['index', 'show', 'update', 'destroy'])->names('super-admin.feedbacks');
+Route::post('feedbacks/{id}/updates', [FeedbackController::class, 'storeUpdate'])->whereNumber('id')->name('super-admin.feedbacks.updates.store');
 
 // Grouped System Settings & Secret Masking
 Route::get('settings', [SystemSettingController::class, 'index']);
