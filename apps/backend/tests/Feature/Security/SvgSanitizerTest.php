@@ -8,6 +8,7 @@ use App\Services\Printing\Renderers\TcpdfPdfRenderer;
 use App\Services\StorefrontThemes\StorefrontThemePackageValidator;
 use App\Services\StorefrontThemes\StorefrontThemePackageZipper;
 use App\Services\StorefrontThemes\ThemeSvgSanitizer;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use ZipArchive;
@@ -25,7 +26,7 @@ final class SvgSanitizerTest extends TestCase
         parent::setUp();
 
         $this->sanitizer = new ThemeSvgSanitizer;
-        $this->referenceRoot = dirname(__DIR__, 4).'/resources/storefront-themes/muqtaren-classic';
+        $this->referenceRoot = dirname(__DIR__, 5).'/resources/storefront-themes/muqtaren-classic';
         $this->workDir = sys_get_temp_dir().'/mo7i-svg-sec-'.bin2hex(random_bytes(4));
         mkdir($this->workDir, 0775, true);
     }
@@ -71,9 +72,7 @@ final class SvgSanitizerTest extends TestCase
         $this->assertStringStartsWith('<svg', $xmlResult['content']);
     }
 
-    /**
-     * @dataProvider maliciousSvgProvider
-     */
+    #[DataProvider('maliciousSvgProvider')]
     public function test_rejects_malicious_svg_bypass_vectors(string $payload): void
     {
         $result = $this->sanitizer->sanitize($payload);

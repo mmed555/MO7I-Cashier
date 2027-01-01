@@ -88,11 +88,15 @@ class NovaAndSeederHardeningTest extends TestCase
     {
         Sanctum::actingAs($this->manager);
 
-        $chatMock = Mockery::mock(NovaChatService::class);
-        $chatMock->shouldReceive('run')
-            ->once()
-            ->andThrow(new RuntimeException('SQLSTATE[42P01]: secret internal table path /var/www/secret'));
-        $this->app->instance(NovaChatService::class, $chatMock);
+        \Illuminate\Support\Facades\Http::fake([
+            '*' => fn () => throw new RuntimeException('SQLSTATE[42P01]: secret internal table path /var/www/secret'),
+        ]);
+
+        config([
+            'services.nova.base_url' => 'https://api.example.test/v1',
+            'services.nova.api_key' => 'test-key-123456',
+            'services.nova.model' => 'gpt-test',
+        ]);
 
         $res = $this->postJson('/api/nova/chat', [
             'prompt' => 'تقرير المبيعات',

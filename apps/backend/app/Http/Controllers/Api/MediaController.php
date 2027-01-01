@@ -269,12 +269,20 @@ class MediaController extends Controller
             return response()->json(['message' => 'Unsupported media type.'], 415);
         }
 
-        return response()->file($fullPath, [
+        $response = response()->file($fullPath, [
             'Content-Type' => $mime,
-            'Cache-Control' => $isStamp
-                ? 'private, max-age=300'
-                : 'public, max-age=31536000, immutable',
         ]);
+
+        if ($isStamp) {
+            $response->setPrivate();
+            $response->setMaxAge(300);
+        } else {
+            $response->setPublic();
+            $response->setMaxAge(31536000);
+            $response->setImmutable();
+        }
+
+        return $response;
     }
 
     private function isStampMediaPath(string $cleanPath): bool

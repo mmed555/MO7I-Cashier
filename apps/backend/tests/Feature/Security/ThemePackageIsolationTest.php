@@ -28,7 +28,7 @@ final class ThemePackageIsolationTest extends TestCase
         Storage::fake('local');
         config(['storefront_themes.storage_disk' => 'local']);
 
-        $referenceRoot = dirname(__DIR__, 4).'/resources/storefront-themes/muqtaren-classic';
+        $referenceRoot = dirname(__DIR__, 5).'/resources/storefront-themes/muqtaren-classic';
         $this->assertDirectoryExists($referenceRoot);
 
         $target = tempnam(sys_get_temp_dir(), 'mo7i_iso_zip_');

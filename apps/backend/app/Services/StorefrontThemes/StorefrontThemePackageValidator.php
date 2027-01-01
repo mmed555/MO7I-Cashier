@@ -455,17 +455,9 @@ final class StorefrontThemePackageValidator
                 'CSS contains a malformed url() reference.',
                 $path,
             );
-        } elseif (preg_match_all('/\burl\s*\(([^)]*)\)/is', $normalized, $matches, PREG_SET_ORDER) > 0) {
+        } elseif (preg_match_all('/\burl\s*\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)]*))\s*\)/is', $normalized, $matches, PREG_SET_ORDER) > 0) {
             foreach ($matches as $match) {
-                $rawArg = trim($match[1] ?? '');
-                $url = $rawArg;
-                if (
-                    strlen($rawArg) >= 2
-                    && (($rawArg[0] === '"' && str_ends_with($rawArg, '"'))
-                        || ($rawArg[0] === "'" && str_ends_with($rawArg, "'")))
-                ) {
-                    $url = trim(substr($rawArg, 1, -1));
-                }
+                $url = trim(($match[1] ?? '') !== '' ? $match[1] : (($match[2] ?? '') !== '' ? $match[2] : ($match[3] ?? '')));
 
                 if ($url === '' || str_starts_with($url, '#')) {
                     continue;
@@ -533,7 +525,15 @@ final class StorefrontThemePackageValidator
         // Collapse internal whitespace when checking URI schemes (e.g. "j a v a s c r i p t :").
         $compact = strtolower((string) preg_replace('/\s+/', '', $url));
 
-        if (str_contains($url, '\\') || str_starts_with($compact, '/') || str_starts_with($compact, '//')) {
+        if (
+            str_contains($url, '\\')
+            || str_contains($url, '"')
+            || str_contains($url, "'")
+            || str_contains($url, '<')
+            || str_contains($url, '>')
+            || str_starts_with($compact, '/')
+            || str_starts_with($compact, '//')
+        ) {
             return true;
         }
 

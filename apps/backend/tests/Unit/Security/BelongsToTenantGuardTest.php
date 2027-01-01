@@ -28,8 +28,8 @@ class BelongsToTenantGuardTest extends TestCase
             'stripe_customer_id' => 'cus_secret123',
             'stripe_subscription_id' => 'sub_secret123',
             'paymob_order_id' => 'pm_secret123',
-            'domain_verification_token' => 'dvt_secret123',
         ]);
+        $tenant->setAttribute('domain_verification_token', 'dvt_secret123');
 
         $serialized = $tenant->toArray();
 

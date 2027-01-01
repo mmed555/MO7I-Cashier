@@ -794,7 +794,7 @@ Route::middleware(['auth:sanctum'])->prefix('saqr/voice')->group(function () {
 // Operational Notifications & Unified Multi-Channel Hub (In-App + Web Push + WhatsApp)
 Route::middleware(['auth:sanctum'])->prefix('notifications')->group(function () {
     Route::get('overview', [\App\Http\Controllers\Api\NotificationController::class, 'overview']);
-    Route::get('stream', [\App\Http\Controllers\Api\NotificationController::class, 'stream'])->middleware('throttle:12,1');
+    Route::get('stream', [\App\Http\Controllers\Api\NotificationController::class, 'stream'])->middleware('throttle:12,1,notif_stream');
     Route::get('/', [\App\Http\Controllers\Api\NotificationController::class, 'index']);
     Route::post('read-all', [\App\Http\Controllers\Api\NotificationController::class, 'markAllRead']);
     Route::delete('clear-read', [\App\Http\Controllers\Api\NotificationController::class, 'clearRead']);
@@ -811,7 +811,7 @@ Route::middleware(['auth:sanctum'])->prefix('notifications')->group(function () 
     Route::put('preferences', [\App\Http\Controllers\Api\NotificationController::class, 'updatePreferences']);
     Route::post('push-subscriptions', [\App\Http\Controllers\Api\NotificationController::class, 'storePushSubscription']);
     Route::delete('push-subscriptions', [\App\Http\Controllers\Api\NotificationController::class, 'destroyPushSubscription']);
-    Route::post('test', [\App\Http\Controllers\Api\NotificationController::class, 'sendTest'])->middleware('throttle:5,1');
+    Route::post('test', [\App\Http\Controllers\Api\NotificationController::class, 'sendTest'])->middleware('throttle:5,1,notif_test');
 });
 
 // Unified Templates Center APIs (variables catalog, real-data preview, revisions & rollback)

@@ -34,6 +34,7 @@ final class CsvExportSanitizationTest extends TestCase
 
         Customer::withoutGlobalScopes()->create([
             'tenant_id' => $tenant->id,
+            'code' => 'CSV-001',
             'name' => '=SUM(1,1)',
             'phone_1' => '+201001234567',
             'phone_2' => '@SUM(A1:A2)',
@@ -45,6 +46,7 @@ final class CsvExportSanitizationTest extends TestCase
 
         Customer::withoutGlobalScopes()->create([
             'tenant_id' => $tenant->id,
+            'code' => 'CSV-002',
             'name' => '  =CMD|\' /C calc\'!A0',
             'phone_1' => "\t=1+1",
             'phone_2' => "\r=2+2",
@@ -56,6 +58,7 @@ final class CsvExportSanitizationTest extends TestCase
 
         Customer::withoutGlobalScopes()->create([
             'tenant_id' => $tenant->id,
+            'code' => 'CSV-003',
             'name' => 'أحمد محمد',
             'phone_1' => '0501234567',
             'phone_2' => "-cmd|' /C calc'!A0",
