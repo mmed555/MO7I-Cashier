@@ -855,9 +855,7 @@ class SalesController extends Controller
                             }
                         }
                         if ($splitCardCollected > 0) {
-                            $cardSafe = Safe::where('type', 'bank_account')->where('status', 'active')->first()
-                                ?? Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
-                                ?? Safe::where('status', 'active')->first();
+                            $cardSafe = Safe::where('type', 'bank_account')->where('status', 'active')->first();
                             if ($cardSafe) {
                                 $this->treasuryService->recordTransaction(
                                     $cardSafe->id,
@@ -867,35 +865,52 @@ class SalesController extends Controller
                                     "تحصيل شبكة (دفع مقسم) فاتورة [{$invoice->invoice_no}] - العميل: {$invoice->client_name}",
                                     $txMeta
                                 );
+                            } else {
+                                Log::info("Treasury safe posting skipped for split card payment on invoice {$invoice->invoice_no}: no active bank_account safe configured.", [
+                                    'invoice_id' => $invoice->id,
+                                    'tenant_id' => $tenantId,
+                                    'amount' => (float) $splitCardCollected,
+                                ]);
                             }
                         }
                     } else {
+                        $paymentMethod = (string) $request->payment_method;
+                        $isCardMethod = in_array($paymentMethod, ['card', 'visa', 'mastercard', 'bank_transfer'], true);
+                        $isWalletMethod = in_array($paymentMethod, ['wallet', 'instapay', 'vodafone_cash'], true);
+                        $isNonCashMethod = $isCardMethod || $isWalletMethod;
+
                         $safe = null;
                         if ($request->filled('safe_id')) {
                             $safe = Safe::find($request->safe_id);
                         }
                         if (!$safe) {
-                            if (in_array($request->payment_method, ['card', 'visa', 'mastercard'])) {
+                            if ($isCardMethod) {
                                 $safe = Safe::where('type', 'bank_account')->where('status', 'active')->first();
-                            } elseif (in_array($request->payment_method, ['wallet', 'instapay', 'vodafone_cash'])) {
+                            } elseif ($isWalletMethod) {
                                 $safe = Safe::where('type', 'digital_wallet')->where('status', 'active')->first();
+                            } else {
+                                $safe = Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
+                                    ?? Safe::where('status', 'active')->first();
                             }
-                        }
-                        if (!$safe) {
-                            $safe = Safe::where('type', 'pos_drawer')->where('status', 'active')->first()
-                                ?? Safe::where('status', 'active')->first();
                         }
 
                         if ($safe) {
-                            $txType = in_array($request->payment_method, ['card', 'visa']) ? 'sales_card' : 'sales_cash';
+                            $txType = $isNonCashMethod ? 'sales_card' : 'sales_cash';
                             $this->treasuryService->recordTransaction(
                                 $safe->id,
                                 'debit',
                                 $txType,
                                 (float) $effectiveCollected,
-                               "تحصيل مبيعات فاتورة [{$invoice->invoice_no}] - العميل: {$invoice->client_name}",
+                                "تحصيل مبيعات فاتورة [{$invoice->invoice_no}] - العميل: {$invoice->client_name}",
                                 $txMeta
                             );
+                        } elseif ($isNonCashMethod) {
+                            Log::info("Treasury safe posting skipped for non-cash invoice {$invoice->invoice_no}: no active matching safe configured for payment method '{$paymentMethod}'.", [
+                                'invoice_id' => $invoice->id,
+                                'tenant_id' => $tenantId,
+                                'payment_method' => $paymentMethod,
+                                'amount' => (float) $effectiveCollected,
+                            ]);
                         }
                     }
                 } catch (\Throwable $e) {
