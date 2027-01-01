@@ -134,6 +134,7 @@ class SupplierPaymentController extends Controller
                 $todayPrefix = 'SPAY-' . date('Ymd');
                 $countToday = SupplierPayment::where('payment_number', 'like', "{$todayPrefix}%")
                     ->lockForUpdate()
+                    ->pluck('id')
                     ->count() + 1;
                 $paymentNumber = $todayPrefix . '-' . str_pad((string) $countToday, 4, '0', STR_PAD_LEFT);
             }

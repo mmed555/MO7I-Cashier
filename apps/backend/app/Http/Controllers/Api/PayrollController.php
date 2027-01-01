@@ -308,7 +308,8 @@ class PayrollController extends Controller
                 ->whereIn('status', ['disbursed', 'partially_deducted'])
                 ->where('deduction_month', '<=', $deductionMonth)
                 ->lockForUpdate()
-                ->sum('remaining_amount');
+                ->pluck('remaining_amount')
+                ->sum();
 
             $record->advances_deducted = round(min($rawAdvances, $grossPayable), 2);
             $record->net_salary = max(0, round($grossPayable - (float) $record->advances_deducted, 2));

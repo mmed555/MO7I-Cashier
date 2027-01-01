@@ -76,8 +76,8 @@ class AccountingService
                 }
             }
 
-            // Generate sequential entry number
-            $count = JournalEntry::whereYear('entry_date', $year)->lockForUpdate()->count() + 1;
+            // Generate sequential entry number (avoid aggregate + FOR UPDATE on PostgreSQL)
+            $count = JournalEntry::whereYear('entry_date', $year)->lockForUpdate()->pluck('id')->count() + 1;
             $entryNumber = $data['entry_number'] ?? ('JE-' . $year . '-' . str_pad((string) $count, 5, '0', STR_PAD_LEFT));
 
             $entry = JournalEntry::create([
