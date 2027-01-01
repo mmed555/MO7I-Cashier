@@ -106,7 +106,8 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('storefront-themes'
 // Public marketing & read-only APIs (no auth)
 Route::get('public/plans', [\App\Http\Controllers\Api\PublicPlansController::class, 'index']);
 Route::get('public/storefront', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'show']);
-Route::post('public/storefront/orders', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'storeOrder']);
+Route::post('public/storefront/orders', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'storeOrder'])
+    ->middleware('throttle:10,1');
 Route::get('public/invoices/{token}.pdf', [\App\Http\Controllers\Api\PrintController::class, 'publicInvoicePdf'])
     ->middleware('throttle:60,1');
 

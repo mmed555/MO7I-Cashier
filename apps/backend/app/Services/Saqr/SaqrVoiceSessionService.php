@@ -93,6 +93,35 @@ final class SaqrVoiceSessionService
             ? $this->superAdminPlanStatus()
             : $this->planGate->assertSessionAllowed((int) $tenantId);
 
+        if (! $bypassPlanGate && $tenantId !== null) {
+            $activeTenantCount = SaqrVoiceSession::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('status', 'active')
+                ->count();
+            if ($activeTenantCount >= 2) {
+                throw new HttpResponseException(response()->json([
+                    'success' => false,
+                    'message' => 'تم الوصول للحد الأقصى من الجلسات الصوتية المتزامنة لهذا المتجر.',
+                    'code' => 'SAQR_VOICE_CONCURRENT_LIMIT',
+                ], 429));
+            }
+
+            if ($userId !== null) {
+                $activeUserCount = SaqrVoiceSession::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)
+                    ->where('user_id', $userId)
+                    ->where('status', 'active')
+                    ->count();
+                if ($activeUserCount >= 1) {
+                    throw new HttpResponseException(response()->json([
+                        'success' => false,
+                        'message' => 'لديك جلسة صوتية نشطة بالفعل. يرجى إنهاؤها قبل بدء جلسة جديدة.',
+                        'code' => 'SAQR_VOICE_USER_ACTIVE_SESSION',
+                    ], 429));
+                }
+            }
+        }
+
         $provider = $this->config->provider();
         $configMaxSeconds = $this->config->maxSessionSeconds();
         $effectiveMaxSeconds = $planStatus['remaining_seconds'] !== null
@@ -173,6 +202,7 @@ final class SaqrVoiceSessionService
         int $sessionId,
         ?int $clientDurationSeconds = null,
         string $status = 'completed',
+        ?int $userId = null,
     ): array {
         $session = SaqrVoiceSession::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
@@ -185,6 +215,14 @@ final class SaqrVoiceSessionService
                 'message' => 'جلسة الصوت غير موجودة.',
                 'code' => 'SAQR_VOICE_SESSION_NOT_FOUND',
             ], 404));
+        }
+
+        if ($userId !== null && $session->user_id !== null && (int) $session->user_id !== $userId) {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'لا تملك صلاحية إنهاء جلسة صوتية لمستخدم آخر.',
+                'code' => 'SAQR_VOICE_SESSION_FORBIDDEN',
+            ], 403));
         }
 
         $normalizedStatus = in_array($status, ['completed', 'failed'], true) ? $status : 'completed';

@@ -334,17 +334,24 @@ class PublicStorefrontController extends Controller
             ], 404);
         }
 
+        if (!$tenant->is_active) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'هذا المتجر غير نشط حالياً.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'customer_name' => ['required', 'string', 'max:255'],
             'customer_phone' => ['required', 'string', 'max:50'],
             'customer_address' => ['nullable', 'string', 'max:500'],
             'payment_method' => ['nullable', 'string', 'in:cash,card,cod,bank_transfer'],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:50'],
             'items.*.product_id' => ['required', 'integer'],
             'items.*.product_unit_id' => ['nullable', 'integer'],
             'items.*.unit_name' => ['nullable', 'string', 'max:50'],
-            'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
+            'items.*.quantity' => ['required', 'numeric', 'min:0.01', 'max:100'],
         ]);
 
         app()->instance('current_tenant', $tenant);
@@ -360,6 +367,8 @@ class PublicStorefrontController extends Controller
                 $product = Product::query()
                     ->with('units')
                     ->where('tenant_id', $tenant->id)
+                    ->where('is_active', true)
+                    ->where('show_in_store', true)
                     ->whereKey((int) $entry['product_id'])
                     ->firstOrFail();
 
@@ -429,7 +438,7 @@ class PublicStorefrontController extends Controller
                 'tenant_id' => $tenant->id,
                 'invoice_no' => $invoiceNo,
                 'invoice_type' => 'delivery',
-                'status' => 'completed',
+                'status' => 'pending',
                 'source' => 'Website',
                 'payment_method' => $validated['payment_method'] ?? 'cash',
                 'client_name' => $validated['customer_name'],
@@ -486,7 +495,7 @@ class PublicStorefrontController extends Controller
                     referenceId: (int) $invoice->id,
                     notes: "صرف طلب متجر إلكتروني [{$invoice->invoice_no}]",
                     userId: null,
-                    allowNegative: true,
+                    allowNegative: false,
                 );
             }
 

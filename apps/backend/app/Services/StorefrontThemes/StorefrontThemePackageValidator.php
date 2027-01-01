@@ -17,6 +17,12 @@ final class StorefrontThemePackageValidator
 
     private readonly int $maxFileBytes;
 
+    private readonly int $maxEntries;
+
+    private readonly int $maxTotalUncompressedBytes;
+
+    private readonly float $maxCompressionRatio;
+
     private readonly string $schemaVersion;
 
     /** @var list<string> */
@@ -47,6 +53,9 @@ final class StorefrontThemePackageValidator
 
         $this->maxZipBytes = (int) ($resolved['max_zip_bytes'] ?? 25 * 1024 * 1024);
         $this->maxFileBytes = (int) ($resolved['max_file_bytes'] ?? 5 * 1024 * 1024);
+        $this->maxEntries = (int) ($resolved['max_entries'] ?? 200);
+        $this->maxTotalUncompressedBytes = (int) ($resolved['max_total_uncompressed_bytes'] ?? 50 * 1024 * 1024);
+        $this->maxCompressionRatio = (float) ($resolved['max_compression_ratio'] ?? 100.0);
         $this->schemaVersion = (string) ($resolved['schema_version'] ?? '1');
         $this->allowedSectionTypes = array_values(array_map('strval', $resolved['allowed_section_types'] ?? []));
         $this->allowedSettingTypes = array_values(array_map('strval', $resolved['allowed_setting_types'] ?? []));
@@ -105,8 +114,18 @@ final class StorefrontThemePackageValidator
         }
 
         try {
+            if ($zip->numFiles > $this->maxEntries) {
+                return ThemePackageValidationResult::reject([
+                    new ThemePackageValidationError(
+                        'zip_too_many_entries',
+                        sprintf('Zip exceeds the %d entry limit (%d entries).', $this->maxEntries, $zip->numFiles),
+                    ),
+                ]);
+            }
+
             /** @var array<string, string> $entries path => contents */
             $entries = [];
+            $totalUncompressedBytes = 0;
 
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $stat = $zip->statIndex($i);
@@ -135,6 +154,30 @@ final class StorefrontThemePackageValidator
                         sprintf('File exceeds the %d byte limit (%d bytes).', $this->maxFileBytes, $size),
                         $name,
                     );
+
+                    continue;
+                }
+
+                $compSize = (int) ($stat['comp_size'] ?? 0);
+                if ($compSize > 0 && ($size / $compSize) > $this->maxCompressionRatio) {
+                    $errors[] = new ThemePackageValidationError(
+                        'zip_bomb_ratio',
+                        sprintf('File compression ratio exceeds the %.0f:1 limit.', $this->maxCompressionRatio),
+                        $name,
+                    );
+
+                    continue;
+                }
+
+                $totalUncompressedBytes += $size;
+                if ($totalUncompressedBytes > $this->maxTotalUncompressedBytes) {
+                    $errors[] = new ThemePackageValidationError(
+                        'zip_uncompressed_too_large',
+                        sprintf('Total uncompressed zip size exceeds the %d byte limit.', $this->maxTotalUncompressedBytes),
+                        $name,
+                    );
+
+                    break;
                 }
 
                 $extension = $this->extensionOf($name);
@@ -144,6 +187,8 @@ final class StorefrontThemePackageValidator
                         sprintf('Extension .%s is forbidden in Storefront Theme Packages.', $extension),
                         $name,
                     );
+
+                    continue;
                 }
 
                 if (! $this->isAllowedPathExtension($name, $extension)) {
@@ -152,6 +197,8 @@ final class StorefrontThemePackageValidator
                         sprintf('Extension .%s is not allowed at this path.', $extension !== '' ? $extension : '(none)'),
                         $name,
                     );
+
+                    continue;
                 }
 
                 $contents = $zip->getFromIndex($i);
