@@ -114,6 +114,7 @@ export function middleware(request: NextRequest) {
 
   // Determine subdomain
   let subdomain: string | null = null;
+  let isCustomDomain = false;
 
   // 1. Check if explicit store domain configured in env (e.g. second cloudflare tunnel or custom domain)
   if (configuredStoreDomains.includes(hostWithoutPort)) {
@@ -148,21 +149,98 @@ export function middleware(request: NextRequest) {
       // Cloudflare tunnel and dev preview proxies default to landing platform
       subdomain = null;
     } else if (!hostWithoutPort.endsWith('.muqtaren.com')) {
-      // Custom Domain (e.g., storename.com) — preserve existing header path
-      requestHeaders.set('x-tenant-custom-domain', hostWithoutPort);
-      return NextResponse.next({
-        request: {
-          headers: requestHeaders,
-        },
-      });
+      // Custom Domain (e.g., storename.com) — defer early return until after auth guards
+      isCustomDomain = true;
     }
     // else: reserved *.muqtaren.com label that is not a Tenant slug → platform behavior
   }
 
-  // 5. Query parameter override (e.g. ?mode=storefront or ?tenant=store)
+  // Evaluate /admin and /super-admin auth guards BEFORE any custom domain,
+  // storefront subdomain, or query-param (?tenant= / ?mode=storefront) early return.
+  const pathname = url.pathname;
+  const isAdminSubdomain = subdomain === 'admin' || subdomain === 'super-admin';
+  const effectivePathname =
+    isAdminSubdomain && !pathname.startsWith('/super-admin') && !pathname.startsWith('/api')
+      ? `/super-admin${pathname === '/' ? '' : pathname}`
+      : pathname;
+  const normalizedEffective = effectivePathname.toLowerCase();
+
+  const isSuperAdminLogin =
+    normalizedEffective === '/super-admin/login' ||
+    normalizedEffective.startsWith('/super-admin/login/');
+  const isSuperAdminRoute =
+    !isSuperAdminLogin &&
+    (normalizedEffective === '/super-admin' || normalizedEffective.startsWith('/super-admin/'));
+  const isAdminRoute =
+    normalizedEffective === '/admin' || normalizedEffective.startsWith('/admin/');
+
+  const token = request.cookies.get('casher_token')?.value?.trim() || '';
+  // NOTE: `casher_role` is an unsigned client cookie and is NEVER used to grant access.
+  // It is only used below for restrictive, non-authoritative UX redirects; authoritative
+  // authentication and RBAC are enforced by the Laravel Sanctum API and layout /me checks.
+  const role = (request.cookies.get('casher_role')?.value || '').trim().toLowerCase();
+
+  if (isSuperAdminRoute) {
+    if (!token || (role !== '' && role !== 'super_admin')) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = '/super-admin/login';
+      loginUrl.search = '';
+      loginUrl.searchParams.set('next', `${effectivePathname}${url.search}`);
+      return NextResponse.redirect(loginUrl);
+    }
+  }
+
+  if (isAdminRoute) {
+    if (!token) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = '/login';
+      loginUrl.search = '';
+      loginUrl.searchParams.set('next', `${pathname}${url.search}`);
+      return NextResponse.redirect(loginUrl);
+    }
+
+    if (role === 'driver' || role === 'courier') {
+      const driverUrl = request.nextUrl.clone();
+      driverUrl.pathname = '/delivery/driver';
+      driverUrl.search = '';
+      return NextResponse.redirect(driverUrl);
+    }
+
+    if (role === 'cashier' || role === 'tenant_user') {
+      const isGuaranteedAdminOnly =
+        normalizedEffective === '/admin' ||
+        normalizedEffective === '/admin/settings' ||
+        normalizedEffective.startsWith('/admin/settings/') ||
+        normalizedEffective === '/admin/accounting' ||
+        normalizedEffective.startsWith('/admin/accounting/') ||
+        normalizedEffective === '/admin/reports' ||
+        normalizedEffective.startsWith('/admin/reports/') ||
+        normalizedEffective === '/admin/subscription' ||
+        normalizedEffective.startsWith('/admin/subscription/');
+
+      if (isGuaranteedAdminOnly) {
+        const posUrl = request.nextUrl.clone();
+        posUrl.pathname = '/admin/pos';
+        posUrl.search = '';
+        return NextResponse.redirect(posUrl);
+      }
+    }
+  }
+
+  // Custom domain storefront routing (runs only after protected route guards pass)
+  if (isCustomDomain) {
+    requestHeaders.set('x-tenant-custom-domain', hostWithoutPort);
+    return NextResponse.next({
+      request: {
+        headers: requestHeaders,
+      },
+    });
+  }
+
+  // 5. Query parameter override (e.g. ?mode=storefront or ?tenant=store) — storefront routes only
   const modeParam = url.searchParams.get('mode');
   const tenantParam = url.searchParams.get('tenant');
-  if (modeParam === 'storefront' || tenantParam) {
+  if (!isAdminRoute && !isSuperAdminRoute && !isSuperAdminLogin && (modeParam === 'storefront' || tenantParam)) {
     subdomain = tenantParam || subdomain || defaultDemoTenant;
   }
 
@@ -197,7 +275,7 @@ export function middleware(request: NextRequest) {
   }
 
   // Handle platform super-admin routing
-  if (subdomain === 'admin' || subdomain === 'super-admin') {
+  if (isAdminSubdomain) {
     if (!url.pathname.startsWith('/super-admin') && !url.pathname.startsWith('/api')) {
       const rewriteUrl = request.nextUrl.clone();
       rewriteUrl.pathname = `/super-admin${url.pathname === '/' ? '' : url.pathname}`;
@@ -215,7 +293,7 @@ export function middleware(request: NextRequest) {
   }
 
   // Handle Tenant Storefront Host (e.g. elbasha.muqtaren.com / elbasha.casher.app)
-  if (subdomain && !isReservedSubdomainLabel(subdomain)) {
+  if (subdomain && !isReservedSubdomainLabel(subdomain) && !isAdminRoute && !isSuperAdminRoute && !isSuperAdminLogin) {
     requestHeaders.set('x-tenant-slug', subdomain);
 
     const response = NextResponse.next({
@@ -226,45 +304,6 @@ export function middleware(request: NextRequest) {
 
     response.headers.set('x-tenant-slug', subdomain);
     return response;
-  }
-
-  const pathname = url.pathname;
-  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-    const token = request.cookies.get('casher_token')?.value;
-    if (!token) {
-      const loginUrl = request.nextUrl.clone();
-      loginUrl.pathname = '/login';
-      loginUrl.searchParams.set('next', `${pathname}${url.search}`);
-      return NextResponse.redirect(loginUrl);
-    }
-
-    const role = (request.cookies.get('casher_role')?.value || '').trim().toLowerCase();
-    if (role === 'driver' || role === 'courier') {
-      const driverUrl = request.nextUrl.clone();
-      driverUrl.pathname = '/delivery/driver';
-      driverUrl.search = '';
-      return NextResponse.redirect(driverUrl);
-    }
-
-    if (role === 'cashier' || role === 'tenant_user') {
-      const isGuaranteedAdminOnly =
-        pathname === '/admin' ||
-        pathname === '/admin/settings' ||
-        pathname.startsWith('/admin/settings/') ||
-        pathname === '/admin/accounting' ||
-        pathname.startsWith('/admin/accounting/') ||
-        pathname === '/admin/reports' ||
-        pathname.startsWith('/admin/reports/') ||
-        pathname === '/admin/subscription' ||
-        pathname.startsWith('/admin/subscription/');
-
-      if (isGuaranteedAdminOnly) {
-        const posUrl = request.nextUrl.clone();
-        posUrl.pathname = '/admin/pos';
-        posUrl.search = '';
-        return NextResponse.redirect(posUrl);
-      }
-    }
   }
 
   return NextResponse.next({

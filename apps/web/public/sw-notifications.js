@@ -1,5 +1,20 @@
 /* Service Worker for MO7I Cashier / MUQTAREN Device Push Notifications */
 
+function sanitizeSafePath(value, fallback = "/admin") {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  if (!trimmed) return fallback;
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return fallback;
+  if (trimmed !== "/" && !/^\/[^/\\]/.test(trimmed)) return fallback;
+  try {
+    const resolved = new URL(trimmed, self.location.origin);
+    if (resolved.origin !== self.location.origin) return fallback;
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  } catch {
+    return fallback;
+  }
+}
+
 self.addEventListener("install", () => {
   self.skipWaiting();
 });
@@ -19,9 +34,7 @@ self.addEventListener("push", (event) => {
   }
 
   const title = payload.title || "مُقترن كاشير — تنبيه جديد";
-  const href = typeof payload.href === "string" && payload.href.startsWith("/")
-    ? payload.href
-    : "/admin";
+  const href = sanitizeSafePath(payload.href, "/admin");
 
   const options = {
     body: payload.body || "",
@@ -48,10 +61,15 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetPath =
+  const rawHref =
     event.notification.data && typeof event.notification.data.href === "string"
       ? event.notification.data.href
       : "/admin";
+  const targetPath = sanitizeSafePath(rawHref, "/admin");
+  const targetUrl = new URL(targetPath, self.location.origin);
+  if (targetUrl.origin !== self.location.origin) {
+    return;
+  }
 
   event.waitUntil(
     self.clients
@@ -61,9 +79,8 @@ self.addEventListener("notificationclick", (event) => {
           if ("focus" in client) {
             if ("navigate" in client && client.url) {
               try {
-                const targetUrl = new URL(targetPath, self.location.origin).href;
-                if (client.url !== targetUrl) {
-                  void client.navigate(targetUrl);
+                if (client.url !== targetUrl.href) {
+                  void client.navigate(targetUrl.href);
                 }
               } catch {
                 // ignore invalid URL
@@ -73,7 +90,7 @@ self.addEventListener("notificationclick", (event) => {
           }
         }
         if (self.clients.openWindow) {
-          return self.clients.openWindow(targetPath);
+          return self.clients.openWindow(targetUrl.href);
         }
         return undefined;
       }),

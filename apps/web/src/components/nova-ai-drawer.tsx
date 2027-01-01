@@ -43,6 +43,23 @@ interface NovaAiDrawerProps {
   onAutoStartLiveVoiceHandled?: () => void;
 }
 
+function isSafeInternalRoute(route: unknown): route is string {
+  if (typeof route !== "string") return false;
+  const trimmed = route.trim();
+  if (!trimmed) return false;
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return false;
+  if (trimmed !== "/" && !/^\/[^/\\]/.test(trimmed)) return false;
+  if (typeof window !== "undefined") {
+    try {
+      const resolved = new URL(trimmed, window.location.origin);
+      return resolved.origin === window.location.origin;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function NovaAiDrawer({
   isOpen,
   onClose,
@@ -119,7 +136,8 @@ export function NovaAiDrawer({
         ]);
       },
       onNavigate: (route, label) => {
-        router.push(route);
+        if (!isSafeInternalRoute(route)) return;
+        router.push(route.trim());
         setMessages((prev) => [
           ...prev,
           {
@@ -318,7 +336,8 @@ export function NovaAiDrawer({
         const { action_type, action_payload, feedback_message } = data.data;
 
         // If it's a navigation command
-        if (action_type === "navigate" && action_payload.route) {
+        if (action_type === "navigate" && isSafeInternalRoute(action_payload?.route)) {
+          const safeRoute = action_payload.route.trim();
           setMessages((prev) => [
             ...prev,
             {
@@ -329,7 +348,7 @@ export function NovaAiDrawer({
             },
           ]);
           setTimeout(() => {
-            router.push(action_payload.route);
+            router.push(safeRoute);
             onClose();
           }, 800);
           return;
@@ -466,8 +485,10 @@ export function NovaAiDrawer({
 
   const executeAction = (action: NovaSuggestedAction) => {
     if (action.route) {
-      router.push(action.route);
-      onClose();
+      if (isSafeInternalRoute(action.route)) {
+        router.push(action.route.trim());
+        onClose();
+      }
     } else if (action.prompt) {
       handleSendMessage(action.prompt);
     }
