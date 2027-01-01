@@ -129,4 +129,48 @@ void main() {
     expect((await queue.getStats()).pending, 1);
     await adapter.close();
   });
+
+  test('clearAll wipes rows and wipeTenantDatabasesInDirectory removes sqlite + sidecars', () async {
+    final tenantDbPath = p.join(tempDir.path, tenantSyncDatabaseFileName(9));
+    final otherDbPath = p.join(tempDir.path, tenantSyncDatabaseFileName(12));
+    final unrelatedPath = p.join(tempDir.path, 'keep_me.txt');
+
+    final adapter = await DriftSyncStorageAdapter.open(tenantDbPath);
+    await adapter.save(
+      SyncQueueItem(
+        eventId: 'evt-wipe-1',
+        tenantId: 9,
+        terminalId: 'POS-9',
+        eventType: SyncEventType.invoiceCreated,
+        payload: const {'customer': 'synthetic'},
+        status: QueueItemStatus.pending,
+        retryCount: 0,
+        createdAt: DateTime.now().toUtc().toIso8601String(),
+      ),
+    );
+    expect(await adapter.count(), 1);
+    await adapter.clearAll();
+    expect(await adapter.count(), 0);
+    await adapter.close();
+
+    // Create sidecar files, another tenant DB, and an unrelated file.
+    await File('$tenantDbPath-wal').writeAsBytes([1, 2, 3]);
+    await File('$tenantDbPath-shm').writeAsBytes([4, 5, 6]);
+    await File(otherDbPath).writeAsBytes([7, 8, 9]);
+    await File(unrelatedPath).writeAsString('keep');
+
+    await DriftSyncStorageAdapter.wipeTenantDatabasesInDirectory(
+      tempDir.path,
+      tenantId: 9,
+    );
+    expect(File(tenantDbPath).existsSync(), isFalse);
+    expect(File('$tenantDbPath-wal').existsSync(), isFalse);
+    expect(File('$tenantDbPath-shm').existsSync(), isFalse);
+    expect(File(otherDbPath).existsSync(), isTrue);
+    expect(File(unrelatedPath).existsSync(), isTrue);
+
+    await DriftSyncStorageAdapter.wipeTenantDatabasesInDirectory(tempDir.path);
+    expect(File(otherDbPath).existsSync(), isFalse);
+    expect(File(unrelatedPath).existsSync(), isTrue);
+  });
 }

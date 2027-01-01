@@ -13,6 +13,16 @@ enum UpdateChannel {
 
 const updateManifestOverrideKey = 'MUQTAREN_UPDATE_MANIFEST_URL';
 
+/// Compile-time Ed25519 public key (64 lowercase/uppercase hex chars) embedded
+/// via `--dart-define=MUQTAREN_UPDATE_MANIFEST_PUBKEY=<hex>` (MO7I-SEC-029).
+///
+/// Updates fail closed when this key is empty or invalid so unsigned manifests
+/// are never accepted in production builds.
+const updateManifestPublicKeyKey = 'MUQTAREN_UPDATE_MANIFEST_PUBKEY';
+const updateManifestPublicKeyHex = String.fromEnvironment(
+  updateManifestPublicKeyKey,
+);
+
 /// Operator-hosted static channel (aaPanel / nginx). Not a public GitHub repo.
 const updateAssetsHost = 'releases.muqtaren.com';
 

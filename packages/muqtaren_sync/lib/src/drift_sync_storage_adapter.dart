@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:muqtaren_api/muqtaren_api.dart';
+import 'package:path/path.dart' as p;
 
 import 'drift/muqtaren_sync_database.dart';
+import 'sync_origin.dart';
 import 'sync_queue_item.dart';
 import 'sync_storage_adapter.dart';
 
@@ -77,6 +79,57 @@ class DriftSyncStorageAdapter implements SyncStorageAdapter {
   }
 
   Future<void> close() => _db.close();
+
+  /// Deletes all cached rows from the local sync queue table (MO7I-SEC-030).
+  Future<void> clearAll() async {
+    await _db.delete(_db.syncQueueEntries).go();
+  }
+
+  static final RegExp _syncDatabaseFilePattern = RegExp(
+    r'^(?:muqtaren_sync_tenant_\d+|mo7i_sync)\.sqlite(?:-wal|-shm|-journal)?$',
+  );
+
+  /// Deletes [databasePath] and any SQLite sidecar files (`-wal`, `-shm`, `-journal`).
+  static Future<void> deleteDatabaseFiles(String databasePath) async {
+    for (final candidate in <String>[
+      databasePath,
+      '$databasePath-wal',
+      '$databasePath-shm',
+      '$databasePath-journal',
+    ]) {
+      final file = File(candidate);
+      if (file.existsSync()) {
+        await file.delete();
+      }
+    }
+  }
+
+  /// Wipes local tenant SQLite sync database files (and sidecars) inside [directoryPath].
+  ///
+  /// When [tenantId] is provided, removes that tenant's database; otherwise
+  /// removes every matching `muqtaren_sync_tenant_*.sqlite*` and
+  /// `mo7i_sync.sqlite*` file in [directoryPath].
+  static Future<void> wipeTenantDatabasesInDirectory(
+    String directoryPath, {
+    int? tenantId,
+  }) async {
+    final dir = Directory(directoryPath);
+    if (!dir.existsSync()) return;
+
+    if (tenantId != null) {
+      await deleteDatabaseFiles(
+        p.join(directoryPath, tenantSyncDatabaseFileName(tenantId)),
+      );
+      return;
+    }
+
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      if (_syncDatabaseFilePattern.hasMatch(p.basename(entity.path))) {
+        await entity.delete();
+      }
+    }
+  }
 
   @override
   Future<void> save(SyncQueueItem item) async {

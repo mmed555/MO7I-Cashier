@@ -62,9 +62,13 @@ class WindowsUsbPrint {
   }
 
   void write(String path, Uint8List data) {
+    final validatedPath = validateUsbDevicePath(
+      path,
+      operatingSystem: 'windows',
+    );
     _require64BitWindows();
     final api = _Win32.load();
-    final nativePath = path.toNativeUtf16(allocator: calloc);
+    final nativePath = validatedPath.toNativeUtf16(allocator: calloc);
     final written = calloc<Uint32>();
     Pointer<Uint8>? payload;
     var handle = _invalidHandle;
@@ -80,7 +84,7 @@ class WindowsUsbPrint {
       );
       if (handle == _invalidHandle) {
         throw PrinterTransportException(
-          "Could not open USB printer at '$path' (Win32 ${api.getLastError()})",
+          "Could not open USB printer at '$validatedPath' (Win32 ${api.getLastError()})",
         );
       }
       if (data.isEmpty) return;
@@ -98,7 +102,7 @@ class WindowsUsbPrint {
         final chunk = written.value;
         if (ok == 0 || chunk <= 0 || offset + chunk > data.length) {
           throw PrinterTransportException(
-            "Failed to write USB printer at '$path' (Win32 ${api.getLastError()})",
+            "Failed to write USB printer at '$validatedPath' (Win32 ${api.getLastError()})",
           );
         }
         offset += chunk;
