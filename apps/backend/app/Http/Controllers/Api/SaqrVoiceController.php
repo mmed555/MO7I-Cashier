@@ -94,6 +94,7 @@ class SaqrVoiceController extends Controller
             sessionId: $id,
             clientDurationSeconds: isset($validated['duration_seconds']) ? (int) $validated['duration_seconds'] : null,
             status: (string) ($validated['status'] ?? 'completed'),
+            userId: $request->user()?->id ? (int) $request->user()->id : null,
         );
 
         return response()->json([

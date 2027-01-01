@@ -1383,8 +1383,26 @@ class ProductController extends Controller
                 ], 422);
             }
 
+            $maxEntries = 200;
+            $maxFileBytes = 10 * 1024 * 1024;
+            $maxTotalUncompressedBytes = 50 * 1024 * 1024;
+            $maxCompressionRatio = 100.0;
+
+            if ($zip->numFiles > $maxEntries) {
+                $zip->close();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "ملف ZIP يتجاوز الحد الأقصى لعدد الملفات ({$maxEntries}).",
+                ], 422);
+            }
+
+            $totalUncompressedBytes = 0;
             for ($i = 0; $i < $zip->numFiles; $i++) {
-                $entryName = (string) $zip->getNameIndex($i);
+                $stat = $zip->statIndex($i);
+                if ($stat === false) {
+                    continue;
+                }
+                $entryName = (string) ($stat['name'] ?? '');
                 if (str_ends_with($entryName, '/')) {
                     continue;
                 }
@@ -1399,6 +1417,25 @@ class ProductController extends Controller
                         'bytes' => null,
                     ];
                     continue;
+                }
+
+                $entrySize = (int) ($stat['size'] ?? 0);
+                $compSize = (int) ($stat['comp_size'] ?? 0);
+                if ($entrySize > $maxFileBytes || ($compSize > 0 && ($entrySize / $compSize) > $maxCompressionRatio)) {
+                    $zip->close();
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => "أحد ملفات ZIP يتجاوز الحد المسموح للحجم أو نسبة الضغط ({$entryName}).",
+                    ], 422);
+                }
+
+                $totalUncompressedBytes += $entrySize;
+                if ($totalUncompressedBytes > $maxTotalUncompressedBytes) {
+                    $zip->close();
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'إجمالي حجم ملفات ZIP بعد فك الضغط يتجاوز الحد الأقصى المسموح به (50MB).',
+                    ], 422);
                 }
 
                 $bytes = $zip->getFromIndex($i);
