@@ -6,14 +6,22 @@ namespace App\Services\Printing\Renderers;
 
 use App\Services\Printing\Contracts\PdfRendererInterface;
 use App\Services\Printing\DTO\PdfRenderOptions;
+use App\Services\StorefrontThemes\ThemeSvgSanitizer;
 use RuntimeException;
 use TCPDF;
 
 final class TcpdfPdfRenderer implements PdfRendererInterface
 {
+    private const MAX_EMBEDDED_SVG_BYTES = 512000;
+
+    private readonly ThemeSvgSanitizer $svgSanitizer;
+
     public function __construct(
         private readonly string $defaultFont = 'dejavusans',
-    ) {}
+        ?ThemeSvgSanitizer $svgSanitizer = null,
+    ) {
+        $this->svgSanitizer = $svgSanitizer ?? new ThemeSvgSanitizer;
+    }
 
     public function name(): string
     {
@@ -51,19 +59,33 @@ final class TcpdfPdfRenderer implements PdfRendererInterface
 
         $pdf->AddPage($orientation, [$wMm, $hMm]);
 
-        // TCPDF handles HTML better when modern CSS variables / @page / script / SVG data URIs are normalized
-        $tcpdfHtml = $this->prepareHtmlForTcpdf($html, $pdf, $wMm, $options->isThermal());
-        $pdf->writeHTML($tcpdfHtml, true, false, true, false, '');
+        /** @var list<string> $tempFiles */
+        $tempFiles = [];
 
-        $binary = $pdf->Output('', 'S');
-        if (!is_string($binary) || !str_starts_with($binary, '%PDF-')) {
-            throw new RuntimeException('TCPDF failed to generate valid PDF output.');
+        try {
+            // TCPDF handles HTML better when modern CSS variables / @page / script / SVG data URIs are normalized
+            $tcpdfHtml = $this->prepareHtmlForTcpdf($html, $wMm, $options->isThermal(), $tempFiles);
+            $pdf->writeHTML($tcpdfHtml, true, false, true, false, '');
+
+            $binary = $pdf->Output('', 'S');
+            if (!is_string($binary) || !str_starts_with($binary, '%PDF-')) {
+                throw new RuntimeException('TCPDF failed to generate valid PDF output.');
+            }
+
+            return $binary;
+        } finally {
+            foreach ($tempFiles as $path) {
+                if (is_file($path)) {
+                    @unlink($path);
+                }
+            }
         }
-
-        return $binary;
     }
 
-    private function prepareHtmlForTcpdf(string $html, TCPDF $pdf, float $pageWidthMm, bool $isThermal): string
+    /**
+     * @param  list<string>  $tempFiles
+     */
+    private function prepareHtmlForTcpdf(string $html, float $pageWidthMm, bool $isThermal, array &$tempFiles): string
     {
         // Extract body inner HTML if full HTML document was supplied
         $body = $html;
@@ -71,38 +93,53 @@ final class TcpdfPdfRenderer implements PdfRendererInterface
             $body = $matches[1];
         }
 
-        // Convert embedded SVG data URIs into inline TCPDF-friendly representation or keep PNG/JPEG data URIs
+        // Convert strictly sanitized base64 SVG data URIs into temporary files; reject any unsafe or non-base64 SVG data URIs.
         $body = (string) preg_replace_callback(
-            '/<img\b([^>]*?)src="data:image\/svg\+xml;base64,([A-Za-z0-9+\/=]+)"([^>]*)>/is',
-            static function (array $m) use ($pageWidthMm, $isThermal): string {
-                $svgXml = base64_decode($m[2], true);
-                if ($svgXml === false || $svgXml === '') {
+            '/<img\b([^>]*?)src\s*=\s*(?:"\s*(data:image\/svg\+xml[^"]*)"|\'\s*(data:image\/svg\+xml[^\']*)\'|(data:image\/svg\+xml[^\s>]*))([^>]*)>/is',
+            function (array $m) use ($pageWidthMm, $isThermal, &$tempFiles): string {
+                $dataUri = ($m[2] ?? '') !== '' ? $m[2] : (($m[3] ?? '') !== '' ? $m[3] : ($m[4] ?? ''));
+                $sanitizedSvg = $this->sanitizeSvgDataUri($dataUri);
+                if ($sanitizedSvg === null) {
                     return '';
                 }
-                // Check if TCPDF can read SVG via temp file URI or @string
+
                 $tmp = tempnam(sys_get_temp_dir(), 'mo7i_svg_');
                 if ($tmp === false) {
                     return '';
                 }
                 $svgPath = $tmp . '.svg';
-                @rename($tmp, $svgPath);
-                @file_put_contents($svgPath, $svgXml);
-                // Register for cleanup on shutdown
+                if (! @rename($tmp, $svgPath)) {
+                    @unlink($tmp);
+
+                    return '';
+                }
+
+                @chmod($svgPath, 0600);
+                if (@file_put_contents($svgPath, $sanitizedSvg, LOCK_EX) === false) {
+                    @unlink($svgPath);
+
+                    return '';
+                }
+
+                $tempFiles[] = $svgPath;
+                // Fallback cleanup if process exits abnormally before finally block runs.
                 register_shutdown_function(static function () use ($svgPath): void {
                     if (is_file($svgPath)) {
                         @unlink($svgPath);
                     }
                 });
 
-                $allAttrs = $m[1] . ' ' . $m[3];
+                $allAttrs = $m[1] . ' ' . $m[5];
                 $widthAttr = '';
                 if (preg_match('/width\s*[:=]\s*["\']?(\d+)(?:px)?/i', $allAttrs, $wm)) {
-                    $widthAttr = ' width="' . (int) $wm[1] . '"';
+                    $widthAttr = ' width="' . max(1, min(2000, (int) $wm[1])) . '"';
                 } elseif ($isThermal) {
                     $widthAttr = ' width="' . (int) round(min(96, $pageWidthMm * 2.5)) . '"';
                 }
 
-                return '<img src="' . $svgPath . '"' . $widthAttr . ' />';
+                $escapedPath = htmlspecialchars($svgPath, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+                return '<img src="' . $escapedPath . '"' . $widthAttr . ' />';
             },
             $body
         );
@@ -129,5 +166,28 @@ final class TcpdfPdfRenderer implements PdfRendererInterface
         </style>';
 
         return $safeStyle . $body;
+    }
+
+    /**
+     * Strictly decode and sanitize a base64 SVG data URI via ThemeSvgSanitizer.
+     * Rejects non-base64 SVG URIs, oversized payloads, invalid base64, and any non-allowlisted SVG content.
+     */
+    private function sanitizeSvgDataUri(string $dataUri): ?string
+    {
+        if (preg_match('/^data:image\/svg\+xml;base64,([A-Za-z0-9+\/=]+)$/i', trim($dataUri), $m) !== 1) {
+            return null;
+        }
+
+        $svgXml = base64_decode($m[1], true);
+        if (! is_string($svgXml) || $svgXml === '' || strlen($svgXml) > self::MAX_EMBEDDED_SVG_BYTES) {
+            return null;
+        }
+
+        $result = $this->svgSanitizer->sanitize($svgXml);
+        if (! ($result['ok'] ?? false) || ! isset($result['content']) || ! is_string($result['content'])) {
+            return null;
+        }
+
+        return $result['content'];
     }
 }

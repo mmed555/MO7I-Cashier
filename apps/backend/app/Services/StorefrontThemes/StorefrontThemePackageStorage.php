@@ -44,10 +44,12 @@ final class StorefrontThemePackageStorage
         $this->extractZipToDisk($zipPath, $storagePath);
 
         $package = ThemePackageVersion::query()->withoutGlobalScopes()->updateOrCreate(
-            ['version_hash' => $versionHash],
             [
                 'catalog_theme_id' => $catalogTheme->id,
                 'tenant_id' => null,
+                'version_hash' => $versionHash,
+            ],
+            [
                 'version' => $version,
                 'storage_path' => $storagePath,
                 'manifest_json' => $manifest,
@@ -76,6 +78,10 @@ final class StorefrontThemePackageStorage
         string $zipPath,
         array $options = ['require_preview_cover' => false],
     ): array {
+        if ($tenantId <= 0) {
+            throw new \InvalidArgumentException('A valid positive tenant_id is required for custom theme packages.');
+        }
+
         $validation = $this->validator->validate($zipPath, $options);
         if (! $validation->ok) {
             return ['validation' => $validation];
@@ -92,10 +98,12 @@ final class StorefrontThemePackageStorage
         $this->extractZipToDisk($zipPath, $storagePath);
 
         $package = ThemePackageVersion::query()->withoutGlobalScopes()->updateOrCreate(
-            ['version_hash' => $versionHash],
             [
                 'catalog_theme_id' => null,
                 'tenant_id' => $tenantId,
+                'version_hash' => $versionHash,
+            ],
+            [
                 'version' => $version,
                 'storage_path' => $storagePath,
                 'manifest_json' => $manifest,

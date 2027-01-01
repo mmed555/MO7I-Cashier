@@ -1268,13 +1268,14 @@ class ReportEngineController extends Controller
     // ==========================================
     public function export(Request $request): StreamedResponse|JsonResponse
     {
-        $suite = $request->query('suite', 'sales');
-        $format = $request->query('format', 'csv');
-        $filename = "report_{$suite}_" . date('Y_m_d_His') . ".csv";
+        $rawSuite = $request->query('suite', 'sales');
+        $suite = is_string($rawSuite) ? $rawSuite : 'sales';
+        $filename = $this->sanitizeExportFilename($suite);
 
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+            'X-Content-Type-Options' => 'nosniff',
             'Pragma' => 'no-cache',
             'Cache-Control' => 'must-revalidate, post-check=0, pre-check=0',
             'Expires' => '0',
@@ -1287,10 +1288,10 @@ class ReportEngineController extends Controller
 
             switch ($suite) {
                 case 'sales':
-                    fputcsv($output, ['رقم الفاتورة', 'النوع', 'الحالة', 'الكاشير', 'طريقة الدفع', 'الإجمالي', 'الخصم', 'الضريبة', 'الصافي', 'الربح', 'التاريخ']);
+                    $this->writeCsvRow($output, ['رقم الفاتورة', 'النوع', 'الحالة', 'الكاشير', 'طريقة الدفع', 'الإجمالي', 'الخصم', 'الضريبة', 'الصافي', 'الربح', 'التاريخ']);
                     $invoices = SalesInvoice::with('cashier:id,name')->orderByDesc('id')->limit(500)->get();
                     foreach ($invoices as $inv) {
-                        fputcsv($output, [
+                        $this->writeCsvRow($output, [
                             $inv->invoice_no,
                             $inv->invoice_type,
                             $inv->status,
@@ -1307,14 +1308,14 @@ class ReportEngineController extends Controller
                     break;
 
                 case 'inventory':
-                    fputcsv($output, ['كود الصنف', 'اسم الصنف', 'الباركود', 'المخزون الحالي', 'الحد الأدنى', 'سعر التكلفة', 'سعر البيع', 'قيمة التكلفة', 'قيمة البيع', 'تصنيف ABC']);
+                    $this->writeCsvRow($output, ['كود الصنف', 'اسم الصنف', 'الباركود', 'المخزون الحالي', 'الحد الأدنى', 'سعر التكلفة', 'سعر البيع', 'قيمة التكلفة', 'قيمة البيع', 'تصنيف ABC']);
                     $products = Product::all();
                     foreach ($products as $p) {
                         $stock = (float) ($p->stock_quantity ?? 0);
                         $cost = (float) ($p->purchase_price ?? $p->cost_price ?? 0);
                         $price = (float) ($p->selling_price ?? $p->price ?? 0);
                         $minAlert = (float) ($p->min_stock_level ?? $p->min_stock_alert ?? 5);
-                        fputcsv($output, [
+                        $this->writeCsvRow($output, [
                             $p->sku ?? $p->barcode ?? '-',
                             $p->name,
                             $p->barcode ?? '-',
@@ -1330,10 +1331,10 @@ class ReportEngineController extends Controller
                     break;
 
                 case 'purchases':
-                    fputcsv($output, ['رقم الفاتورة', 'المورد', 'تاريخ الفاتورة', 'الإجمالي', 'المدفوع', 'المتبقي', 'حالة الدفع']);
+                    $this->writeCsvRow($output, ['رقم الفاتورة', 'المورد', 'تاريخ الفاتورة', 'الإجمالي', 'المدفوع', 'المتبقي', 'حالة الدفع']);
                     $purchases = PurchaseInvoice::with('supplier:id,name')->orderByDesc('id')->limit(500)->get();
                     foreach ($purchases as $p) {
-                        fputcsv($output, [
+                        $this->writeCsvRow($output, [
                             $p->invoice_number,
                             $p->supplier?->name ?? '-',
                             $p->invoice_date?->toDateString(),
@@ -1346,10 +1347,10 @@ class ReportEngineController extends Controller
                     break;
 
                 case 'customers':
-                    fputcsv($output, ['العميل', 'الهاتف 1', 'الهاتف 2', 'الرصيد الحالي', 'الحد الائتماني', 'نقاط الولاء', 'الحالة']);
+                    $this->writeCsvRow($output, ['العميل', 'الهاتف 1', 'الهاتف 2', 'الرصيد الحالي', 'الحد الائتماني', 'نقاط الولاء', 'الحالة']);
                     $customers = Customer::all();
                     foreach ($customers as $c) {
-                        fputcsv($output, [
+                        $this->writeCsvRow($output, [
                             $c->name,
                             $c->phone_1 ?? '-',
                             $c->phone_2 ?? '-',
@@ -1363,21 +1364,21 @@ class ReportEngineController extends Controller
 
                 case 'pnl':
                     $sym = CurrencyHelper::symbol();
-                    fputcsv($output, ['البند المالي', "المبلغ ({$sym})"]);
+                    $this->writeCsvRow($output, ['البند المالي', "المبلغ ({$sym})"]);
                     $pnlResponse = $this->pnl($request)->getData(true)['data'];
-                    fputcsv($output, ['إجمالي المبيعات (Gross Sales)', $pnlResponse['revenues']['gross_sales']]);
-                    fputcsv($output, ['مردودات المبيعات (Returns)', $pnlResponse['revenues']['sales_returns']]);
-                    fputcsv($output, ['صافي المبيعات (Net Sales)', $pnlResponse['revenues']['net_sales']]);
-                    fputcsv($output, ['تكلفة البضاعة المباعة (COGS)', $pnlResponse['cogs']['cogs_amount']]);
-                    fputcsv($output, ['مجمل الربح (Gross Profit)', $pnlResponse['gross_profit']['amount']]);
-                    fputcsv($output, ['المصروفات الإدارية والتشغيلية', $pnlResponse['operating_expenses']['administrative_expenses']]);
-                    fputcsv($output, ['مصروفات الرواتب والأجور', $pnlResponse['operating_expenses']['salaries_and_payroll']]);
-                    fputcsv($output, ['إجمالي المصروفات التشغيلية', $pnlResponse['operating_expenses']['total_operating_expenses']]);
-                    fputcsv($output, ['صافي أرباح الفترة (Net Profit)', $pnlResponse['net_profit']['amount']]);
+                    $this->writeCsvRow($output, ['إجمالي المبيعات (Gross Sales)', $pnlResponse['revenues']['gross_sales']]);
+                    $this->writeCsvRow($output, ['مردودات المبيعات (Returns)', $pnlResponse['revenues']['sales_returns']]);
+                    $this->writeCsvRow($output, ['صافي المبيعات (Net Sales)', $pnlResponse['revenues']['net_sales']]);
+                    $this->writeCsvRow($output, ['تكلفة البضاعة المباعة (COGS)', $pnlResponse['cogs']['cogs_amount']]);
+                    $this->writeCsvRow($output, ['مجمل الربح (Gross Profit)', $pnlResponse['gross_profit']['amount']]);
+                    $this->writeCsvRow($output, ['المصروفات الإدارية والتشغيلية', $pnlResponse['operating_expenses']['administrative_expenses']]);
+                    $this->writeCsvRow($output, ['مصروفات الرواتب والأجور', $pnlResponse['operating_expenses']['salaries_and_payroll']]);
+                    $this->writeCsvRow($output, ['إجمالي المصروفات التشغيلية', $pnlResponse['operating_expenses']['total_operating_expenses']]);
+                    $this->writeCsvRow($output, ['صافي أرباح الفترة (Net Profit)', $pnlResponse['net_profit']['amount']]);
                     break;
 
                 default:
-                    fputcsv($output, ['تقرير عام', 'تاريخ الإنشاء', date('Y-m-d H:i:s')]);
+                    $this->writeCsvRow($output, ['تقرير عام', 'تاريخ الإنشاء', date('Y-m-d H:i:s')]);
                     break;
             }
 
@@ -1385,5 +1386,72 @@ class ReportEngineController extends Controller
         };
 
         return response()->stream($callback, 200, $headers);
+    }
+
+    /**
+     * Sanitize Content-Disposition CSV export filename strictly to [A-Za-z0-9._-].
+     */
+    private function sanitizeExportFilename(string $rawSuite): string
+    {
+        $safeSuite = preg_replace('/[^A-Za-z0-9._-]/', '_', $rawSuite) ?? 'report';
+        $safeSuite = preg_replace('/\.{2,}/', '_', $safeSuite) ?? 'report';
+        $safeSuite = trim($safeSuite, '._-');
+        if ($safeSuite === '') {
+            $safeSuite = 'report';
+        }
+        $safeSuite = substr($safeSuite, 0, 64);
+
+        $filename = "report_{$safeSuite}_" . date('Y_m_d_His') . '.csv';
+
+        return preg_replace('/[^A-Za-z0-9._-]/', '_', $filename) ?? 'report.csv';
+    }
+
+    /**
+     * Write a CSV row after neutralizing spreadsheet formula-injection prefixes (CWE-1236).
+     *
+     * @param  resource  $output
+     * @param  array<int, mixed>  $row
+     */
+    private function writeCsvRow($output, array $row): void
+    {
+        $safeRow = array_map(fn (mixed $cell): mixed => $this->neutralizeCsvCell($cell), $row);
+        fputcsv($output, $safeRow, ',', '"', '\\');
+    }
+
+    /**
+     * Prefix string values that start with CSV formula triggers (=, +, -, @, \t, \r)
+     * or leading whitespace followed by (=, +, -, @) with a single quote.
+     * Genuine negative numbers (e.g. "-42.50") and native numeric types are preserved.
+     */
+    private function neutralizeCsvCell(mixed $value): mixed
+    {
+        if ($value === null || is_int($value) || is_float($value) || is_bool($value)) {
+            return $value;
+        }
+
+        $str = (string) $value;
+        if ($str === '') {
+            return $str;
+        }
+
+        // Preserve genuine negative decimal/integer strings (e.g. "-100", "-42.50").
+        if (preg_match('/^-\d+(?:\.\d+)?$/', $str) === 1) {
+            return $str;
+        }
+
+        $first = $str[0];
+        if (in_array($first, ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'" . $str;
+        }
+
+        // Also neutralize cells starting with whitespace followed by a formula trigger.
+        $trimmedLeft = ltrim($str, " \t\r\n");
+        if ($trimmedLeft !== '' && $trimmedLeft !== $str) {
+            if (in_array($trimmedLeft[0], ['=', '+', '-', '@'], true)) {
+                return "'" . $str;
+            }
+        }
+
+        return $str;
     }
 }

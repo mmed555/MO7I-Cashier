@@ -407,26 +407,71 @@ final class StorefrontThemePackageValidator
     {
         $errors = [];
 
-        if (preg_match('/@import\b/i', $css) === 1) {
+        if (str_contains($css, "\0")) {
+            $errors[] = new ThemePackageValidationError(
+                'css_unsafe_markup',
+                'CSS contains null bytes.',
+                $path,
+            );
+        }
+
+        $normalized = $this->normalizeCssForInspection($css);
+
+        if (preg_match('/<\s*\/?\s*(?:style|script)\b/i', $normalized) === 1) {
+            $errors[] = new ThemePackageValidationError(
+                'css_unsafe_markup',
+                'CSS must not contain HTML style or script tags.',
+                $path,
+            );
+        }
+
+        if (preg_match('/@(?:import|namespace)\b/i', $normalized) === 1) {
             $errors[] = new ThemePackageValidationError(
                 'css_external_import',
-                'CSS @import is forbidden; keep styles package-local.',
+                'CSS @import/@namespace is forbidden; keep styles package-local.',
                 $path,
             );
         }
 
-        if (preg_match('/expression\s*\(/i', $css) === 1 || preg_match('/behavior\s*:/i', $css) === 1) {
+        if (preg_match('/(?:expression\s*\(|behavior\s*:|-moz-binding\s*:)/i', $normalized) === 1) {
             $errors[] = new ThemePackageValidationError(
                 'css_unsafe_expression',
-                'CSS expression()/behavior is forbidden.',
+                'CSS expression()/behavior/-moz-binding is forbidden.',
                 $path,
             );
         }
 
-        if (preg_match_all('/url\s*\(\s*(["\']?)([^"\')]+)\1\s*\)/i', $css, $matches, PREG_SET_ORDER) > 0) {
+        if (preg_match('/(?:(?:-webkit-)?image-set\s*\(|cross-fade\s*\(|\belement\s*\(|\bimage\s*\()/i', $normalized) === 1) {
+            $errors[] = new ThemePackageValidationError(
+                'css_external_url',
+                'CSS image-set()/image()/cross-fade()/element() is forbidden.',
+                $path,
+            );
+        }
+
+        if (preg_match('/\burl\s*\([^)]*$/is', $normalized) === 1) {
+            $errors[] = new ThemePackageValidationError(
+                'css_external_url',
+                'CSS contains a malformed url() reference.',
+                $path,
+            );
+        } elseif (preg_match_all('/\burl\s*\(([^)]*)\)/is', $normalized, $matches, PREG_SET_ORDER) > 0) {
             foreach ($matches as $match) {
-                $url = trim($match[2] ?? '');
-                if ($url === '' || str_starts_with($url, '#') || str_starts_with($url, 'var(')) {
+                $rawArg = trim($match[1] ?? '');
+                $url = $rawArg;
+                if (
+                    strlen($rawArg) >= 2
+                    && (($rawArg[0] === '"' && str_ends_with($rawArg, '"'))
+                        || ($rawArg[0] === "'" && str_ends_with($rawArg, "'")))
+                ) {
+                    $url = trim(substr($rawArg, 1, -1));
+                }
+
+                if ($url === '' || str_starts_with($url, '#')) {
+                    continue;
+                }
+
+                if (preg_match('/^var\(\s*--[a-zA-Z0-9_-]+\s*\)$/', $url) === 1) {
                     continue;
                 }
 
@@ -444,24 +489,68 @@ final class StorefrontThemePackageValidator
         return $errors;
     }
 
+    private function normalizeCssForInspection(string $css): string
+    {
+        // Remove ASCII control characters (except whitespace).
+        $clean = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $css);
+
+        // Iteratively strip CSS comments to defeat splitting like u/**/rl() or @im/**/port.
+        do {
+            $prev = $clean;
+            $clean = (string) preg_replace('/\/\*.*?\*\//s', '', $clean);
+        } while ($clean !== $prev);
+
+        // Drop any unclosed comment tail safely.
+        $unclosed = strpos($clean, '/*');
+        if ($unclosed !== false) {
+            $clean = substr($clean, 0, $unclosed);
+        }
+
+        // Decode CSS hex escapes and backslash-escaped characters (e.g. \75rl, \69mport).
+        return $this->decodeCssEscapes($clean);
+    }
+
+    private function decodeCssEscapes(string $css): string
+    {
+        $decoded = preg_replace_callback(
+            '/\\\\([0-9a-fA-F]{1,6})[\t\n\r\f ]?/',
+            static function (array $m): string {
+                $cp = (int) hexdec($m[1]);
+                if ($cp <= 0 || $cp > 0x10FFFF) {
+                    return '';
+                }
+
+                return mb_chr($cp, 'UTF-8') ?: '';
+            },
+            $css,
+        ) ?? $css;
+
+        return preg_replace('/\\\\([^\r\n\f0-9a-fA-F])/', '$1', $decoded) ?? $decoded;
+    }
+
     private function isExternalCssUrl(string $url): bool
     {
-        $lower = strtolower($url);
+        // Collapse internal whitespace when checking URI schemes (e.g. "j a v a s c r i p t :").
+        $compact = strtolower((string) preg_replace('/\s+/', '', $url));
 
-        if (str_starts_with($lower, 'data:')) {
+        if (str_contains($url, '\\') || str_starts_with($compact, '/') || str_starts_with($compact, '//')) {
             return true;
         }
 
-        if (str_starts_with($lower, '//')) {
+        if (str_starts_with($compact, 'data:') || str_starts_with($compact, 'javascript:') || str_starts_with($compact, 'vbscript:')) {
             return true;
         }
 
-        if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $url) === 1) {
+        if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $compact) === 1 || str_contains($compact, '://')) {
             return true;
         }
 
-        if (str_contains($url, '://')) {
-            return true;
+        // Reject path traversal segments in relative local URLs.
+        $pathOnly = explode('?', explode('#', $url, 2)[0], 2)[0];
+        foreach (explode('/', $pathOnly) as $segment) {
+            if ($segment === '..') {
+                return true;
+            }
         }
 
         return false;
