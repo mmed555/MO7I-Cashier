@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Nova;
 
 use App\Models\Tenant;
+use App\Services\MediaSearch\RemoteUrlSecurityGuard;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
+use RuntimeException;
 
 final class NovaTenantSettingsService
 {
@@ -43,6 +45,11 @@ final class NovaTenantSettingsService
             if ($url === '') {
                 unset($settings['base_url']);
             } else {
+                $scheme = strtolower((string) (parse_url($url, PHP_URL_SCHEME) ?? ''));
+                if ($scheme !== 'https') {
+                    throw new RuntimeException('يجب أن يستخدم عنوان مزود الذكاء الاصطناعي بروتوكول HTTPS الآمن.');
+                }
+                app(RemoteUrlSecurityGuard::class)->assertSafePublicUrl($url);
                 $settings['base_url'] = $url;
             }
         }

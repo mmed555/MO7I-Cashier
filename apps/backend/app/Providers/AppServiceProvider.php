@@ -89,6 +89,8 @@ class AppServiceProvider extends ServiceProvider
 
             $message = $composer->decorate($rawMessage, $session, $session->tenant_id ? (int) $session->tenant_id : null, 'otp');
 
+            $redactedMessage = preg_replace('/\b\d{4,8}\b/', '******', $message) ?? '******';
+
             try {
                 $dispatch = app(WhatsAppProviderFactory::class)
                     ->forSession($session)
@@ -99,7 +101,7 @@ class AppServiceProvider extends ServiceProvider
                     'session_id' => $session->id,
                     'recipient_phone' => $phone,
                     'recipient_name' => $user->name,
-                    'message_body' => $message,
+                    'message_body' => $redactedMessage,
                     'message_type' => 'otp',
                     'status' => $dispatch['status'],
                     'external_message_id' => $dispatch['external_message_id'],
@@ -119,7 +121,7 @@ class AppServiceProvider extends ServiceProvider
                     'session_id' => $session->id,
                     'recipient_phone' => $phone,
                     'recipient_name' => $user->name,
-                    'message_body' => $message,
+                    'message_body' => $redactedMessage,
                     'message_type' => 'otp',
                     'status' => 'failed',
                     'error_message' => $e->getMessage(),

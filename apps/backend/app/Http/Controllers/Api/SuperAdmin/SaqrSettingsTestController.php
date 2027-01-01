@@ -6,12 +6,14 @@ namespace App\Http\Controllers\Api\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Models\SystemSetting;
+use App\Services\MediaSearch\RemoteUrlSecurityGuard;
 use App\Services\Saqr\SaqrElevenLabsSyncService;
 use App\Services\Saqr\SaqrVoiceConfigService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use RuntimeException;
 
 /**
  * SuperAdmin connection tester for Saqr Live Voice AI and Text AI credentials.
@@ -103,19 +105,14 @@ final class SaqrSettingsTestController extends Controller
             'api_key' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $baseUrl = trim((string) ($validated['base_url'] ?? ''));
-        if ($baseUrl === '') {
-            $baseUrl = trim((string) (SystemSetting::getDecrypted('nova_base_url', config('services.nova.base_url')) ?? ''));
-        }
+        $savedBaseUrl = rtrim(trim((string) (SystemSetting::getDecrypted('nova_base_url', config('services.nova.base_url')) ?? '')), '/');
+        $providedBaseUrl = rtrim(trim((string) ($validated['base_url'] ?? '')), '/');
+        $isCustomBaseUrl = $providedBaseUrl !== '' && strcasecmp($providedBaseUrl, $savedBaseUrl) !== 0;
+        $baseUrl = $providedBaseUrl !== '' ? $providedBaseUrl : $savedBaseUrl;
         $model = trim((string) ($validated['model'] ?? ''));
         if ($model === '') {
             $model = trim((string) (SystemSetting::getDecrypted('nova_model', config('services.nova.model', 'gpt-4o-mini')) ?? 'gpt-4o-mini'));
         }
-
-        $apiKey = $this->resolveApiKey(
-            $validated['api_key'] ?? null,
-            trim((string) (SystemSetting::getDecrypted('nova_api_key', config('services.nova.api_key')) ?? '')),
-        );
 
         if ($baseUrl === '') {
             return response()->json([
@@ -130,6 +127,29 @@ final class SaqrSettingsTestController extends Controller
                 'message' => 'يجب أن يكون عنوان API رابط HTTPS خارجي صالح وآمن.',
             ], 422);
         }
+
+        try {
+            app(RemoteUrlSecurityGuard::class)->assertSafePublicUrl($baseUrl);
+        } catch (RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        $providedKey = is_string($validated['api_key'] ?? null) ? trim((string) $validated['api_key']) : '';
+        $isMaskedOrEmpty = $providedKey === '' || str_contains($providedKey, '••••') || preg_match('/^\*{4,}$/', $providedKey) === 1;
+        if ($isCustomBaseUrl && $isMaskedOrEmpty) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن استخدام مفتاح API المحفوظ عند تغيير عنوان Base URL. يرجى إدخال مفتاح خاص بهذا الخادم.',
+            ], 422);
+        }
+
+        $apiKey = $this->resolveApiKey(
+            $validated['api_key'] ?? null,
+            trim((string) (SystemSetting::getDecrypted('nova_api_key', config('services.nova.api_key')) ?? '')),
+        );
 
         if ($model === '') {
             return response()->json([
@@ -150,6 +170,7 @@ final class SaqrSettingsTestController extends Controller
 
         try {
             $http = Http::timeout(20)
+                ->withoutRedirecting()
                 ->withToken($apiKey)
                 ->acceptJson();
 
