@@ -14,6 +14,7 @@ use App\Enums\FeedbackType;
 use App\Enums\FeedbackUpdateVisibility;
 use App\Enums\FeedbackVisibility;
 use App\Enums\FeedbackWebhookStatus;
+use App\Jobs\DispatchFeedbackToOrcaJob;
 use App\Models\CustomerFeedback;
 use App\Models\FeedbackAttachment;
 use App\Models\FeedbackUpdate;
@@ -30,6 +31,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -213,6 +215,8 @@ class FeedbackController extends Controller
             : null;
         $priorityScore = $this->priorityCalculator->format($severity, 1, null, $normalizedType);
 
+        $webhookConfigured = DispatchFeedbackToOrcaJob::resolveWebhookUrl() !== null;
+
         try {
             $feedback = DB::transaction(function () use (
                 $tenantId,
@@ -223,6 +227,7 @@ class FeedbackController extends Controller
                 $priorityScore,
                 $sanitizedContext,
                 $storedFiles,
+                $webhookConfigured,
             ): CustomerFeedback {
                 $created = CustomerFeedback::withoutGlobalScopes()->create([
                     'tenant_id' => $tenantId,
@@ -240,7 +245,9 @@ class FeedbackController extends Controller
                     'context_json' => $sanitizedContext,
                     'votes_count' => 0,
                     'unique_tenants_count' => 0,
-                    'webhook_status' => FeedbackWebhookStatus::SKIPPED->value,
+                    'webhook_status' => $webhookConfigured
+                        ? FeedbackWebhookStatus::PENDING->value
+                        : FeedbackWebhookStatus::SKIPPED->value,
                     'webhook_attempts' => 0,
                 ]);
 
@@ -253,6 +260,14 @@ class FeedbackController extends Controller
         } catch (\Throwable $e) {
             $this->attachmentService->cleanupStoredFiles($storedFiles);
             throw $e;
+        }
+
+        if ($webhookConfigured) {
+            DispatchFeedbackToOrcaJob::dispatch(
+                $feedback->id,
+                'feedback.created',
+                'fb-'.Str::uuid()->toString(),
+            )->afterCommit();
         }
 
         $this->auditLogService->record(
@@ -356,6 +371,7 @@ class FeedbackController extends Controller
 
         $previousVisibility = (string) $feedback->visibility;
         $statusChanged = false;
+        $reopened = false;
         $statusFrom = null;
         $statusTo = null;
         $createdReplyUpdate = null;
@@ -376,6 +392,7 @@ class FeedbackController extends Controller
 
                 $feedback = $result['feedback'];
                 $statusChanged = $result['changed'];
+                $reopened = $result['reopened'];
                 $statusFrom = $result['from'];
                 $statusTo = $result['to'];
             }
@@ -488,8 +505,94 @@ class FeedbackController extends Controller
         if ($createdReplyUpdate && $fresh) {
             $this->notificationService->notifyPublicUpdate($fresh, $createdReplyUpdate);
         }
+        if ($reopened && $fresh) {
+            if (DispatchFeedbackToOrcaJob::resolveWebhookUrl() !== null) {
+                $fresh->update(['webhook_status' => FeedbackWebhookStatus::PENDING->value]);
+                DispatchFeedbackToOrcaJob::dispatch(
+                    $fresh->id,
+                    'feedback.reopened',
+                    'fb-'.Str::uuid()->toString(),
+                )->afterCommit();
+            } else {
+                $fresh->update(['webhook_status' => FeedbackWebhookStatus::SKIPPED->value]);
+            }
+        }
 
         return response()->json($fresh);
+    }
+
+    public function resendWebhook(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user('sanctum') ?? $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        $feedback = CustomerFeedback::withoutGlobalScopes()->findOrFail($id);
+
+        $validated = $request->validate([
+            'event_type' => ['nullable', 'string', 'in:'.implode(',', DispatchFeedbackToOrcaJob::ALLOWED_EVENTS)],
+        ]);
+
+        $eventType = (string) ($validated['event_type'] ?? 'feedback.escalated');
+        $eventId = 'fb-'.Str::uuid()->toString();
+        $webhookConfigured = DispatchFeedbackToOrcaJob::resolveWebhookUrl() !== null;
+
+        if (! $webhookConfigured) {
+            $feedback->update([
+                'webhook_status' => FeedbackWebhookStatus::SKIPPED->value,
+                'webhook_last_error' => null,
+            ]);
+
+            $this->auditLogService->record(
+                action: 'feedback.webhook_resent',
+                actor: $user,
+                targetType: 'customer_feedback',
+                targetId: $feedback->id,
+                tenantId: $feedback->tenant_id,
+                metadata: [
+                    'event_type' => $eventType,
+                    'event_id' => $eventId,
+                    'result' => 'skipped_unconfigured',
+                ],
+                request: $request,
+            );
+
+            return response()->json([
+                'feedback_id' => $feedback->id,
+                'webhook_status' => FeedbackWebhookStatus::SKIPPED->value,
+                'webhook_attempts' => (int) $feedback->webhook_attempts,
+                'message' => 'Orca webhook URL is not configured; delivery skipped.',
+            ], 200);
+        }
+
+        $feedback->update([
+            'webhook_status' => FeedbackWebhookStatus::PENDING->value,
+        ]);
+
+        DispatchFeedbackToOrcaJob::dispatch($feedback->id, $eventType, $eventId)->afterCommit();
+
+        $this->auditLogService->record(
+            action: 'feedback.webhook_resent',
+            actor: $user,
+            targetType: 'customer_feedback',
+            targetId: $feedback->id,
+            tenantId: $feedback->tenant_id,
+            metadata: [
+                'event_type' => $eventType,
+                'event_id' => $eventId,
+                'result' => 'queued',
+            ],
+            request: $request,
+        );
+
+        return response()->json([
+            'feedback_id' => $feedback->id,
+            'event_id' => $eventId,
+            'event_type' => $eventType,
+            'webhook_status' => FeedbackWebhookStatus::PENDING->value,
+            'webhook_attempts' => (int) $feedback->webhook_attempts,
+        ], 202);
     }
 
     public function storeUpdate(Request $request, int $id): JsonResponse

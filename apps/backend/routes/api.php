@@ -165,6 +165,10 @@ Route::get('webhooks/meta/{sessionId}', [\App\Http\Controllers\Api\MetaWebhookCo
 Route::post('webhooks/meta/{sessionId}', [\App\Http\Controllers\Api\MetaWebhookController::class, 'handle'])
     ->whereNumber('sessionId');
 
+// Orca ProductFeedback triage bridge callback (HMAC-authenticated, CSRF-exempt)
+Route::post('integrations/orca/feedback-callback', \App\Http\Controllers\Api\OrcaFeedbackCallbackController::class)
+    ->middleware('throttle:orca-callback');
+
 // SuperAdmin Control Plane Routes
 require __DIR__ . '/super_admin.php';
 

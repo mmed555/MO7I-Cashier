@@ -81,4 +81,15 @@ return [
         'subject' => env('VAPID_SUBJECT', env('APP_URL', 'mailto:support@muqtaren.com')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Orca ProductFeedback Triage Bridge (ADR-0035)
+    |--------------------------------------------------------------------------
+    */
+    'orca' => [
+        'webhook_url' => env('ORCA_WEBHOOK_URL'),
+        'webhook_allowed_hosts' => env('ORCA_WEBHOOK_ALLOWED_HOSTS', ''),
+        'callback_hmac_secret' => env('ORCA_CALLBACK_HMAC_SECRET'),
+    ],
+
 ];

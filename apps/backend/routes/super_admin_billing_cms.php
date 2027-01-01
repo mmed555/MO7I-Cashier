@@ -32,6 +32,10 @@ Route::apiResource('page-sections', PageSectionController::class)->names('super-
 // Cross-tenant ProductFeedback Management
 Route::apiResource('feedbacks', FeedbackController::class)->only(['index', 'show', 'update', 'destroy'])->names('super-admin.feedbacks');
 Route::post('feedbacks/{id}/updates', [FeedbackController::class, 'storeUpdate'])->whereNumber('id')->name('super-admin.feedbacks.updates.store');
+Route::post('feedbacks/{id}/resend-webhook', [FeedbackController::class, 'resendWebhook'])
+    ->whereNumber('id')
+    ->middleware('throttle:feedback-resend-webhook')
+    ->name('super-admin.feedbacks.resend-webhook');
 
 // Grouped System Settings & Secret Masking
 Route::get('settings', [SystemSettingController::class, 'index']);
