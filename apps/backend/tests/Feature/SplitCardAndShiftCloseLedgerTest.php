@@ -281,6 +281,15 @@ class SplitCardAndShiftCloseLedgerTest extends TestCase
         $res->assertOk();
         $this->assertEquals(-100.00, (float) $res->json('data.variance'));
         $this->assertEquals(200.00, round((float) $this->drawer->fresh()->current_balance, 2));
+        $transfer = \App\Models\SafeTransfer::withoutGlobalScopes()
+            ->where('tenant_id', $this->tenant->id)
+            ->where('from_safe_id', $this->drawer->id)
+            ->where('to_safe_id', $this->mainSafe->id)
+            ->latest('id')
+            ->firstOrFail();
+        $this->asTenant()->postJson("/api/treasury/transfers/{$transfer->id}/confirm", [
+            'received_amount' => 700.00,
+        ])->assertOk();
         $this->assertEquals(700.00, round((float) $this->mainSafe->fresh()->current_balance, 2));
 
         $drawerTxs = SafeTransaction::withoutGlobalScopes()
@@ -339,6 +348,15 @@ class SplitCardAndShiftCloseLedgerTest extends TestCase
         $res->assertOk();
         $this->assertEquals(150.00, (float) $res->json('data.variance'));
         $this->assertEquals(200.00, round((float) $this->drawer->fresh()->current_balance, 2));
+        $transfer = \App\Models\SafeTransfer::withoutGlobalScopes()
+            ->where('tenant_id', $this->tenant->id)
+            ->where('from_safe_id', $this->drawer->id)
+            ->where('to_safe_id', $this->mainSafe->id)
+            ->latest('id')
+            ->firstOrFail();
+        $this->asTenant()->postJson("/api/treasury/transfers/{$transfer->id}/confirm", [
+            'received_amount' => 950.00,
+        ])->assertOk();
         $this->assertEquals(950.00, round((float) $this->mainSafe->fresh()->current_balance, 2));
 
         $drawerTxs = SafeTransaction::withoutGlobalScopes()
@@ -392,6 +410,15 @@ class SplitCardAndShiftCloseLedgerTest extends TestCase
         $res->assertOk();
         $this->assertEquals(-0.20, (float) $res->json('data.variance'));
         $this->assertEquals(0.00, round((float) $this->drawer->fresh()->current_balance, 2));
+        $transfer = \App\Models\SafeTransfer::withoutGlobalScopes()
+            ->where('tenant_id', $this->tenant->id)
+            ->where('from_safe_id', $this->drawer->id)
+            ->where('to_safe_id', $this->mainSafe->id)
+            ->latest('id')
+            ->firstOrFail();
+        $this->asTenant()->postJson("/api/treasury/transfers/{$transfer->id}/confirm", [
+            'received_amount' => 100.10,
+        ])->assertOk();
         $this->assertEquals(100.10, round((float) $this->mainSafe->fresh()->current_balance, 2));
 
         $drawerTxs = SafeTransaction::withoutGlobalScopes()
