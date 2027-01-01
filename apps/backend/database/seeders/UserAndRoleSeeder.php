@@ -7,11 +7,17 @@ use App\Models\User;
 use App\Models\Tenant;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use RuntimeException;
 
 class UserAndRoleSeeder extends Seeder
 {
     public function run(): void
     {
+        if (app()->isProduction()) {
+            throw new RuntimeException('UserAndRoleSeeder cannot run in production environment.');
+        }
+
         // 1. Roles
         $roles = [
             ['id' => 1, 'name_ar' => 'المدير الخارق', 'name_en' => 'Super Admin', 'is_active' => true],
@@ -38,16 +44,21 @@ class UserAndRoleSeeder extends Seeder
             ]);
         }
 
+        $adminPassword = (string) (env('SEED_ADMIN_PASSWORD') ?: Str::password(20));
+        $managerPassword = (string) (env('SEED_MANAGER_PASSWORD') ?: Str::password(20));
+        $cashierPassword = (string) (env('SEED_CASHIER_PASSWORD') ?: Str::password(20));
+        $cashierPin = (string) (env('SEED_CASHIER_PIN') ?: str_pad((string) random_int(1000, 9999), 4, '0', STR_PAD_LEFT));
+
         // 3. Users
         // A) Super Admin
         User::updateOrCreate(
             ['email' => 'admin@casher.app'],
             [
                 'name' => 'المدير الخارق',
-                'password' => Hash::make('admin123456'),
+                'password' => Hash::make($adminPassword),
                 'user_type' => 'super_admin',
                 'is_active' => true,
-                'two_factor_enabled' => false,
+                'two_factor_enabled' => true,
                 'phone' => '01000000000',
             ]
         );
@@ -57,7 +68,7 @@ class UserAndRoleSeeder extends Seeder
             ['email' => 'manager@casher.app'],
             [
                 'name' => 'مدير المتجر',
-                'password' => Hash::make('manager123456'),
+                'password' => Hash::make($managerPassword),
                 'user_type' => 'admin',
                 'tenant_id' => $tenant->id,
                 'is_active' => true,
@@ -71,8 +82,8 @@ class UserAndRoleSeeder extends Seeder
             ['email' => 'cashier@casher.app'],
             [
                 'name' => 'كاشير الصباح',
-                'password' => Hash::make('cashier123456'),
-                'pin_code' => '1234',
+                'password' => Hash::make($cashierPassword),
+                'pin_code' => $cashierPin,
                 'user_type' => 'cashier',
                 'tenant_id' => $tenant->id,
                 'is_active' => true,

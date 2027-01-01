@@ -11,6 +11,7 @@ use App\Models\Scopes\TenantScope;
 use App\Models\StockTransaction;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
+use App\Rules\TenantExists;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -139,7 +140,12 @@ class MaintenanceTicketController extends Controller
         ]);
 
         return DB::transaction(function () use ($validated, $request) {
-            $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : 1;
+            $tenantId = app()->bound('current_tenant_id') && app('current_tenant_id')
+                ? (int) app('current_tenant_id')
+                : ($request->user()?->tenant_id ? (int) $request->user()->tenant_id : null);
+            if (!$tenantId) {
+                throw new \RuntimeException('سياق المتجر مطلوب لإنشاء تذكرة الصيانة.');
+            }
             $ticketNumber = MaintenanceTicket::generateTicketNumber($tenantId);
 
             $costEstimate = (float) ($validated['cost_estimate'] ?? 0);
@@ -418,8 +424,8 @@ class MaintenanceTicketController extends Controller
 
         $validated = $request->validate([
             'part_name' => 'required|string|max:255',
-            'product_id' => 'nullable|integer|exists:products,id',
-            'warehouse_id' => 'nullable|integer|exists:warehouses,id',
+            'product_id' => ['nullable', 'integer', new TenantExists('products')],
+            'warehouse_id' => ['nullable', 'integer', new TenantExists('warehouses')],
             'part_number' => 'nullable|string|max:100',
             'quantity' => 'required|numeric|min:0.01',
             'unit_cost' => 'nullable|numeric|min:0',
@@ -448,7 +454,11 @@ class MaintenanceTicketController extends Controller
             $subtotalCost = round($qty * $unitCost, 2);
             $subtotalPrice = round($qty * $unitPrice, 2);
 
-            $tenantId = $ticket->tenant_id ?? (app()->bound('current_tenant_id') ? app('current_tenant_id') : 1);
+            $tenantId = $ticket->tenant_id
+                ?? (app()->bound('current_tenant_id') && app('current_tenant_id') ? (int) app('current_tenant_id') : null);
+            if (!$tenantId) {
+                throw new \RuntimeException('سياق المتجر مطلوب لإضافة قطعة الغيار.');
+            }
 
             $part = MaintenancePartUsed::create([
                 'tenant_id' => $tenantId,

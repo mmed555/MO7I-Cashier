@@ -8,6 +8,7 @@ use App\Models\MaintenanceTicket;
 use App\Models\Product;
 use App\Models\ProductWarranty;
 use App\Models\WarrantyPolicy;
+use App\Rules\TenantExists;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -71,13 +72,13 @@ class WarrantyController extends Controller
     {
         $validated = $request->validate([
             'serial_number' => 'required|string|max:100',
-            'product_id' => 'nullable|integer|exists:products,id',
+            'product_id' => ['nullable', 'integer', new TenantExists('products')],
             'product_name' => 'nullable|string|max:255',
-            'warranty_policy_id' => 'nullable|integer|exists:warranty_policies,id',
+            'warranty_policy_id' => ['nullable', 'integer', new TenantExists('warranty_policies')],
             'invoice_barcode' => 'nullable|string|max:100',
             'sales_invoice_id' => 'nullable|integer',
-            'maintenance_ticket_id' => 'nullable|integer|exists:maintenance_tickets,id',
-            'customer_id' => 'nullable|integer|exists:customers,id',
+            'maintenance_ticket_id' => ['nullable', 'integer', new TenantExists('maintenance_tickets')],
+            'customer_id' => ['nullable', 'integer', new TenantExists('customers')],
             'customer_name' => 'nullable|string|max:255',
             'customer_phone' => 'nullable|string|max:50',
             'start_date' => 'required|date',
@@ -87,7 +88,15 @@ class WarrantyController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : 1;
+        $tenantId = app()->bound('current_tenant_id') && app('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($request->user()?->tenant_id ? (int) $request->user()->tenant_id : null);
+        if (!$tenantId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'سياق المتجر مطلوب لإنشاء سجل الضمان.',
+            ], 403);
+        }
 
         $startDate = Carbon::parse($validated['start_date']);
         $durationDays = $validated['duration_days'] ?? null;
@@ -553,7 +562,15 @@ class WarrantyController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
-        $tenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : 1;
+        $tenantId = app()->bound('current_tenant_id') && app('current_tenant_id')
+            ? (int) app('current_tenant_id')
+            : ($request->user()?->tenant_id ? (int) $request->user()->tenant_id : null);
+        if (!$tenantId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'سياق المتجر مطلوب لإنشاء سياسة الضمان.',
+            ], 403);
+        }
 
         $policy = WarrantyPolicy::create([
             'tenant_id' => $tenantId,
