@@ -820,79 +820,9 @@ class TreasuryController extends Controller
                 'notes' => $validated['notes'] ?? 'إغلاق الوردية وتسوية الخزينة بالعد الأعمى',
             ]);
 
-            // If destination safe provided, transfer counted cash (minus retained float)
-            $destSafeId = $validated['destination_safe_id'] ?? null;
-            $retainedFloat = min($totalActualCash, max(0.0, round((float) ($validated['retain_float_amount'] ?? 0.00), 2)));
-            $drawerSettledByTransfer = false;
-
-            if ($destSafeId && (int) $destSafeId !== (int) $safe->id) {
-                $destQuery = Safe::query()->lockForUpdate();
-                if ($tenantId) {
-                    $destQuery->where('tenant_id', $tenantId);
-                }
-                $destSafe = $destQuery->findOrFail($destSafeId);
-                $transferAmount = max(0.0, round($totalActualCash - $retainedFloat, 2));
-
-                if ($transferAmount > 0) {
-                    // Transfer from drawer to main safe using collision-free reference numbers
-                    $trNo = 'TR-SHIFT-' . date('Ymd') . '-' . strtoupper(Str::random(6));
-                    $txNo = 'TX-' . date('Ymd') . '-' . strtoupper(Str::random(6));
-
-                    SafeTransfer::create([
-                        'tenant_id' => $safe->tenant_id,
-                        'transfer_number' => $trNo,
-                        'transfer_type' => 'intra_branch',
-                        'from_safe_id' => $safe->id,
-                        'to_safe_id' => $destSafe->id,
-                        'sent_amount' => $transferAmount,
-                        'received_amount' => $transferAmount,
-                        'status' => 'completed',
-                        'notes' => "ترحيل نقدية إغلاق الوردية [{$shift->shift_number}]",
-                        'created_by' => $this->currentUserId(),
-                        'confirmed_by' => $this->currentUserId(),
-                        'confirmed_at' => now(),
-                    ]);
-
-                    $beforeDrawer = (float) $safe->current_balance;
-                    $safe->current_balance = $retainedFloat;
-                    $safe->save();
-                    $drawerSettledByTransfer = true;
-
-                    SafeTransaction::create([
-                        'tenant_id' => $safe->tenant_id,
-                        'transaction_number' => $txNo,
-                        'safe_id' => $safe->id,
-                        'shift_id' => $shift->id,
-                        'type' => 'credit',
-                        'transaction_type' => 'transfer_out',
-                        'amount' => $transferAmount,
-                        'balance_before' => $beforeDrawer,
-                        'balance_after' => $retainedFloat,
-                        'source_document_type' => 'SafeTransfer',
-                        'source_document_number' => $trNo,
-                        'description' => "ترحيل نقدية إغلاق الوردية [{$shift->shift_number}]",
-                        'created_by' => $this->currentUserId(),
-                    ]);
-
-                    $this->treasuryService->recordTransaction(
-                        (int) $destSafe->id,
-                        'debit',
-                        'transfer_in',
-                        $transferAmount,
-                        "استلام نقدية إغلاق الوردية [{$shift->shift_number}] من [{$safe->name_ar}]",
-                        [
-                            'shift_id' => $shift->id,
-                            'source_document_type' => 'SafeTransfer',
-                            'source_document_number' => $trNo,
-                            'created_by' => $this->currentUserId(),
-                        ]
-                    );
-                }
-            }
-
-            // No cash left the drawer: the book balance must still follow the physical count,
-            // otherwise a 0.00 count against a negative book balance stays out of sync.
-            if (!$drawerSettledByTransfer && abs($variance) >= 0.005) {
+            // Always settle count variance before any cash transfer so the drawer balance equals
+            // the actual physical count first and safe_transactions running balances stay unbroken.
+            if (abs($variance) >= 0.005) {
                 $this->treasuryService->recordTransaction(
                     (int) $safe->id,
                     $variance > 0 ? 'debit' : 'credit',
@@ -908,6 +838,70 @@ class TreasuryController extends Controller
                         'allow_overdraft' => true,
                     ]
                 );
+                $safe->refresh();
+            }
+
+            // If destination safe provided, transfer counted cash (minus retained float)
+            $destSafeId = $validated['destination_safe_id'] ?? null;
+            $retainedFloat = min($totalActualCash, max(0.0, round((float) ($validated['retain_float_amount'] ?? 0.00), 2)));
+
+            if ($destSafeId && (int) $destSafeId !== (int) $safe->id) {
+                $destQuery = Safe::query()->lockForUpdate();
+                if ($tenantId) {
+                    $destQuery->where('tenant_id', $tenantId);
+                }
+                $destSafe = $destQuery->findOrFail($destSafeId);
+                $transferAmount = max(0.0, round($totalActualCash - $retainedFloat, 2));
+
+                if ($transferAmount > 0) {
+                    // Transfer from drawer to main safe using collision-free reference number
+                    $trNo = 'TR-SHIFT-' . date('Ymd') . '-' . strtoupper(Str::random(6));
+
+                    $transfer = SafeTransfer::create([
+                        'tenant_id' => $safe->tenant_id,
+                        'transfer_number' => $trNo,
+                        'transfer_type' => 'intra_branch',
+                        'from_safe_id' => $safe->id,
+                        'to_safe_id' => $destSafe->id,
+                        'sent_amount' => $transferAmount,
+                        'received_amount' => $transferAmount,
+                        'status' => 'completed',
+                        'notes' => "ترحيل نقدية إغلاق الوردية [{$shift->shift_number}]",
+                        'created_by' => $this->currentUserId(),
+                        'confirmed_by' => $this->currentUserId(),
+                        'confirmed_at' => now(),
+                    ]);
+
+                    $this->treasuryService->recordTransaction(
+                        (int) $safe->id,
+                        'credit',
+                        'transfer_out',
+                        $transferAmount,
+                        "ترحيل نقدية إغلاق الوردية [{$shift->shift_number}]",
+                        [
+                            'shift_id' => $shift->id,
+                            'source_document_type' => 'SafeTransfer',
+                            'source_document_id' => $transfer->id,
+                            'source_document_number' => $trNo,
+                            'created_by' => $this->currentUserId(),
+                        ]
+                    );
+
+                    $this->treasuryService->recordTransaction(
+                        (int) $destSafe->id,
+                        'debit',
+                        'transfer_in',
+                        $transferAmount,
+                        "استلام نقدية إغلاق الوردية [{$shift->shift_number}] من [{$safe->name_ar}]",
+                        [
+                            'shift_id' => $shift->id,
+                            'source_document_type' => 'SafeTransfer',
+                            'source_document_id' => $transfer->id,
+                            'source_document_number' => $trNo,
+                            'created_by' => $this->currentUserId(),
+                        ]
+                    );
+                }
             }
 
             return [
