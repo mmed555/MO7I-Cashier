@@ -1379,9 +1379,9 @@ final class DocumentDataBuilder
             ? "{$baseAddress} - {$city}"
             : ($baseAddress !== '' ? $baseAddress : $city);
 
-        $logoPrimaryUri = $this->localImageToDataUri($logoPath);
+        $logoPrimaryUri = $this->localImageToDataUri($logoPath, (int) $tenant->id);
         $logoThermalUri = $logoThermalPath !== $logoPath
-            ? ($this->localImageToDataUri($logoThermalPath) ?: $logoPrimaryUri)
+            ? ($this->localImageToDataUri($logoThermalPath, (int) $tenant->id) ?: $logoPrimaryUri)
             : $logoPrimaryUri;
 
         return [
@@ -1404,8 +1404,8 @@ final class DocumentDataBuilder
             'vat_mode' => (string) ($tenant->vat_mode ?? 'inclusive'),
             'logo_data_uri' => $logoPrimaryUri,
             'logo_thermal_data_uri' => $logoThermalUri,
-            'stamp_data_uri' => $this->localImageToDataUri($stampPath),
-            'signature_data_uri' => $this->localImageToDataUri($signaturePath),
+            'stamp_data_uri' => $this->localImageToDataUri($stampPath, (int) $tenant->id),
+            'signature_data_uri' => $this->localImageToDataUri($signaturePath, (int) $tenant->id),
             'primary_color' => trim((string) ($profile?->primary_color ?: ($theme['primaryColor'] ?? $theme['primary_color'] ?? '#0f766e'))),
         ];
     }
@@ -1413,7 +1413,7 @@ final class DocumentDataBuilder
     /**
      * Convert a local public storage path to a base64 data URI. Never fetches remote URLs (SSRF-safe).
      */
-    private function localImageToDataUri(string $path): string
+    private function localImageToDataUri(string $path, ?int $tenantId = null): string
     {
         $path = trim($path);
         if ($path === '') {
@@ -1447,6 +1447,13 @@ final class DocumentDataBuilder
 
         // Block directory traversal
         if ($relative === '' || str_contains($relative, '..') || str_contains($relative, "\0")) {
+            return '';
+        }
+
+        // Enforce strict tenant storage prefix scoping (MO7I-SEC-014)
+        $isAllowedSharedCatalog = str_starts_with($relative, 'catalog/');
+        $isAllowedTenantPath = $tenantId !== null && str_starts_with($relative, "tenants/{$tenantId}/");
+        if (! $isAllowedSharedCatalog && ! $isAllowedTenantPath) {
             return '';
         }
 

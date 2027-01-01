@@ -383,12 +383,37 @@ class WasenderProvider implements WhatsAppProvider
      */
     public function testCredentials(?string $pat = null, ?string $sessionApiKey = null, ?string $baseUrl = null): array
     {
-        $url = rtrim(trim((string) ($baseUrl ?: $this->config->wasenderBaseUrl())), '/');
+        $savedBaseUrl = rtrim(trim($this->config->wasenderBaseUrl()), '/');
+        $providedBaseUrl = $baseUrl !== null ? rtrim(trim($baseUrl), '/') : '';
+        $isCustomBaseUrl = $providedBaseUrl !== '' && strcasecmp($providedBaseUrl, $savedBaseUrl) !== 0;
+        $url = $providedBaseUrl !== '' ? $providedBaseUrl : $savedBaseUrl;
         $timeout = (int) config('whatsapp.wasender.timeout_seconds', 30);
+
+        $scheme = strtolower((string) (parse_url($url, PHP_URL_SCHEME) ?? ''));
+        if ($scheme !== 'https') {
+            return [
+                'success' => false,
+                'mode' => ($sessionApiKey !== null && trim($sessionApiKey) !== '') ? 'session_api_key' : 'personal_access_token',
+                'status' => 422,
+                'message' => 'يجب أن يكون عنوان WasenderAPI رابط HTTPS خارجي آمن.',
+            ];
+        }
+
+        try {
+            app(\App\Services\MediaSearch\RemoteUrlSecurityGuard::class)->assertSafePublicUrl($url);
+        } catch (\RuntimeException $e) {
+            return [
+                'success' => false,
+                'mode' => ($sessionApiKey !== null && trim($sessionApiKey) !== '') ? 'session_api_key' : 'personal_access_token',
+                'status' => 422,
+                'message' => $e->getMessage(),
+            ];
+        }
 
         if ($sessionApiKey !== null && trim($sessionApiKey) !== '') {
             $response = Http::baseUrl($url)
                 ->timeout($timeout)
+                ->withoutRedirecting()
                 ->acceptJson()
                 ->withToken(trim($sessionApiKey))
                 ->get('/api/status');
@@ -412,7 +437,17 @@ class WasenderProvider implements WhatsAppProvider
             ];
         }
 
-        $token = trim((string) ($pat ?: $this->config->wasenderPersonalAccessToken()));
+        $providedPat = $pat !== null ? trim($pat) : '';
+        if ($isCustomBaseUrl && $providedPat === '') {
+            return [
+                'success' => false,
+                'mode' => 'personal_access_token',
+                'status' => 422,
+                'message' => 'لا يمكن استخدام Personal Access Token المحفوظ عند تغيير عنوان Base URL. يرجى إدخال مفتاح خاص بهذا الخادم.',
+            ];
+        }
+
+        $token = $providedPat !== '' ? $providedPat : trim($this->config->wasenderPersonalAccessToken());
         if ($token === '') {
             return [
                 'success' => false,
@@ -424,6 +459,7 @@ class WasenderProvider implements WhatsAppProvider
 
         $response = Http::baseUrl($url)
             ->timeout($timeout)
+            ->withoutRedirecting()
             ->acceptJson()
             ->withToken($token)
             ->get('/api/whatsapp-sessions');

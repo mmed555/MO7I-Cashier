@@ -49,7 +49,6 @@ class PasswordResetController extends Controller
                 } else {
                     Log::info('Password reset requested', [
                         'email' => $email,
-                        'reset_url' => $resetUrl,
                     ]);
                 }
             } catch (\Throwable $e) {
@@ -104,6 +103,8 @@ class PasswordResetController extends Controller
 
         $user->password = Hash::make($validated['password']);
         $user->save();
+
+        $user->tokens()->delete();
 
         DB::table('password_reset_tokens')->where('email', $email)->delete();
 

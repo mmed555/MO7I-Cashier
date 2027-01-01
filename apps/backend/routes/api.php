@@ -139,11 +139,11 @@ Route::apiResource('system-pages', \App\Http\Controllers\SystemPageController::c
 Route::apiResource('page-sections', \App\Http\Controllers\PageSectionController::class)->only(['index', 'show']);
 
 // Auth APIs
-Route::post('auth/login', [\App\Http\Controllers\AuthController::class, 'login']);
-Route::post('auth/signup-trial', [\App\Http\Controllers\Api\SignupController::class, 'signupTrial']);
-Route::post('auth/verify-otp', [\App\Http\Controllers\AuthController::class, 'verifyOtp']);
-Route::post('auth/forgot-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'forgotPassword']);
-Route::post('auth/reset-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'resetPassword']);
+Route::post('auth/login', [\App\Http\Controllers\AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('auth/signup-trial', [\App\Http\Controllers\Api\SignupController::class, 'signupTrial'])->middleware('throttle:5,1');
+Route::post('auth/verify-otp', [\App\Http\Controllers\AuthController::class, 'verifyOtp'])->middleware('throttle:5,1');
+Route::post('auth/forgot-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'forgotPassword'])->middleware('throttle:5,1');
+Route::post('auth/reset-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'resetPassword'])->middleware('throttle:5,1');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('auth/me', [\App\Http\Controllers\AuthController::class, 'me']);
@@ -419,7 +419,7 @@ Route::middleware(['auth:sanctum', 'store_manager', 'can_action:marketing_manage
 
 // Module 10 - HR: Employees, Attendance & Payroll APIs
 // POS quick PIN switch remains accessible to any authenticated terminal user.
-Route::middleware('auth:sanctum')->post('employees/verify-pin', [\App\Http\Controllers\Api\EmployeeController::class, 'verifyPin']);
+Route::middleware(['auth:sanctum', 'throttle:10,1'])->post('employees/verify-pin', [\App\Http\Controllers\Api\EmployeeController::class, 'verifyPin']);
 
 Route::middleware(['auth:sanctum', 'can_action:hr_manage_employees'])->prefix('employees')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\EmployeeController::class, 'index']);
@@ -478,7 +478,7 @@ Route::middleware(['auth:sanctum', 'can_action:hr_manage_payroll'])->prefix('pay
 Route::middleware('auth:sanctum')->prefix('rbac')->group(function () {
     Route::get('my-permissions', [\App\Http\Controllers\Api\RbacController::class, 'myPermissions']);
     Route::post('check', [\App\Http\Controllers\Api\RbacController::class, 'checkPermission']);
-    Route::post('supervisor-overrides/authorize', [\App\Http\Controllers\Api\RbacController::class, 'authorizeSupervisorOverride']);
+    Route::post('supervisor-overrides/authorize', [\App\Http\Controllers\Api\RbacController::class, 'authorizeSupervisorOverride'])->middleware('throttle:10,1');
 });
 
 Route::middleware(['auth:sanctum', 'can_action:settings_manage_roles'])->prefix('rbac')->group(function () {
@@ -502,7 +502,7 @@ Route::middleware(['auth:sanctum', 'can_action:settings_manage_roles'])->prefix(
 Route::middleware('auth:sanctum')->prefix('permissions')->group(function () {
     Route::get('my-permissions', [\App\Http\Controllers\Api\PermissionController::class, 'myPermissions']);
     Route::post('check', [\App\Http\Controllers\Api\PermissionController::class, 'checkPermission']);
-    Route::post('supervisor-override', [\App\Http\Controllers\Api\PermissionController::class, 'authorizeSupervisorOverride']);
+    Route::post('supervisor-override', [\App\Http\Controllers\Api\PermissionController::class, 'authorizeSupervisorOverride'])->middleware('throttle:10,1');
 });
 
 Route::middleware(['auth:sanctum', 'can_action:settings_manage_roles'])->prefix('permissions')->group(function () {
