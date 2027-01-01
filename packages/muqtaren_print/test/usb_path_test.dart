@@ -4,25 +4,101 @@ import 'package:muqtaren_print/src/usb/windows_usbprint.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('normalizes Windows DOS printer names and leaves POSIX paths alone', () {
+  test('normalizes allowed USB printer paths and rejects unsafe paths', () {
+    const usbPrintInterface =
+        r'\\?\usb#vid_04b8&pid_0202#5&1a2b3c4d&0&1#{28d78fad-5a12-11d1-ae5b-0000f803a8c2}';
+
     expect(
       normalizeUsbDevicePath(' USB001 ', operatingSystem: 'windows'),
       r'\\.\USB001',
+    );
+    expect(
+      normalizeUsbDevicePath(r'.\TMUSB002', operatingSystem: 'windows'),
+      r'\\.\TMUSB002',
     );
     expect(
       normalizeUsbDevicePath(r'\\.\USB001', operatingSystem: 'windows'),
       r'\\.\USB001',
     );
     expect(
-      normalizeUsbDevicePath(r'\\?\usb#vid_04b8', operatingSystem: 'windows'),
-      r'\\?\usb#vid_04b8',
+      normalizeUsbDevicePath(r'\\.\ESDPRT001', operatingSystem: 'windows'),
+      r'\\.\ESDPRT001',
+    );
+    expect(
+      normalizeUsbDevicePath(r'\\.\DOT4_001', operatingSystem: 'windows'),
+      r'\\.\DOT4_001',
+    );
+    expect(
+      normalizeUsbDevicePath(usbPrintInterface, operatingSystem: 'windows'),
+      usbPrintInterface,
     );
     expect(
       normalizeUsbDevicePath('/dev/usb/lp0', operatingSystem: 'linux'),
       '/dev/usb/lp0',
     );
     expect(
-      () => normalizeUsbDevicePath('  ', operatingSystem: 'linux'),
+      normalizeUsbDevicePath('/dev/lp1', operatingSystem: 'linux'),
+      '/dev/lp1',
+    );
+    expect(
+      normalizeUsbDevicePath('/dev/ttyUSB0', operatingSystem: 'linux'),
+      '/dev/ttyUSB0',
+    );
+    expect(
+      normalizeUsbDevicePath('/dev/ttyACM0', operatingSystem: 'linux'),
+      '/dev/ttyACM0',
+    );
+    expect(
+      normalizeUsbDevicePath('/dev/cu.usbserial-1', operatingSystem: 'macos'),
+      '/dev/cu.usbserial-1',
+    );
+
+    // Reject empty, control characters, UNC shares, traversal, and arbitrary files.
+    for (final bad in [
+      '  ',
+      '/etc/passwd',
+      '/tmp/lp0',
+      '/dev/sda',
+      '/dev/usb/../lp0',
+      '/dev/usb/lp0\n',
+      '/dev/usb/lp0\u0000',
+      'usb/lp0',
+    ]) {
+      expect(
+        () => normalizeUsbDevicePath(bad, operatingSystem: 'linux'),
+        throwsA(isA<PrinterTransportException>()),
+        reason: 'expected linux to reject $bad',
+      );
+    }
+
+    for (final bad in [
+      r'\\attacker-host\share\printer',
+      r'\\192.168.1.5\ipc$',
+      r'\\.\C:\Windows\System32\evil.txt',
+      r'C:\Users\cashier\receipt.txt',
+      r'\\.\PhysicalDrive0',
+      r'\\.\COM1',
+      r'COM1',
+      r'\\?\usb#vid_04b8',
+      r'\\?\usb#vid_04b8&pid_0202#..\x#{28d78fad-5a12-11d1-ae5b-0000f803a8c2}',
+      'USB001\x1B',
+    ]) {
+      expect(
+        () => normalizeUsbDevicePath(bad, operatingSystem: 'windows'),
+        throwsA(isA<PrinterTransportException>()),
+        reason: 'expected windows to reject $bad',
+      );
+    }
+
+    expect(
+      () => normalizeUsbDevicePath(
+        '/dev/cu.usb..escape',
+        operatingSystem: 'macos',
+      ),
+      throwsA(isA<PrinterTransportException>()),
+    );
+    expect(
+      () => normalizeUsbDevicePath('/tmp/usb', operatingSystem: 'macos'),
       throwsA(isA<PrinterTransportException>()),
     );
   });

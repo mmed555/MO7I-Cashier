@@ -1,4 +1,5 @@
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 
 import 'drift_sync_storage_adapter.dart';
 import 'sync_client.dart';
@@ -48,6 +49,7 @@ class MerchantSyncController {
     required this._online,
     this.storage,
     this.ownsStorage = false,
+    this._databasePath,
     this._httpClient,
     this._closeHttpClient = false,
     this._reachabilityGet,
@@ -59,6 +61,7 @@ class MerchantSyncController {
   final String origin;
   final DriftSyncStorageAdapter? storage;
   final bool ownsStorage;
+  final String? _databasePath;
 
   final _OnlineFlag _online;
   final http.Client? _httpClient;
@@ -83,9 +86,10 @@ class MerchantSyncController {
     void Function(String code)? onAuthRevoked,
     void Function()? onKillSwitch,
   }) async {
+    final fileName = tenantSyncDatabaseFileName(tenantId);
     final storage = await DriftSyncStorageAdapter.openInDirectory(
       directoryPath,
-      fileName: tenantSyncDatabaseFileName(tenantId),
+      fileName: fileName,
     );
     final queue = SyncQueueManager(
       tenantId: tenantId,
@@ -96,6 +100,7 @@ class MerchantSyncController {
       queue: queue,
       storage: storage,
       ownsStorage: true,
+      databasePath: p.join(directoryPath, fileName),
       apiBaseUrl: apiBaseUrl,
       token: token,
       tenantId: tenantId,
@@ -142,6 +147,7 @@ class MerchantSyncController {
     required int tenantId,
     DriftSyncStorageAdapter? storage,
     bool ownsStorage = false,
+    String? databasePath,
     SyncHttpPost? httpPost,
     SyncReachabilityGet? reachabilityGet,
     String? deviceFingerprint,
@@ -197,6 +203,7 @@ class MerchantSyncController {
       online: online,
       storage: storage,
       ownsStorage: ownsStorage,
+      databasePath: databasePath,
       httpClient: httpClient,
       closeHttpClient: ownsClient,
       reachabilityGet: reachabilityGet,
@@ -289,6 +296,20 @@ class MerchantSyncController {
     }
     if (ownsStorage) {
       await storage?.close();
+    }
+  }
+
+  /// Wipes all cached rows, closes the adapter, and deletes the tenant SQLite
+  /// file and sidecars (`-wal`, `-shm`, `-journal`) for logout cleanup (MO7I-SEC-030).
+  Future<void> wipeAndClose() async {
+    try {
+      await storage?.clearAll();
+    } finally {
+      await close();
+      final dbPath = _databasePath;
+      if (dbPath != null) {
+        await DriftSyncStorageAdapter.deleteDatabaseFiles(dbPath);
+      }
     }
   }
 }

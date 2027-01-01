@@ -6,6 +6,12 @@
 ;   MyBuildDir     absolute path to Flutter Release folder
 ;   MyOutputDir    absolute path for the setup.exe
 ;   MyOutputBase   e.g. muqtaren-cashier-1.0.0-windows-x64-setup
+;   MySignTool     optional Inno Setup SignTool command (e.g. signtool $f)
+;
+; Security (MO7I-SEC-029): PrivilegesRequired=admin requires Authenticode
+; code signing in production releases. build-and-publish.ps1 signs the
+; generated installer and verifies Get-AuthenticodeSignature unless -AllowUnsigned
+; is explicitly passed for local development.
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
@@ -37,6 +43,10 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
+#ifdef MySignTool
+SignTool={#MySignTool}
+SignedUninstaller=yes
+#endif
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=..\..\apps\desktop\windows\runner\resources\app_icon.ico

@@ -45,16 +45,78 @@ On every push to `main` (or manual **Actions → Deploy to aaPanel VPS → Run w
    - `pm2 startOrReload` for `mo7i-cashier-web` and `mo7i-cashier-queue`
 3. Smoke-check `https://cashier.muqtaren.com/super-admin` and `/api/super-admin/system-health`
 
-Required repository secrets (already configured):
+Required repository secrets:
 
 - `DEPLOY_HOST` = `187.126.11.41`
-- `DEPLOY_USER` = `root`
-- `DEPLOY_SSH_KEY` = deploy private key (authorized on the VPS)
+- `DEPLOY_USER` = `deploy` (recommended least-privilege user — see **Least-Privilege Hardening** below; `root` is deprecated and emits a warning)
+- `DEPLOY_SSH_KEY` = deploy private key (authorized for `DEPLOY_USER` on the VPS)
+
+## Least-Privilege Hardening (MO7I-SEC-015)
+
+`deploy/ecosystem.config.cjs` and `deploy/deploy.sh` drop privileges away from `root`:
+
+- **`mo7i-cashier-web`** (Next.js) defaults to `WEB_USER=www` (already exists on aaPanel VPS, matching `mo7i-cashier-queue`) so existing servers do not break on deploy. For stronger isolation between Laravel and Next.js, create a dedicated `mo7i-web` user and pass `WEB_USER=mo7i-web`.
+- **`mo7i-cashier-queue`** (Laravel queue) and Artisan deploy steps run as `APP_USER=www`.
+- **`deploy/deploy.sh`** supports a non-root `deploy` user via scoped `sudo -n` and warns when executed as `root` (set `ALLOW_ROOT_DEPLOY=0` once migration is complete).
+
+### One-time VPS user setup (manual operator step)
+
+```bash
+# 1. Optional dedicated Next.js runtime user (skip if keeping WEB_USER=www)
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin mo7i-web
+
+# 2. Dedicated non-root deployment user
+sudo useradd --create-home --shell /bin/bash deploy
+sudo mkdir -p /home/deploy/.ssh && sudo chmod 700 /home/deploy/.ssh
+# Add the CI public key to /home/deploy/.ssh/authorized_keys (chmod 600, owned by deploy:deploy)
+
+# 3. Grant app directory ownership to deploy (keep .env restricted to deploy:www 0640)
+sudo chown -R deploy:deploy /www/wwwroot/cashier.mo7i.cloud
+sudo chown -R www:www /www/wwwroot/cashier.mo7i.cloud/apps/backend/storage \
+  /www/wwwroot/cashier.mo7i.cloud/apps/backend/bootstrap/cache
+sudo chown deploy:www /www/wwwroot/cashier.mo7i.cloud/apps/backend/.env
+sudo chmod 0640 /www/wwwroot/cashier.mo7i.cloud/apps/backend/.env
+```
+
+Create `/etc/sudoers.d/mo7i-deploy` (mode `0440`, validate with `sudo visudo -cf /etc/sudoers.d/mo7i-deploy`):
+
+```sudoers
+deploy ALL=(root) NOPASSWD: /etc/init.d/php-fpm-84 reload
+deploy ALL=(root) NOPASSWD: /usr/bin/chown -R www\:www /www/wwwroot/cashier.mo7i.cloud/apps/backend/storage /www/wwwroot/cashier.mo7i.cloud/apps/backend/bootstrap/cache
+deploy ALL=(root) NOPASSWD: /usr/bin/chown -R www\:www /www/wwwroot/cashier.mo7i.cloud/apps/web/.next/cache
+deploy ALL=(root) NOPASSWD: /usr/bin/chown -R mo7i-web\:mo7i-web /www/wwwroot/cashier.mo7i.cloud/apps/web/.next/cache
+deploy ALL=(root) NOPASSWD: /usr/bin/install -m 0644 /www/wwwroot/cashier.mo7i.cloud/deploy/maintenance/updating.html /www/server/nginx/html/mo7i_updating.html.tmp
+deploy ALL=(root) NOPASSWD: /usr/bin/mv -f /www/server/nginx/html/mo7i_updating.html.tmp /www/server/nginx/html/mo7i_updating.html
+deploy ALL=(root) NOPASSWD: /usr/bin/install -m 0644 /www/wwwroot/cashier.mo7i.cloud/deploy/maintenance/updating.json /www/server/nginx/html/mo7i_updating.json.tmp
+deploy ALL=(root) NOPASSWD: /usr/bin/mv -f /www/server/nginx/html/mo7i_updating.json.tmp /www/server/nginx/html/mo7i_updating.json
+deploy ALL=(root) NOPASSWD: /usr/bin/install -m 0644 /www/wwwroot/cashier.mo7i.cloud/deploy/nginx/mo7i_cashier_maintenance.conf /www/server/nginx/conf/mo7i_cashier_maintenance.conf.tmp
+deploy ALL=(root) NOPASSWD: /usr/bin/mv -f /www/server/nginx/conf/mo7i_cashier_maintenance.conf.tmp /www/server/nginx/conf/mo7i_cashier_maintenance.conf
+deploy ALL=(www) NOPASSWD: /usr/bin/env APP_ENV=production /www/server/php/84/bin/php artisan queue\:work *
+deploy ALL=(www) NOPASSWD: /www/server/php/84/bin/php artisan *
+```
+
+Migrate PM2 off `root` and verify no app process runs as UID 0:
+
+```bash
+# On the VPS (one-time cutover)
+sudo pm2 delete mo7i-cashier-web mo7i-cashier-queue || true
+sudo -u deploy -H bash -lc 'ALLOW_ROOT_DEPLOY=0 WEB_USER=www bash /www/wwwroot/cashier.mo7i.cloud/deploy/deploy.sh'
+ps -ef | grep -E 'next-server|next start|queue:work'
+# Confirm UID column is NOT root
+```
+
+### Isolate `releases.muqtaren.com` (Desktop/Mobile Update Origin)
+
+Do **not** keep `releases.muqtaren.com` on the same application VPS long-term. Move desktop/mobile update artifacts and signed `update.json` manifests to dedicated static object storage behind a CDN (e.g., **Cloudflare R2** or **AWS S3 + CloudFront**) with:
+
+- Read-only public distribution for `/android/*` and `/windows/*`
+- Separate write-only API token scoped solely to the releases bucket (never stored on the application VPS)
+- Offline Ed25519 manifest signing + Windows Authenticode signing (`MO7I-SEC-029`)
 
 ## Manual deploy
 
 ```bash
-ssh root@187.126.11.41 'bash /www/wwwroot/cashier.mo7i.cloud/deploy/deploy.sh'
+ssh deploy@187.126.11.41 'ALLOW_ROOT_DEPLOY=0 bash /www/wwwroot/cashier.mo7i.cloud/deploy/deploy.sh'
 ```
 
 ## Seeded login (first release)
