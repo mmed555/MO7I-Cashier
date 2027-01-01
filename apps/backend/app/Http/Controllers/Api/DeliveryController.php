@@ -467,6 +467,7 @@ class DeliveryController extends Controller
         }
 
         return DB::transaction(function () use ($order, $newStatus, $validated, $request) {
+            $order = DeliveryOrder::where('id', $order->id)->lockForUpdate()->firstOrFail();
             $agent = $order->delivery_agent_id
                 ? DeliveryAgent::where('id', $order->delivery_agent_id)->lockForUpdate()->first()
                 : null;
@@ -487,11 +488,19 @@ class DeliveryController extends Controller
                     $agent->save();
                 }
             } elseif ($newStatus === 'delivered') {
-                $order->delivered_at = now();
+                $expectedCod = round((float) $order->total_to_collect, 2);
                 $codCollected = $request->has('cod_collected')
                     ? round((float) $validated['cod_collected'], 2)
-                    : round((float) $order->total_to_collect, 2);
+                    : $expectedCod;
 
+                if ($expectedCod > 0 && abs($codCollected - $expectedCod) > 0.01) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'المبلغ المحصّل عند الاستلام (COD) لا يطابق المبلغ المطلوب للطلب',
+                    ], 422);
+                }
+
+                $order->delivered_at = now();
                 $order->cod_collected = $codCollected;
 
                 // Credit agent's cash custody balance
@@ -813,30 +822,25 @@ class DeliveryController extends Controller
      */
     public function driverOrders(Request $request): JsonResponse
     {
-        $agentId = $request->input('delivery_agent_id');
-
-        // If not explicitly provided, try to find by logged in user's employee
-        if (!$agentId && auth()->check()) {
-            $user = auth()->user();
-            $employee = Employee::where('user_id', $user->id)->first();
-            if ($employee) {
-                $agent = DeliveryAgent::where('employee_id', $employee->id)->first();
-                if ($agent) {
-                    $agentId = $agent->id;
-                }
-            }
+        $user = auth()->user();
+        if (! $user) {
+            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        if (!$agentId) {
-            // Return first available agent or all active orders if no agent is specified
-            $agent = DeliveryAgent::first();
-            $agentId = $agent?->id;
+        $employee = Employee::where('user_id', $user->id)->first();
+        $agent = $employee ? DeliveryAgent::where('employee_id', $employee->id)->first() : null;
+
+        if (! $agent) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يوجد حساب مندوب توصيل مرتبط بهذا المستخدم',
+            ], 403);
         }
 
-        $agent = $agentId ? DeliveryAgent::find($agentId) : null;
+        $agentId = $agent->id;
 
         $orders = DeliveryOrder::with(['invoice.items'])
-            ->when($agentId, fn($q) => $q->where('delivery_agent_id', $agentId))
+            ->where('delivery_agent_id', $agentId)
             ->whereIn('status', ['dispatched', 'in_transit', 'delivered'])
             ->whereDate('created_at', '>=', now()->subDays(2)->toDateString())
             ->orderByRaw("CASE 
@@ -859,6 +863,29 @@ class DeliveryController extends Controller
      */
     public function driverUpdateStatus(int $id, Request $request): JsonResponse
     {
+        $user = auth()->user();
+        if (! $user) {
+            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+        }
+
+        $employee = Employee::where('user_id', $user->id)->first();
+        $agent = $employee ? DeliveryAgent::where('employee_id', $employee->id)->first() : null;
+
+        if (! $agent) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يوجد حساب مندوب توصيل مرتبط بهذا المستخدم',
+            ], 403);
+        }
+
+        $order = DeliveryOrder::findOrFail($id);
+        if ((int) $order->delivery_agent_id !== (int) $agent->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'غير مصرح لك بتعديل حالة طلب غير مُسند إليك',
+            ], 403);
+        }
+
         return $this->updateOrderStatus($id, $request);
     }
 

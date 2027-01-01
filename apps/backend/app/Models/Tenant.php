@@ -14,6 +14,16 @@ class Tenant extends Model
     
     protected $guarded = [];
 
+    protected $hidden = [
+        'nova_settings',
+        'whatsapp_settings',
+        'media_search_settings',
+        'stripe_customer_id',
+        'stripe_subscription_id',
+        'paymob_order_id',
+        'domain_verification_token',
+    ];
+
     protected $casts = [
         'theme_settings' => 'array',
         'nova_settings' => 'array',

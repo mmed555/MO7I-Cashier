@@ -61,16 +61,43 @@ class LoyaltyPointController extends Controller
     {
         $validated = $request->validate([
             'customer_id' => 'required|exists:customers,id',
-            'amount_spent' => 'required|numeric|min:0.01',
-            'sales_invoice_id' => 'nullable|exists:sales_invoices,id',
+            'sales_invoice_id' => 'required|exists:sales_invoices,id',
             'notes' => 'nullable|string',
         ]);
 
         $customer = Customer::findOrFail($validated['customer_id']);
+        $invoice = \App\Models\SalesInvoice::findOrFail($validated['sales_invoice_id']);
+
+        if ((int) $invoice->customer_id !== (int) $customer->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'الفاتورة غير مرتبطة بهذا العميل',
+            ], 422);
+        }
+
+        $alreadyEarned = LoyaltyPoint::where('sales_invoice_id', $invoice->id)
+            ->where('type', 'earn')
+            ->exists();
+
+        if ($alreadyEarned) {
+            return response()->json([
+                'success' => false,
+                'message' => 'تم احتساب نقاط الولاء لهذه الفاتورة مسبقاً',
+            ], 422);
+        }
+
+        $amountSpent = (float) ($invoice->total_net ?? 0);
+        if ($amountSpent <= 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'قيمة الفاتورة غير صالحة لاكتساب نقاط الولاء',
+            ], 422);
+        }
+
         $record = LoyaltyPoint::earn(
             $customer,
-            (float) $validated['amount_spent'],
-            $validated['sales_invoice_id'] ?? null,
+            $amountSpent,
+            $invoice->id,
             $validated['notes'] ?? null
         );
 

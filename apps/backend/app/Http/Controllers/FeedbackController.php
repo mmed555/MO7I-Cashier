@@ -23,8 +23,8 @@ class FeedbackController extends Controller
         $isSuperAdminRoute = $request->is('api/super-admin/*');
 
         $query = $isSuperAdminRoute
-            ? CustomerFeedback::withoutGlobalScopes()->with(['tenant', 'user'])
-            : CustomerFeedback::with(['tenant', 'user']);
+            ? CustomerFeedback::withoutGlobalScopes()->with(['tenant:id,name,slug', 'user:id,name,email'])
+            : CustomerFeedback::with(['tenant:id,name', 'user:id,name']);
 
         if ($request->filled('status')) {
             $query->where('status', (string) $request->query('status'));
@@ -70,7 +70,7 @@ class FeedbackController extends Controller
             'votes_count' => 0,
         ]);
 
-        return response()->json($feedback->load(['tenant', 'user']), 201);
+        return response()->json($feedback->load(['tenant:id,name', 'user:id,name']), 201);
     }
 
     public function show(Request $request, int $id): JsonResponse
@@ -78,8 +78,8 @@ class FeedbackController extends Controller
         $isSuperAdminRoute = $request->is('api/super-admin/*');
 
         $query = $isSuperAdminRoute
-            ? CustomerFeedback::withoutGlobalScopes()->with(['tenant', 'user'])
-            : CustomerFeedback::with(['tenant', 'user']);
+            ? CustomerFeedback::withoutGlobalScopes()->with(['tenant:id,name,slug', 'user:id,name,email'])
+            : CustomerFeedback::with(['tenant:id,name', 'user:id,name']);
 
         return response()->json($query->findOrFail($id));
     }
