@@ -579,6 +579,8 @@ class SuperAdminBillingAndCmsTest extends TestCase
             ->assertJsonPath('0.feature_allowed', true);
 
         // TenantOverride grants 'kds' to starter tenant
+        app()->forgetInstance('current_tenant_id');
+        config(['tenant.current_id' => null]);
         TenantOverride::create([
             'tenant_id' => $starterTenant->id,
             'key' => 'kds',

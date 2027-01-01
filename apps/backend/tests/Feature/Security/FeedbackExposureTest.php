@@ -16,7 +16,7 @@ class FeedbackExposureTest extends TestCase
 
     public function test_unauthenticated_feedbacks_does_not_expose_tenant_secrets_slugs_or_user_emails(): void
     {
-        $tenant = Tenant::factory()->create([
+        $tenant = Tenant::create([
             'name' => 'Victim Store',
             'slug' => 'secret-tenant-slug',
             'subdomain' => 'secret-tenant-sub',

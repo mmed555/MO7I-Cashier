@@ -61,10 +61,9 @@ class PublicCatalogExposureTest extends TestCase
     {
         $cashierRole = Role::create([
             'tenant_id' => $this->tenant->id,
-            'name' => 'Cashier',
+            'name_ar' => 'كاشير',
             'name_en' => 'Cashier',
             'is_active' => true,
-            'permissions' => ['sales_create_invoice'],
         ]);
 
         $cashier = User::create([
@@ -93,10 +92,15 @@ class PublicCatalogExposureTest extends TestCase
     {
         $managerRole = Role::create([
             'tenant_id' => $this->tenant->id,
-            'name' => 'Cost Manager',
+            'name_ar' => 'مدير تكلفة',
             'name_en' => 'Cost Manager',
             'is_active' => true,
-            'permissions' => ['view_cost_price'],
+        ]);
+        \App\Models\ActionPermission::create([
+            'tenant_id' => $this->tenant->id,
+            'role_id' => $managerRole->id,
+            'action_code' => 'view_cost_price',
+            'is_allowed' => true,
         ]);
 
         $manager = User::create([

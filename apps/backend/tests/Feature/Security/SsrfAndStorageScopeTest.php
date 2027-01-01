@@ -13,6 +13,7 @@ use App\Services\Nova\OpenAiCompatibleClient;
 use App\Services\Printing\DocumentDataBuilder;
 use App\Services\WebPushService;
 use App\Services\WhatsApp\Providers\WasenderProvider;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -22,6 +23,7 @@ use Tests\TestCase;
 
 final class SsrfAndStorageScopeTest extends TestCase
 {
+    use RefreshDatabase;
     public function test_nova_tenant_settings_rejects_http_and_loopback_base_url(): void
     {
         $service = new NovaTenantSettingsService();
@@ -99,15 +101,9 @@ final class SsrfAndStorageScopeTest extends TestCase
     public function test_saqr_test_text_refuses_stored_key_with_custom_base_url(): void
     {
         Http::fake();
-        SystemSetting::shouldReceive('getDecrypted')
-            ->with('nova_base_url', \Mockery::any())
-            ->andReturn('https://api.openai.com/v1');
-        SystemSetting::shouldReceive('getDecrypted')
-            ->with('nova_model', \Mockery::any())
-            ->andReturn('gpt-4o-mini');
-        SystemSetting::shouldReceive('getDecrypted')
-            ->with('nova_api_key', \Mockery::any())
-            ->andReturn('sk-platform-secret');
+        SystemSetting::updateOrCreate(['setting_key' => 'nova_base_url'], ['setting_value' => 'https://api.openai.com/v1']);
+        SystemSetting::updateOrCreate(['setting_key' => 'nova_model'], ['setting_value' => 'gpt-4o-mini']);
+        SystemSetting::updateOrCreate(['setting_key' => 'nova_api_key'], ['setting_value' => \Illuminate\Support\Facades\Crypt::encryptString('sk-platform-secret'), 'is_secret' => true]);
 
         $controller = app(SaqrSettingsTestController::class);
         $request = Request::create('/api/super-admin/saqr/test-text', 'POST', [

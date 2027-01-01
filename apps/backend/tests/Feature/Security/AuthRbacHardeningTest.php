@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature\Security;
 
 use App\Models\Role;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 final class AuthRbacHardeningTest extends TestCase
 {
+    use RefreshDatabase;
     public function test_tenant_role_named_store_admin_does_not_get_wildcard_permission(): void
     {
         $role = new Role([

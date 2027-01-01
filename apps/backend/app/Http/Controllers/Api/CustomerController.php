@@ -312,11 +312,13 @@ class CustomerController extends Controller
         if ($touchesSensitiveFields) {
             $user = $request->user();
             $role = $user?->role;
-            $hasCreditPermission = $role && (
+            $userType = strtolower((string) ($user?->user_type ?? ''));
+            $isPrivilegedUserType = in_array($userType, ['admin', 'tenant_admin', 'owner', 'manager', 'store_manager'], true);
+            $hasCreditPermission = $isPrivilegedUserType || ($role && (
                 $role->hasActionPermission('customers_manage_credit')
                 || $role->hasActionPermission('customers_manage')
-                || in_array($role->name_en, ['Super Admin', 'Store Admin', 'Store Manager'], true)
-            );
+                || (is_null($role->tenant_id) && in_array($role->name_en, ['Super Admin', 'Store Admin', 'Store Manager'], true))
+            ));
             if (! $hasCreditPermission && ! ($user?->is_super_admin ?? false)) {
                 return response()->json([
                     'status' => 'error',

@@ -173,12 +173,14 @@ class BrandAndBarcodeRegistryTest extends TestCase
         $this->assertSame('tiger-2', $dupSlugRes->json('data.slug'));
 
         // Tenant B brand must stay isolated from Tenant A list.
+        $this->app->instance('current_tenant_id', $tenantB->id);
         Brand::withoutGlobalScopes()->create([
             'tenant_id' => $tenantB->id,
             'name' => 'شركة أخرى',
             'slug' => 'other-co',
             'is_active' => true,
         ]);
+        $this->app->instance('current_tenant_id', $tenantA->id);
 
         [$product] = $this->makeProductWithUnit($tenantA, 'تايجر شطة وليمون', '622100000001', 'تايجر', $brandId);
 

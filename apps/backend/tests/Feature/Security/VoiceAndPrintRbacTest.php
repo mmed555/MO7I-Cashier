@@ -35,18 +35,16 @@ class VoiceAndPrintRbacTest extends TestCase
 
         $cashierRole = Role::create([
             'tenant_id' => $this->tenant->id,
-            'name' => 'Cashier',
+            'name_ar' => 'كاشير',
             'name_en' => 'Cashier',
             'is_active' => true,
-            'permissions' => ['sales_create_invoice'],
         ]);
 
         $driverRole = Role::create([
             'tenant_id' => $this->tenant->id,
-            'name' => 'Driver',
+            'name_ar' => 'مندوب',
             'name_en' => 'Driver',
             'is_active' => true,
-            'permissions' => [],
         ]);
 
         $this->cashier = User::create([
@@ -69,14 +67,11 @@ class VoiceAndPrintRbacTest extends TestCase
             'is_active' => true,
         ]);
 
-        $planGate = Mockery::mock(SaqrVoicePlanGate::class);
-        $planGate->shouldReceive('status')->andReturn([
-            'feature_enabled' => true,
-            'monthly_limit_seconds' => 3600,
-            'used_seconds' => 0,
-            'remaining_seconds' => 3600,
+        \App\Models\TenantOverride::create([
+            'tenant_id' => $this->tenant->id,
+            'key' => 'saqr_live_voice',
+            'value' => '1',
         ]);
-        $this->app->instance(SaqrVoicePlanGate::class, $planGate);
     }
 
     public function test_cashier_cannot_execute_restricted_saqr_voice_tools(): void

@@ -438,7 +438,7 @@ class PublicStorefrontController extends Controller
                 'tenant_id' => $tenant->id,
                 'invoice_no' => $invoiceNo,
                 'invoice_type' => 'delivery',
-                'status' => 'pending',
+                'status' => 'suspended',
                 'source' => 'Website',
                 'payment_method' => $validated['payment_method'] ?? 'cash',
                 'client_name' => $validated['customer_name'],

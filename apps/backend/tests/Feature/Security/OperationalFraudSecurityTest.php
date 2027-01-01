@@ -23,14 +23,17 @@ class OperationalFraudSecurityTest extends TestCase
 
     private function createTenantWithRole(string $roleNameEn): array
     {
-        $tenant = Tenant::factory()->create();
+        $tenant = Tenant::create([
+            'name' => 'Fraud Test Store',
+            'slug' => 'fraud-test-' . uniqid(),
+            'is_active' => true,
+        ]);
         app()->instance('current_tenant_id', $tenant->id);
 
         $role = Role::create([
             'tenant_id' => $tenant->id,
             'name_ar' => $roleNameEn,
             'name_en' => $roleNameEn,
-            'permissions' => ['actions' => []],
         ]);
 
         $user = User::factory()->create([
@@ -47,6 +50,7 @@ class OperationalFraudSecurityTest extends TestCase
 
         $customer = Customer::create([
             'tenant_id' => $tenant->id,
+            'code' => 'C-FRAUD-1',
             'name' => 'Test Customer',
             'phone_1' => '0500000001',
             'opening_balance' => 100,
@@ -76,6 +80,7 @@ class OperationalFraudSecurityTest extends TestCase
 
         $customer = Customer::create([
             'tenant_id' => $tenant->id,
+            'code' => 'C-FRAUD-2',
             'name' => 'Debt Customer',
             'phone_1' => '0500000002',
             'current_balance' => 500,
@@ -102,7 +107,7 @@ class OperationalFraudSecurityTest extends TestCase
             'user_id' => $driverA->id,
             'name' => 'Driver A',
             'phone' => '0500000011',
-            'role_title' => 'Driver',
+            'job_title' => 'Driver',
             'base_salary' => 3000,
         ]);
         $empB = Employee::create([
@@ -110,7 +115,7 @@ class OperationalFraudSecurityTest extends TestCase
             'user_id' => $driverB->id,
             'name' => 'Driver B',
             'phone' => '0500000012',
-            'role_title' => 'Driver',
+            'job_title' => 'Driver',
             'base_salary' => 3000,
         ]);
 
@@ -131,23 +136,48 @@ class OperationalFraudSecurityTest extends TestCase
             'current_cash_balance' => 0,
         ]);
 
+        $invA = SalesInvoice::create([
+            'tenant_id' => $tenant->id,
+            'invoice_no' => 'INV-DLV-A-1',
+            'cashier_id' => $driverA->id,
+            'subtotal' => 1000,
+            'total_net' => 1000,
+            'paid_amount' => 0,
+            'remaining_amount' => 1000,
+            'payment_method' => 'cash',
+            'status' => 'completed',
+        ]);
+        $invB = SalesInvoice::create([
+            'tenant_id' => $tenant->id,
+            'invoice_no' => 'INV-DLV-B-1',
+            'cashier_id' => $driverB->id,
+            'subtotal' => 2500,
+            'total_net' => 2500,
+            'paid_amount' => 0,
+            'remaining_amount' => 2500,
+            'payment_method' => 'cash',
+            'status' => 'completed',
+        ]);
+
         $orderA = DeliveryOrder::create([
             'tenant_id' => $tenant->id,
             'delivery_order_number' => 'DLV-A-1',
+            'invoice_id' => $invA->id,
             'delivery_agent_id' => $agentA->id,
             'customer_name' => 'Cust A',
             'customer_phone' => '0500000101',
-            'delivery_address' => 'Address A',
+            'customer_address' => 'Address A',
             'status' => 'in_transit',
             'total_to_collect' => 1000,
         ]);
         $orderB = DeliveryOrder::create([
             'tenant_id' => $tenant->id,
             'delivery_order_number' => 'DLV-B-1',
+            'invoice_id' => $invB->id,
             'delivery_agent_id' => $agentB->id,
             'customer_name' => 'Cust B',
             'customer_phone' => '0500000102',
-            'delivery_address' => 'Address B',
+            'customer_address' => 'Address B',
             'status' => 'in_transit',
             'total_to_collect' => 2500,
         ]);
@@ -185,6 +215,7 @@ class OperationalFraudSecurityTest extends TestCase
 
         $customer = Customer::create([
             'tenant_id' => $tenant->id,
+            'code' => 'C-FRAUD-3',
             'name' => 'Loyalty Customer',
             'phone_1' => '0500000020',
             'loyalty_points' => 0,
@@ -194,7 +225,7 @@ class OperationalFraudSecurityTest extends TestCase
             'tenant_id' => $tenant->id,
             'invoice_no' => 'INV-LOY-001',
             'customer_id' => $customer->id,
-            'user_id' => $cashier->id,
+            'cashier_id' => $cashier->id,
             'subtotal' => 200,
             'total_net' => 200,
             'paid_amount' => 200,

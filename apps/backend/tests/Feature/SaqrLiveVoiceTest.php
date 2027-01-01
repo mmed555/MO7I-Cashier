@@ -213,6 +213,13 @@ class SaqrLiveVoiceTest extends TestCase
             ->assertJsonPath('data.connection.signed_url', 'wss://api.elevenlabs.io/v1/convai/conversation?signed=ok');
         $this->assertStringNotContainsString('xi-secret-eleven-9999', $eleven->getContent());
 
+        // Close active session before starting a second (MO7I-SEC-017 concurrent session cap)
+        $this->actingAs($this->growthUser, 'sanctum')
+            ->postJson('/api/saqr/voice/session/' . $eleven->json('data.session_id') . '/finish', [
+                'duration_seconds' => 10,
+                'status' => 'completed',
+            ])->assertOk();
+
         // 2. Gemini Live
         $this->configureVoiceProvider('gemini_live', [
             'saqr_voice_gemini_api_key' => 'AIzaSySecretGeminiKey9999',

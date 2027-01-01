@@ -315,12 +315,14 @@ class DigitalServicesTest extends TestCase
             'current_balance' => 1000.00,
         ]);
 
+        app()->instance('current_tenant_id', $this->otherTenant->id);
         $walletTenant2 = DigitalWallet::create([
             'tenant_id' => $this->otherTenant->id,
             'name' => 'محفظة فرع الإسكندرية',
             'provider_code' => 'aman',
             'current_balance' => 2000.00,
         ]);
+        app()->instance('current_tenant_id', $this->tenant->id);
 
         // Tenant 1 request
         $resp1 = $this->getJson('/api/digital-wallets');

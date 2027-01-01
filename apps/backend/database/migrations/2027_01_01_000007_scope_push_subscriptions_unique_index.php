@@ -18,6 +18,7 @@ return new class extends Migration
         $driver = DB::getDriverName();
 
         if ($driver === 'pgsql') {
+            DB::statement('ALTER TABLE push_subscriptions DROP CONSTRAINT IF EXISTS push_subscriptions_endpoint_hash_unique');
             DB::statement('DROP INDEX IF EXISTS push_subscriptions_endpoint_hash_unique');
             DB::statement('CREATE INDEX IF NOT EXISTS push_sub_endpoint_hash_idx ON push_subscriptions (endpoint_hash)');
             DB::statement('CREATE UNIQUE INDEX IF NOT EXISTS push_sub_tenant_user_endpoint_unique ON push_subscriptions (tenant_id, user_id, endpoint_hash)');
@@ -45,6 +46,7 @@ return new class extends Migration
             DB::statement('DROP INDEX IF EXISTS push_sub_null_tenant_user_endpoint_unique');
             DB::statement('DROP INDEX IF EXISTS push_sub_tenant_user_endpoint_unique');
             DB::statement('DROP INDEX IF EXISTS push_sub_endpoint_hash_idx');
+            DB::statement('DROP INDEX IF EXISTS push_subscriptions_endpoint_hash_unique');
             DB::statement('CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_endpoint_hash_unique ON push_subscriptions (endpoint_hash)');
 
             return;

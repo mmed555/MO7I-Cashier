@@ -416,6 +416,7 @@ class NovaAiTest extends TestCase
             'is_active' => true,
         ]);
 
+        app()->instance('current_tenant_id', $tenantB->id);
         NovaAiLog::create([
             'tenant_id' => $tenantB->id,
             'user_id' => $this->user->id,
@@ -423,6 +424,7 @@ class NovaAiTest extends TestCase
             'response_text' => 'إجابة سرية للمتجر الثاني',
             'query_type' => 'chat',
         ]);
+        app()->instance('current_tenant_id', $this->tenant->id);
 
         $response = $this->getJson('/api/nova/logs');
 
