@@ -177,6 +177,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('feedbacks/{id}/vote', [\App\Http\Controllers\FeedbackController::class, 'toggleVote'])
         ->whereNumber('id')
         ->middleware('throttle:feedback-vote');
+    Route::get('feedbacks/{id}/attachments/{attId}', [\App\Http\Controllers\FeedbackController::class, 'downloadAttachment'])
+        ->whereNumber(['id', 'attId']);
 });
 
 // Module 02 - Sales Management APIs

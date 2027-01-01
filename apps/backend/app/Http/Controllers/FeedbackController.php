@@ -15,9 +15,12 @@ use App\Enums\FeedbackUpdateVisibility;
 use App\Enums\FeedbackVisibility;
 use App\Enums\FeedbackWebhookStatus;
 use App\Models\CustomerFeedback;
+use App\Models\FeedbackAttachment;
 use App\Models\FeedbackUpdate;
 use App\Models\FeedbackVote;
 use App\Services\AuditLogService;
+use App\Services\Feedback\FeedbackAttachmentService;
+use App\Services\Feedback\FeedbackContextSanitizer;
 use App\Services\Feedback\FeedbackNotificationService;
 use App\Services\Feedback\FeedbackPriorityCalculator;
 use App\Services\Feedback\FeedbackTransitionException;
@@ -27,6 +30,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FeedbackController extends Controller
 {
@@ -35,6 +40,8 @@ class FeedbackController extends Controller
         private readonly FeedbackTransitionService $transitionService,
         private readonly FeedbackPriorityCalculator $priorityCalculator,
         private readonly FeedbackNotificationService $notificationService,
+        private readonly FeedbackContextSanitizer $contextSanitizer,
+        private readonly FeedbackAttachmentService $attachmentService,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -172,7 +179,33 @@ class FeedbackController extends Controller
             'impact_area' => ['nullable', 'string', 'in:'.implode(',', FeedbackImpactArea::values())],
             'severity' => ['nullable', 'string', 'in:'.implode(',', FeedbackSeverity::values())],
             'context_json' => ['nullable'],
+            'attachments' => ['nullable', 'array', 'max:'.FeedbackAttachmentService::MAX_FILES],
+            'attachments.*' => ['file', 'max:5120'],
         ]);
+
+        try {
+            $sanitizedContext = $this->contextSanitizer->sanitize($request->input('context_json'));
+        } catch (InvalidArgumentException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'code' => 'INVALID_CONTEXT_JSON',
+            ], 422);
+        }
+
+        $uploadedFiles = $request->file('attachments', []);
+        if (! is_array($uploadedFiles)) {
+            $uploadedFiles = $uploadedFiles !== null ? [$uploadedFiles] : [];
+        }
+        $uploadedFiles = array_values(array_filter($uploadedFiles));
+
+        try {
+            $storedFiles = $this->attachmentService->storeFiles($uploadedFiles, $user);
+        } catch (InvalidArgumentException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'code' => 'INVALID_ATTACHMENT',
+            ], 422);
+        }
 
         $normalizedType = FeedbackType::normalizeLegacy((string) $validated['type']);
         $severity = $normalizedType === FeedbackType::BUG
@@ -180,24 +213,47 @@ class FeedbackController extends Controller
             : null;
         $priorityScore = $this->priorityCalculator->format($severity, 1, null, $normalizedType);
 
-        $feedback = CustomerFeedback::withoutGlobalScopes()->create([
-            'tenant_id' => $tenantId,
-            'user_id' => $user->id,
-            'type' => $normalizedType->value,
-            'title' => trim((string) $validated['title']),
-            'description' => trim((string) $validated['description']),
-            'status' => FeedbackStatus::PENDING->value,
-            'visibility' => FeedbackVisibility::PRIVATE->value,
-            'impact_area' => $validated['impact_area'] ?? FeedbackImpactArea::OTHER->value,
-            'severity' => $severity,
-            'priority' => FeedbackPriority::MEDIUM->value,
-            'effort' => null,
-            'priority_score' => $priorityScore,
-            'votes_count' => 0,
-            'unique_tenants_count' => 0,
-            'webhook_status' => FeedbackWebhookStatus::SKIPPED->value,
-            'webhook_attempts' => 0,
-        ]);
+        try {
+            $feedback = DB::transaction(function () use (
+                $tenantId,
+                $user,
+                $normalizedType,
+                $validated,
+                $severity,
+                $priorityScore,
+                $sanitizedContext,
+                $storedFiles,
+            ): CustomerFeedback {
+                $created = CustomerFeedback::withoutGlobalScopes()->create([
+                    'tenant_id' => $tenantId,
+                    'user_id' => $user->id,
+                    'type' => $normalizedType->value,
+                    'title' => trim((string) $validated['title']),
+                    'description' => trim((string) $validated['description']),
+                    'status' => FeedbackStatus::PENDING->value,
+                    'visibility' => FeedbackVisibility::PRIVATE->value,
+                    'impact_area' => $validated['impact_area'] ?? FeedbackImpactArea::OTHER->value,
+                    'severity' => $severity,
+                    'priority' => FeedbackPriority::MEDIUM->value,
+                    'effort' => null,
+                    'priority_score' => $priorityScore,
+                    'context_json' => $sanitizedContext,
+                    'votes_count' => 0,
+                    'unique_tenants_count' => 0,
+                    'webhook_status' => FeedbackWebhookStatus::SKIPPED->value,
+                    'webhook_attempts' => 0,
+                ]);
+
+                if ($storedFiles !== []) {
+                    $this->attachmentService->persistRecords($created, $storedFiles);
+                }
+
+                return $created;
+            });
+        } catch (\Throwable $e) {
+            $this->attachmentService->cleanupStoredFiles($storedFiles);
+            throw $e;
+        }
 
         $this->auditLogService->record(
             action: 'feedback.created',
@@ -209,6 +265,7 @@ class FeedbackController extends Controller
                 'type' => $feedback->type,
                 'impact_area' => $feedback->impact_area,
                 'severity' => $feedback->severity,
+                'attachments_count' => count($storedFiles),
             ],
             request: $request,
         );
@@ -217,6 +274,29 @@ class FeedbackController extends Controller
             $feedback->fresh(['tenant', 'user', 'publicUpdates', 'attachments']),
             201,
         );
+    }
+
+    public function downloadAttachment(Request $request, int $id, int $attId): StreamedResponse|JsonResponse
+    {
+        $user = $request->user('sanctum') ?? $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        $feedback = CustomerFeedback::withoutGlobalScopes()->find($id);
+        if (! $feedback || ! Gate::forUser($user)->allows('downloadAttachment', $feedback)) {
+            return response()->json(['message' => 'Attachment not found.'], 404);
+        }
+
+        $attachment = FeedbackAttachment::query()
+            ->where('feedback_id', $feedback->id)
+            ->find($attId);
+
+        if (! $attachment) {
+            return response()->json(['message' => 'Attachment not found.'], 404);
+        }
+
+        return $this->attachmentService->serveDownload($attachment);
     }
 
     public function show(Request $request, int $id): JsonResponse
