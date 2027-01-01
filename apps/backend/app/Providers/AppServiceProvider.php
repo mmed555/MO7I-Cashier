@@ -12,7 +12,9 @@ use App\Services\Printing\PdfRendererManager;
 use App\Services\WhatsApp\WhatsAppProviderFactory;
 use App\Support\PhoneNormalizer;
 use Carbon\Carbon;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -30,6 +32,21 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $clearTenantContext = static function (object $event): void {
+            if (isset($event->job) && $event->job instanceof SyncJob) {
+                return;
+            }
+
+            app()->forgetInstance('current_tenant_id');
+            app()->forgetInstance('bypass_tenant_scope');
+            config(['tenant.current_id' => null]);
+        };
+
+        Queue::before($clearTenantContext);
+        Queue::after($clearTenantContext);
+        Queue::failing($clearTenantContext);
+        Queue::exceptionOccurred($clearTenantContext);
+
         OtpDispatcher::viaWhatsAppUsing(function (
             User $user,
             string $otpCode,

@@ -15,11 +15,31 @@ use App\Services\Notifications\OperationalAlertService;
 use App\Services\WebPushService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class NotificationController extends Controller
 {
+    private const MAX_CONCURRENT_SSE_STREAMS_PER_USER = 2;
+    private const SSE_LOCK_TTL_SECONDS = 30;
+    private const EXTRA_ADMIN_BROADCAST_TYPES = [
+        'fraud_alert',
+        'fraud_alerts',
+        'security_alert',
+        'admin_alert',
+        'system_security',
+        'subscription_expired',
+        'subscription_expiring',
+        'low_stock',
+        'out_of_stock',
+        'expired_batches',
+        'expiring_soon',
+        'damaged_goods_recorded',
+        'shift_closed',
+        'whatsapp_session_disconnected',
+    ];
     public function __construct(
         private readonly WebPushService $webPush,
         private readonly NotificationDispatcher $dispatcher,
@@ -68,17 +88,151 @@ class NotificationController extends Controller
         return in_array($userType, ['super_admin', 'owner', 'admin', 'tenant_admin', 'manager', 'accountant'], true);
     }
 
-    private function scopeVisibleNotifications($query, ?int $tenantId, ?int $userId)
+    private function canManageBroadcasts(Request $request): bool
+    {
+        $user = $request->user();
+        if (! $user) {
+            return false;
+        }
+        if (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) {
+            return true;
+        }
+        $userType = strtolower((string) ($user->user_type ?? ''));
+        $role = $user->role_id ? \App\Models\Role::find($user->role_id) : null;
+        $roleNameEn = strtolower(trim((string) ($role?->name_en ?? '')));
+
+        if ($role) {
+            if (! $role->is_active || in_array($roleNameEn, ['cashier', 'driver', 'courier', 'delivery', 'waiter', 'kitchen'], true)) {
+                return false;
+            }
+            if (in_array($roleNameEn, ['super admin', 'store admin', 'store manager', 'manager', 'supervisor', 'owner', 'admin'], true)) {
+                return true;
+            }
+        }
+
+        return in_array($userType, ['super_admin', 'owner', 'admin', 'tenant_admin', 'manager'], true);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function adminBroadcastTypes(): array
+    {
+        $types = self::EXTRA_ADMIN_BROADCAST_TYPES;
+        foreach (NotificationEventRegistry::catalog() as $code => $def) {
+            if (($def['audience'] ?? '') === 'admin') {
+                $types[] = (string) $code;
+            }
+        }
+
+        return array_values(array_unique($types));
+    }
+
+    private function isAdminBroadcastType(?string $type): bool
+    {
+        $normalized = strtolower(trim((string) $type));
+        if ($normalized === '') {
+            return false;
+        }
+
+        return in_array($normalized, $this->adminBroadcastTypes(), true)
+            || str_starts_with($normalized, 'fraud')
+            || str_starts_with($normalized, 'security')
+            || str_starts_with($normalized, 'admin_');
+    }
+
+    private function scopeTenantOnly($query, ?int $tenantId)
     {
         if ($tenantId !== null) {
-            $query->where('tenant_id', $tenantId);
-        } else {
-            $query->whereNull('tenant_id');
+            return $query->where('tenant_id', $tenantId);
+        }
+
+        return $query->whereNull('tenant_id');
+    }
+
+    private function scopeVisibleNotifications($query, ?int $tenantId, ?int $userId, bool $includeAdminBroadcasts = false)
+    {
+        $this->scopeTenantOnly($query, $tenantId);
+
+        $adminTypes = $this->adminBroadcastTypes();
+
+        return $query->where(function ($sub) use ($userId, $includeAdminBroadcasts, $adminTypes) {
+            $sub->where('user_id', $userId)
+                ->orWhere(function ($broadcast) use ($includeAdminBroadcasts, $adminTypes) {
+                    $broadcast->whereNull('user_id');
+                    if (! $includeAdminBroadcasts && $adminTypes !== []) {
+                        $broadcast->whereNotIn('type', $adminTypes);
+                    }
+                });
+        });
+    }
+
+    private function scopeUnreadForUser($query, int $userId)
+    {
+        if (! Schema::hasTable('notification_reads')) {
+            return $query->whereNull('read_at');
         }
 
         return $query->where(function ($sub) use ($userId) {
-            $sub->where('user_id', $userId)->orWhereNull('user_id');
+            $sub->where(function ($personal) {
+                $personal->whereNotNull('user_id')->whereNull('read_at');
+            })->orWhere(function ($broadcast) use ($userId) {
+                $broadcast->whereNull('user_id')
+                    ->whereNotExists(function ($exists) use ($userId) {
+                        $exists->select(DB::raw(1))
+                            ->from('notification_reads')
+                            ->whereColumn('notification_reads.notification_id', 'app_notifications.id')
+                            ->where('notification_reads.user_id', $userId);
+                    });
+            });
         });
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private function hydratePerUserReadState(array $rows, int $userId): array
+    {
+        if ($rows === [] || ! Schema::hasTable('notification_reads')) {
+            return $rows;
+        }
+
+        $broadcastIds = [];
+        foreach ($rows as $row) {
+            if (($row['user_id'] ?? null) === null && isset($row['id'])) {
+                $broadcastIds[] = (int) $row['id'];
+            }
+        }
+
+        if ($broadcastIds === []) {
+            return $rows;
+        }
+
+        $readMap = DB::table('notification_reads')
+            ->where('user_id', $userId)
+            ->whereIn('notification_id', $broadcastIds)
+            ->pluck('read_at', 'notification_id')
+            ->all();
+
+        foreach ($rows as &$row) {
+            if (($row['user_id'] ?? null) === null && isset($row['id'])) {
+                $id = (int) $row['id'];
+                $row['read_at'] = $readMap[$id] ?? null;
+            }
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    private function pushSubscriptionQuery(?int $tenantId)
+    {
+        if ($tenantId === null) {
+            return PushSubscription::withoutGlobalScopes()->whereNull('tenant_id');
+        }
+
+        return PushSubscription::query()->where('tenant_id', $tenantId);
     }
 
     /**
@@ -101,29 +255,28 @@ class NotificationController extends Controller
 
         $notifications = [];
         $unreadCount = 0;
+        $includeAdminBroadcasts = $this->canManageBroadcasts($request);
         if ($hasNotifTable && $userId !== null) {
             $baseQuery = AppNotification::query();
-            $this->scopeVisibleNotifications($baseQuery, $tenantId, $userId);
+            $this->scopeVisibleNotifications($baseQuery, $tenantId, $userId, $includeAdminBroadcasts);
 
-            $unreadCount = (int) (clone $baseQuery)->whereNull('read_at')->count();
-            $notifications = (clone $baseQuery)
-                ->orderByDesc('id')
-                ->limit(20)
-                ->get(['id', 'type', 'severity', 'title', 'body', 'href', 'meta', 'read_at', 'created_at'])
-                ->toArray();
+            $unreadCount = (int) $this->scopeUnreadForUser(clone $baseQuery, $userId)->count();
+            $notifications = $this->hydratePerUserReadState(
+                (clone $baseQuery)
+                    ->orderByDesc('id')
+                    ->limit(20)
+                    ->get(['id', 'user_id', 'type', 'severity', 'title', 'body', 'href', 'meta', 'read_at', 'created_at'])
+                    ->toArray(),
+                $userId,
+            );
         }
 
         $subscriptionCount = 0;
         if (Schema::hasTable('push_subscriptions') && $userId !== null) {
-            $subQuery = PushSubscription::query()
+            $subscriptionCount = (int) $this->pushSubscriptionQuery($tenantId)
                 ->active()
-                ->where('user_id', $userId);
-            if ($tenantId !== null) {
-                $subQuery->where('tenant_id', $tenantId);
-            } else {
-                $subQuery->whereNull('tenant_id');
-            }
-            $subscriptionCount = (int) $subQuery->count();
+                ->where('user_id', $userId)
+                ->count();
         }
 
         $operationalTotal = array_sum($counts);
@@ -154,65 +307,96 @@ class NotificationController extends Controller
      * Lightweight Server-Sent Events (SSE) stream for real-time notification updates.
      * Caps each connection at ~24s to stay friendly with PHP-FPM workers; clients reconnect cleanly.
      */
-    public function stream(Request $request): StreamedResponse
+    public function stream(Request $request): StreamedResponse|JsonResponse
     {
         $tenantId = $this->resolveTenantId($request);
         $userId = $this->resolveUserId($request);
+        $includeAdminBroadcasts = $this->canManageBroadcasts($request);
         $lastSeenId = max(0, (int) $request->query('last_id', 0));
         $lastUnread = $request->has('last_unread') ? (int) $request->query('last_unread', -1) : -1;
 
-        return response()->stream(function () use ($tenantId, $userId, $lastSeenId, $lastUnread) {
-            if (! $userId || ! Schema::hasTable('app_notifications')) {
-                echo ": disabled\n\n";
-                @ob_flush();
-                flush();
-                return;
-            }
-
-            $deadline = time() + 24;
-            $currentLatest = $lastSeenId;
-            $currentUnread = $lastUnread;
-            $sentInitial = false;
-
-            while (! connection_aborted() && time() < $deadline) {
-                $baseQuery = AppNotification::query();
-                $this->scopeVisibleNotifications($baseQuery, $tenantId, $userId);
-
-                $unreadCount = (int) (clone $baseQuery)->whereNull('read_at')->count();
-                $latestId = (int) ((clone $baseQuery)->max('id') ?? 0);
-
-                if (! $sentInitial || $latestId !== $currentLatest || $unreadCount !== $currentUnread) {
-                    $sentInitial = true;
-                    $currentLatest = $latestId;
-                    $currentUnread = $unreadCount;
-                    $latest = (clone $baseQuery)
-                        ->orderByDesc('id')
-                        ->limit(20)
-                        ->get(['id', 'type', 'severity', 'title', 'body', 'href', 'meta', 'read_at', 'created_at'])
-                        ->toArray();
-
-                    $payload = json_encode([
-                        'unread_count' => $unreadCount,
-                        'latest_id' => $latestId,
-                        'notifications' => $latest,
-                        'ts' => now()->toIso8601String(),
-                    ], JSON_UNESCAPED_UNICODE);
-
-                    echo "event: notifications\n";
-                    echo "data: {$payload}\n\n";
-                } else {
-                    echo ": ping\n\n";
-                }
-
-                if (ob_get_level() > 0) {
-                    @ob_flush();
-                }
-                flush();
-
-                if (time() + 3 >= $deadline) {
+        $acquiredLock = null;
+        if ($userId !== null) {
+            $tenantKey = $tenantId !== null ? "t{$tenantId}" : 'global';
+            for ($slot = 1; $slot <= self::MAX_CONCURRENT_SSE_STREAMS_PER_USER; $slot++) {
+                $candidate = Cache::lock(
+                    "notif_sse_stream:{$tenantKey}:u{$userId}:slot{$slot}",
+                    self::SSE_LOCK_TTL_SECONDS,
+                );
+                if ($candidate->get()) {
+                    $acquiredLock = $candidate;
                     break;
                 }
-                sleep(3);
+            }
+
+            if ($acquiredLock === null) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'تم الوصول للحد الأقصى من اتصالات البث الحي المتزامنة للإشعارات.',
+                    'code' => 'NOTIFICATION_STREAM_LIMIT',
+                ], 429);
+            }
+        }
+
+        return response()->stream(function () use ($tenantId, $userId, $includeAdminBroadcasts, $lastSeenId, $lastUnread, $acquiredLock) {
+            try {
+                if (! $userId || ! Schema::hasTable('app_notifications')) {
+                    echo ": disabled\n\n";
+                    @ob_flush();
+                    flush();
+                    return;
+                }
+
+                $deadline = time() + 24;
+                $currentLatest = $lastSeenId;
+                $currentUnread = $lastUnread;
+                $sentInitial = false;
+
+                while (! connection_aborted() && time() < $deadline) {
+                    $baseQuery = AppNotification::query();
+                    $this->scopeVisibleNotifications($baseQuery, $tenantId, $userId, $includeAdminBroadcasts);
+
+                    $unreadCount = (int) $this->scopeUnreadForUser(clone $baseQuery, $userId)->count();
+                    $latestId = (int) ((clone $baseQuery)->max('id') ?? 0);
+
+                    if (! $sentInitial || $latestId !== $currentLatest || $unreadCount !== $currentUnread) {
+                        $sentInitial = true;
+                        $currentLatest = $latestId;
+                        $currentUnread = $unreadCount;
+                        $latest = $this->hydratePerUserReadState(
+                            (clone $baseQuery)
+                                ->orderByDesc('id')
+                                ->limit(20)
+                                ->get(['id', 'user_id', 'type', 'severity', 'title', 'body', 'href', 'meta', 'read_at', 'created_at'])
+                                ->toArray(),
+                            $userId,
+                        );
+
+                        $payload = json_encode([
+                            'unread_count' => $unreadCount,
+                            'latest_id' => $latestId,
+                            'notifications' => $latest,
+                            'ts' => now()->toIso8601String(),
+                        ], JSON_UNESCAPED_UNICODE);
+
+                        echo "event: notifications\n";
+                        echo "data: {$payload}\n\n";
+                    } else {
+                        echo ": ping\n\n";
+                    }
+
+                    if (ob_get_level() > 0) {
+                        @ob_flush();
+                    }
+                    flush();
+
+                    if (time() + 3 >= $deadline) {
+                        break;
+                    }
+                    sleep(3);
+                }
+            } finally {
+                $acquiredLock?->release();
             }
         }, 200, [
             'Content-Type' => 'text/event-stream; charset=utf-8',
@@ -238,11 +422,12 @@ class NotificationController extends Controller
             ]);
         }
 
+        $includeAdminBroadcasts = $this->canManageBroadcasts($request);
         $query = AppNotification::query();
-        $this->scopeVisibleNotifications($query, $tenantId, $userId);
+        $this->scopeVisibleNotifications($query, $tenantId, $userId, $includeAdminBroadcasts);
 
         if ($request->boolean('unread_only')) {
-            $query->whereNull('read_at');
+            $this->scopeUnreadForUser($query, $userId);
         }
         $severity = trim((string) $request->input('severity', ''));
         if (in_array($severity, ['info', 'warning', 'critical'], true)) {
@@ -264,13 +449,18 @@ class NotificationController extends Controller
         $perPage = min(50, max(5, (int) $request->input('per_page', 20)));
         $rows = $query->orderByDesc('id')->paginate($perPage);
 
+        $items = $this->hydratePerUserReadState(
+            collect($rows->items())->map(static fn ($row) => $row->toArray())->all(),
+            $userId,
+        );
+
         $unreadQuery = AppNotification::query();
-        $this->scopeVisibleNotifications($unreadQuery, $tenantId, $userId);
-        $unreadCount = (int) $unreadQuery->whereNull('read_at')->count();
+        $this->scopeVisibleNotifications($unreadQuery, $tenantId, $userId, $includeAdminBroadcasts);
+        $unreadCount = (int) $this->scopeUnreadForUser($unreadQuery, $userId)->count();
 
         return response()->json([
             'status' => 'success',
-            'data' => $rows->items(),
+            'data' => $items,
             'meta' => [
                 'unread_count' => $unreadCount,
                 'current_page' => $rows->currentPage(),
@@ -281,7 +471,7 @@ class NotificationController extends Controller
     }
 
     /**
-     * Delete a single notification visible to the current user.
+     * Delete a single notification owned by the current user (or a broadcast by a manager).
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
@@ -292,26 +482,46 @@ class NotificationController extends Controller
             return response()->json(['status' => 'error', 'message' => 'غير متاح حالياً.'], 404);
         }
 
-        $query = AppNotification::query()->where('id', $id);
-        $this->scopeVisibleNotifications($query, $tenantId, $userId);
-        $notification = $query->firstOrFail();
+        $includeAdminBroadcasts = $this->canManageBroadcasts($request);
+        $notification = $this->scopeTenantOnly(AppNotification::query()->where('id', $id), $tenantId)->first();
+
+        if (! $notification) {
+            return response()->json(['status' => 'error', 'message' => 'الإشعار غير موجود.'], 404);
+        }
+
+        if ($notification->user_id === null) {
+            if (! $includeAdminBroadcasts) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'غير مصرح لك بحذف الإشعارات العامة للمتجر.',
+                    'code' => 'BROADCAST_DELETE_FORBIDDEN',
+                ], 403);
+            }
+        } elseif ((int) $notification->user_id !== $userId) {
+            return response()->json(['status' => 'error', 'message' => 'الإشعار غير موجود.'], 404);
+        }
+
+        if ($notification->user_id === null && Schema::hasTable('notification_reads')) {
+            DB::table('notification_reads')->where('notification_id', $notification->id)->delete();
+        }
         $notification->delete();
 
         $unreadQuery = AppNotification::query();
-        $this->scopeVisibleNotifications($unreadQuery, $tenantId, $userId);
+        $this->scopeVisibleNotifications($unreadQuery, $tenantId, $userId, $includeAdminBroadcasts);
 
         return response()->json([
             'status' => 'success',
             'message' => 'تم حذف الإشعار.',
             'data' => [
                 'id' => $id,
-                'unread_count' => (int) $unreadQuery->whereNull('read_at')->count(),
+                'unread_count' => (int) $this->scopeUnreadForUser($unreadQuery, $userId)->count(),
             ],
         ]);
     }
 
     /**
-     * Clear all read notifications visible to the current user.
+     * Clear all read personal notifications owned by the current user.
+     * Shared broadcasts (`user_id IS NULL`) are never deleted globally by this action.
      */
     public function clearRead(Request $request): JsonResponse
     {
@@ -322,8 +532,10 @@ class NotificationController extends Controller
             return response()->json(['status' => 'success', 'data' => ['deleted' => 0]]);
         }
 
-        $query = AppNotification::query()->whereNotNull('read_at');
-        $this->scopeVisibleNotifications($query, $tenantId, $userId);
+        $query = AppNotification::query()
+            ->where('user_id', $userId)
+            ->whereNotNull('read_at');
+        $this->scopeTenantOnly($query, $tenantId);
         $deleted = $query->delete();
 
         return response()->json([
@@ -334,7 +546,7 @@ class NotificationController extends Controller
     }
 
     /**
-     * Mark a single notification as read.
+     * Mark a single notification as read (per-user tracking for shared broadcasts).
      */
     public function markRead(Request $request, int $id): JsonResponse
     {
@@ -345,29 +557,65 @@ class NotificationController extends Controller
             return response()->json(['status' => 'error', 'message' => 'غير متاح حالياً.'], 404);
         }
 
-        $query = AppNotification::query()->where('id', $id);
-        $this->scopeVisibleNotifications($query, $tenantId, $userId);
-        $notification = $query->firstOrFail();
+        $includeAdminBroadcasts = $this->canManageBroadcasts($request);
+        $notification = $this->scopeTenantOnly(AppNotification::query()->where('id', $id), $tenantId)->first();
 
-        if ($notification->read_at === null) {
-            $notification->update(['read_at' => now()]);
+        if (! $notification) {
+            return response()->json(['status' => 'error', 'message' => 'الإشعار غير موجود.'], 404);
+        }
+
+        if ($notification->user_id === null) {
+            if (! $includeAdminBroadcasts && $this->isAdminBroadcastType($notification->type)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'غير مصرح لك بالوصول إلى هذا الإشعار الإداري.',
+                    'code' => 'ADMIN_BROADCAST_FORBIDDEN',
+                ], 403);
+            }
+
+            $readAt = now();
+            if (Schema::hasTable('notification_reads')) {
+                DB::table('notification_reads')->updateOrInsert(
+                    [
+                        'notification_id' => $notification->id,
+                        'user_id' => $userId,
+                    ],
+                    [
+                        'tenant_id' => $tenantId,
+                        'read_at' => $readAt,
+                        'updated_at' => $readAt,
+                        'created_at' => $readAt,
+                    ],
+                );
+            } elseif ($includeAdminBroadcasts && $notification->read_at === null) {
+                $notification->update(['read_at' => $readAt]);
+            }
+
+            $readAtIso = $readAt->toIso8601String();
+        } elseif ((int) $notification->user_id !== $userId) {
+            return response()->json(['status' => 'error', 'message' => 'الإشعار غير موجود.'], 404);
+        } else {
+            if ($notification->read_at === null) {
+                $notification->update(['read_at' => now()]);
+            }
+            $readAtIso = $notification->read_at?->toIso8601String();
         }
 
         $unreadQuery = AppNotification::query();
-        $this->scopeVisibleNotifications($unreadQuery, $tenantId, $userId);
+        $this->scopeVisibleNotifications($unreadQuery, $tenantId, $userId, $includeAdminBroadcasts);
 
         return response()->json([
             'status' => 'success',
             'data' => [
                 'id' => $notification->id,
-                'read_at' => $notification->read_at?->toIso8601String(),
-                'unread_count' => (int) $unreadQuery->whereNull('read_at')->count(),
+                'read_at' => $readAtIso,
+                'unread_count' => (int) $this->scopeUnreadForUser($unreadQuery, $userId)->count(),
             ],
         ]);
     }
 
     /**
-     * Mark all visible notifications as read for the current user.
+     * Mark all visible notifications as read for the current user (without mutating shared broadcasts globally).
      */
     public function markAllRead(Request $request): JsonResponse
     {
@@ -378,9 +626,40 @@ class NotificationController extends Controller
             return response()->json(['status' => 'success', 'data' => ['updated' => 0, 'unread_count' => 0]]);
         }
 
-        $query = AppNotification::query()->whereNull('read_at');
-        $this->scopeVisibleNotifications($query, $tenantId, $userId);
-        $updated = $query->update(['read_at' => now()]);
+        $now = now();
+        $personalQuery = AppNotification::query()
+            ->where('user_id', $userId)
+            ->whereNull('read_at');
+        $this->scopeTenantOnly($personalQuery, $tenantId);
+        $updated = $personalQuery->update(['read_at' => $now]);
+
+        if (Schema::hasTable('notification_reads')) {
+            $includeAdminBroadcasts = $this->canManageBroadcasts($request);
+            $broadcastQuery = AppNotification::query()->whereNull('user_id');
+            $this->scopeTenantOnly($broadcastQuery, $tenantId);
+            if (! $includeAdminBroadcasts) {
+                $broadcastQuery->whereNotIn('type', $this->adminBroadcastTypes());
+            }
+            $unreadBroadcastIds = $this->scopeUnreadForUser($broadcastQuery, $userId)
+                ->pluck('id')
+                ->all();
+
+            foreach ($unreadBroadcastIds as $broadcastId) {
+                DB::table('notification_reads')->updateOrInsert(
+                    [
+                        'notification_id' => (int) $broadcastId,
+                        'user_id' => $userId,
+                    ],
+                    [
+                        'tenant_id' => $tenantId,
+                        'read_at' => $now,
+                        'updated_at' => $now,
+                        'created_at' => $now,
+                    ],
+                );
+                $updated++;
+            }
+        }
 
         return response()->json([
             'status' => 'success',
@@ -497,8 +776,12 @@ class NotificationController extends Controller
         }
 
         $hash = hash('sha256', $endpoint);
-        $subscription = PushSubscription::query()->updateOrCreate(
-            ['endpoint_hash' => $hash],
+        $subscription = $this->pushSubscriptionQuery($tenantId)->updateOrCreate(
+            [
+                'tenant_id' => $tenantId,
+                'user_id' => $userId,
+                'endpoint_hash' => $hash,
+            ],
             [
                 'tenant_id' => $tenantId,
                 'user_id' => $userId,
@@ -535,12 +818,7 @@ class NotificationController extends Controller
         }
 
         $endpoint = trim((string) $request->input('endpoint', ''));
-        $query = PushSubscription::query()->where('user_id', $userId);
-        if ($tenantId !== null) {
-            $query->where('tenant_id', $tenantId);
-        } else {
-            $query->whereNull('tenant_id');
-        }
+        $query = $this->pushSubscriptionQuery($tenantId)->where('user_id', $userId);
 
         if ($endpoint !== '') {
             $query->where('endpoint_hash', hash('sha256', $endpoint));

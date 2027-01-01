@@ -10,10 +10,167 @@ use Illuminate\Support\Facades\Http;
 
 final class SaqrVoiceSessionService
 {
+    /**
+     * Strict allowlist mapping known UI route paths / screen keys to trusted server-side labels.
+     * Raw client input is never concatenated into system instructions.
+     *
+     * @var array<string, string>
+     */
+    public const ALLOWED_PAGE_CONTEXTS = [
+        '/admin' => 'لوحة التحكم الرئيسية',
+        'dashboard' => 'لوحة التحكم الرئيسية',
+        '/admin/pos' => 'نقطة البيع (الكاشير)',
+        'pos' => 'نقطة البيع (الكاشير)',
+        '/admin/sales' => 'المبيعات',
+        'sales' => 'المبيعات',
+        '/admin/sales/invoices' => 'فواتير المبيعات',
+        '/admin/sales/invoices/new' => 'إنشاء فاتورة مبيعات جديدة',
+        '/admin/sales/held-invoices' => 'الفواتير المعلّقة',
+        '/admin/sales/returns' => 'مرتجعات المبيعات',
+        '/admin/sales/returns/new' => 'إنشاء مرتجع مبيعات',
+        '/admin/sales/price-checker' => 'فحص الأسعار',
+        '/admin/sales/shift-invoices' => 'فواتير الوردية',
+        '/admin/products' => 'المنتجات',
+        'products' => 'المنتجات',
+        '/admin/products/new' => 'إضافة منتج جديد',
+        '/admin/products/categories' => 'تصنيفات المنتجات',
+        '/admin/products/brands' => 'العلامات التجارية',
+        '/admin/products/barcodes' => 'الباركود',
+        '/admin/products/bulk-media' => 'استيراد صور المنتجات',
+        '/admin/products/catalog' => 'الكتالوج العام',
+        '/admin/products/expiries' => 'تواريخ الصلاحية',
+        '/admin/products/movement' => 'حركة الأصناف',
+        '/admin/categories' => 'التصنيفات',
+        'categories' => 'التصنيفات',
+        '/admin/inventory' => 'المخزون',
+        'inventory' => 'المخزون',
+        '/admin/inventory/audits' => 'جرد المخزون',
+        '/admin/inventory/batches' => 'دفعات المخزون',
+        '/admin/inventory/cycle-counts' => 'الجرد الدوري',
+        '/admin/inventory/ledger' => 'دفتر حركة المخزون',
+        '/admin/inventory/matrix' => 'مصفوفة المخزون',
+        '/admin/inventory/transfers' => 'تحويلات المخزون',
+        '/admin/inventory/warehouses' => 'المخازن',
+        '/admin/inventory/waste' => 'التالف والهالك',
+        '/admin/purchases' => 'المشتريات',
+        'purchases' => 'المشتريات',
+        '/admin/purchases/invoices' => 'فواتير المشتريات',
+        '/admin/purchases/invoices/new' => 'إنشاء فاتورة مشتريات',
+        '/admin/purchases/returns' => 'مرتجعات المشتريات',
+        '/admin/quotations' => 'عروض الأسعار',
+        'quotations' => 'عروض الأسعار',
+        '/admin/customers' => 'العملاء',
+        'customers' => 'العملاء',
+        '/admin/customers/new' => 'إضافة عميل جديد',
+        '/admin/customers/analytics' => 'تحليلات العملاء',
+        '/admin/customers/monthly-payments' => 'الدفعات الشهرية للعملاء',
+        '/admin/suppliers' => 'الموردين',
+        'suppliers' => 'الموردين',
+        '/admin/suppliers/payments' => 'مدفوعات الموردين',
+        '/admin/treasury' => 'الخزينة',
+        'treasury' => 'الخزينة',
+        '/admin/treasury/drawer-security' => 'أمان الدرج النقدي',
+        '/admin/treasury/expenses' => 'المصروفات',
+        '/admin/treasury/shift-closing' => 'إغلاق الوردية',
+        '/admin/accounting' => 'المحاسبة',
+        'accounting' => 'المحاسبة',
+        '/admin/accounting/chart-of-accounts' => 'دليل الحسابات',
+        '/admin/accounting/journal' => 'القيود اليومية',
+        '/admin/accounting/statements' => 'القوائم المالية',
+        '/admin/reports' => 'التقارير',
+        'reports' => 'التقارير',
+        '/admin/reports/sales' => 'تقارير المبيعات',
+        '/admin/reports/purchases' => 'تقارير المشتريات',
+        '/admin/reports/inventory' => 'تقارير المخزون',
+        '/admin/reports/customers' => 'تقارير العملاء',
+        '/admin/reports/suppliers' => 'تقارير الموردين',
+        '/admin/reports/treasury' => 'تقارير الخزينة',
+        '/admin/reports/employees' => 'تقارير الموظفين',
+        '/admin/reports/couriers' => 'تقارير المندوبين',
+        '/admin/reports/pnl' => 'تقرير الأرباح والخسائر',
+        '/admin/reports/promotions' => 'تقارير العروض',
+        '/admin/delivery' => 'التوصيل والطلبات',
+        'delivery' => 'التوصيل والطلبات',
+        '/admin/delivery/agents' => 'مندوبي التوصيل',
+        '/admin/delivery/settlements' => 'تسويات التوصيل',
+        '/admin/kds' => 'شاشة المطبخ',
+        'kds' => 'شاشة المطبخ',
+        '/admin/maintenance' => 'الصيانة',
+        'maintenance' => 'الصيانة',
+        '/admin/maintenance/new' => 'تذكرة صيانة جديدة',
+        '/admin/maintenance/warranty' => 'الضمان',
+        '/admin/loyalty' => 'برنامج الولاء',
+        'loyalty' => 'برنامج الولاء',
+        '/admin/coupons' => 'الكوبونات',
+        'coupons' => 'الكوبونات',
+        '/admin/promotions' => 'العروض والخصومات',
+        'promotions' => 'العروض والخصومات',
+        '/admin/digital-services' => 'الخدمات الرقمية',
+        'digital-services' => 'الخدمات الرقمية',
+        '/admin/employees' => 'الموظفين',
+        'employees' => 'الموظفين',
+        '/admin/employees/advances' => 'السلف',
+        '/admin/employees/attendance' => 'الحضور والانصراف',
+        '/admin/employees/leaves' => 'الإجازات',
+        '/admin/employees/payroll' => 'الرواتب',
+        '/admin/employees/shifts' => 'الورديات',
+        '/admin/storefront/themes' => 'قوالب المتجر',
+        '/admin/subscription' => 'الاشتراك',
+        'subscription' => 'الاشتراك',
+        '/admin/settings' => 'الإعدادات',
+        'settings' => 'الإعدادات',
+        '/admin/settings/invoice-templates' => 'قوالب الفواتير',
+        '/admin/settings/permissions' => 'الصلاحيات',
+        '/admin/settings/roles' => 'الأدوار',
+        '/admin/settings/subscription' => 'إعدادات الاشتراك',
+        '/admin/templates' => 'مركز القوالب',
+        'templates' => 'مركز القوالب',
+        '/admin/notifications' => 'الإشعارات',
+        'notifications' => 'الإشعارات',
+        '/admin/nova' => 'مساعد صقر',
+        'nova' => 'مساعد صقر',
+        '/admin/whatsapp' => 'واتساب',
+        'whatsapp' => 'واتساب',
+        '/admin/whatsapp/campaigns' => 'حملات واتساب',
+        '/admin/whatsapp/inbox' => 'صندوق وارد واتساب',
+        '/admin/whatsapp/logs' => 'سجلات واتساب',
+        '/admin/whatsapp/settings' => 'إعدادات واتساب',
+        '/admin/whatsapp/templates' => 'قوالب واتساب',
+        '/super-admin' => 'لوحة السوبر أدمن',
+        'super-admin' => 'لوحة السوبر أدمن',
+    ];
+
     public function __construct(
         private readonly SaqrVoiceConfigService $config,
         private readonly SaqrVoicePlanGate $planGate,
     ) {}
+
+    /**
+     * Normalize and validate a client-supplied page_context against the strict allowlist.
+     *
+     * @return array{key: string, label: string}|null
+     */
+    public static function resolveAllowedPageContext(string $rawContext): ?array
+    {
+        $trimmed = trim($rawContext);
+        if ($trimmed === '' || preg_match('/[\x00-\x1F\x7F\s]/', $trimmed) === 1) {
+            return null;
+        }
+
+        $normalized = strtolower(rtrim($trimmed, '/'));
+        if ($normalized === '') {
+            return null;
+        }
+
+        if (isset(self::ALLOWED_PAGE_CONTEXTS[$normalized])) {
+            return [
+                'key' => $normalized,
+                'label' => self::ALLOWED_PAGE_CONTEXTS[$normalized],
+            ];
+        }
+
+        return null;
+    }
 
     /**
      * @return array<string, mixed>
@@ -128,9 +285,21 @@ final class SaqrVoiceSessionService
             ? max(15, min($configMaxSeconds, (int) $planStatus['remaining_seconds']))
             : $configMaxSeconds;
 
-        $instructions = SaqrElevenLabsSyncService::buildFullPrompt($this->config->systemPrompt());
+        $resolvedContext = null;
         if ($pageContext !== null && trim($pageContext) !== '') {
-            $instructions .= "\nالصفحة الحالية للمستخدم داخل النظام: " . mb_substr(trim($pageContext), 0, 120);
+            $resolvedContext = self::resolveAllowedPageContext($pageContext);
+            if ($resolvedContext === null) {
+                throw new HttpResponseException(response()->json([
+                    'success' => false,
+                    'message' => 'سياق الصفحة المرسل غير صالح.',
+                    'code' => 'INVALID_PAGE_CONTEXT',
+                ], 422));
+            }
+        }
+
+        $instructions = SaqrElevenLabsSyncService::buildFullPrompt($this->config->systemPrompt());
+        if ($resolvedContext !== null) {
+            $instructions .= "\nالصفحة الحالية للمستخدم داخل النظام: " . $resolvedContext['label'];
         }
 
         $connection = match ($provider) {
@@ -156,7 +325,7 @@ final class SaqrVoiceSessionService
                 'started_at' => now(),
                 'duration_seconds' => 0,
                 'metadata' => [
-                    'page_context' => $pageContext,
+                    'page_context' => $resolvedContext['key'] ?? null,
                     'effective_max_seconds' => $effectiveMaxSeconds,
                     'super_admin_bypass' => $bypassPlanGate,
                 ],

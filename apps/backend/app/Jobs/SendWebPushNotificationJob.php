@@ -39,26 +39,34 @@ class SendWebPushNotificationJob implements ShouldQueue
             return;
         }
 
-        if ($this->tenantId !== null) {
-            app()->instance('current_tenant_id', $this->tenantId);
-        }
+        $hadTenant = app()->bound('current_tenant_id');
+        $previousTenant = $hadTenant ? app('current_tenant_id') : null;
 
-        $subsQuery = PushSubscription::query()->active();
-        if ($this->tenantId !== null) {
-            $subsQuery->where('tenant_id', $this->tenantId);
-        } else {
-            $subsQuery->whereNull('tenant_id');
-        }
+        try {
+            if ($this->tenantId !== null) {
+                app()->instance('current_tenant_id', $this->tenantId);
+                $subsQuery = PushSubscription::query()->active()->where('tenant_id', $this->tenantId);
+            } else {
+                app()->forgetInstance('current_tenant_id');
+                $subsQuery = PushSubscription::withoutGlobalScopes()->active()->whereNull('tenant_id');
+            }
 
-        if ($this->userId !== null) {
-            $subsQuery->where('user_id', $this->userId);
-        }
+            if ($this->userId !== null) {
+                $subsQuery->where('user_id', $this->userId);
+            }
 
-        $subscriptions = $subsQuery->get();
-        if ($subscriptions->isEmpty()) {
-            return;
-        }
+            $subscriptions = $subsQuery->get();
+            if ($subscriptions->isEmpty()) {
+                return;
+            }
 
-        $webPush->sendToMany($subscriptions, $this->payload);
+            $webPush->sendToMany($subscriptions, $this->payload);
+        } finally {
+            if ($hadTenant) {
+                app()->instance('current_tenant_id', $previousTenant);
+            } else {
+                app()->forgetInstance('current_tenant_id');
+            }
+        }
     }
 }

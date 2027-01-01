@@ -105,7 +105,7 @@ class MediaController extends Controller
         $rawUrl = trim((string) $validated['url']);
 
         try {
-            $binary = $this->loadValidatedImageBytes($rawUrl);
+            $binary = $this->loadValidatedImageBytes($rawUrl, $tenantId);
         } catch (RuntimeException $e) {
             return response()->json([
                 'status' => 'error',
@@ -233,12 +233,29 @@ class MediaController extends Controller
         ], 201);
     }
 
-    public function show(string $path): BinaryFileResponse|JsonResponse
+    public function show(Request $request, string $path): BinaryFileResponse|JsonResponse
     {
         $cleanPath = ltrim($path, '/');
 
         if (!$this->isSafeTenantMediaPath($cleanPath)) {
             return response()->json(['message' => 'Invalid media path.'], 404);
+        }
+
+        $isStamp = $this->isStampMediaPath($cleanPath);
+        if ($isStamp) {
+            $user = $request->user() ?? auth('sanctum')->user();
+            if (!$user) {
+                return response()->json(['message' => 'Authentication required to access stamp assets.'], 401);
+            }
+
+            $isDirectSuperAdmin = $this->isDirectSuperAdmin($request, $user);
+            if (!$isDirectSuperAdmin) {
+                $pathTenantId = $this->extractTenantIdFromMediaPath($cleanPath);
+                $currentTenantId = $this->resolveTenantId($request);
+                if ($pathTenantId === null || $currentTenantId === null || $pathTenantId !== $currentTenantId) {
+                    return response()->json(['message' => 'Forbidden.'], 403);
+                }
+            }
         }
 
         $disk = Storage::disk('public');
@@ -254,8 +271,42 @@ class MediaController extends Controller
 
         return response()->file($fullPath, [
             'Content-Type' => $mime,
-            'Cache-Control' => 'public, max-age=31536000, immutable',
+            'Cache-Control' => $isStamp
+                ? 'private, max-age=300'
+                : 'public, max-age=31536000, immutable',
         ]);
+    }
+
+    private function isStampMediaPath(string $cleanPath): bool
+    {
+        return preg_match('#^(?:tenants/\d+|catalog)/stamps/#i', $cleanPath) === 1;
+    }
+
+    private function extractTenantIdFromMediaPath(string $cleanPath): ?int
+    {
+        if (preg_match('#^tenants/(\d+)/#', $cleanPath, $matches) === 1) {
+            return (int) $matches[1];
+        }
+
+        return null;
+    }
+
+    private function isDirectSuperAdmin(Request $request, $user): bool
+    {
+        if (
+            ($user->user_type ?? null) !== 'super_admin'
+            || !(bool) ($user->is_active ?? false)
+            || $request->attributes->has('impersonation_session')
+        ) {
+            return false;
+        }
+
+        $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
+        $abilities = is_array($token?->abilities ?? null) ? $token->abilities : [];
+
+        return !in_array('impersonation', $abilities, true)
+            && !in_array('tenant:impersonate', $abilities, true)
+            && !(is_string($token?->name ?? null) && str_starts_with($token->name, 'impersonation:'));
     }
 
     private function isSafeTenantMediaPath(string $cleanPath): bool
@@ -270,11 +321,18 @@ class MediaController extends Controller
             || preg_match('#^catalog/(?:' . $folders . ')/[A-Za-z0-9._-]+$#', $cleanPath) === 1;
     }
 
-    private function loadValidatedImageBytes(string $rawUrl): string
+    private function loadValidatedImageBytes(string $rawUrl, int $tenantId): string
     {
         if (str_starts_with($rawUrl, '/api/media/')) {
             $cleanPath = ltrim(substr($rawUrl, strlen('/api/media/')), '/');
             if (!$this->isSafeTenantMediaPath($cleanPath)) {
+                throw new RuntimeException('مسار الصورة المحلية غير صالح.');
+            }
+            $pathTenantId = $this->extractTenantIdFromMediaPath($cleanPath);
+            if ($pathTenantId !== null && $pathTenantId !== $tenantId) {
+                throw new RuntimeException('غير مصرح بالوصول إلى وسائط متجر آخر.');
+            }
+            if ($pathTenantId === null && $this->isStampMediaPath($cleanPath)) {
                 throw new RuntimeException('مسار الصورة المحلية غير صالح.');
             }
             $disk = Storage::disk('public');
@@ -284,6 +342,9 @@ class MediaController extends Controller
             $contents = $disk->get($cleanPath);
             if (!is_string($contents) || $contents === '') {
                 throw new RuntimeException('ملف الصورة فارغ.');
+            }
+            if (strlen($contents) > RemoteUrlSecurityGuard::MAX_IMAGE_BYTES) {
+                throw new RuntimeException('حجم الصورة يتجاوز الحد الأقصى المسموح به (8 ميجابايت).');
             }
 
             return $contents;
