@@ -37,6 +37,12 @@ class IdentifyTenant
             'tenant.current_branch_id' => null,
         ]);
 
+        // Payment provider webhooks bypass tenant resolution and blocking (ADR-0034 Rev 2.2.2).
+        // Authentication is enforced strictly via fail-closed HMAC signature verification.
+        if ($request->is('api/webhooks/stripe', 'api/webhooks/paymob')) {
+            return $next($request);
+        }
+
         $tenant = null;
         $user = $request->user() ?? $request->user('sanctum');
 

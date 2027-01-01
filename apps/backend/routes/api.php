@@ -154,8 +154,12 @@ Route::middleware('auth:sanctum')->group(function () {
 Route::post('sync/batch', [\App\Http\Controllers\Api\SyncController::class, 'batch']);
 
 // Billing & Subscription Webhooks
-Route::post('webhooks/stripe', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handleStripe']);
-Route::post('webhooks/paymob', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handlePaymob']);
+Route::post('webhooks/stripe', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handleStripe'])
+    ->middleware('throttle:300,1');
+Route::post('webhooks/paymob', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handlePaymob'])
+    ->middleware('throttle:300,1');
+Route::post('auth/setup-password', \App\Http\Controllers\Api\PasswordSetupController::class)
+    ->middleware('throttle:10,1');
 Route::post('webhooks/wasender/{sessionId}', [\App\Http\Controllers\Api\WasenderWebhookController::class, '__invoke'])
     ->whereNumber('sessionId');
 Route::get('webhooks/meta/{sessionId}', [\App\Http\Controllers\Api\MetaWebhookController::class, 'verify'])

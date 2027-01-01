@@ -21,3 +21,4 @@ Schedule::command('digital-wallets:process-installments')->daily();
 Schedule::command('whatsapp:send-reminders')->dailyAt('10:00');
 Schedule::command('whatsapp:flush-queued')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('notifications:sync-operational')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('billing:prune-checkouts')->daily();

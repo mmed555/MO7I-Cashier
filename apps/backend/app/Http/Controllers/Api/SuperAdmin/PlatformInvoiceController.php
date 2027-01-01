@@ -193,6 +193,8 @@ class PlatformInvoiceController extends Controller
                 'subscription_status' => 'active',
                 'grace_period_expires_at' => null,
                 'subscription_expires_at' => $newExpiresAt,
+                'last_paid_period_end' => $newExpiresAt,
+                'suspended_reason' => null,
             ];
 
             if ($plan) {
@@ -202,15 +204,22 @@ class PlatformInvoiceController extends Controller
 
             $tenant->update($tenantUpdates);
 
+            $currency = strtoupper(trim((string) ($validated['currency'] ?? $tenant->currency ?? 'SAR')));
+            $extRef = isset($validated['external_reference']) && trim((string) $validated['external_reference']) !== ''
+                ? trim((string) $validated['external_reference'])
+                : null;
+
             $invoice = PlatformInvoice::create([
-                'invoice_number' => $this->generateInvoiceNumber(),
+                'invoice_number' => PlatformInvoice::generateNextInvoiceNumber(),
                 'tenant_id' => $tenant->id,
                 'plan_id' => $plan?->id ?? $tenant->plan_id,
                 'amount' => (float) $validated['amount'],
-                'currency' => strtoupper((string) ($validated['currency'] ?? $tenant->currency ?? 'SAR')),
+                'amount_cents' => \App\Services\Billing\CurrencyAmount::toMinorUnitsOrNull($validated['amount'], $currency),
+                'refunded_amount_cents' => 0,
+                'currency' => $currency,
                 'status' => 'paid',
-                'gateway' => (string) ($validated['gateway'] ?? 'manual'),
-                'external_reference' => $validated['external_reference'] ?? null,
+                'gateway' => strtolower(trim((string) ($validated['gateway'] ?? 'manual'))),
+                'external_reference' => $extRef,
                 'period_start' => $baseDate,
                 'period_end' => $newExpiresAt,
                 'paid_at' => $now,

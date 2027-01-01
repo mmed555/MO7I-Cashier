@@ -81,4 +81,38 @@ return [
         'subject' => env('VAPID_SUBJECT', env('APP_URL', 'mailto:support@muqtaren.com')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Stripe Billing (ADR-0034 Rev 2.2.2)
+    |--------------------------------------------------------------------------
+    */
+    'stripe' => [
+        'secret_key' => env('STRIPE_SECRET_KEY'),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
+        'tolerance_seconds' => (int) env('STRIPE_WEBHOOK_TOLERANCE', 300),
+        'api_version' => env('STRIPE_API_VERSION', '2025-03-31.basil'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Paymob Billing (ADR-0034 Rev 2.2.2)
+    |--------------------------------------------------------------------------
+    */
+    'paymob' => [
+        'secret_key' => env('PAYMOB_SECRET_KEY'),
+        'api_key' => env('PAYMOB_API_KEY'),
+        'hmac_secret' => env('PAYMOB_HMAC_SECRET'),
+        'base_url' => env('PAYMOB_BASE_URL', 'https://accept.paymob.com'),
+        'allowed_base_urls' => [
+            'https://accept.paymob.com',
+            'https://ksa.paymob.com',
+            'https://uae.paymob.com',
+            'https://oman.paymob.com',
+        ],
+        'allowed_integration_ids' => array_values(array_filter(
+            array_map('trim', explode(',', (string) env('PAYMOB_ALLOWED_INTEGRATION_IDS', ''))),
+            static fn (string $id): bool => $id !== '' && ctype_digit($id),
+        )),
+    ],
+
 ];

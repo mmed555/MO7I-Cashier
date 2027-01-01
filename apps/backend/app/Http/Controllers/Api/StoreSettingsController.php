@@ -313,6 +313,8 @@ class StoreSettingsController extends Controller
                     ->where('tenant_id', $tenant->id)
                     ->where('plan_id', $plan->id)
                     ->where('status', 'paid')
+                    ->where('has_open_dispute', false)
+                    ->where('refunded_amount_cents', 0)
                     ->where('amount', '>=', round(max(0.01, $requiredAmount - 0.01), 2))
                     ->whereRaw('UPPER(currency) = ?', [$expectedCurrency])
                     ->whereNotNull('paid_at')
