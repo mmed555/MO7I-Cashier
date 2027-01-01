@@ -22,6 +22,7 @@ use App\Models\Tenant;
 use App\Models\Warehouse;
 use App\Services\Nova\NovaChatService;
 use App\Services\Nova\NovaOperationalInsights;
+use App\Services\Nova\NovaPlanGate;
 use App\Services\Nova\NovaProviderNotConfiguredException;
 use App\Support\CurrencyHelper;
 use App\Support\VatCalculator;
@@ -37,6 +38,7 @@ class NovaAiController extends Controller
     public function __construct(
         private readonly NovaChatService $novaChatService,
         private readonly NovaOperationalInsights $novaOperationalInsights,
+        private readonly NovaPlanGate $novaPlanGate,
     ) {}
 
     private function resolveTenantId(?Request $request = null): ?int
@@ -106,6 +108,7 @@ class NovaAiController extends Controller
         ]);
 
         $prompt = trim($validated['prompt']);
+        $quotaSlotToken = $this->novaPlanGate->acquireChatSlot($tenantId);
 
         try {
             $result = $this->novaChatService->run(
@@ -113,6 +116,23 @@ class NovaAiController extends Controller
                 $prompt,
                 $validated['session_id'] ?? null,
             );
+
+            $sessionId = $result['session_id'];
+            $userId = $request->user()?->id ?? null;
+
+            $log = NovaAiLog::create([
+                'tenant_id' => $tenantId,
+                'user_id' => $userId,
+                'session_id' => $sessionId,
+                'query_type' => $result['query_type'],
+                'prompt' => $prompt,
+                'response_text' => $result['response_text'],
+                'actions_triggered' => $result['suggested_actions'],
+                'context_data' => array_merge(
+                    is_array($result['widget_data']) ? $result['widget_data'] : [],
+                    ['provider_source' => $result['provider_source']],
+                ),
+            ]);
         } catch (HttpResponseException $e) {
             throw $e;
         } catch (NovaProviderNotConfiguredException) {
@@ -129,24 +149,9 @@ class NovaAiController extends Controller
                 'message' => 'تعذر معالجة طلب نوفا حالياً. يرجى المحاولة لاحقاً.',
                 'code' => 'NOVA_PROVIDER_ERROR',
             ], 502);
+        } finally {
+            $this->novaPlanGate->releaseChatSlot($tenantId, $quotaSlotToken);
         }
-
-        $sessionId = $result['session_id'];
-        $userId = $request->user()?->id ?? null;
-
-        $log = NovaAiLog::create([
-            'tenant_id' => $tenantId,
-            'user_id' => $userId,
-            'session_id' => $sessionId,
-            'query_type' => $result['query_type'],
-            'prompt' => $prompt,
-            'response_text' => $result['response_text'],
-            'actions_triggered' => $result['suggested_actions'],
-            'context_data' => array_merge(
-                is_array($result['widget_data']) ? $result['widget_data'] : [],
-                ['provider_source' => $result['provider_source']],
-            ),
-        ]);
 
         return response()->json([
             'success' => true,
@@ -542,11 +547,14 @@ class NovaAiController extends Controller
                     'total_amount' => $subtotal,
                 ],
             ], 201);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             DB::rollBack();
+            report($e);
+
             return response()->json([
                 'success' => false,
-                'message' => 'فشل في إنشاء أمر الشراء: ' . $e->getMessage(),
+                'message' => 'فشل في إنشاء أمر الشراء. يرجى المحاولة لاحقاً.',
+                'code' => 'NOVA_PO_CREATION_FAILED',
             ], 500);
         }
     }
@@ -710,34 +718,36 @@ class NovaAiController extends Controller
             return $this->tenantRequiredResponse();
         }
 
-        $scan = NovaOcrScan::where('tenant_id', $tenantId)->findOrFail($scanId);
-
-        if ($scan->status === 'converted_to_invoice') {
-            return response()->json([
-                'success' => false,
-                'message' => 'تم تحويل هذا المسح إلى فاتورة شراء مسبقاً.',
-            ], 422);
-        }
-
-        $extracted = $scan->extracted_data;
-
-        $supplier = Supplier::where('tenant_id', $tenantId)
-            ->where('name', 'like', '%' . ($extracted['supplier_name'] ?? '') . '%')
-            ->first();
-        if (!$supplier) {
-            $supplier = Supplier::create([
-                'tenant_id' => $tenantId,
-                'code' => 'SUP-OCR-' . rand(100, 999),
-                'name' => $extracted['supplier_name'] ?? 'مورد تم مسحه ضوئياً',
-                'tax_number' => $extracted['supplier_tax_number'] ?? null,
-                'phone' => null,
-            ]);
-        }
-
-        $warehouse = Warehouse::where('tenant_id', $tenantId)->first();
-
         DB::beginTransaction();
         try {
+            $scan = NovaOcrScan::where('tenant_id', $tenantId)->lockForUpdate()->findOrFail($scanId);
+
+            if ($scan->status === 'converted_to_invoice') {
+                DB::rollBack();
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'تم تحويل هذا المسح إلى فاتورة شراء مسبقاً.',
+                ], 422);
+            }
+
+            $extracted = $scan->extracted_data;
+
+            $supplier = Supplier::where('tenant_id', $tenantId)
+                ->where('name', 'like', '%' . ($extracted['supplier_name'] ?? '') . '%')
+                ->first();
+            if (!$supplier) {
+                $supplier = Supplier::create([
+                    'tenant_id' => $tenantId,
+                    'code' => 'SUP-OCR-' . rand(100, 999),
+                    'name' => $extracted['supplier_name'] ?? 'مورد تم مسحه ضوئياً',
+                    'tax_number' => $extracted['supplier_tax_number'] ?? null,
+                    'phone' => null,
+                ]);
+            }
+
+            $warehouse = Warehouse::where('tenant_id', $tenantId)->first();
+
             $purchaseInvoice = PurchaseInvoice::create([
                 'tenant_id' => $tenantId,
                 'invoice_number' => $extracted['invoice_number'] ?? ('PO-OCR-' . strtoupper(Str::random(6))),
@@ -779,10 +789,22 @@ class NovaAiController extends Controller
                 ]);
             }
 
-            $scan->update([
-                'status' => 'converted_to_invoice',
-                'converted_purchase_invoice_id' => $purchaseInvoice->id,
-            ]);
+            $claimed = NovaOcrScan::where('id', $scan->id)
+                ->where('tenant_id', $tenantId)
+                ->where('status', '!=', 'converted_to_invoice')
+                ->update([
+                    'status' => 'converted_to_invoice',
+                    'converted_purchase_invoice_id' => $purchaseInvoice->id,
+                ]);
+
+            if ($claimed !== 1) {
+                DB::rollBack();
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'تم تحويل هذا المسح إلى فاتورة شراء مسبقاً.',
+                ], 422);
+            }
 
             DB::commit();
 
@@ -795,11 +817,14 @@ class NovaAiController extends Controller
                     'total_amount' => $purchaseInvoice->total_amount,
                 ],
             ]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             DB::rollBack();
+            report($e);
+
             return response()->json([
                 'success' => false,
-                'message' => 'حدث خطأ أثناء تحويل المسح لفاتورة: ' . $e->getMessage(),
+                'message' => 'حدث خطأ أثناء تحويل المسح لفاتورة. يرجى المحاولة لاحقاً.',
+                'code' => 'NOVA_OCR_CONVERT_FAILED',
             ], 500);
         }
     }

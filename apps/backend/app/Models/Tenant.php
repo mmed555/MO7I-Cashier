@@ -22,6 +22,8 @@ class Tenant extends Model
         'stripe_subscription_id',
         'paymob_order_id',
         'domain_verification_token',
+        'last_fulfilled_checkout_at',
+        'last_stripe_sub_event_at',
     ];
 
     protected $casts = [

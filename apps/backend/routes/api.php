@@ -530,33 +530,35 @@ Route::middleware(['auth:sanctum', 'can_action:settings_manage_roles'])->prefix(
     Route::post('shift-lockout/unlock', [\App\Http\Controllers\Api\PermissionController::class, 'unlockShift']);
 });
 
-// Protected action testing routes guarded by can_action middleware
-Route::middleware('auth:sanctum')->prefix('rbac-test')->group(function () {
-    Route::middleware('can_action:void_item_after_print')->post('void-item', function () {
-        return response()->json(['success' => true, 'message' => 'تم إلغاء الصنف بنجاح']);
+// Protected action testing routes guarded by can_action middleware (local/testing only)
+if (app()->environment(['local', 'testing'])) {
+    Route::middleware('auth:sanctum')->prefix('rbac-test')->group(function () {
+        Route::middleware('can_action:void_item_after_print')->post('void-item', function () {
+            return response()->json(['success' => true, 'message' => 'تم إلغاء الصنف بنجاح']);
+        });
+        Route::middleware('can_action:reprint_receipt')->post('reprint-receipt', function () {
+            return response()->json(['success' => true, 'message' => 'تم إعادة طباعة الإيصال بنجاح']);
+        });
+        Route::middleware('can_action:open_cash_drawer_manual')->post('open-drawer', function () {
+            return response()->json(['success' => true, 'message' => 'تم فتح درج النقدية بنجاح']);
+        });
+        Route::middleware('can_action:apply_custom_discount')->post('custom-discount', function () {
+            return response()->json(['success' => true, 'message' => 'تم تطبيق الخصم بنجاح']);
+        });
+        Route::middleware('can_action:view_cost_price')->get('cost-price', function () {
+            return response()->json(['success' => true, 'cost_price' => 150.00]);
+        });
+        Route::middleware('can_action:edit_completed_invoice')->post('edit-invoice', function () {
+            return response()->json(['success' => true, 'message' => 'تم تعديل الفاتورة بنجاح']);
+        });
+        Route::middleware('can_action:override_credit_limit')->post('override-credit', function () {
+            return response()->json(['success' => true, 'message' => 'تم تجاوز الحد الائتماني بنجاح']);
+        });
+        Route::middleware('can_action:delete_transaction')->delete('delete-transaction', function () {
+            return response()->json(['success' => true, 'message' => 'تم حذف المعاملة بنجاح']);
+        });
     });
-    Route::middleware('can_action:reprint_receipt')->post('reprint-receipt', function () {
-        return response()->json(['success' => true, 'message' => 'تم إعادة طباعة الإيصال بنجاح']);
-    });
-    Route::middleware('can_action:open_cash_drawer_manual')->post('open-drawer', function () {
-        return response()->json(['success' => true, 'message' => 'تم فتح درج النقدية بنجاح']);
-    });
-    Route::middleware('can_action:apply_custom_discount')->post('custom-discount', function () {
-        return response()->json(['success' => true, 'message' => 'تم تطبيق الخصم بنجاح']);
-    });
-    Route::middleware('can_action:view_cost_price')->get('cost-price', function () {
-        return response()->json(['success' => true, 'cost_price' => 150.00]);
-    });
-    Route::middleware('can_action:edit_completed_invoice')->post('edit-invoice', function () {
-        return response()->json(['success' => true, 'message' => 'تم تعديل الفاتورة بنجاح']);
-    });
-    Route::middleware('can_action:override_credit_limit')->post('override-credit', function () {
-        return response()->json(['success' => true, 'message' => 'تم تجاوز الحد الائتماني بنجاح']);
-    });
-    Route::middleware('can_action:delete_transaction')->delete('delete-transaction', function () {
-        return response()->json(['success' => true, 'message' => 'تم حذف المعاملة بنجاح']);
-    });
-});
+}
 
 // Module 11 - Delivery Agents & Courier Logistics APIs
 Route::middleware('auth:sanctum')->prefix('delivery')->group(function () {
@@ -766,20 +768,19 @@ Route::middleware(['auth:sanctum', 'can_action:reports_view_financial'])->prefix
 });
 
 // Ticket 19: Nova AI Assistant & Operational Automation
-Route::middleware(['auth:sanctum'])->prefix('nova')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager', 'throttle:30,1'])->prefix('nova')->group(function () {
     Route::post('voice-command', [\App\Http\Controllers\Api\NovaAiController::class, 'voiceCommand']);
-
-    Route::middleware('store_manager')->group(function () {
+    Route::middleware('throttle:15,1')->group(function () {
         Route::post('chat', [\App\Http\Controllers\Api\NovaAiController::class, 'chat']);
         Route::post('query', [\App\Http\Controllers\Api\NovaAiController::class, 'chat']);
-        Route::get('replenishment-suggestions', [\App\Http\Controllers\Api\NovaAiController::class, 'replenishmentSuggestions']);
         Route::post('generate-po', [\App\Http\Controllers\Api\NovaAiController::class, 'generatePurchaseOrder']);
-        Route::get('anomalies', [\App\Http\Controllers\Api\NovaAiController::class, 'anomalies']);
         Route::post('ocr-document', [\App\Http\Controllers\Api\NovaAiController::class, 'ocrDocument']);
         Route::post('ocr-document/{id}/convert', [\App\Http\Controllers\Api\NovaAiController::class, 'convertOcrToPurchaseInvoice']);
-        Route::get('logs', [\App\Http\Controllers\Api\NovaAiController::class, 'listLogs']);
-        Route::post('logs/{id}/feedback', [\App\Http\Controllers\Api\NovaAiController::class, 'giveFeedback']);
     });
+    Route::get('replenishment-suggestions', [\App\Http\Controllers\Api\NovaAiController::class, 'replenishmentSuggestions']);
+    Route::get('anomalies', [\App\Http\Controllers\Api\NovaAiController::class, 'anomalies']);
+    Route::get('logs', [\App\Http\Controllers\Api\NovaAiController::class, 'listLogs']);
+    Route::post('logs/{id}/feedback', [\App\Http\Controllers\Api\NovaAiController::class, 'giveFeedback']);
 });
 
 // Saqr 3D Companion Live Voice AI (OpenAI Realtime / ElevenLabs Realtime / Gemini Live)

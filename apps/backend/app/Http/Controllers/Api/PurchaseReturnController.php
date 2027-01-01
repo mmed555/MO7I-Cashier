@@ -12,6 +12,7 @@ use App\Models\SafeTransaction;
 use App\Models\Supplier;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
+use App\Rules\TenantExists;
 use App\Services\Inventory\InventoryLedgerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -104,17 +105,17 @@ class PurchaseReturnController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'supplier_id' => 'required|integer|exists:suppliers,id',
-            'warehouse_id' => 'required|integer|exists:warehouses,id',
-            'purchase_invoice_id' => 'nullable|integer|exists:purchase_invoices,id',
-            'safe_id' => 'nullable|integer|exists:safes,id',
+            'supplier_id' => ['required', 'integer', new TenantExists('suppliers')],
+            'warehouse_id' => ['required', 'integer', new TenantExists('warehouses')],
+            'purchase_invoice_id' => ['nullable', 'integer', new TenantExists('purchase_invoices')],
+            'safe_id' => ['nullable', 'integer', new TenantExists('safes')],
             'return_date' => 'required|date',
             'return_number' => 'nullable|string|max:50',
             'refund_method' => 'required|in:credit_balance,safe_refund',
             'notes' => 'nullable|string',
             'items' => 'required|array|min:1',
-            'items.*.product_id' => 'required|integer|exists:products,id',
-            'items.*.product_unit_id' => 'nullable|integer|exists:product_units,id',
+            'items.*.product_id' => ['required', 'integer', new TenantExists('products')],
+            'items.*.product_unit_id' => ['nullable', 'integer', new TenantExists('product_units')],
             'items.*.unit_name' => 'nullable|string|max:50',
             'items.*.unit_factor' => 'nullable|numeric|min:0.0001',
             'items.*.conversion_factor' => 'nullable|numeric|min:0.0001',
@@ -131,8 +132,8 @@ class PurchaseReturnController extends Controller
         }
 
         return DB::transaction(function () use ($validated, $request) {
-            $supplier = Supplier::findOrFail($validated['supplier_id']);
-            $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
+            $supplier = Supplier::lockForUpdate()->findOrFail($validated['supplier_id']);
+            $warehouse = Warehouse::lockForUpdate()->findOrFail($validated['warehouse_id']);
 
             // Resolve items and verify warehouse stock availability (aggregating duplicate product lines)
             $requiredQuantities = [];
@@ -178,6 +179,7 @@ class PurchaseReturnController extends Controller
                 ];
             }
 
+            ksort($requiredQuantities);
             foreach ($requiredQuantities as $productId => $totalRequiredQty) {
                 $stock = WarehouseInventory::where('warehouse_id', $warehouse->id)
                     ->where('product_id', $productId)
@@ -253,15 +255,15 @@ class PurchaseReturnController extends Controller
 
             // Financial settlement
             if ($validated['refund_method'] === 'credit_balance') {
-                // Deduct from supplier debt (payable balance)
-                $supplier->current_balance -= $totalAmount;
-                $supplier->save();
+                // Atomic decrement on supplier debt (payable balance)
+                Supplier::where('id', $supplier->id)->decrement('current_balance', $totalAmount);
+                $supplier->refresh();
             } elseif ($validated['refund_method'] === 'safe_refund' && !empty($validated['safe_id'])) {
-                // Add money back into safe
-                $safe = Safe::findOrFail($validated['safe_id']);
+                // Add money back into safe under pessimistic lock
+                $safe = Safe::lockForUpdate()->findOrFail($validated['safe_id']);
                 $balanceBefore = (float) $safe->current_balance;
-                $safe->current_balance += $totalAmount;
-                $safe->save();
+                Safe::where('id', $safe->id)->increment('current_balance', $totalAmount);
+                $safe->refresh();
 
                 SafeTransaction::create([
                     'transaction_number' => 'STX-' . strtoupper(Str::random(10)),

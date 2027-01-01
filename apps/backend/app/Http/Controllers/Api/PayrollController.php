@@ -273,15 +273,6 @@ class PayrollController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
-        $record = PayrollRecord::findOrFail($id);
-
-        if ($record->payment_status === 'paid') {
-            return response()->json([
-                'success' => false,
-                'message' => 'لا يمكن تعديل مسير راتب تم صرفه بالفعل',
-            ], 422);
-        }
-
         $validated = $request->validate([
             'allowances' => 'sometimes|numeric|min:0',
             'deductions' => 'sometimes|numeric|min:0',
@@ -290,34 +281,46 @@ class PayrollController extends Controller
             'notes' => 'nullable|string|max:1000',
         ]);
 
-        if (array_key_exists('allowances', $validated)) $record->allowances = round((float) $validated['allowances'], 2);
-        if (array_key_exists('deductions', $validated)) $record->deductions = round((float) $validated['deductions'], 2);
-        if (array_key_exists('overtime_amount', $validated)) $record->overtime_amount = round((float) $validated['overtime_amount'], 2);
-        if (array_key_exists('late_penalties', $validated)) $record->late_penalties = round((float) $validated['late_penalties'], 2);
-        if (array_key_exists('notes', $validated)) $record->notes = $validated['notes'];
+        return DB::transaction(function () use ($validated, $id) {
+            $record = PayrollRecord::lockForUpdate()->findOrFail($id);
 
-        $deductionMonth = sprintf('%04d-%02d', $record->year, $record->month);
-        $unpaidLeaveDeduction = (float) ($record->unpaid_leave_deduction ?? 0);
-        $grossPayable = max(0, round(
-            (float) $record->base_salary + (float) $record->allowances + (float) $record->overtime_amount
-            - (float) $record->late_penalties - $unpaidLeaveDeduction - (float) $record->deductions,
-            2
-        ));
-        $rawAdvances = (float) EmployeeAdvance::where('employee_id', $record->employee_id)
-            ->whereIn('status', ['disbursed', 'partially_deducted'])
-            ->where('deduction_month', '<=', $deductionMonth)
-            ->sum('remaining_amount');
+            if ($record->payment_status === 'paid') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'لا يمكن تعديل مسير راتب تم صرفه بالفعل',
+                ], 422);
+            }
 
-        $record->advances_deducted = round(min($rawAdvances, $grossPayable), 2);
-        $record->net_salary = max(0, round($grossPayable - (float) $record->advances_deducted, 2));
-        $record->save();
-        $record->load(['employee:id,name,code,department,job_title,base_salary', 'safe:id,name_ar,name_en,code', 'paidBy:id,name']);
+            if (array_key_exists('allowances', $validated)) $record->allowances = round((float) $validated['allowances'], 2);
+            if (array_key_exists('deductions', $validated)) $record->deductions = round((float) $validated['deductions'], 2);
+            if (array_key_exists('overtime_amount', $validated)) $record->overtime_amount = round((float) $validated['overtime_amount'], 2);
+            if (array_key_exists('late_penalties', $validated)) $record->late_penalties = round((float) $validated['late_penalties'], 2);
+            if (array_key_exists('notes', $validated)) $record->notes = $validated['notes'];
 
-        return response()->json([
-            'success' => true,
-            'message' => 'تم تحديث بنود المسير وإعادة احتساب الصافي بنجاح',
-            'data' => $record,
-        ]);
+            $deductionMonth = sprintf('%04d-%02d', $record->year, $record->month);
+            $unpaidLeaveDeduction = (float) ($record->unpaid_leave_deduction ?? 0);
+            $grossPayable = max(0, round(
+                (float) $record->base_salary + (float) $record->allowances + (float) $record->overtime_amount
+                - (float) $record->late_penalties - $unpaidLeaveDeduction - (float) $record->deductions,
+                2
+            ));
+            $rawAdvances = (float) EmployeeAdvance::where('employee_id', $record->employee_id)
+                ->whereIn('status', ['disbursed', 'partially_deducted'])
+                ->where('deduction_month', '<=', $deductionMonth)
+                ->lockForUpdate()
+                ->sum('remaining_amount');
+
+            $record->advances_deducted = round(min($rawAdvances, $grossPayable), 2);
+            $record->net_salary = max(0, round($grossPayable - (float) $record->advances_deducted, 2));
+            $record->save();
+            $record->load(['employee:id,name,code,department,job_title,base_salary', 'safe:id,name_ar,name_en,code', 'paidBy:id,name']);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'تم تحديث بنود المسير وإعادة احتساب الصافي بنجاح',
+                'data' => $record,
+            ]);
+        });
     }
 
     /**
@@ -325,21 +328,23 @@ class PayrollController extends Controller
      */
     public function destroy(int $id): JsonResponse
     {
-        $record = PayrollRecord::findOrFail($id);
+        return DB::transaction(function () use ($id) {
+            $record = PayrollRecord::lockForUpdate()->findOrFail($id);
 
-        if ($record->payment_status !== 'draft') {
+            if ($record->payment_status !== 'draft') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'يمكن حذف مسيرات الرواتب التي في حالة مسودة فقط',
+                ], 422);
+            }
+
+            $record->delete();
+
             return response()->json([
-                'success' => false,
-                'message' => 'يمكن حذف مسيرات الرواتب التي في حالة مسودة فقط',
-            ], 422);
-        }
-
-        $record->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'تم حذف مسودة مسير الراتب بنجاح',
-        ]);
+                'success' => true,
+                'message' => 'تم حذف مسودة مسير الراتب بنجاح',
+            ]);
+        });
     }
 
     /**
@@ -354,19 +359,30 @@ class PayrollController extends Controller
             'ids.*' => 'integer',
         ]);
 
-        $query = PayrollRecord::where('payment_status', 'draft');
-        if (!empty($validated['ids'])) {
-            $query->whereIn('id', $validated['ids']);
-        } elseif (!empty($validated['month']) && !empty($validated['year'])) {
-            $query->where('month', (int) $validated['month'])->where('year', (int) $validated['year']);
-        } else {
+        if (empty($validated['ids']) && (empty($validated['month']) || empty($validated['year']))) {
             return response()->json([
                 'success' => false,
                 'message' => 'يرجى تحديد الشهر والسنة أو السجلات المراد اعتمادها',
             ], 422);
         }
 
-        $count = $query->update(['payment_status' => 'approved']);
+        $count = DB::transaction(function () use ($validated) {
+            $query = PayrollRecord::where('payment_status', 'draft')->orderBy('id')->lockForUpdate();
+            if (!empty($validated['ids'])) {
+                $query->whereIn('id', $validated['ids']);
+            } else {
+                $query->where('month', (int) $validated['month'])->where('year', (int) $validated['year']);
+            }
+
+            $ids = $query->pluck('id')->all();
+            if ($ids === []) {
+                return 0;
+            }
+
+            return PayrollRecord::whereIn('id', $ids)
+                ->where('payment_status', 'draft')
+                ->update(['payment_status' => 'approved', 'updated_at' => now()]);
+        });
 
         return response()->json([
             'success' => true,
@@ -380,23 +396,35 @@ class PayrollController extends Controller
      */
     public function approve(int $id): JsonResponse
     {
-        $record = PayrollRecord::findOrFail($id);
+        return DB::transaction(function () use ($id) {
+            $record = PayrollRecord::lockForUpdate()->findOrFail($id);
 
-        if ($record->payment_status === 'paid') {
+            if ($record->payment_status === 'paid') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'هذا المسير تم صرفه بالفعل مسبقاً',
+                ], 422);
+            }
+
+            $updated = PayrollRecord::where('id', $record->id)
+                ->where('payment_status', '!=', 'paid')
+                ->update(['payment_status' => 'approved', 'updated_at' => now()]);
+
+            if ($updated !== 1) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'تم تغيير حالة المسير بالفعل من طلب آخر',
+                ], 422);
+            }
+
+            $record->refresh();
+
             return response()->json([
-                'success' => false,
-                'message' => 'هذا المسير تم صرفه بالفعل مسبقاً',
-            ], 422);
-        }
-
-        $record->payment_status = 'approved';
-        $record->save();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'تم اعتماد مسير الراتب بنجاح وجاهز للصرف',
-            'data' => $record,
-        ]);
+                'success' => true,
+                'message' => 'تم اعتماد مسير الراتب بنجاح وجاهز للصرف',
+                'data' => $record,
+            ]);
+        });
     }
 
     /**
@@ -404,15 +432,6 @@ class PayrollController extends Controller
      */
     public function pay(int $id, Request $request): JsonResponse
     {
-        $record = PayrollRecord::with(['employee'])->findOrFail($id);
-
-        if ($record->payment_status === 'paid') {
-            return response()->json([
-                'success' => false,
-                'message' => 'تم صرف هذا الراتب مسبقاً',
-            ], 422);
-        }
-
         $tenantId = $this->resolveTenantId($request);
         $validated = $request->validate([
             'safe_id' => [
@@ -427,14 +446,48 @@ class PayrollController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $safe = Safe::findOrFail($validated['safe_id']);
-        $employee = $record->employee;
-        $netSalary = (float) $record->net_salary;
         $userId = auth()->id();
-        $deductionMonth = sprintf('%04d-%02d', $record->year, $record->month);
 
         try {
-            DB::transaction(function () use ($record, $safe, $employee, $netSalary, $userId, $deductionMonth, $validated) {
+            return DB::transaction(function () use ($id, $validated, $userId) {
+                $record = PayrollRecord::with(['employee'])
+                    ->lockForUpdate()
+                    ->findOrFail($id);
+
+                if ($record->payment_status === 'paid') {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'تم صرف هذا الراتب مسبقاً',
+                    ], 422);
+                }
+
+                $safe = Safe::lockForUpdate()->findOrFail($validated['safe_id']);
+                $employee = $record->employee;
+                $netSalary = (float) $record->net_salary;
+                $deductionMonth = sprintf('%04d-%02d', $record->year, $record->month);
+
+                $updatePayload = [
+                    'payment_status' => 'paid',
+                    'safe_id' => $safe->id,
+                    'paid_at' => now(),
+                    'paid_by' => $userId,
+                    'updated_at' => now(),
+                ];
+                if (!empty($validated['notes'])) {
+                    $updatePayload['notes'] = $validated['notes'];
+                }
+
+                $claimed = PayrollRecord::where('id', $record->id)
+                    ->where('payment_status', '!=', 'paid')
+                    ->update($updatePayload);
+
+                if ($claimed !== 1) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'تم صرف هذا الراتب مسبقاً',
+                    ], 422);
+                }
+
                 if ($netSalary > 0) {
                     $this->treasuryService->recordTransaction(
                         safeId: $safe->id,
@@ -455,30 +508,20 @@ class PayrollController extends Controller
                 }
 
                 $this->postPayrollJournalEntry($record, $safe, $employee, $userId);
-
                 $this->settleAdvancesForRecord($record, $deductionMonth);
 
-                $record->payment_status = 'paid';
-                $record->safe_id = $safe->id;
-                $record->paid_at = now();
-                $record->paid_by = $userId;
-                if (!empty($validated['notes'])) {
-                    $record->notes = $validated['notes'];
-                }
-                $record->save();
+                $record->refresh();
+                $record->load(['employee', 'safe:id,name_ar,name_en,code', 'paidBy:id,name']);
+
+                $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
+                $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
+
+                return response()->json([
+                    'success' => true,
+                    'message' => "تم صرف راتب الموظف ({$employee->name}) بقيمة صافية ({$record->net_salary} {$sym}) من خزينة ({$safeLabel}) بنجاح",
+                    'data' => $record,
+                ]);
             });
-
-            $record->refresh();
-            $record->load(['employee', 'safe:id,name_ar,name_en,code', 'paidBy:id,name']);
-
-            $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
-            $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
-
-            return response()->json([
-                'success' => true,
-                'message' => "تم صرف راتب الموظف ({$employee->name}) بقيمة صافية ({$record->net_salary} {$sym}) من خزينة ({$safeLabel}) بنجاح",
-                'data' => $record,
-            ]);
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
@@ -509,40 +552,58 @@ class PayrollController extends Controller
         ]);
 
         $ids = array_values(array_unique(array_map('intval', $validated['payroll_ids'])));
-        $records = PayrollRecord::with('employee')
-            ->whereIn('id', $ids)
-            ->get();
-
-        if ($records->count() !== count($ids)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'بعض مسيرات الرواتب المحددة غير موجودة أو خارج نطاق المتجر.',
-            ], 422);
-        }
-
-        $notApproved = $records->filter(fn ($r) => $r->payment_status !== 'approved');
-        if ($notApproved->isNotEmpty()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'يمكن الصرف الجماعي للمسيرات المعتمدة (approved) فقط. يرجى اعتماد المسيرات أولاً.',
-            ], 422);
-        }
-
-        $safe = Safe::findOrFail($validated['safe_id']);
-        $totalNet = round((float) $records->sum('net_salary'), 2);
-        $totalAdvances = round((float) $records->sum('advances_deducted'), 2);
+        sort($ids);
         $userId = auth()->id();
         $batchRef = 'PAYBATCH-' . now()->format('YmdHis');
 
-        if ($totalNet > 0 && !$safe->allow_overdraft && (float) $safe->current_balance < $totalNet) {
-            return response()->json([
-                'success' => false,
-                'message' => "رصيد الخزينة غير كافٍ للصرف الجماعي (المطلوب: {$totalNet}، المتاح: {$safe->current_balance}).",
-            ], 422);
-        }
-
         try {
-            DB::transaction(function () use ($records, $safe, $totalNet, $totalAdvances, $userId, $batchRef, $validated) {
+            return DB::transaction(function () use ($ids, $validated, $userId, $batchRef) {
+                $records = PayrollRecord::with('employee')
+                    ->whereIn('id', $ids)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($records->count() !== count($ids)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'بعض مسيرات الرواتب المحددة غير موجودة أو خارج نطاق المتجر.',
+                    ], 422);
+                }
+
+                $notApproved = $records->filter(fn ($r) => $r->payment_status !== 'approved');
+                if ($notApproved->isNotEmpty()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'يمكن الصرف الجماعي للمسيرات المعتمدة (approved) فقط. يرجى اعتماد المسيرات أولاً.',
+                    ], 422);
+                }
+
+                $safe = Safe::lockForUpdate()->findOrFail($validated['safe_id']);
+                $totalNet = round((float) $records->sum('net_salary'), 2);
+                $totalAdvances = round((float) $records->sum('advances_deducted'), 2);
+
+                if ($totalNet > 0 && !$safe->allow_overdraft && (float) $safe->current_balance < $totalNet) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "رصيد الخزينة غير كافٍ للصرف الجماعي (المطلوب: {$totalNet}، المتاح: {$safe->current_balance}).",
+                    ], 422);
+                }
+
+                $claimed = PayrollRecord::whereIn('id', $ids)
+                    ->where('payment_status', 'approved')
+                    ->update([
+                        'payment_status' => 'paid',
+                        'safe_id' => $safe->id,
+                        'paid_at' => now(),
+                        'paid_by' => $userId,
+                        'updated_at' => now(),
+                    ]);
+
+                if ($claimed !== count($ids)) {
+                    throw new Exception('تم صرف أحد مسيرات الرواتب المحددة بالفعل من طلب متزامن.');
+                }
+
                 if ($totalNet > 0) {
                     $this->treasuryService->recordTransaction(
                         safeId: $safe->id,
@@ -565,29 +626,25 @@ class PayrollController extends Controller
                     $deductionMonth = sprintf('%04d-%02d', $record->year, $record->month);
                     $this->settleAdvancesForRecord($record, $deductionMonth);
 
-                    $record->payment_status = 'paid';
-                    $record->safe_id = $safe->id;
-                    $record->paid_at = now();
-                    $record->paid_by = $userId;
                     if (!empty($validated['notes'])) {
                         $record->notes = trim(($record->notes ? $record->notes . "\n" : '') . $validated['notes']);
+                        $record->save();
                     }
-                    $record->save();
                 }
+
+                $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
+
+                return response()->json([
+                    'success' => true,
+                    'message' => "تم الصرف الجماعي لعدد ({$records->count()}) موظف بإجمالي صافي ({$totalNet} {$sym}) بنجاح (مرجع: {$batchRef})",
+                    'data' => [
+                        'batch_number' => $batchRef,
+                        'count' => $records->count(),
+                        'total_net' => $totalNet,
+                        'total_advances_deducted' => $totalAdvances,
+                    ],
+                ]);
             });
-
-            $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
-
-            return response()->json([
-                'success' => true,
-                'message' => "تم الصرف الجماعي لعدد ({$records->count()}) موظف بإجمالي صافي ({$totalNet} {$sym}) بنجاح (مرجع: {$batchRef})",
-                'data' => [
-                    'batch_number' => $batchRef,
-                    'count' => $records->count(),
-                    'total_net' => $totalNet,
-                    'total_advances_deducted' => $totalAdvances,
-                ],
-            ]);
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
@@ -612,6 +669,7 @@ class PayrollController extends Controller
             ->where('deduction_month', '<=', $deductionMonth)
             ->orderBy('deduction_month')
             ->orderBy('id')
+            ->lockForUpdate()
             ->get();
 
         foreach ($advances as $adv) {
