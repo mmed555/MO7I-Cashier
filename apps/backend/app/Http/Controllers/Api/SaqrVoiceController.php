@@ -132,6 +132,18 @@ class SaqrVoiceController extends Controller
             'limit' => ['nullable', 'integer', 'min:1', 'max:15'],
         ]);
 
+        if (! $isDirectSuperAdmin) {
+            $requiredPermission = SaqrVoiceToolService::requiredPermission((string) $validated['action']);
+            if ($requiredPermission !== null && ! $this->userHasActionPermission($request, $tenantId, $requiredPermission)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'غير مصرح لك بتنفيذ هذه الأداة.',
+                    'code' => 'ACTION_PERMISSION_DENIED',
+                    'action_code' => $requiredPermission,
+                ], 403);
+            }
+        }
+
         $result = $this->toolService->execute(
             tenantId: $tenantId,
             action: (string) $validated['action'],
@@ -142,6 +154,29 @@ class SaqrVoiceController extends Controller
             'success' => true,
             'data' => $result,
         ]);
+    }
+
+    private function userHasActionPermission(Request $request, int $tenantId, string $actionCode): bool
+    {
+        $user = $request->user();
+        if (! $user || ! $user->is_active) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        if (! empty($user->role_id)) {
+            $role = \App\Models\Role::find($user->role_id);
+
+            return $role !== null
+                && $role->is_active
+                && ($role->tenant_id === null || (int) $role->tenant_id === $tenantId)
+                && $role->hasActionPermission($actionCode);
+        }
+
+        return in_array($user->user_type, ['admin', 'owner', 'tenant_admin'], true);
     }
 
     private function resolveTenantId(Request $request, bool $allowSuperAdminFallback = false): ?int

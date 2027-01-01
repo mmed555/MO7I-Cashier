@@ -7,15 +7,18 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-// Public catalog for storefront / X-Tenant-ID; writes require a store manager.
-Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
-Route::get('/products/{id}', [\App\Http\Controllers\ProductController::class, 'show'])->whereNumber('id');
+// Public catalog metadata for storefront / X-Tenant-ID; internal products & families require auth:sanctum.
 Route::get('/product-categories', [\App\Http\Controllers\ProductController::class, 'indexCategories']);
 Route::get('/brands', [\App\Http\Controllers\Api\BrandController::class, 'index']);
 Route::get('/brands/{id}', [\App\Http\Controllers\Api\BrandController::class, 'show'])->whereNumber('id');
-Route::get('/product-families', [\App\Http\Controllers\Api\ProductFamilyController::class, 'index']);
-Route::get('/product-families/{id}', [\App\Http\Controllers\Api\ProductFamilyController::class, 'show'])->whereNumber('id');
 Route::get('/product-attributes', [\App\Http\Controllers\Api\ProductAttributeController::class, 'index']);
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
+    Route::get('/products/{id}', [\App\Http\Controllers\ProductController::class, 'show'])->whereNumber('id');
+    Route::get('/product-families', [\App\Http\Controllers\Api\ProductFamilyController::class, 'index']);
+    Route::get('/product-families/{id}', [\App\Http\Controllers\Api\ProductFamilyController::class, 'show'])->whereNumber('id');
+});
 
 Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
     Route::get('/catalog/search', [\App\Http\Controllers\Api\GlobalCatalogController::class, 'search']);

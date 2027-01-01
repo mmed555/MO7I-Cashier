@@ -32,6 +32,22 @@ class PrintController extends Controller
         'z_report',
     ];
 
+    /**
+     * Required RBAC permissions (any match grants access) per document type (MO7I-SEC-013).
+     *
+     * @var array<string, list<string>>
+     */
+    private const DOCUMENT_PERMISSIONS = [
+        'pos_receipt' => ['sales_create_invoice', 'reprint_receipt'],
+        'sales_invoice' => ['sales_create_invoice', 'reprint_receipt'],
+        'sales_return' => ['sales_process_return'],
+        'purchase_invoice' => ['purchases_manage'],
+        'purchase_return' => ['purchases_manage'],
+        'quotation' => ['marketing_manage'],
+        'maintenance_receipt' => ['maintenance_manage'],
+        'z_report' => ['reports_view_financial'],
+    ];
+
     public function __construct(
         private readonly InvoiceTemplateService $templates,
         private readonly InvoiceTemplateRenderer $renderer,
@@ -54,6 +70,14 @@ class PrintController extends Controller
                 'status' => 'error',
                 'message' => 'سياق المتجر غير متوفر.',
                 'code' => 'TENANT_REQUIRED',
+            ], 403);
+        }
+
+        if (!$this->userCanAccessPermissions($request, $tenantId, self::DOCUMENT_PERMISSIONS[$documentType] ?? [])) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'غير مصرح لك بطباعة هذا المستند.',
+                'code' => 'ACTION_PERMISSION_DENIED',
             ], 403);
         }
 
@@ -103,6 +127,14 @@ class PrintController extends Controller
                 'status' => 'error',
                 'message' => 'سياق المتجر غير متوفر.',
                 'code' => 'TENANT_REQUIRED',
+            ], 403);
+        }
+
+        if (!$this->userCanAccessPermissions($request, $tenantId, ['reports_view_financial'])) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'غير مصرح لك بطباعة هذا التقرير.',
+                'code' => 'ACTION_PERMISSION_DENIED',
             ], 403);
         }
 
@@ -202,6 +234,45 @@ class PrintController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * @param list<string> $allowedPermissions
+     */
+    private function userCanAccessPermissions(Request $request, int $tenantId, array $allowedPermissions): bool
+    {
+        $user = $request->user();
+        if (!$user || !$user->is_active) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        if ($allowedPermissions === []) {
+            return false;
+        }
+
+        if (!empty($user->role_id)) {
+            $role = \App\Models\Role::find($user->role_id);
+            if (!$role || !$role->is_active) {
+                return false;
+            }
+            if ($role->tenant_id !== null && (int) $role->tenant_id !== $tenantId) {
+                return false;
+            }
+
+            foreach ($allowedPermissions as $permission) {
+                if ($role->hasActionPermission($permission)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return in_array($user->user_type, ['admin', 'owner', 'tenant_admin'], true);
     }
 
     private function activeDriver(): string
