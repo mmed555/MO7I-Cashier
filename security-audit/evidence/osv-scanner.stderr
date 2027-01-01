@@ -1,0 +1,14 @@
+Warning: --output has been deprecated in favor of --output-file
+Starting filesystem walk for root: /
+Scanned /root/github.com/mmed555/MO7I-Cashier/apps/backend/composer.lock file and found 115 packages
+Scanned /root/github.com/mmed555/MO7I-Cashier/package-lock.json file and found 497 packages
+Scanned /root/github.com/mmed555/MO7I-Cashier/apps/web/package-lock.json file and found 476 packages
+Scanned /root/github.com/mmed555/MO7I-Cashier/apps/desktop/pubspec.lock file and found 102 packages
+Scanned /root/github.com/mmed555/MO7I-Cashier/apps/mobile/pubspec.lock file and found 102 packages
+Scanned /root/github.com/mmed555/MO7I-Cashier/packages/muqtaren_admin/pubspec.lock file and found 66 packages
+Scanned /root/github.com/mmed555/MO7I-Cashier/packages/muqtaren_api/pubspec.lock file and found 50 packages
+Scanned /root/github.com/mmed555/MO7I-Cashier/packages/muqtaren_print/pubspec.lock file and found 49 packages
+Scanned /root/github.com/mmed555/MO7I-Cashier/packages/muqtaren_sync/pubspec.lock file and found 79 packages
+Scanned /root/github.com/mmed555/MO7I-Cashier/packages/muqtaren_updates/pubspec.lock file and found 75 packages
+End status: 0 dirs visited, 10 inodes visited, 10 Extract calls, 160.25428ms elapsed, 160.254501ms wall time
+Filtered 1 local/unscannable package/s from the scan.

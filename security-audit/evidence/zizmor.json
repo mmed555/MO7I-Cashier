@@ -1,0 +1,1198 @@
+[
+  {
+    "ident": "artipacked",
+    "desc": "credential persistence through GitHub Actions artifacts",
+    "url": "https://docs.zizmor.sh/audits/#artipacked",
+    "determinations": {
+      "confidence": "Low",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/backend.yml"
+            }
+          },
+          "annotation": "does not set persist-credentials: false",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 40,
+              "column": 8
+            },
+            "end_point": {
+              "row": 41,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 843,
+              "end": 902
+            }
+          },
+          "feature": "name: Checkout repository\n        uses: actions/checkout@v4",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "set persist-credentials: false",
+        "key": {
+          "Local": {
+            "verbatim_path": ".github/workflows/backend.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "excessive-permissions",
+    "desc": "overly broad permissions",
+    "url": "https://docs.zizmor.sh/audits/#excessive-permissions",
+    "determinations": {
+      "confidence": "Medium",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/backend.yml"
+            }
+          },
+          "annotation": "this job",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 19,
+              "column": 2
+            },
+            "end_point": {
+              "row": 89,
+              "column": 0
+            },
+            "offset_span": {
+              "start": 330,
+              "end": 2379
+            }
+          },
+          "feature": "  test:\n    name: Backend (Laravel & PHP)\n    runs-on: ubuntu-latest\n    services:\n      postgres:\n        image: postgres:16-alpine\n        env:\n          POSTGRES_DB: testing\n          POSTGRES_USER: postgres\n          POSTGRES_PASSWORD: password\n        ports:\n          - 5432:5432\n        options: >-\n          --health-cmd pg_isready\n          --health-interval 10s\n          --health-timeout 5s\n          --health-retries 5\n    defaults:\n      run:\n        working-directory: apps/backend\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n\n      - name: Setup PHP\n        uses: shivammathur/setup-php@v2\n        with:\n          php-version: '8.3'\n          extensions: mbstring, dom, fileinfo, pdo_pgsql, pgsql\n          coverage: none\n\n      - name: Get Composer Cache Directory\n        id: composer-cache\n        run: echo \"dir=$(composer config cache-files-dir)\" >> $GITHUB_OUTPUT\n\n      - name: Cache Composer Dependencies\n        uses: actions/cache@v4\n        with:\n          path: ${{ steps.composer-cache.outputs.dir }}\n          key: ${{ runner.os }}-composer-${{ hashFiles('apps/backend/composer.lock') }}\n          restore-keys: |\n            ${{ runner.os }}-composer-\n\n      - name: Install Composer Dependencies\n        run: composer install --prefer-dist --no-interaction --no-progress\n\n      - name: Prepare Environment\n        run: |\n          cp .env.example .env\n          php artisan key:generate\n\n      - name: Run Migrations\n        env:\n          DB_CONNECTION: pgsql\n          DB_HOST: 127.0.0.1\n          DB_PORT: 5432\n          DB_DATABASE: testing\n          DB_USERNAME: postgres\n          DB_PASSWORD: password\n        run: php artisan migrate:fresh -v\n\n      - name: Run Backend Tests\n        env:\n          DB_CONNECTION: pgsql\n          DB_HOST: 127.0.0.1\n          DB_PORT: 5432\n          DB_DATABASE: testing\n          DB_USERNAME: postgres\n          DB_PASSWORD: password\n        run: vendor/bin/phpunit --display-errors --display-deprecations --display-warnings --display-notices\n",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/backend.yml"
+            }
+          },
+          "annotation": "default permissions used due to no permissions: block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 19,
+              "column": 2
+            },
+            "end_point": {
+              "row": 89,
+              "column": 0
+            },
+            "offset_span": {
+              "start": 330,
+              "end": 2379
+            }
+          },
+          "feature": "  test:\n    name: Backend (Laravel & PHP)\n    runs-on: ubuntu-latest\n    services:\n      postgres:\n        image: postgres:16-alpine\n        env:\n          POSTGRES_DB: testing\n          POSTGRES_USER: postgres\n          POSTGRES_PASSWORD: password\n        ports:\n          - 5432:5432\n        options: >-\n          --health-cmd pg_isready\n          --health-interval 10s\n          --health-timeout 5s\n          --health-retries 5\n    defaults:\n      run:\n        working-directory: apps/backend\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n\n      - name: Setup PHP\n        uses: shivammathur/setup-php@v2\n        with:\n          php-version: '8.3'\n          extensions: mbstring, dom, fileinfo, pdo_pgsql, pgsql\n          coverage: none\n\n      - name: Get Composer Cache Directory\n        id: composer-cache\n        run: echo \"dir=$(composer config cache-files-dir)\" >> $GITHUB_OUTPUT\n\n      - name: Cache Composer Dependencies\n        uses: actions/cache@v4\n        with:\n          path: ${{ steps.composer-cache.outputs.dir }}\n          key: ${{ runner.os }}-composer-${{ hashFiles('apps/backend/composer.lock') }}\n          restore-keys: |\n            ${{ runner.os }}-composer-\n\n      - name: Install Composer Dependencies\n        run: composer install --prefer-dist --no-interaction --no-progress\n\n      - name: Prepare Environment\n        run: |\n          cp .env.example .env\n          php artisan key:generate\n\n      - name: Run Migrations\n        env:\n          DB_CONNECTION: pgsql\n          DB_HOST: 127.0.0.1\n          DB_PORT: 5432\n          DB_DATABASE: testing\n          DB_USERNAME: postgres\n          DB_PASSWORD: password\n        run: php artisan migrate:fresh -v\n\n      - name: Run Backend Tests\n        env:\n          DB_CONNECTION: pgsql\n          DB_HOST: 127.0.0.1\n          DB_PORT: 5432\n          DB_DATABASE: testing\n          DB_USERNAME: postgres\n          DB_PASSWORD: password\n        run: vendor/bin/phpunit --display-errors --display-deprecations --display-warnings --display-notices\n",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "unpinned-uses",
+    "desc": "unpinned repository reference",
+    "url": "https://docs.zizmor.sh/audits/#unpinned-uses",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/backend.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 40,
+              "column": 8
+            },
+            "end_point": {
+              "row": 41,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 843,
+              "end": 902
+            }
+          },
+          "feature": "name: Checkout repository\n        uses: actions/checkout@v4",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/backend.yml"
+            }
+          },
+          "annotation": "is not pinned to a hash (required by blanket policy)",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "uses"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 0,
+              "fragment": {
+                "Raw": "actions/checkout@v4"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 41,
+              "column": 14
+            },
+            "end_point": {
+              "row": 41,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 883,
+              "end": 902
+            }
+          },
+          "feature": "actions/checkout@v4",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "unpinned-uses",
+    "desc": "unpinned repository reference",
+    "url": "https://docs.zizmor.sh/audits/#unpinned-uses",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/backend.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 1
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 43,
+              "column": 8
+            },
+            "end_point": {
+              "row": 48,
+              "column": 24
+            },
+            "offset_span": {
+              "start": 912,
+              "end": 1099
+            }
+          },
+          "feature": "name: Setup PHP\n        uses: shivammathur/setup-php@v2\n        with:\n          php-version: '8.3'\n          extensions: mbstring, dom, fileinfo, pdo_pgsql, pgsql\n          coverage: none",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/backend.yml"
+            }
+          },
+          "annotation": "is not pinned to a hash (required by blanket policy)",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 1
+              },
+              {
+                "Key": "uses"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 0,
+              "fragment": {
+                "Raw": "shivammathur/setup-php@v2"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 44,
+              "column": 14
+            },
+            "end_point": {
+              "row": 44,
+              "column": 39
+            },
+            "offset_span": {
+              "start": 942,
+              "end": 967
+            }
+          },
+          "feature": "shivammathur/setup-php@v2",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "unpinned-uses",
+    "desc": "unpinned repository reference",
+    "url": "https://docs.zizmor.sh/audits/#unpinned-uses",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/backend.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 3
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 54,
+              "column": 8
+            },
+            "end_point": {
+              "row": 60,
+              "column": 38
+            },
+            "offset_span": {
+              "start": 1257,
+              "end": 1544
+            }
+          },
+          "feature": "name: Cache Composer Dependencies\n        uses: actions/cache@v4\n        with:\n          path: ${{ steps.composer-cache.outputs.dir }}\n          key: ${{ runner.os }}-composer-${{ hashFiles('apps/backend/composer.lock') }}\n          restore-keys: |\n            ${{ runner.os }}-composer-",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/backend.yml"
+            }
+          },
+          "annotation": "is not pinned to a hash (required by blanket policy)",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 3
+              },
+              {
+                "Key": "uses"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 0,
+              "fragment": {
+                "Raw": "actions/cache@v4"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 55,
+              "column": 14
+            },
+            "end_point": {
+              "row": 55,
+              "column": 30
+            },
+            "offset_span": {
+              "start": 1305,
+              "end": 1321
+            }
+          },
+          "feature": "actions/cache@v4",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "artipacked",
+    "desc": "credential persistence through GitHub Actions artifacts",
+    "url": "https://docs.zizmor.sh/audits/#artipacked",
+    "determinations": {
+      "confidence": "Low",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/deploy.yml"
+            }
+          },
+          "annotation": "does not set persist-credentials: false",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "deploy"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 17,
+              "column": 8
+            },
+            "end_point": {
+              "row": 18,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 274,
+              "end": 322
+            }
+          },
+          "feature": "name: Checkout\n        uses: actions/checkout@v4",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "set persist-credentials: false",
+        "key": {
+          "Local": {
+            "verbatim_path": ".github/workflows/deploy.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "excessive-permissions",
+    "desc": "overly broad permissions",
+    "url": "https://docs.zizmor.sh/audits/#excessive-permissions",
+    "determinations": {
+      "confidence": "Medium",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/deploy.yml"
+            }
+          },
+          "annotation": "this job",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "deploy"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 12,
+              "column": 2
+            },
+            "end_point": {
+              "row": 87,
+              "column": 0
+            },
+            "offset_span": {
+              "start": 158,
+              "end": 3154
+            }
+          },
+          "feature": "  deploy:\n    name: Deploy cashier.muqtaren.com\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n    steps:\n      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Setup SSH\n        run: |\n          mkdir -p ~/.ssh\n          printf '%s\\n' \"${{ secrets.DEPLOY_SSH_KEY }}\" > ~/.ssh/id_ed25519\n          chmod 600 ~/.ssh/id_ed25519\n          ssh-keyscan -H \"${{ secrets.DEPLOY_HOST }}\" >> ~/.ssh/known_hosts\n\n      - name: Rsync release to VPS\n        env:\n          HOST: ${{ secrets.DEPLOY_HOST }}\n          USER: ${{ secrets.DEPLOY_USER }}\n        run: |\n          rsync -az --no-owner --no-group --delete \\\n            --exclude '.git/' \\\n            --exclude 'node_modules/' \\\n            --exclude 'apps/web/node_modules/' \\\n            --exclude 'apps/web/.next/' \\\n            --exclude 'apps/web/.env' \\\n            --exclude 'apps/web/.env.local' \\\n            --exclude 'apps/web/.env.production' \\\n            --exclude 'apps/web/.env.production.local' \\\n            --exclude 'apps/backend/vendor/' \\\n            --exclude 'apps/backend/.env' \\\n            --exclude 'apps/backend/.env.production' \\\n            --exclude 'apps/backend/storage/app/' \\\n            --exclude 'apps/backend/storage/logs/' \\\n            --exclude 'apps/backend/storage/framework/cache/*' \\\n            --exclude 'apps/backend/storage/framework/sessions/*' \\\n            --exclude 'apps/backend/storage/framework/views/*' \\\n            --exclude 'apps/backend/storage/*.key' \\\n            --exclude 'apps/backend/storage/pail/' \\\n            --exclude 'apps/backend/public/storage' \\\n            --exclude 'apps/backend/public/uploads/' \\\n            --exclude 'apps/backend/bootstrap/cache/*.php' \\\n            --exclude 'apps/backend/database/database.sqlite' \\\n            --exclude 'apps/mobile/node_modules/' \\\n            --exclude 'apps/desktop/node_modules/' \\\n            --exclude 'apps/desktop/src-tauri/target/' \\\n            --exclude '.mo7i/' \\\n            --exclude '.agents/' \\\n            --exclude '.cursor/' \\\n            -e \"ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes\" \\\n            ./ \"${USER}@${HOST}:/www/wwwroot/cashier.mo7i.cloud/\"\n\n      - name: Remote build & reload\n        env:\n          HOST: ${{ secrets.DEPLOY_HOST }}\n          USER: ${{ secrets.DEPLOY_USER }}\n        run: |\n          ssh -i ~/.ssh/id_ed25519 \"${USER}@${HOST}\" \\\n            'bash /www/wwwroot/cashier.mo7i.cloud/deploy/deploy.sh'\n\n      - name: Smoke check\n        run: |\n          set -e\n          for i in 1 2 3 4 5; do\n            code=$(curl -s -o /dev/null -w '%{http_code}' https://cashier.muqtaren.com/super-admin || true)\n            echo \"attempt $i -> $code\"\n            if [ \"$code\" = \"200\" ]; then\n              curl -s -H 'Accept: application/json' https://cashier.muqtaren.com/api/super-admin/system-health | head -c 200\n              echo\n              exit 0\n            fi\n            sleep 5\n          done\n          echo \"Smoke check failed\"\n          exit 1\n",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/deploy.yml"
+            }
+          },
+          "annotation": "default permissions used due to no permissions: block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "deploy"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 12,
+              "column": 2
+            },
+            "end_point": {
+              "row": 87,
+              "column": 0
+            },
+            "offset_span": {
+              "start": 158,
+              "end": 3154
+            }
+          },
+          "feature": "  deploy:\n    name: Deploy cashier.muqtaren.com\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n    steps:\n      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Setup SSH\n        run: |\n          mkdir -p ~/.ssh\n          printf '%s\\n' \"${{ secrets.DEPLOY_SSH_KEY }}\" > ~/.ssh/id_ed25519\n          chmod 600 ~/.ssh/id_ed25519\n          ssh-keyscan -H \"${{ secrets.DEPLOY_HOST }}\" >> ~/.ssh/known_hosts\n\n      - name: Rsync release to VPS\n        env:\n          HOST: ${{ secrets.DEPLOY_HOST }}\n          USER: ${{ secrets.DEPLOY_USER }}\n        run: |\n          rsync -az --no-owner --no-group --delete \\\n            --exclude '.git/' \\\n            --exclude 'node_modules/' \\\n            --exclude 'apps/web/node_modules/' \\\n            --exclude 'apps/web/.next/' \\\n            --exclude 'apps/web/.env' \\\n            --exclude 'apps/web/.env.local' \\\n            --exclude 'apps/web/.env.production' \\\n            --exclude 'apps/web/.env.production.local' \\\n            --exclude 'apps/backend/vendor/' \\\n            --exclude 'apps/backend/.env' \\\n            --exclude 'apps/backend/.env.production' \\\n            --exclude 'apps/backend/storage/app/' \\\n            --exclude 'apps/backend/storage/logs/' \\\n            --exclude 'apps/backend/storage/framework/cache/*' \\\n            --exclude 'apps/backend/storage/framework/sessions/*' \\\n            --exclude 'apps/backend/storage/framework/views/*' \\\n            --exclude 'apps/backend/storage/*.key' \\\n            --exclude 'apps/backend/storage/pail/' \\\n            --exclude 'apps/backend/public/storage' \\\n            --exclude 'apps/backend/public/uploads/' \\\n            --exclude 'apps/backend/bootstrap/cache/*.php' \\\n            --exclude 'apps/backend/database/database.sqlite' \\\n            --exclude 'apps/mobile/node_modules/' \\\n            --exclude 'apps/desktop/node_modules/' \\\n            --exclude 'apps/desktop/src-tauri/target/' \\\n            --exclude '.mo7i/' \\\n            --exclude '.agents/' \\\n            --exclude '.cursor/' \\\n            -e \"ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes\" \\\n            ./ \"${USER}@${HOST}:/www/wwwroot/cashier.mo7i.cloud/\"\n\n      - name: Remote build & reload\n        env:\n          HOST: ${{ secrets.DEPLOY_HOST }}\n          USER: ${{ secrets.DEPLOY_USER }}\n        run: |\n          ssh -i ~/.ssh/id_ed25519 \"${USER}@${HOST}\" \\\n            'bash /www/wwwroot/cashier.mo7i.cloud/deploy/deploy.sh'\n\n      - name: Smoke check\n        run: |\n          set -e\n          for i in 1 2 3 4 5; do\n            code=$(curl -s -o /dev/null -w '%{http_code}' https://cashier.muqtaren.com/super-admin || true)\n            echo \"attempt $i -> $code\"\n            if [ \"$code\" = \"200\" ]; then\n              curl -s -H 'Accept: application/json' https://cashier.muqtaren.com/api/super-admin/system-health | head -c 200\n              echo\n              exit 0\n            fi\n            sleep 5\n          done\n          echo \"Smoke check failed\"\n          exit 1\n",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "unpinned-uses",
+    "desc": "unpinned repository reference",
+    "url": "https://docs.zizmor.sh/audits/#unpinned-uses",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/deploy.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "deploy"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 17,
+              "column": 8
+            },
+            "end_point": {
+              "row": 18,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 274,
+              "end": 322
+            }
+          },
+          "feature": "name: Checkout\n        uses: actions/checkout@v4",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/deploy.yml"
+            }
+          },
+          "annotation": "is not pinned to a hash (required by blanket policy)",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "deploy"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "uses"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 0,
+              "fragment": {
+                "Raw": "actions/checkout@v4"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 18,
+              "column": 14
+            },
+            "end_point": {
+              "row": 18,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 303,
+              "end": 322
+            }
+          },
+          "feature": "actions/checkout@v4",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "artipacked",
+    "desc": "credential persistence through GitHub Actions artifacts",
+    "url": "https://docs.zizmor.sh/audits/#artipacked",
+    "determinations": {
+      "confidence": "Low",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/monorepo.yml"
+            }
+          },
+          "annotation": "does not set persist-credentials: false",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test-and-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 35,
+              "column": 8
+            },
+            "end_point": {
+              "row": 36,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 720,
+              "end": 779
+            }
+          },
+          "feature": "name: Checkout repository\n        uses: actions/checkout@v4",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "set persist-credentials: false",
+        "key": {
+          "Local": {
+            "verbatim_path": ".github/workflows/monorepo.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "excessive-permissions",
+    "desc": "overly broad permissions",
+    "url": "https://docs.zizmor.sh/audits/#excessive-permissions",
+    "determinations": {
+      "confidence": "Medium",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/monorepo.yml"
+            }
+          },
+          "annotation": "this job",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test-and-build"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 31,
+              "column": 2
+            },
+            "end_point": {
+              "row": 61,
+              "column": 0
+            },
+            "offset_span": {
+              "start": 616,
+              "end": 1550
+            }
+          },
+          "feature": "  test-and-build:\n    name: Monorepo (Node.js & TypeScript)\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: 22\n          cache: 'npm'\n\n      - name: Install dependencies\n        run: npm ci --include=dev\n\n      - name: Verify Monorepo Typecheck\n        run: npm run typecheck\n\n      - name: Run Sync Engine Unit Tests\n        run: npx tsx packages/sync-engine/src/index.test.ts\n        # Flutter merchant clients (ADR 0025): analyze/test locally via\n        # `flutter analyze` / `dart test` under apps/{mobile,desktop} and packages/mo7i_*.\n        # Native Flutter CI matrix lands in a follow-up workflow.\n\n      - name: Run Web Unit Tests\n        run: npm --workspace=@mo7i/web run test\n\n      - name: Build Web Application\n        run: npm --workspace=@mo7i/web run build\n",
+          "comments": [
+            "# Flutter merchant clients (ADR 0025): analyze/test locally via",
+            "# `flutter analyze` / `dart test` under apps/{mobile,desktop} and packages/mo7i_*.",
+            "# Native Flutter CI matrix lands in a follow-up workflow."
+          ]
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/monorepo.yml"
+            }
+          },
+          "annotation": "default permissions used due to no permissions: block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test-and-build"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 31,
+              "column": 2
+            },
+            "end_point": {
+              "row": 61,
+              "column": 0
+            },
+            "offset_span": {
+              "start": 616,
+              "end": 1550
+            }
+          },
+          "feature": "  test-and-build:\n    name: Monorepo (Node.js & TypeScript)\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: 22\n          cache: 'npm'\n\n      - name: Install dependencies\n        run: npm ci --include=dev\n\n      - name: Verify Monorepo Typecheck\n        run: npm run typecheck\n\n      - name: Run Sync Engine Unit Tests\n        run: npx tsx packages/sync-engine/src/index.test.ts\n        # Flutter merchant clients (ADR 0025): analyze/test locally via\n        # `flutter analyze` / `dart test` under apps/{mobile,desktop} and packages/mo7i_*.\n        # Native Flutter CI matrix lands in a follow-up workflow.\n\n      - name: Run Web Unit Tests\n        run: npm --workspace=@mo7i/web run test\n\n      - name: Build Web Application\n        run: npm --workspace=@mo7i/web run build\n",
+          "comments": [
+            "# Flutter merchant clients (ADR 0025): analyze/test locally via",
+            "# `flutter analyze` / `dart test` under apps/{mobile,desktop} and packages/mo7i_*.",
+            "# Native Flutter CI matrix lands in a follow-up workflow."
+          ]
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "unpinned-uses",
+    "desc": "unpinned repository reference",
+    "url": "https://docs.zizmor.sh/audits/#unpinned-uses",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/monorepo.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test-and-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 35,
+              "column": 8
+            },
+            "end_point": {
+              "row": 36,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 720,
+              "end": 779
+            }
+          },
+          "feature": "name: Checkout repository\n        uses: actions/checkout@v4",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/monorepo.yml"
+            }
+          },
+          "annotation": "is not pinned to a hash (required by blanket policy)",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test-and-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "uses"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 0,
+              "fragment": {
+                "Raw": "actions/checkout@v4"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 36,
+              "column": 14
+            },
+            "end_point": {
+              "row": 36,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 760,
+              "end": 779
+            }
+          },
+          "feature": "actions/checkout@v4",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "unpinned-uses",
+    "desc": "unpinned repository reference",
+    "url": "https://docs.zizmor.sh/audits/#unpinned-uses",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/monorepo.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test-and-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 1
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 38,
+              "column": 8
+            },
+            "end_point": {
+              "row": 42,
+              "column": 22
+            },
+            "offset_span": {
+              "start": 789,
+              "end": 908
+            }
+          },
+          "feature": "name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: 22\n          cache: 'npm'",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": ".github/workflows/monorepo.yml"
+            }
+          },
+          "annotation": "is not pinned to a hash (required by blanket policy)",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "test-and-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 1
+              },
+              {
+                "Key": "uses"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 0,
+              "fragment": {
+                "Raw": "actions/setup-node@v4"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 39,
+              "column": 14
+            },
+            "end_point": {
+              "row": 39,
+              "column": 35
+            },
+            "offset_span": {
+              "start": 823,
+              "end": 844
+            }
+          },
+          "feature": "actions/setup-node@v4",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  }
+]
