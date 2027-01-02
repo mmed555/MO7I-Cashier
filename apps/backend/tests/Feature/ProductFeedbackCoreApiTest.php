@@ -112,7 +112,17 @@ class ProductFeedbackCoreApiTest extends TestCase
         $tokenA = $userA->createToken('web')->plainTextToken;
         $tokenB = $userB->createToken('web')->plainTextToken;
 
-        $res = $this->asBearer($tokenA, ['X-Tenant-Slug' => $tenantB->slug])
+        // Phase 8 IdentifyTenant rejects mismatched X-Tenant-Slug header outright (403).
+        $this->asBearer($tokenA, ['X-Tenant-Slug' => $tenantB->slug])
+            ->postJson('/api/feedbacks', [
+                'type' => 'feature',
+                'title' => 'Header spoof attempt',
+                'description' => 'Should be rejected by IdentifyTenant.',
+            ])
+            ->assertStatus(403);
+
+        // Even with matching host/headers, body tenant_id/visibility/status cannot be spoofed.
+        $res = $this->asBearer($tokenA)
             ->postJson('/api/feedbacks', [
                 'tenant_id' => $tenantB->id,
                 'visibility' => 'public',

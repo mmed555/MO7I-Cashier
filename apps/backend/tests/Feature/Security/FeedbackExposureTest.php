@@ -48,11 +48,17 @@ class FeedbackExposureTest extends TestCase
             'votes_count' => 1,
         ]);
 
-        $indexResponse = $this->getJson('/api/feedbacks');
+        // ADR-0035: private merchant feedback routes require authentication (fail-closed 401).
+        $this->getJson('/api/feedbacks')->assertStatus(401);
+        $this->getJson("/api/feedbacks/{$feedback->id}")->assertStatus(401);
+
+        // Authenticated merchant reads must still never leak tenant secrets, slugs, or emails.
+        $token = $owner->createToken('web')->plainTextToken;
+        $indexResponse = $this->withToken($token)->getJson('/api/feedbacks');
         $indexResponse->assertOk();
         $indexRaw = $indexResponse->getContent();
 
-        foreach ([
+        $secrets = [
             'secret-tenant-slug',
             'secret-tenant-sub',
             'enc_super_secret_key',
@@ -62,22 +68,30 @@ class FeedbackExposureTest extends TestCase
             'sub_victim_999',
             'paymob_victim_999',
             'ceo@victim-tenant.test',
-        ] as $secret) {
+        ];
+
+        foreach ($secrets as $secret) {
             $this->assertStringNotContainsString($secret, $indexRaw);
         }
 
-        $showResponse = $this->getJson("/api/feedbacks/{$feedback->id}");
+        $showResponse = $this->withToken($token)->getJson("/api/feedbacks/{$feedback->id}");
         $showResponse->assertOk();
         $showRaw = $showResponse->getContent();
 
-        foreach ([
-            'secret-tenant-slug',
-            'enc_super_secret_key',
-            'cus_victim_999',
-            'paymob_victim_999',
-            'ceo@victim-tenant.test',
-        ] as $secret) {
+        foreach ($secrets as $secret) {
             $this->assertStringNotContainsString($secret, $showRaw);
+        }
+
+        // Unauthenticated public board returns 404 for private feedback and zero PII/secrets for public feedback.
+        $this->getJson("/api/public/feedbacks/{$feedback->id}")->assertStatus(404);
+
+        $feedback->update(['visibility' => 'public', 'status' => 'triaged']);
+        $publicIndexRaw = $this->getJson('/api/public/feedbacks')->assertOk()->getContent();
+        $publicShowRaw = $this->getJson("/api/public/feedbacks/{$feedback->id}")->assertOk()->getContent();
+
+        foreach ($secrets as $secret) {
+            $this->assertStringNotContainsString($secret, $publicIndexRaw);
+            $this->assertStringNotContainsString($secret, $publicShowRaw);
         }
 
         $serializedTenant = $tenant->fresh()->toArray();
