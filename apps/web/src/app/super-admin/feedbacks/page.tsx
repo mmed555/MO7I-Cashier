@@ -483,7 +483,7 @@ export default function SuperAdminFeedbacksPage() {
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <div className="relative sm:col-span-2">
             <Search
-              className="pointer-events-none absolute top-1/2 inset-inline-start-3 h-4 w-4 -translate-y-1/2 text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]"
+              className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]"
               strokeWidth={1.75}
             />
             <input
@@ -915,10 +915,11 @@ export default function SuperAdminFeedbacksPage() {
                 <form onSubmit={handleSaveClassification} className="space-y-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1">
-                      <label className="text-xs font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
+                      <label htmlFor="sa-feedback-status" className="text-xs font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
                         الحالة
                       </label>
                       <select
+                        id="sa-feedback-status"
                         value={editStatus}
                         onChange={(e) => setEditStatus(e.target.value as FeedbackStatus)}
                         className="min-h-[44px] w-full rounded-[8px] border border-slate-200 bg-[var(--mq-canvas)] px-3 text-xs font-semibold text-[var(--mq-text)] focus-visible:outline-2 focus-visible:outline-[var(--mq-emerald)] dark:border-[var(--mq-steel)]/25 dark:bg-[var(--mq-graphite)] dark:text-[var(--mq-canvas)]"
@@ -932,10 +933,11 @@ export default function SuperAdminFeedbacksPage() {
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-xs font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
+                      <label htmlFor="sa-feedback-priority" className="text-xs font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
                         الأولوية اليدوية
                       </label>
                       <select
+                        id="sa-feedback-priority"
                         value={editPriority}
                         onChange={(e) => setEditPriority(e.target.value as FeedbackPriority)}
                         className="min-h-[44px] w-full rounded-[8px] border border-slate-200 bg-[var(--mq-canvas)] px-3 text-xs font-semibold text-[var(--mq-text)] focus-visible:outline-2 focus-visible:outline-[var(--mq-emerald)] dark:border-[var(--mq-steel)]/25 dark:bg-[var(--mq-graphite)] dark:text-[var(--mq-canvas)]"
@@ -949,10 +951,11 @@ export default function SuperAdminFeedbacksPage() {
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-xs font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
+                      <label htmlFor="sa-feedback-effort" className="text-xs font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
                         الجهد المتوقع (Effort)
                       </label>
                       <select
+                        id="sa-feedback-effort"
                         value={editEffort}
                         onChange={(e) => setEditEffort(e.target.value)}
                         className="min-h-[44px] w-full rounded-[8px] border border-slate-200 bg-[var(--mq-canvas)] px-3 text-xs font-semibold text-[var(--mq-text)] focus-visible:outline-2 focus-visible:outline-[var(--mq-emerald)] dark:border-[var(--mq-steel)]/25 dark:bg-[var(--mq-graphite)] dark:text-[var(--mq-canvas)]"
@@ -968,10 +971,11 @@ export default function SuperAdminFeedbacksPage() {
 
                     {selected.type === "bug" ? (
                       <div className="space-y-1">
-                        <label className="text-xs font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
+                        <label htmlFor="sa-feedback-severity" className="text-xs font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
                           الخطورة (Severity)
                         </label>
                         <select
+                          id="sa-feedback-severity"
                           value={editSeverity}
                           onChange={(e) => setEditSeverity(e.target.value)}
                           className="min-h-[44px] w-full rounded-[8px] border border-slate-200 bg-[var(--mq-canvas)] px-3 text-xs font-semibold text-[var(--mq-text)] focus-visible:outline-2 focus-visible:outline-[var(--mq-emerald)] dark:border-[var(--mq-steel)]/25 dark:bg-[var(--mq-graphite)] dark:text-[var(--mq-canvas)]"
@@ -987,10 +991,11 @@ export default function SuperAdminFeedbacksPage() {
                     ) : null}
 
                     <div className="space-y-1">
-                      <label className="text-xs font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
+                      <label htmlFor="sa-feedback-visibility" className="text-xs font-bold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
                         نطاق الرؤية
                       </label>
                       <select
+                        id="sa-feedback-visibility"
                         value={editVisibility}
                         onChange={(e) => {
                           const next = e.target.value as FeedbackVisibility;
@@ -1244,6 +1249,11 @@ export default function SuperAdminFeedbacksPage() {
 
                   <textarea
                     required
+                    aria-label={
+                      updateVisibility === "internal_note"
+                        ? "نص الملاحظة الداخلية"
+                        : "نص الرد العام للتاجر"
+                    }
                     rows={3}
                     maxLength={5000}
                     value={updateBody}

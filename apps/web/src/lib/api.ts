@@ -293,6 +293,7 @@ function getDefaultErrorMessage(status: number): string {
   if (status === 403) return 'ليس لديك صلاحية تنفيذ هذا الإجراء';
   if (status === 404) return 'المورد المطلوب غير موجود';
   if (status === 422) return 'البيانات المدخلة غير صالحة';
+  if (status === 429) return 'تجاوزت الحد المسموح للطلبات، يرجى الانتظار قليلاً ثم المحاولة مرة أخرى';
   if (status >= 500) return 'خطأ في خادم النظام أو تعذر الاتصال، يرجى المحاولة لاحقاً';
   return `فشل الطلب برمز حالة (${status})`;
 }

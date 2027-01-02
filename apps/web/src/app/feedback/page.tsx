@@ -424,7 +424,7 @@ export default function PublicFeedbackBoardPage() {
             <div className="grid grid-cols-1 gap-3 rounded-[8px] border border-slate-200 bg-white p-3.5 md:grid-cols-12 dark:border-[var(--mq-steel)]/20 dark:bg-[var(--mq-surface)]">
               <div className="relative md:col-span-5">
                 <Search
-                  className="pointer-events-none absolute top-1/2 inset-inline-start-3 h-4 w-4 -translate-y-1/2 text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]"
+                  className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]"
                   strokeWidth={1.75}
                 />
                 <input
@@ -474,7 +474,7 @@ export default function PublicFeedbackBoardPage() {
 
               <div className="relative flex items-center md:col-span-2">
                 <ArrowUpDown
-                  className="pointer-events-none absolute top-1/2 inset-inline-start-3 h-4 w-4 -translate-y-1/2 text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]"
+                  className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]"
                   strokeWidth={1.75}
                 />
                 <select
@@ -495,7 +495,7 @@ export default function PublicFeedbackBoardPage() {
           </div>
 
           {error ? (
-            <div className="rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-200">
+            <div role="alert" className="rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-200">
               {error}
             </div>
           ) : null}
@@ -667,7 +667,7 @@ export default function PublicFeedbackBoardPage() {
 
             <div className="flex-1 space-y-4 p-5">
               {detailError ? (
-                <div className="rounded-[8px] border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-200">
+                <div role="alert" className="rounded-[8px] border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-200">
                   {detailError}
                 </div>
               ) : null}

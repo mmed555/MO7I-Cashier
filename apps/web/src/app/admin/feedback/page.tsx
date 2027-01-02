@@ -122,7 +122,22 @@ const STATUS_ENTRIES = Object.entries(FEEDBACK_STATUS_LABELS) as Array<
 >;
 
 export default function AdminFeedbackPage() {
-  const [activeTab, setActiveTab] = useState<PageTab>("new");
+  const isClient = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  const highlightId = useMemo(() => {
+    if (!isClient) return null;
+    const raw = new URLSearchParams(window.location.search).get("highlight");
+    return raw && /^\d+$/.test(raw) ? Number(raw) : null;
+  }, [isClient]);
+  const [tabOverride, setTabOverride] = useState<PageTab | null>(null);
+  const activeTab: PageTab = tabOverride ?? (highlightId ? "mine" : "new");
+  const setActiveTab = useCallback((next: PageTab) => {
+    setTabOverride(next);
+  }, []);
+  const highlightHandledRef = useRef<number | null>(null);
 
   // Form state
   const [type, setType] = useState<FeedbackType>("bug");
@@ -134,11 +149,6 @@ export default function AdminFeedbackPage() {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [includeContext, setIncludeContext] = useState(true);
   const [contextOpen, setContextOpen] = useState(false);
-  const isClient = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false,
-  );
   const clientContext: FeedbackContextInfo = useMemo(
     () => (isClient ? buildSanitizedClientContext() : {}),
     [isClient],
@@ -212,6 +222,31 @@ export default function AdminFeedbackPage() {
       cancelled = true;
     };
   }, [activeTab, statusFilter, typeFilter, listRequestKey]);
+
+  useEffect(() => {
+    if (!highlightId || highlightHandledRef.current === highlightId) return;
+    highlightHandledRef.current = highlightId;
+    let cancelled = false;
+
+    getMerchantFeedback(highlightId)
+      .then((fresh) => {
+        if (cancelled) return;
+        setSelectedId(fresh.id);
+        setSelectedDetail(fresh);
+        setDetailError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setBanner({
+          kind: "error",
+          message: err instanceof Error ? err.message : "تعذر فتح البلاغ المحدد.",
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [highlightId]);
 
   const openDetail = useCallback(async (item: MerchantFeedbackItem) => {
     setSelectedId(item.id);
@@ -326,7 +361,8 @@ export default function AdminFeedbackPage() {
         description: trimmedDesc,
         impact_area: impactArea,
         severity: type === "bug" ? severity : null,
-        context_json: includeContext ? buildSanitizedClientContext() : null,
+        context_json:
+          type === "bug" && includeContext ? buildSanitizedClientContext() : null,
         attachments: attachments.map((item) => item.file),
       });
 
@@ -698,7 +734,7 @@ export default function AdminFeedbackPage() {
                           type="button"
                           onClick={() => removeAttachment(att.id)}
                           aria-label={`إزالة ${att.file.name}`}
-                          className="absolute top-1.5 inset-inline-end-1.5 inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-full bg-[var(--mq-obsidian)]/80 text-white transition-colors hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-[var(--mq-emerald)]"
+                          className="absolute top-1.5 end-1.5 inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-full bg-[var(--mq-obsidian)]/80 text-white transition-colors hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-[var(--mq-emerald)]"
                         >
                           <X className="h-4 w-4" strokeWidth={1.75} />
                         </button>
@@ -719,63 +755,65 @@ export default function AdminFeedbackPage() {
                 ) : null}
               </div>
 
-              {/* Optional Sanitized Technical Context (Radix Collapsible, opt-out) */}
-              <Collapsible
-                open={contextOpen}
-                onOpenChange={setContextOpen}
-                className="rounded-[8px] border border-slate-200 bg-[var(--mq-canvas)] dark:border-[var(--mq-steel)]/20 dark:bg-[var(--mq-graphite)]"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                  <label className="flex min-h-[32px] cursor-pointer items-center gap-2.5 text-sm font-semibold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
-                    <input
-                      type="checkbox"
-                      checked={includeContext}
-                      onChange={(e) => setIncludeContext(e.target.checked)}
-                      className="h-4 w-4 accent-[var(--mq-pine)] dark:accent-[var(--mq-emerald)]"
-                    />
-                    <ShieldCheck
-                      className="h-4 w-4 shrink-0 text-[var(--mq-pine)] dark:text-[var(--mq-emerald)]"
-                      strokeWidth={1.75}
-                    />
-                    <span>إرفاق سياق تقني مُنقّح تلقائياً (يساعد في تسريع الحل)</span>
-                  </label>
+              {/* Optional Sanitized Technical Context (bug reports only, opt-out) */}
+              {type === "bug" ? (
+                <Collapsible
+                  open={contextOpen}
+                  onOpenChange={setContextOpen}
+                  className="rounded-[8px] border border-slate-200 bg-[var(--mq-canvas)] dark:border-[var(--mq-steel)]/20 dark:bg-[var(--mq-graphite)]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                    <label className="flex min-h-[32px] cursor-pointer items-center gap-2.5 text-sm font-semibold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]">
+                      <input
+                        type="checkbox"
+                        checked={includeContext}
+                        onChange={(e) => setIncludeContext(e.target.checked)}
+                        className="h-4 w-4 accent-[var(--mq-pine)] dark:accent-[var(--mq-emerald)]"
+                      />
+                      <ShieldCheck
+                        className="h-4 w-4 shrink-0 text-[var(--mq-pine)] dark:text-[var(--mq-emerald)]"
+                        strokeWidth={1.75}
+                      />
+                      <span>إرفاق سياق تقني مُنقّح تلقائياً (يساعد في تسريع الحل)</span>
+                    </label>
 
-                  <CollapsibleTrigger asChild>
-                    <button
-                      type="button"
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] px-2.5 text-xs font-semibold text-[var(--mq-pine)] transition-colors hover:bg-[var(--mq-pine)]/10 focus-visible:outline-2 focus-visible:outline-[var(--mq-emerald)] dark:text-[var(--mq-emerald)] dark:hover:bg-[var(--mq-elevated)]"
-                    >
-                      <span>{contextOpen ? "إخفاء البيانات" : "معاينة البيانات"}</span>
-                      {contextOpen ? (
-                        <ChevronUp className="h-4 w-4" strokeWidth={1.75} />
-                      ) : (
-                        <ChevronDown className="h-4 w-4" strokeWidth={1.75} />
-                      )}
-                    </button>
-                  </CollapsibleTrigger>
-                </div>
-                <CollapsibleContent className="border-t border-slate-200 px-4 py-3 dark:border-[var(--mq-steel)]/15">
-                  <p className="mb-2 text-xs text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]">
-                    لا نرسل أي استعلامات رابط أو رموز دخول أو بيانات عملاء؛ فقط المعلومات
-                    الأساسية التالية:
-                  </p>
-                  <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {contextEntries.map(([key, value]) => (
-                      <div
-                        key={key}
-                        className="flex items-center justify-between gap-2 rounded-[6px] bg-white px-3 py-1.5 text-xs dark:bg-[var(--mq-surface)]"
+                    <CollapsibleTrigger asChild>
+                      <button
+                        type="button"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] px-2.5 text-xs font-semibold text-[var(--mq-pine)] transition-colors hover:bg-[var(--mq-pine)]/10 focus-visible:outline-2 focus-visible:outline-[var(--mq-emerald)] dark:text-[var(--mq-emerald)] dark:hover:bg-[var(--mq-elevated)]"
                       >
-                        <dt className="font-inter font-medium text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]" dir="ltr">
-                          {key}
-                        </dt>
-                        <dd className="truncate font-inter font-semibold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]" dir="ltr">
-                          {String(value)}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </CollapsibleContent>
-              </Collapsible>
+                        <span>{contextOpen ? "إخفاء البيانات" : "معاينة البيانات"}</span>
+                        {contextOpen ? (
+                          <ChevronUp className="h-4 w-4" strokeWidth={1.75} />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" strokeWidth={1.75} />
+                        )}
+                      </button>
+                    </CollapsibleTrigger>
+                  </div>
+                  <CollapsibleContent className="border-t border-slate-200 px-4 py-3 dark:border-[var(--mq-steel)]/15">
+                    <p className="mb-2 text-xs text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]">
+                      لا نرسل أي استعلامات رابط أو رموز دخول أو بيانات عملاء؛ فقط المعلومات
+                      الأساسية التالية:
+                    </p>
+                    <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {contextEntries.map(([key, value]) => (
+                        <div
+                          key={key}
+                          className="flex items-center justify-between gap-2 rounded-[6px] bg-white px-3 py-1.5 text-xs dark:bg-[var(--mq-surface)]"
+                        >
+                          <dt className="font-inter font-medium text-[var(--mq-text-muted)] dark:text-[var(--mq-steel)]" dir="ltr">
+                            {key}
+                          </dt>
+                          <dd className="truncate font-inter font-semibold text-[var(--mq-text)] dark:text-[var(--mq-canvas)]" dir="ltr">
+                            {String(value)}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </CollapsibleContent>
+                </Collapsible>
+              ) : null}
 
               {/* Privacy note + Submit */}
               <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-[var(--mq-steel)]/15">
@@ -854,7 +892,7 @@ export default function AdminFeedbackPage() {
             </div>
 
             {listError ? (
-              <div className="rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-200">
+              <div role="alert" className="rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-200">
                 {listError}
               </div>
             ) : null}
@@ -1038,7 +1076,7 @@ export default function AdminFeedbackPage() {
             {selectedDetail ? (
               <div className="flex-1 space-y-5 p-5">
                 {detailError ? (
-                  <div className="rounded-[8px] border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-200">
+                  <div role="alert" className="rounded-[8px] border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-200">
                     {detailError}
                   </div>
                 ) : null}
