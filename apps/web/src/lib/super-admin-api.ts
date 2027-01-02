@@ -1,4 +1,37 @@
 import { apiFetch, API_BASE, type QueryParamValue } from './api';
+import type {
+  FeedbackAttachmentItem,
+  FeedbackAuthorType,
+  FeedbackContextInfo,
+  FeedbackEffort,
+  FeedbackImpactArea,
+  FeedbackPriority,
+  FeedbackSeverity,
+  FeedbackStatus,
+  FeedbackType,
+  FeedbackUpdateItem,
+  FeedbackUpdateVisibility,
+  FeedbackVisibility,
+  FeedbackWebhookEventItem,
+  FeedbackWebhookStatus,
+} from './feedback-api';
+
+export type {
+  FeedbackAttachmentItem,
+  FeedbackAuthorType,
+  FeedbackContextInfo,
+  FeedbackEffort,
+  FeedbackImpactArea,
+  FeedbackPriority,
+  FeedbackSeverity,
+  FeedbackStatus,
+  FeedbackType,
+  FeedbackUpdateItem,
+  FeedbackUpdateVisibility,
+  FeedbackVisibility,
+  FeedbackWebhookEventItem,
+  FeedbackWebhookStatus,
+};
 
 // ---------------------------------------------------------------------------
 // Auth & Session DTOs
@@ -591,31 +624,96 @@ export interface UpsertPageSectionDto {
 }
 
 // ---------------------------------------------------------------------------
-// Feedbacks DTOs
+// Feedbacks DTOs (unified v2 — ADR-0035)
 // ---------------------------------------------------------------------------
-
-export type FeedbackType = 'bug' | 'feature' | 'suggestion' | string;
-export type FeedbackStatus = 'pending' | 'reviewed' | 'in_progress' | 'completed';
 
 export interface CustomerFeedbackRecord {
   id: number;
   tenant_id?: number | null;
   tenant?: TenantRecord | null;
   user_id?: number | null;
+  user?: { id: number; name: string; email?: string | null } | null;
   type: FeedbackType;
   title: string;
   description: string;
   status: FeedbackStatus;
+  visibility: FeedbackVisibility;
+  impact_area: FeedbackImpactArea;
+  severity?: FeedbackSeverity | null;
+  priority: FeedbackPriority;
+  effort?: FeedbackEffort | null;
+  priority_score: number | string;
+  votes_count?: number;
+  unique_tenants_count?: number;
+  context_json?: FeedbackContextInfo | null;
+  duplicate_of_id?: number | null;
+  duplicate_of?: {
+    id: number;
+    title: string;
+    status: FeedbackStatus;
+    visibility: FeedbackVisibility;
+  } | null;
+  public_resolution_note?: string | null;
+  external_ref?: string | null;
   admin_reply?: string | null;
   replied_at?: string | null;
-  votes_count?: number;
+  webhook_status?: FeedbackWebhookStatus;
+  webhook_attempts?: number;
+  webhook_last_error?: string | null;
+  webhook_last_sent_at?: string | null;
+  all_updates?: FeedbackUpdateItem[];
+  all_updates_count?: number;
+  attachments?: FeedbackAttachmentItem[];
+  attachments_count?: number;
+  webhook_events?: FeedbackWebhookEventItem[];
   created_at?: string;
   updated_at?: string;
 }
 
+export interface SuperAdminFeedbackListParams {
+  type?: FeedbackType;
+  status?: FeedbackStatus;
+  priority?: FeedbackPriority;
+  severity?: FeedbackSeverity;
+  impact_area?: FeedbackImpactArea;
+  visibility?: FeedbackVisibility;
+  webhook_status?: FeedbackWebhookStatus;
+  tenant_id?: number;
+  q?: string;
+  sort?: 'priority_score' | 'tenants' | 'votes' | 'newest';
+  page?: number;
+  per_page?: number;
+}
+
+export interface SuperAdminFeedbackListResponse {
+  data: CustomerFeedbackRecord[];
+  meta: {
+    current_page: number;
+    last_page: number;
+    per_page: number;
+    total: number;
+  };
+}
+
 export interface UpdateFeedbackDto {
   status?: FeedbackStatus;
-  admin_reply?: string;
+  priority?: FeedbackPriority;
+  effort?: FeedbackEffort | null;
+  severity?: FeedbackSeverity | null;
+  visibility?: FeedbackVisibility;
+  duplicate_of_id?: number | null;
+  public_resolution_note?: string | null;
+  external_ref?: string | null;
+  admin_reply?: string | null;
+}
+
+export interface ResendFeedbackWebhookResponse {
+  feedback_id: number;
+  event_id?: string;
+  event_type?: string;
+  webhook_status: FeedbackWebhookStatus;
+  webhook_attempts: number;
+  message?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -1022,23 +1120,52 @@ export const superAdminApi = {
   },
 
   // --- Feedbacks ---
-  listFeedbacks(params?: { status?: FeedbackStatus; type?: FeedbackType }) {
-    return apiFetch<CustomerFeedbackRecord[]>('/super-admin/feedbacks', {
+  listFeedbacks(params?: SuperAdminFeedbackListParams) {
+    return apiFetch<SuperAdminFeedbackListResponse>('/super-admin/feedbacks', {
       method: 'GET',
       params: toParams(params),
     });
   },
 
+  getFeedback(id: number) {
+    return apiFetch<CustomerFeedbackRecord>(`/super-admin/feedbacks/${id}`, {
+      method: 'GET',
+    });
+  },
+
   updateFeedback(id: number, payload: UpdateFeedbackDto) {
     return apiFetch<CustomerFeedbackRecord>(`/super-admin/feedbacks/${id}`, {
-      method: 'PUT',
+      method: 'PATCH',
       body: payload,
     });
   },
 
+  createFeedbackUpdate(
+    id: number,
+    payload: { body: string; visibility: FeedbackUpdateVisibility },
+  ) {
+    return apiFetch<FeedbackUpdateItem>(`/super-admin/feedbacks/${id}/updates`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  resendFeedbackWebhook(
+    id: number,
+    event_type: 'feedback.created' | 'feedback.reopened' | 'feedback.escalated' = 'feedback.escalated',
+  ) {
+    return apiFetch<ResendFeedbackWebhookResponse>(
+      `/super-admin/feedbacks/${id}/resend-webhook`,
+      {
+        method: 'POST',
+        body: { event_type },
+      },
+    );
+  },
+
   replyFeedback(id: number, admin_reply: string, status?: FeedbackStatus) {
     return apiFetch<CustomerFeedbackRecord>(`/super-admin/feedbacks/${id}`, {
-      method: 'PUT',
+      method: 'PATCH',
       body: { admin_reply, ...(status ? { status } : {}) },
     });
   },
