@@ -74,11 +74,12 @@ jobs:
         run: |
           set -e
           for i in 1 2 3 4 5; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' https://cashier.muqtaren.com/super-admin || true)
-            echo "attempt $i -> $code"
-            if [ "$code" = "200" ]; then
-              curl -s -H 'Accept: application/json' https://cashier.muqtaren.com/api/super-admin/system-health | head -c 200
-              echo
+            login_code=$(curl -s -o /dev/null -w '%{http_code}' https://cashier.muqtaren.com/super-admin/login || true)
+            admin_code=$(curl -s -o /dev/null -w '%{http_code}' https://cashier.muqtaren.com/super-admin || true)
+            api_code=$(curl -s -H 'Accept: application/json' -o /dev/null -w '%{http_code}' https://cashier.muqtaren.com/api/super-admin/system-health || true)
+            echo "attempt $i -> login=$login_code admin=$admin_code api_health=$api_code"
+            if [ "$login_code" = "200" ] && { [ "$admin_code" = "307" ] || [ "$admin_code" = "302" ]; } && [ "$api_code" = "401" ]; then
+              echo "Smoke check passed (web up, /super-admin guarded, API up & guarded)"
               exit 0
             fi
             sleep 5
