@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\FeedbackAttachment;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Feedback\FeedbackAttachmentService;
@@ -98,7 +99,9 @@ class ProductFeedbackAttachmentsAndContextTest extends TestCase
         $attachments = $res->json('attachments');
         $this->assertCount(1, $attachments);
         $attId = (int) $attachments[0]['id'];
-        $storedPath = (string) $attachments[0]['path'];
+        $this->assertArrayNotHasKey('path', $attachments[0]);
+        $this->assertArrayNotHasKey('disk', $attachments[0]);
+        $storedPath = (string) FeedbackAttachment::findOrFail($attId)->path;
         $this->assertStringStartsWith('feedback-attachments/', $storedPath);
         $this->assertStringEndsWith('.png', $storedPath);
         Storage::disk(FeedbackAttachmentService::DISK)->assertExists($storedPath);
