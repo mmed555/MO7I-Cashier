@@ -8,6 +8,8 @@ use App\Jobs\DispatchFeedbackToOrcaJob;
 use App\Models\AppNotification;
 use App\Models\CustomerFeedback;
 use App\Models\FeedbackUpdate;
+use App\Models\FeedbackWebhookEvent;
+use App\Models\KillSwitch;
 use App\Models\SystemSetting;
 use App\Models\Tenant;
 use App\Models\User;
@@ -17,7 +19,6 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use Tests\TestCase;
 
@@ -226,6 +227,15 @@ class ProductFeedbackOrcaBridgeTest extends TestCase
             'HTTP_X_MO7I_SIGNATURE' => $oldHeaders['X-MO7I-Signature'],
         ], $raw)->assertStatus(401);
 
+        // 4b. Future timestamp (+600s) -> 401.
+        $futureHeaders = $this->signCallback($raw, $secret, $now + 600);
+        $this->call('POST', '/api/integrations/orca/feedback-callback', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_X_MO7I_TIMESTAMP' => $futureHeaders['X-MO7I-Timestamp'],
+            'HTTP_X_MO7I_SIGNATURE' => $futureHeaders['X-MO7I-Signature'],
+        ], $raw)->assertStatus(401);
+
         // 5. Payload > 64KB -> 413.
         $hugeRaw = json_encode(['pad' => str_repeat('x', 70000)]);
         $hugeHeaders = $this->signCallback($hugeRaw, $secret, $now);
@@ -258,9 +268,7 @@ class ProductFeedbackOrcaBridgeTest extends TestCase
             'author_type' => 'orca_agent',
             'visibility' => 'internal_note',
         ]);
-        if (Schema::hasTable('app_notifications')) {
-            $this->assertSame(0, AppNotification::where('type', 'feedback.public_reply')->count());
-        }
+        $this->assertSame(0, AppNotification::where('type', 'feedback.public_reply')->count());
 
         // 7. Replay with same event_id returns 200 without duplicating update.
         $this->call('POST', '/api/integrations/orca/feedback-callback', [], [], [], [
@@ -307,6 +315,119 @@ class ProductFeedbackOrcaBridgeTest extends TestCase
         ], $staleRaw)
             ->assertStatus(409)
             ->assertJson(['code' => 'STALE_FEEDBACK_EVENT']);
+
+        // 10. Stale agent event WITHOUT status field is ALSO rejected -> 409 (and leaves replay ledger clean).
+        $staleNoStatusRaw = json_encode([
+            'event_id' => 'cb-evt-stale-no-status',
+            'feedback_id' => $feedback->id,
+            'priority' => 'low',
+            'update' => ['body' => 'Should not apply', 'visibility' => 'internal_note'],
+        ]);
+        $staleNoStatusHeaders = $this->signCallback($staleNoStatusRaw, $secret, $now - 60);
+        $this->call('POST', '/api/integrations/orca/feedback-callback', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_X_MO7I_TIMESTAMP' => $staleNoStatusHeaders['X-MO7I-Timestamp'],
+            'HTTP_X_MO7I_SIGNATURE' => $staleNoStatusHeaders['X-MO7I-Signature'],
+        ], $staleNoStatusRaw)
+            ->assertStatus(409)
+            ->assertJson(['code' => 'STALE_FEEDBACK_EVENT']);
+        $this->assertDatabaseMissing('feedback_webhook_events', [
+            'direction' => 'inbound',
+            'event_id' => 'cb-evt-stale-no-status',
+        ]);
+    }
+
+    public function test_orca_callback_bypasses_global_kill_switch_and_tenant_headers(): void
+    {
+        $tenant = $this->createTenant('orca-ks');
+        $user = $this->createTenantUser($tenant);
+        $secret = 'orca-killswitch-secret-987654';
+        config(['services.orca.callback_hmac_secret' => $secret]);
+
+        KillSwitch::create([
+            'scope' => 'global',
+            'is_active' => true,
+            'reason' => 'Emergency maintenance',
+            'activated_at' => now(),
+        ]);
+
+        $feedback = CustomerFeedback::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $user->id,
+            'type' => 'bug',
+            'title' => 'Callback during kill switch',
+            'description' => 'Must still pass HMAC callback.',
+            'status' => 'pending',
+            'visibility' => 'private',
+        ]);
+
+        $raw = json_encode([
+            'event_id' => 'cb-evt-killswitch',
+            'feedback_id' => $feedback->id,
+            'status' => 'triaged',
+        ]);
+        $headers = $this->signCallback($raw, $secret, time());
+
+        $this->call('POST', '/api/integrations/orca/feedback-callback', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_HOST' => $tenant->subdomain.'.muqtaren.com',
+            'HTTP_X_TENANT_SLUG' => $tenant->slug,
+            'HTTP_X_MO7I_TIMESTAMP' => $headers['X-MO7I-Timestamp'],
+            'HTTP_X_MO7I_SIGNATURE' => $headers['X-MO7I-Signature'],
+        ], $raw)
+            ->assertStatus(200)
+            ->assertJson(['status' => 'applied', 'feedback_status' => 'triaged']);
+    }
+
+    public function test_outbound_webhook_event_updates_from_failed_to_processed_on_retry_success(): void
+    {
+        $tenant = $this->createTenant('orca-retry');
+        $user = $this->createTenantUser($tenant);
+        $feedback = CustomerFeedback::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $user->id,
+            'type' => 'bug',
+            'title' => 'Retry event ledger test',
+            'description' => '500 then 200.',
+            'status' => 'pending',
+            'visibility' => 'private',
+        ]);
+
+        config(['services.orca.webhook_url' => 'https://hooks.orca.example/retry']);
+        $validator = new SafeWebhookUrlValidator(static fn (string $host): array => ['93.184.216.34']);
+
+        Http::fake([
+            'https://hooks.orca.example/*' => Http::sequence()
+                ->push(['error' => 'upstream down'], 500)
+                ->push(['ok' => true], 200),
+        ]);
+
+        $eventId = 'evt-retry-ledger-1';
+        try {
+            (new DispatchFeedbackToOrcaJob($feedback->id, 'feedback.created', $eventId))->handle($validator);
+            $this->fail('Expected RuntimeException on HTTP 500.');
+        } catch (\RuntimeException) {
+            // Expected retry trigger.
+        }
+
+        $this->assertDatabaseHas('feedback_webhook_events', [
+            'direction' => 'outbound',
+            'event_id' => $eventId,
+            'status' => 'failed',
+        ]);
+        $feedback->refresh();
+        $this->assertStringNotContainsString('Delivery error: Delivery error:', (string) $feedback->webhook_last_error);
+
+        (new DispatchFeedbackToOrcaJob($feedback->id, 'feedback.created', $eventId))->handle($validator);
+
+        $this->assertSame(1, FeedbackWebhookEvent::where('direction', 'outbound')->where('event_id', $eventId)->count());
+        $this->assertDatabaseHas('feedback_webhook_events', [
+            'direction' => 'outbound',
+            'event_id' => $eventId,
+            'status' => 'processed',
+        ]);
     }
 
     public function test_resend_webhook_endpoint_audits_and_queues_job(): void
@@ -327,12 +448,19 @@ class ProductFeedbackOrcaBridgeTest extends TestCase
             'description' => 'Testing manual resend.',
             'status' => 'triaged',
             'visibility' => 'private',
+            'webhook_status' => 'failed',
+            'webhook_attempts' => 3,
+            'webhook_last_error' => 'HTTP 500 from Orca webhook',
         ]);
 
         $this->withHeaders(['Authorization' => 'Bearer '.$tokenAdmin])
             ->postJson("/api/super-admin/feedbacks/{$feedback->id}/resend-webhook")
             ->assertStatus(202)
-            ->assertJson(['webhook_status' => 'pending', 'event_type' => 'feedback.escalated']);
+            ->assertJson([
+                'webhook_status' => 'pending',
+                'webhook_attempts' => 0,
+                'event_type' => 'feedback.escalated',
+            ]);
 
         Queue::assertPushed(DispatchFeedbackToOrcaJob::class, function (DispatchFeedbackToOrcaJob $job) use ($feedback): bool {
             return $job->feedbackId === $feedback->id && $job->eventType === 'feedback.escalated';

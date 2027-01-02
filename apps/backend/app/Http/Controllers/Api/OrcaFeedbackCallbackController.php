@@ -181,15 +181,30 @@ class OrcaFeedbackCallbackController extends Controller
                 &$statusTo,
                 &$createdUpdate,
             ): CustomerFeedback {
-                // Insert replay ledger row first to serialize concurrent duplicates via UNIQUE constraint.
+                /** @var CustomerFeedback $locked */
+                $locked = CustomerFeedback::withoutGlobalScopes()
+                    ->whereKey($feedback->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                // Always guard against stale orca_agent events, even when status is omitted.
+                $this->transitionService->assertNotStale(
+                    feedback: $locked,
+                    actorRole: FeedbackTransitionService::ACTOR_ORCA_AGENT,
+                    eventTimestamp: $eventTime,
+                );
+
+                // Insert replay ledger row after staleness check so rejected stale events do not poison idempotency.
                 FeedbackWebhookEvent::create([
                     'direction' => 'inbound',
                     'event_id' => $eventId,
                     'idempotency_key' => $idempotencyKey,
-                    'feedback_id' => $feedback->id,
+                    'feedback_id' => $locked->id,
                     'payload_hash' => $payloadHash,
                     'status' => 'processed',
                 ]);
+
+                $feedback = $locked;
 
                 if (array_key_exists('status', $data)) {
                     $targetStatus = FeedbackStatus::normalizeLegacy((string) $data['status']);

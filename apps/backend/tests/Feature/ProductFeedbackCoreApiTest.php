@@ -10,6 +10,7 @@ use App\Enums\FeedbackStatus;
 use App\Enums\FeedbackType;
 use App\Models\AppNotification;
 use App\Models\CustomerFeedback;
+use App\Models\FeedbackAttachment;
 use App\Models\FeedbackUpdate;
 use App\Models\Tenant;
 use App\Models\User;
@@ -18,7 +19,6 @@ use App\Services\Feedback\FeedbackTransitionException;
 use App\Services\Feedback\FeedbackTransitionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class ProductFeedbackCoreApiTest extends TestCase
@@ -281,7 +281,7 @@ class ProductFeedbackCoreApiTest extends TestCase
             'visibility' => 'public',
             'severity' => 'major',
             'duplicate_of_id' => $privateTarget->id,
-            'priority_score' => 3.00,
+            'priority_score' => 1.50,
         ]);
 
         // Add internal note and public update.
@@ -300,15 +300,19 @@ class ProductFeedbackCoreApiTest extends TestCase
             ->assertStatus(201);
 
         // Two users from Tenant A + one user from Tenant B vote => votes=3, unique_tenants=2.
+        $initialScore = (float) $publicItem->priority_score;
         $this->asBearer($tokenA)->postJson("/api/feedbacks/{$publicItem->id}/vote")->assertStatus(200);
         $this->asBearer($tokenA2)->postJson("/api/feedbacks/{$publicItem->id}/vote")->assertStatus(200);
-        $this->asBearer($tokenB)->postJson("/api/feedbacks/{$publicItem->id}/vote")
+        $voteRes = $this->asBearer($tokenB)->postJson("/api/feedbacks/{$publicItem->id}/vote")
             ->assertStatus(200)
             ->assertJson([
                 'voted' => true,
                 'votes_count' => 3,
                 'unique_tenants_count' => 2,
             ]);
+        $newScore = (float) $voteRes->json('priority_score');
+        $this->assertNotSame($initialScore, $newScore);
+        $this->assertSame(3.0, $newScore); // major(3) * 2 tenants / null(2.0) = 3.00
 
         // Unauthenticated public list returns ONLY public item and zero PII.
         $listRes = $this->asGuest()->getJson('/api/public/feedbacks')->assertStatus(200);
@@ -338,14 +342,12 @@ class ProductFeedbackCoreApiTest extends TestCase
         $this->assertStringNotContainsString('TOP SECRET', json_encode($merchantRes->json()));
 
         // Verify internal_note did NOT create a notification; public update created exactly 1.
-        if (Schema::hasTable('app_notifications')) {
-            $notifs = AppNotification::query()
-                ->where('user_id', $userA->id)
-                ->where('type', 'feedback.public_reply')
-                ->get();
-            $this->assertCount(1, $notifs);
-            $this->assertStringNotContainsString('TOP SECRET', $notifs->first()->body);
-        }
+        $notifs = AppNotification::query()
+            ->where('user_id', $userA->id)
+            ->where('type', 'feedback.public_reply')
+            ->get();
+        $this->assertCount(1, $notifs);
+        $this->assertStringNotContainsString('TOP SECRET', $notifs->first()->body);
 
         // Visibility change is audited.
         $this->asBearer($tokenAdmin)
@@ -368,5 +370,115 @@ class ProductFeedbackCoreApiTest extends TestCase
         $this->asBearer($tokenAdmin)
             ->patchJson("/api/super-admin/feedbacks/{$publicItem->id}", ['external_ref' => 'https://github.com/mmed555/MO7I-Cashier/issues/99'])
             ->assertStatus(200);
+    }
+
+    public function test_tenant_resource_hides_internal_fields_cross_tenant_duplicate_and_attachment_paths(): void
+    {
+        $tenantA = $this->createTenant('res-alpha');
+        $tenantB = $this->createTenant('res-beta');
+        $userA = $this->createTenantUser($tenantA);
+        $userB = $this->createTenantUser($tenantB);
+        $tokenA = $userA->createToken('web')->plainTextToken;
+        $tokenB = $userB->createToken('web')->plainTextToken;
+
+        $privateB = CustomerFeedback::withoutGlobalScopes()->create([
+            'tenant_id' => $tenantB->id,
+            'user_id' => $userB->id,
+            'type' => 'bug',
+            'title' => 'Tenant B secret issue',
+            'description' => 'Must not leak to Tenant A.',
+            'status' => 'triaged',
+            'visibility' => 'private',
+            'severity' => 'major',
+            'priority_score' => 1.50,
+        ]);
+
+        $itemA = CustomerFeedback::withoutGlobalScopes()->create([
+            'tenant_id' => $tenantA->id,
+            'user_id' => $userA->id,
+            'type' => 'bug',
+            'title' => 'Tenant A item',
+            'description' => 'Linked to Tenant B private duplicate.',
+            'status' => 'duplicate',
+            'visibility' => 'private',
+            'severity' => 'major',
+            'effort' => 's',
+            'priority_score' => 3.00,
+            'duplicate_of_id' => $privateB->id,
+            'external_ref' => 'https://internal.example/secret-ticket',
+            'webhook_status' => 'failed',
+            'webhook_attempts' => 2,
+            'webhook_last_error' => 'HTTP 500 internal error',
+            'status_updated_by_type' => 'super_admin',
+        ]);
+
+        FeedbackAttachment::create([
+            'feedback_id' => $itemA->id,
+            'disk' => 'local',
+            'path' => 'feedback-attachments/secret-uuid.png',
+            'original_name' => 'proof.png',
+            'mime_type' => 'image/png',
+            'size_bytes' => 1024,
+        ]);
+
+        $res = $this->asBearer($tokenA)->getJson("/api/feedbacks/{$itemA->id}")->assertOk();
+        $data = $res->json();
+
+        // Cross-tenant private duplicate target must be masked to null.
+        $this->assertNull($data['duplicate_of_id']);
+        $this->assertNull($data['duplicate_of']);
+
+        // Internal operational fields must never leak to merchant responses.
+        foreach (['external_ref', 'webhook_status', 'webhook_attempts', 'webhook_last_error', 'webhook_last_sent_at', 'status_updated_by_type', 'effort'] as $hiddenKey) {
+            $this->assertArrayNotHasKey($hiddenKey, $data);
+        }
+
+        // Attachment disk/path must never leak.
+        $this->assertArrayNotHasKey('disk', $data['attachments'][0]);
+        $this->assertArrayNotHasKey('path', $data['attachments'][0]);
+        $this->assertStringNotContainsString('secret-uuid.png', $res->getContent());
+        $this->assertStringNotContainsString('Tenant B secret issue', $res->getContent());
+
+        // Voting by Tenant B on a public item changes priority_score from initial value.
+        $publicBug = CustomerFeedback::withoutGlobalScopes()->create([
+            'tenant_id' => $tenantA->id,
+            'user_id' => $userA->id,
+            'type' => 'bug',
+            'title' => 'Public score progression',
+            'description' => 'Testing score update.',
+            'status' => 'triaged',
+            'visibility' => 'public',
+            'severity' => 'blocker',
+            'effort' => 's',
+            'priority_score' => 5.00, // 5 * 1 / 1 = 5.00
+            'votes_count' => 0,
+            'unique_tenants_count' => 0,
+        ]);
+
+        $this->asBearer($tokenA)->postJson("/api/feedbacks/{$publicBug->id}/vote")->assertOk();
+        $secondVote = $this->asBearer($tokenB)->postJson("/api/feedbacks/{$publicBug->id}/vote")->assertOk();
+        $this->assertSame(2, $secondVote->json('unique_tenants_count'));
+        $this->assertSame(10.0, (float) $secondVote->json('priority_score')); // 5 * 2 / 1 = 10.00
+    }
+
+    public function test_feedback_submit_rate_limit_returns_429(): void
+    {
+        $tenant = $this->createTenant('rl-alpha');
+        $user = $this->createTenantUser($tenant);
+        $token = $user->createToken('web')->plainTextToken;
+
+        for ($i = 1; $i <= 5; $i++) {
+            $this->asBearer($token)->postJson('/api/feedbacks', [
+                'type' => 'improvement',
+                'title' => "Idea {$i}",
+                'description' => 'Testing hourly rate limit.',
+            ])->assertStatus(201);
+        }
+
+        $this->asBearer($token)->postJson('/api/feedbacks', [
+            'type' => 'improvement',
+            'title' => 'Idea 6 blocked',
+            'description' => 'Should hit 429.',
+        ])->assertStatus(429);
     }
 }

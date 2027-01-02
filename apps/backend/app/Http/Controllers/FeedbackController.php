@@ -14,6 +14,7 @@ use App\Enums\FeedbackType;
 use App\Enums\FeedbackUpdateVisibility;
 use App\Enums\FeedbackVisibility;
 use App\Enums\FeedbackWebhookStatus;
+use App\Http\Resources\TenantFeedbackResource;
 use App\Jobs\DispatchFeedbackToOrcaJob;
 use App\Models\CustomerFeedback;
 use App\Models\FeedbackAttachment;
@@ -66,7 +67,7 @@ class FeedbackController extends Controller
 
         $query = CustomerFeedback::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
-            ->with(['tenant:id,name', 'user:id,name', 'publicUpdates', 'attachments']);
+            ->with(['tenant:id,name', 'user:id,name', 'publicUpdates', 'attachments', 'duplicateOf:id,tenant_id,title,status,visibility']);
 
         if ($request->filled('status')) {
             $query->where('status', $this->normalizeStatusFilter((string) $request->query('status')));
@@ -79,11 +80,13 @@ class FeedbackController extends Controller
         $items = $query->orderByDesc('id')->get();
         $votedIds = $this->resolveVotedIds($user->id, $items->pluck('id')->all());
 
-        $items->each(static function (CustomerFeedback $item) use ($votedIds): void {
+        $payload = $items->map(static function (CustomerFeedback $item) use ($votedIds, $request): array {
             $item->setAttribute('has_voted', isset($votedIds[(int) $item->id]));
-        });
 
-        return response()->json($items);
+            return (new TenantFeedbackResource($item))->toArray($request);
+        })->values()->all();
+
+        return response()->json($payload);
     }
 
     private function superAdminIndex(Request $request): JsonResponse
@@ -285,8 +288,10 @@ class FeedbackController extends Controller
             request: $request,
         );
 
+        $fresh = $feedback->fresh(['tenant:id,name', 'user:id,name', 'publicUpdates', 'attachments', 'duplicateOf:id,tenant_id,title,status,visibility']);
+
         return response()->json(
-            $feedback->fresh(['tenant:id,name', 'user:id,name', 'publicUpdates', 'attachments']),
+            (new TenantFeedbackResource($fresh ?? $feedback))->toArray($request),
             201,
         );
     }
@@ -332,7 +337,7 @@ class FeedbackController extends Controller
         }
 
         $feedback = CustomerFeedback::withoutGlobalScopes()
-            ->with(['tenant:id,name', 'user:id,name', 'publicUpdates', 'attachments', 'duplicateOf:id,title,status,visibility'])
+            ->with(['tenant:id,name', 'user:id,name', 'publicUpdates', 'attachments', 'duplicateOf:id,tenant_id,title,status,visibility'])
             ->find($id);
 
         if (! $feedback || ! Gate::forUser($user)->allows('view', $feedback)) {
@@ -345,7 +350,7 @@ class FeedbackController extends Controller
             ->exists();
         $feedback->setAttribute('has_voted', $voted);
 
-        return response()->json($feedback);
+        return response()->json((new TenantFeedbackResource($feedback))->toArray($request));
     }
 
     public function update(Request $request, int $id): JsonResponse
@@ -369,7 +374,7 @@ class FeedbackController extends Controller
             'admin_reply' => ['sometimes', 'nullable', 'string', 'max:5000'],
         ]);
 
-        $previousVisibility = (string) $feedback->visibility;
+        $previousVisibility = '';
         $statusChanged = false;
         $reopened = false;
         $statusFrom = null;
@@ -377,25 +382,115 @@ class FeedbackController extends Controller
         $createdReplyUpdate = null;
 
         try {
-            if (array_key_exists('status', $validated)) {
-                $targetStatus = FeedbackStatus::normalizeLegacy((string) $validated['status']);
-                $duplicateOfId = array_key_exists('duplicate_of_id', $validated)
-                    ? ($validated['duplicate_of_id'] !== null ? (int) $validated['duplicate_of_id'] : null)
-                    : ($feedback->duplicate_of_id !== null ? (int) $feedback->duplicate_of_id : null);
+            $fresh = DB::transaction(function () use (
+                $id,
+                $user,
+                $validated,
+                &$previousVisibility,
+                &$statusChanged,
+                &$reopened,
+                &$statusFrom,
+                &$statusTo,
+                &$createdReplyUpdate,
+            ): CustomerFeedback {
+                /** @var CustomerFeedback $locked */
+                $locked = CustomerFeedback::withoutGlobalScopes()
+                    ->whereKey($id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-                $result = $this->transitionService->transition(
-                    feedbackId: $feedback->id,
-                    toStatus: $targetStatus,
-                    actorRole: FeedbackTransitionService::ACTOR_SUPER_ADMIN,
-                    duplicateOfId: $duplicateOfId,
-                );
+                $previousVisibility = (string) $locked->visibility;
 
-                $feedback = $result['feedback'];
-                $statusChanged = $result['changed'];
-                $reopened = $result['reopened'];
-                $statusFrom = $result['from'];
-                $statusTo = $result['to'];
-            }
+                if (array_key_exists('status', $validated)) {
+                    $targetStatus = FeedbackStatus::normalizeLegacy((string) $validated['status']);
+                    $duplicateOfId = array_key_exists('duplicate_of_id', $validated)
+                        ? ($validated['duplicate_of_id'] !== null ? (int) $validated['duplicate_of_id'] : null)
+                        : ($locked->duplicate_of_id !== null ? (int) $locked->duplicate_of_id : null);
+
+                    $result = $this->transitionService->transition(
+                        feedbackId: $locked->id,
+                        toStatus: $targetStatus,
+                        actorRole: FeedbackTransitionService::ACTOR_SUPER_ADMIN,
+                        duplicateOfId: $duplicateOfId,
+                    );
+
+                    $locked = $result['feedback'];
+                    $statusChanged = $result['changed'];
+                    $reopened = $result['reopened'];
+                    $statusFrom = $result['from'];
+                    $statusTo = $result['to'];
+                }
+
+                $updates = [];
+
+                if (array_key_exists('priority', $validated)) {
+                    $updates['priority'] = $validated['priority'];
+                }
+                if (array_key_exists('effort', $validated)) {
+                    $updates['effort'] = $validated['effort'];
+                }
+                if (array_key_exists('severity', $validated)) {
+                    $updates['severity'] = $locked->type === FeedbackType::BUG->value
+                        ? $validated['severity']
+                        : null;
+                }
+                if (array_key_exists('visibility', $validated)) {
+                    $updates['visibility'] = $validated['visibility'];
+                }
+                if (array_key_exists('public_resolution_note', $validated)) {
+                    $updates['public_resolution_note'] = $validated['public_resolution_note'];
+                }
+                if (array_key_exists('external_ref', $validated)) {
+                    $updates['external_ref'] = $validated['external_ref'] !== null
+                        ? trim((string) $validated['external_ref'])
+                        : null;
+                }
+
+                // Legacy admin_reply support: mirror into feedback_updates (public) as single source of truth.
+                if (array_key_exists('admin_reply', $validated)) {
+                    $replyText = $validated['admin_reply'] !== null ? trim((string) $validated['admin_reply']) : '';
+                    $updates['admin_reply'] = $replyText !== '' ? $replyText : null;
+                    $updates['replied_at'] = $replyText !== '' ? now() : null;
+
+                    if ($replyText !== '') {
+                        $createdReplyUpdate = FeedbackUpdate::create([
+                            'feedback_id' => $locked->id,
+                            'author_id' => $user->id,
+                            'author_type' => FeedbackAuthorType::STAFF->value,
+                            'visibility' => FeedbackUpdateVisibility::PUBLIC->value,
+                            'body' => $replyText,
+                            'status_from' => $statusChanged ? $statusFrom?->value : null,
+                            'status_to' => $statusChanged ? $statusTo?->value : null,
+                        ]);
+                    }
+                }
+
+                if (
+                    array_key_exists('severity', $updates)
+                    || array_key_exists('effort', $updates)
+                ) {
+                    $nextSeverity = array_key_exists('severity', $updates) ? $updates['severity'] : $locked->severity;
+                    $nextEffort = array_key_exists('effort', $updates) ? $updates['effort'] : $locked->effort;
+                    $updates['priority_score'] = $this->priorityCalculator->format(
+                        severity: $nextSeverity,
+                        uniqueTenantsCount: (int) ($locked->unique_tenants_count ?? 0),
+                        effort: $nextEffort,
+                        type: (string) $locked->type,
+                    );
+                }
+
+                if ($updates !== []) {
+                    $locked->update($updates);
+                }
+
+                return $locked->fresh([
+                    'tenant:id,name,slug',
+                    'user:id,name,email',
+                    'allUpdates.author:id,name',
+                    'attachments',
+                    'duplicateOf:id,title,status,visibility',
+                ]) ?? $locked;
+            });
         } catch (FeedbackTransitionException $e) {
             return response()->json([
                 'message' => $e->getMessage(),
@@ -403,77 +498,13 @@ class FeedbackController extends Controller
             ], $e->statusCode);
         }
 
-        $updates = [];
-
-        if (array_key_exists('priority', $validated)) {
-            $updates['priority'] = $validated['priority'];
-        }
-        if (array_key_exists('effort', $validated)) {
-            $updates['effort'] = $validated['effort'];
-        }
-        if (array_key_exists('severity', $validated)) {
-            $updates['severity'] = $feedback->type === FeedbackType::BUG->value
-                ? $validated['severity']
-                : null;
-        }
-        if (array_key_exists('visibility', $validated)) {
-            $updates['visibility'] = $validated['visibility'];
-        }
-        if (array_key_exists('public_resolution_note', $validated)) {
-            $updates['public_resolution_note'] = $validated['public_resolution_note'];
-        }
-        if (array_key_exists('external_ref', $validated)) {
-            $updates['external_ref'] = $validated['external_ref'] !== null
-                ? trim((string) $validated['external_ref'])
-                : null;
-        }
-
-        // Legacy admin_reply support: mirror into feedback_updates (public) as single source of truth.
-        if (array_key_exists('admin_reply', $validated)) {
-            $replyText = $validated['admin_reply'] !== null ? trim((string) $validated['admin_reply']) : '';
-            $updates['admin_reply'] = $replyText !== '' ? $replyText : null;
-            $updates['replied_at'] = $replyText !== '' ? now() : null;
-
-            if ($replyText !== '') {
-                $createdReplyUpdate = FeedbackUpdate::create([
-                    'feedback_id' => $feedback->id,
-                    'author_id' => $user->id,
-                    'author_type' => FeedbackAuthorType::STAFF->value,
-                    'visibility' => FeedbackUpdateVisibility::PUBLIC->value,
-                    'body' => $replyText,
-                    'status_from' => $statusChanged ? $statusFrom?->value : null,
-                    'status_to' => $statusChanged ? $statusTo?->value : null,
-                ]);
-            }
-        }
-
-        if (
-            array_key_exists('severity', $updates)
-            || array_key_exists('effort', $updates)
-        ) {
-            $nextSeverity = array_key_exists('severity', $updates) ? $updates['severity'] : $feedback->severity;
-            $nextEffort = array_key_exists('effort', $updates) ? $updates['effort'] : $feedback->effort;
-            $updates['priority_score'] = $this->priorityCalculator->format(
-                severity: $nextSeverity,
-                uniqueTenantsCount: (int) ($feedback->unique_tenants_count ?? 0),
-                effort: $nextEffort,
-                type: (string) $feedback->type,
-            );
-        }
-
-        if ($updates !== []) {
-            $feedback->update($updates);
-        }
-
-        $fresh = $feedback->fresh(['tenant', 'user', 'allUpdates.author', 'attachments', 'duplicateOf']);
-
         if (array_key_exists('visibility', $validated) && $validated['visibility'] !== $previousVisibility) {
             $this->auditLogService->record(
                 action: 'feedback.visibility_changed',
                 actor: $user,
                 targetType: 'customer_feedback',
-                targetId: $feedback->id,
-                tenantId: $feedback->tenant_id,
+                targetId: $fresh->id,
+                tenantId: $fresh->tenant_id,
                 metadata: [
                     'from' => $previousVisibility,
                     'to' => $validated['visibility'],
@@ -486,28 +517,32 @@ class FeedbackController extends Controller
             action: 'feedback.updated',
             actor: $user,
             targetType: 'customer_feedback',
-            targetId: $feedback->id,
-            tenantId: $feedback->tenant_id,
+            targetId: $fresh->id,
+            tenantId: $fresh->tenant_id,
             metadata: [
-                'status' => $fresh?->status,
-                'priority' => $fresh?->priority,
-                'effort' => $fresh?->effort,
-                'severity' => $fresh?->severity,
-                'visibility' => $fresh?->visibility,
+                'status' => $fresh->status,
+                'priority' => $fresh->priority,
+                'effort' => $fresh->effort,
+                'severity' => $fresh->severity,
+                'visibility' => $fresh->visibility,
                 'has_reply' => $createdReplyUpdate !== null,
             ],
             request: $request,
         );
 
-        if ($statusChanged && $fresh && $statusFrom && $statusTo) {
+        if ($statusChanged && $statusFrom && $statusTo) {
             $this->notificationService->notifyStatusChanged($fresh, $statusFrom, $statusTo);
         }
-        if ($createdReplyUpdate && $fresh) {
+        if ($createdReplyUpdate) {
             $this->notificationService->notifyPublicUpdate($fresh, $createdReplyUpdate);
         }
-        if ($reopened && $fresh) {
+        if ($reopened) {
             if (DispatchFeedbackToOrcaJob::resolveWebhookUrl() !== null) {
-                $fresh->update(['webhook_status' => FeedbackWebhookStatus::PENDING->value]);
+                $fresh->update([
+                    'webhook_status' => FeedbackWebhookStatus::PENDING->value,
+                    'webhook_attempts' => 0,
+                    'webhook_last_error' => null,
+                ]);
                 DispatchFeedbackToOrcaJob::dispatch(
                     $fresh->id,
                     'feedback.reopened',
@@ -568,6 +603,8 @@ class FeedbackController extends Controller
 
         $feedback->update([
             'webhook_status' => FeedbackWebhookStatus::PENDING->value,
+            'webhook_attempts' => 0,
+            'webhook_last_error' => null,
         ]);
 
         DispatchFeedbackToOrcaJob::dispatch($feedback->id, $eventType, $eventId)->afterCommit();
@@ -644,7 +681,7 @@ class FeedbackController extends Controller
             request: $request,
         );
 
-        return response()->json($update->load('author'), 201);
+        return response()->json($update->load('author:id,name'), 201);
     }
 
     public function destroy(Request $request, int $id): JsonResponse

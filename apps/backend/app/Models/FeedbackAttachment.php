@@ -18,6 +18,8 @@ class FeedbackAttachment extends Model
 
     protected $guarded = [];
 
+    protected $hidden = ['disk', 'path'];
+
     protected function casts(): array
     {
         return [

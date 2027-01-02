@@ -94,12 +94,12 @@ class DispatchFeedbackToOrcaJob implements ShouldQueue
         } catch (InvalidArgumentException $e) {
             $feedback->update([
                 'webhook_status' => FeedbackWebhookStatus::FAILED->value,
-                'webhook_last_error' => mb_substr('URL validation blocked: '.$e->getMessage(), 0, 500),
+                'webhook_last_error' => $this->redactError('URL validation blocked: '.$e->getMessage()),
             ]);
 
             Log::warning('Orca feedback webhook URL rejected by SSRF guard', [
                 'feedback_id' => $feedback->id,
-                'reason' => $e->getMessage(),
+                'reason' => $this->redactError($e->getMessage()),
             ]);
 
             return;
@@ -156,7 +156,11 @@ class DispatchFeedbackToOrcaJob implements ShouldQueue
                 throw new \RuntimeException($summary);
             }
         } catch (Throwable $e) {
-            $summary = $this->redactError('Delivery error: '.$e->getMessage());
+            $rawMessage = $e->getMessage();
+            $prefixed = str_starts_with($rawMessage, 'HTTP ') || str_starts_with($rawMessage, 'Delivery error:')
+                ? $rawMessage
+                : 'Delivery error: '.$rawMessage;
+            $summary = $this->redactError($prefixed);
             $feedback->update([
                 'webhook_status' => FeedbackWebhookStatus::FAILED->value,
                 'webhook_last_error' => $summary,
@@ -221,23 +225,18 @@ class DispatchFeedbackToOrcaJob implements ShouldQueue
 
     private function recordOutboundEvent(int $feedbackId, string $eventId, string $payloadHash, string $status): void
     {
-        $exists = FeedbackWebhookEvent::query()
-            ->where('direction', 'outbound')
-            ->where('event_id', $eventId)
-            ->exists();
-
-        if ($exists) {
-            return;
-        }
-
-        FeedbackWebhookEvent::create([
-            'direction' => 'outbound',
-            'event_id' => $eventId,
-            'idempotency_key' => $eventId,
-            'feedback_id' => $feedbackId,
-            'payload_hash' => $payloadHash,
-            'status' => $status,
-        ]);
+        FeedbackWebhookEvent::query()->updateOrCreate(
+            [
+                'direction' => 'outbound',
+                'event_id' => $eventId,
+            ],
+            [
+                'idempotency_key' => $eventId,
+                'feedback_id' => $feedbackId,
+                'payload_hash' => $payloadHash,
+                'status' => $status,
+            ],
+        );
     }
 
     private function redactError(string $message): string

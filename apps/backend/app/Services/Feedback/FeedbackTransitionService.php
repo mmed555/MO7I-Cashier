@@ -198,7 +198,7 @@ final class FeedbackTransitionService
         }
     }
 
-    private function assertNotStale(
+    public function assertNotStale(
         CustomerFeedback $feedback,
         string $actorRole,
         ?DateTimeInterface $eventTimestamp,
