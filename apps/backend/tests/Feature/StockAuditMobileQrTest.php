@@ -807,6 +807,7 @@ class StockAuditMobileQrTest extends TestCase
         ]);
 
         // Tenant 2 product with matching Arabic name (must never leak)
+        app()->instance('current_tenant_id', $this->tenant2->id);
         Product::create([
             'tenant_id' => $this->tenant2->id,
             'name' => 'جبنة فيتا تجريبية',
@@ -818,6 +819,7 @@ class StockAuditMobileQrTest extends TestCase
             'unit' => 'علبة',
             'min_stock_level' => 1.00,
         ]);
+        app()->instance('current_tenant_id', $this->tenant1->id);
 
         $auditId = $this->asManager($this->manager1, $this->tenant1->id)
             ->postJson('/api/inventory/audits', ['warehouse_id' => $this->wh1->id, 'type' => 'blind'])

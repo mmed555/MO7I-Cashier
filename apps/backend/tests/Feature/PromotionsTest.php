@@ -226,6 +226,7 @@ class PromotionsTest extends TestCase
         ]);
 
         // Tenant 2 promotion
+        app()->instance('current_tenant_id', $this->otherTenant->id);
         Promotion::create([
             'tenant_id' => $this->otherTenant->id,
             'name' => 'Tenant 2 Special',

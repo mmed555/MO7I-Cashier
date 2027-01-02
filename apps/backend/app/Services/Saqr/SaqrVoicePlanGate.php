@@ -147,10 +147,23 @@ final class SaqrVoicePlanGate
 
     private function usedSecondsThisMonth(int $tenantId): int
     {
-        return (int) SaqrVoiceSession::withoutGlobalScopes()
+        $monthStart = now()->startOfMonth();
+
+        $recorded = (int) SaqrVoiceSession::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
-            ->where('started_at', '>=', now()->startOfMonth())
+            ->where('started_at', '>=', $monthStart)
             ->sum('duration_seconds');
+
+        $activeElapsed = (int) SaqrVoiceSession::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('status', 'active')
+            ->where('started_at', '>=', $monthStart)
+            ->get(['started_at'])
+            ->sum(function (SaqrVoiceSession $session): int {
+                return $session->started_at ? max(0, (int) $session->started_at->diffInSeconds(now())) : 0;
+            });
+
+        return $recorded + $activeElapsed;
     }
 
     private function resolvePlan(?Tenant $tenant): ?SubscriptionPlan

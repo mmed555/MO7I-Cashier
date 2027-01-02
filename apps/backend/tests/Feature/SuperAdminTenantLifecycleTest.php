@@ -581,19 +581,21 @@ class SuperAdminTenantLifecycleTest extends TestCase
         $this->assertSame(0, PersonalAccessToken::where('tokenable_id', $tenantUser->id)->count());
         $this->asBearer($userToken)->getJson('/api/auth/me')->assertStatus(401);
         $this->asBearer($impToken)->getJson('/api/auth/me')->assertStatus(401);
-        $this->asGuest(['X-Tenant-ID' => (string) $tenant->id])
+        $blockedProbeToken = $tenantUser->createToken('pos-probe')->plainTextToken;
+        $this->asBearer($blockedProbeToken, ['X-Tenant-ID' => (string) $tenant->id])
             ->getJson('/api/products')
             ->assertStatus(403)
             ->assertJsonPath('code', 'KILL_SWITCH_ACTIVE')
             ->assertJsonPath('scope', 'tenant');
 
-        // Deactivate tenant KillSwitch restores access
+        // Deactivate tenant KillSwitch restores authenticated access (GET /api/products requires auth per MO7I-SEC-012)
         $this->asBearer($superAdminToken)
             ->postJson("/api/super-admin/kill-switches/{$tenantKsId}/deactivate")
             ->assertStatus(200)
             ->assertJsonPath('is_active', false);
 
-        $this->asGuest(['X-Tenant-ID' => (string) $tenant->id])
+        $restoredToken = $tenantUser->createToken('pos-restored')->plainTextToken;
+        $this->asBearer($restoredToken, ['X-Tenant-ID' => (string) $tenant->id])
             ->getJson('/api/products')
             ->assertStatus(200);
 
@@ -678,8 +680,9 @@ class SuperAdminTenantLifecycleTest extends TestCase
         $this->assertDatabaseMissing('personal_access_tokens', ['tokenable_id' => $tenantUser->id]);
         $this->assertDatabaseHas('personal_access_tokens', ['tokenable_id' => $superAdmin->id]);
 
-        // Tenant guest request blocked by global kill switch
-        $this->asGuest(['X-Tenant-ID' => (string) $tenant->id])
+        // Tenant request blocked by global kill switch
+        $globalProbeToken = $tenantUser->createToken('global-probe')->plainTextToken;
+        $this->asBearer($globalProbeToken, ['X-Tenant-ID' => (string) $tenant->id])
             ->getJson('/api/products')
             ->assertStatus(403)
             ->assertJsonPath('code', 'KILL_SWITCH_ACTIVE')
@@ -696,7 +699,8 @@ class SuperAdminTenantLifecycleTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('is_active', false);
 
-        $this->asGuest(['X-Tenant-ID' => (string) $tenant->id])
+        $restoredGlobalToken = $tenantUser->createToken('global-restored')->plainTextToken;
+        $this->asBearer($restoredGlobalToken, ['X-Tenant-ID' => (string) $tenant->id])
             ->getJson('/api/products')
             ->assertStatus(200);
 

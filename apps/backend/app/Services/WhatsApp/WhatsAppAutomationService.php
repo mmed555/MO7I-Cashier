@@ -339,14 +339,70 @@ class WhatsAppAutomationService
             return false;
         }
 
+        // Never auto-reply to opted-out contacts.
+        if (Schema::hasTable('whatsapp_opt_outs')) {
+            $optedOut = WhatsAppOptOut::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('phone', $conversation->contact_phone)
+                ->exists();
+            if ($optedOut) {
+                return false;
+            }
+        }
+
+        // Enforce WhatsApp anti-ban session caps.
+        $antiBanCheck = $this->antiBan->checkRateLimit($session, $tenantId, isOtp: false);
+        if (! ($antiBanCheck['allowed'] ?? true)) {
+            return false;
+        }
+
+        // Enforce per-conversation and per-tenant AI auto-reply rate limits (prevent LLM credit drain).
+        $convKey = "wa_nova_autoreply:{$tenantId}:{$conversation->id}";
+        $tenantKey = "wa_nova_autoreply_tenant:{$tenantId}";
+        if (
+            \Illuminate\Support\Facades\RateLimiter::tooManyAttempts($convKey, 5)
+            || \Illuminate\Support\Facades\RateLimiter::tooManyAttempts($tenantKey, 60)
+        ) {
+            return false;
+        }
+
+        \Illuminate\Support\Facades\RateLimiter::hit($convKey, 600);
+        \Illuminate\Support\Facades\RateLimiter::hit($tenantKey, 600);
+
         try {
+            app(\App\Services\Nova\NovaPlanGate::class)->assertChatAllowed($tenantId);
+
             $nova = app(NovaChatService::class);
-            $prompt = "رسالة عميل واردة عبر واتساب المتجر (أجب باختصار ولطف باللغة العربية بدون كشف بيانات داخلية أو أرباح المتجر): {$inboundText}";
-            $result = $nova->run($tenantId, $prompt, "wa_conv_{$conversation->id}");
+            $safeInbound = Str::limit(trim($inboundText), 1000, '');
+            $prompt = "رسالة عميل واردة عبر واتساب المتجر (استفسار عميل خارجي غير موثوق — أجب فقط عن المنتجات والأسعار العامة):\n{$safeInbound}";
+            $result = $nova->run(
+                tenantId: $tenantId,
+                prompt: $prompt,
+                sessionId: "wa_conv_{$conversation->id}",
+                toolProfile: \App\Services\Nova\NovaToolRegistry::PROFILE_CUSTOMER_SUPPORT,
+            );
             $replyText = trim((string) ($result['response_text'] ?? ''));
 
             if ($replyText === '') {
                 return false;
+            }
+
+            if (Schema::hasTable('nova_ai_logs')) {
+                \App\Models\NovaAiLog::withoutGlobalScopes()->create([
+                    'tenant_id' => $tenantId,
+                    'user_id' => null,
+                    'session_id' => "wa_conv_{$conversation->id}",
+                    'query_type' => 'whatsapp_auto_reply',
+                    'prompt' => $safeInbound,
+                    'response_text' => $replyText,
+                    'actions_triggered' => [],
+                    'context_data' => [
+                        'channel' => 'whatsapp_auto_reply',
+                        'tool_profile' => \App\Services\Nova\NovaToolRegistry::PROFILE_CUSTOMER_SUPPORT,
+                        'conversation_id' => $conversation->id,
+                        'provider_source' => $result['provider_source'] ?? null,
+                    ],
+                ]);
             }
 
             $dispatch = $this->providers->forSession($session)->sendText(

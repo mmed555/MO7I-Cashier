@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Nova;
 
+use App\Services\MediaSearch\RemoteUrlSecurityGuard;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
@@ -34,8 +35,16 @@ final class OpenAiCompatibleClient
             $payload['tool_choice'] = $toolChoice;
         }
 
+        $targetUrl = $config->chatCompletionsUrl();
+        $scheme = strtolower((string) (parse_url($targetUrl, PHP_URL_SCHEME) ?? ''));
+        if ($scheme !== 'https') {
+            throw new RuntimeException('يجب أن يستخدم عنوان مزود الذكاء الاصطناعي بروتوكول HTTPS الآمن.');
+        }
+        app(RemoteUrlSecurityGuard::class)->assertSafePublicUrl($targetUrl);
+
         try {
             $request = Http::timeout(self::TIMEOUT_SECONDS)
+                ->withoutRedirecting()
                 ->withToken($config->apiKey)
                 ->acceptJson()
                 ->asJson();
@@ -48,7 +57,7 @@ final class OpenAiCompatibleClient
             }
 
             $response = $request
-                ->post($config->chatCompletionsUrl(), $payload)
+                ->post($targetUrl, $payload)
                 ->throw();
         } catch (ConnectionException $e) {
             throw new RuntimeException('تعذر الاتصال بمزود الذكاء الاصطناعي. تحقق من عنوان الخادم والشبكة.', 0, $e);

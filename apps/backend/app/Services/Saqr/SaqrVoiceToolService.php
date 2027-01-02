@@ -28,6 +28,27 @@ final class SaqrVoiceToolService
         'search_product',
     ];
 
+    /**
+     * Required RBAC action permission for each Saqr voice tool action (MO7I-SEC-013).
+     *
+     * @var array<string, string>
+     */
+    public const ACTION_PERMISSIONS = [
+        'low_stock' => 'reports_view_financial',
+        'sales_summary' => 'reports_view_financial',
+        'top_products' => 'reports_view_financial',
+        'treasury_balance' => 'treasury_manage',
+        'dead_stock' => 'reports_view_financial',
+        'customer_debts' => 'customers_manage',
+        'anomalies' => 'reports_view_financial',
+        'search_product' => 'sales_create_invoice',
+    ];
+
+    public static function requiredPermission(string $action): ?string
+    {
+        return self::ACTION_PERMISSIONS[$action] ?? null;
+    }
+
     public function __construct(
         private readonly NovaOperationalInsights $insights,
     ) {}

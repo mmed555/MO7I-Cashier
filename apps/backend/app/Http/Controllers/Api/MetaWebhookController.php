@@ -37,7 +37,7 @@ class MetaWebhookController extends Controller
         $challenge = (string) $request->query('hub_challenge', $request->query('hub.challenge', ''));
 
         $expected = $this->metaProvider->decryptMeta($session, 'webhook_secret');
-        if ($mode === 'subscribe' && $expected !== null && $token !== '' && hash_equals($expected, $token)) {
+        if ($mode === 'subscribe' && $expected !== null && trim($expected) !== '' && $token !== '' && hash_equals($expected, $token)) {
             return response($challenge, 200)->header('Content-Type', 'text/plain');
         }
 
@@ -51,9 +51,24 @@ class MetaWebhookController extends Controller
             return response()->json(['message' => 'Session not found'], 404);
         }
 
+        $signingSecret = $this->resolveSigningSecret($session);
+        if ($signingSecret === null || ! $this->hasValidMetaSignature($request, $signingSecret)) {
+            Log::warning('Rejected Meta WhatsApp webhook with missing or invalid signature', [
+                'session_id' => $session->id,
+                'has_secret' => $signingSecret !== null,
+            ]);
+
+            return response()->json([
+                'message' => 'Invalid Meta webhook signature',
+                'code' => 'INVALID_WEBHOOK_SIGNATURE',
+            ], 401);
+        }
+
         if ($session->tenant_id) {
             app()->instance('current_tenant_id', $session->tenant_id);
         }
+
+        $expectedPhoneNumberId = trim((string) (data_get($session->provider_meta, 'phone_number_id') ?: $session->external_session_id));
 
         try {
             $entries = $request->input('entry', []);
@@ -70,6 +85,14 @@ class MetaWebhookController extends Controller
                 foreach ($changes as $change) {
                     $value = data_get($change, 'value', []);
                     if (! is_array($value)) {
+                        continue;
+                    }
+
+                    $payloadPhoneNumberId = trim((string) data_get($value, 'metadata.phone_number_id', ''));
+                    if (
+                        $expectedPhoneNumberId !== ''
+                        && ($payloadPhoneNumberId === '' || ! hash_equals($expectedPhoneNumberId, $payloadPhoneNumberId))
+                    ) {
                         continue;
                     }
 
@@ -121,5 +144,33 @@ class MetaWebhookController extends Controller
         }
 
         return response()->json(['received' => true]);
+    }
+
+    /**
+     * Resolve per-session Meta webhook HMAC signing secret (prefers app_secret, then webhook_secret).
+     * Never falls back to a global secret; returns null when unconfigured so verification fails closed.
+     */
+    private function resolveSigningSecret(WhatsAppSession $session): ?string
+    {
+        foreach (['app_secret', 'webhook_secret'] as $key) {
+            $secret = $this->metaProvider->decryptMeta($session, $key);
+            if ($secret !== null && trim($secret) !== '') {
+                return trim($secret);
+            }
+        }
+
+        return null;
+    }
+
+    private function hasValidMetaSignature(Request $request, string $secret): bool
+    {
+        $header = trim((string) $request->header('X-Hub-Signature-256', ''));
+        if ($header === '' || preg_match('/^sha256=([0-9a-f]{64})$/i', $header, $matches) !== 1) {
+            return false;
+        }
+
+        $expected = hash_hmac('sha256', $request->getContent(), $secret);
+
+        return hash_equals($expected, strtolower($matches[1]));
     }
 }

@@ -1,0 +1,5 @@
+PHP Warning:  require(/root/github.com/mmed555/MO7I-Cashier/apps/backend/vendor/autoload.php): Failed to open stream: No such file or directory in /root/github.com/mmed555/MO7I-Cashier/apps/backend/artisan on line 10
+PHP Fatal error:  Uncaught Error: Failed opening required '/root/github.com/mmed555/MO7I-Cashier/apps/backend/vendor/autoload.php' (include_path='.:/usr/share/php') in /root/github.com/mmed555/MO7I-Cashier/apps/backend/artisan:10
+Stack trace:
+#0 {main}
+  thrown in /root/github.com/mmed555/MO7I-Cashier/apps/backend/artisan on line 10

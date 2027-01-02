@@ -100,6 +100,15 @@ class SoftUpdateDialog extends StatelessWidget {
                     ?.copyWith(color: _text, fontFamily: 'Tajawal'),
               ),
             ],
+            if (offer.sha256.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'SHA-256: ${offer.sha256.length > 16 ? '${offer.sha256.substring(0, 16)}…' : offer.sha256}',
+                textDirection: TextDirection.ltr,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: _text, fontFamily: 'monospace'),
+              ),
+            ],
           ],
         ),
         actionsAlignment: MainAxisAlignment.start,

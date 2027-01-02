@@ -63,7 +63,7 @@ class Role extends Model
 
     public function hasActionPermission(string $actionCode): bool
     {
-        if (in_array($this->name_en, ['Super Admin', 'Store Admin'])) {
+        if (is_null($this->tenant_id) && in_array($this->name_en, ['Super Admin', 'Store Admin'], true)) {
             return true;
         }
 

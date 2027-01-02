@@ -47,6 +47,58 @@ class TreasuryController extends Controller
         return auth()->user()?->tenant_id ? (int) auth()->user()->tenant_id : null;
     }
 
+    protected function isTreasuryManager(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin() || in_array($user->user_type, ['owner', 'admin', 'tenant_admin', 'super_admin'], true)) {
+            return true;
+        }
+
+        return $user->hasActionPermission('treasury_manage');
+    }
+
+    protected function ensurePosTreasuryOperator(Request $request): ?\Illuminate\Http\JsonResponse
+    {
+        $user = $request->user();
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'غير مصرح. يرجى تسجيل الدخول.',
+            ], 401);
+        }
+
+        if ($user->isSuperAdmin() || in_array($user->user_type, ['owner', 'admin', 'tenant_admin', 'super_admin'], true)) {
+            return null;
+        }
+
+        if (!empty($user->role_id)) {
+            $role = \App\Models\Role::find($user->role_id);
+            if ($role && !$role->is_active) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'الدور الوظيفي المعين غير نشط.',
+                    'code' => 'ROLE_INACTIVE',
+                ], 403);
+            }
+        }
+
+        if (
+            $this->isTreasuryManager($user)
+            || in_array($user->user_type, ['manager', 'supervisor', 'cashier', 'accountant'], true)
+        ) {
+            return null;
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'غير مصرح لك بتنفيذ عمليات خزينة نقاط البيع.',
+            'code' => 'POS_TREASURY_FORBIDDEN',
+        ], 403);
+    }
+
     /**
      * Get Central Treasury & Liquidity Dashboard Data
      */
@@ -133,22 +185,28 @@ class TreasuryController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $openingBal = (float) ($validated['opening_balance'] ?? 0.00);
-        $validated['current_balance'] = $openingBal;
+        $openingBal = round((float) ($validated['opening_balance'] ?? 0.00), 2);
+        // Initialize current_balance to 0.00 so recordTransaction('opening_balance') applies it exactly once
+        $validated['current_balance'] = 0.00;
         $validated['tenant_id'] = $tenantId;
         $validated['currency_code'] = CurrencyHelper::resolveCode($tenantId);
 
-        $safe = Safe::create($validated);
+        $safe = DB::transaction(function () use ($validated, $openingBal) {
+            $safe = Safe::create($validated);
 
-        if ($openingBal > 0) {
-            $this->treasuryService->recordTransaction(
-                $safe->id,
-                'debit',
-                'opening_balance',
-                $openingBal,
-                'رصيد افتتاحي للخزينة عند بدء التشغيل'
-            );
-        }
+            if ($openingBal > 0) {
+                $this->treasuryService->recordTransaction(
+                    $safe->id,
+                    'debit',
+                    'opening_balance',
+                    $openingBal,
+                    'رصيد افتتاحي للخزينة عند بدء التشغيل'
+                );
+                $safe->refresh();
+            }
+
+            return $safe;
+        });
 
         return response()->json([
             'success' => true,
@@ -465,28 +523,40 @@ class TreasuryController extends Controller
      */
     public function confirmTransfer(Request $request, $id)
     {
-        $transfer = SafeTransfer::findOrFail($id);
-
-        if ($transfer->status !== 'pending') {
-            return response()->json([
-                'success' => false,
-                'message' => 'الحوالة ليست في حالة انتظار.'
-            ], 422);
-        }
-
         $validated = $request->validate([
             'received_amount' => 'nullable|numeric|min:0.01',
         ]);
 
-        $receivedAmount = (float) ($validated['received_amount'] ?? $transfer->sent_amount);
-        $discrepancy = $transfer->sent_amount - $receivedAmount;
+        $outcome = DB::transaction(function () use ($id, $validated) {
+            $transfer = SafeTransfer::with('fromSafe')->lockForUpdate()->findOrFail($id);
 
-        DB::transaction(function () use ($transfer, $receivedAmount, $discrepancy) {
+            if ($transfer->status !== 'pending') {
+                return [
+                    'error' => true,
+                    'status' => 422,
+                    'message' => 'الحوالة ليست في حالة انتظار.',
+                ];
+            }
+
+            $sentAmount = round((float) $transfer->sent_amount, 2);
+            $receivedAmount = isset($validated['received_amount']) && $validated['received_amount'] !== null
+                ? round((float) $validated['received_amount'], 2)
+                : $sentAmount;
+
+            if ($receivedAmount > $sentAmount + 0.0001) {
+                return [
+                    'error' => true,
+                    'status' => 422,
+                    'message' => "المبلغ المستلم ({$receivedAmount}) لا يمكن أن يتجاوز المبلغ المحوّل ({$sentAmount}).",
+                ];
+            }
+
+            $discrepancy = round($sentAmount - $receivedAmount, 2);
             $status = $discrepancy > 0 ? 'partial_discrepancy' : 'completed';
 
             $transfer->update([
                 'received_amount' => $receivedAmount,
-                'discrepancy_amount' => max(0, $discrepancy),
+                'discrepancy_amount' => max(0.0, $discrepancy),
                 'status' => $status,
                 'confirmed_by' => $this->currentUserId(),
                 'confirmed_at' => now(),
@@ -500,12 +570,24 @@ class TreasuryController extends Controller
                 $receivedAmount,
                 "تأكيد استلام تحويل وارد من [{$transfer->fromSafe->name_ar}] رقم: {$transfer->transfer_number}"
             );
+
+            return [
+                'error' => false,
+                'transfer' => $transfer->fresh(),
+            ];
         });
+
+        if ($outcome['error']) {
+            return response()->json([
+                'success' => false,
+                'message' => $outcome['message'],
+            ], $outcome['status']);
+        }
 
         return response()->json([
             'success' => true,
             'message' => 'تم تأكيد استلام الحوالة وإيداعها في الخزينة بنجاح',
-            'data' => $transfer
+            'data' => $outcome['transfer']
         ]);
     }
 
@@ -514,20 +596,21 @@ class TreasuryController extends Controller
      */
     public function rejectTransfer(Request $request, $id)
     {
-        $transfer = SafeTransfer::findOrFail($id);
-
-        if ($transfer->status !== 'pending') {
-            return response()->json([
-                'success' => false,
-                'message' => 'لا يمكن إلغاء حوالة غير معلقة.'
-            ], 422);
-        }
-
         $validated = $request->validate([
             'reason' => 'required|string|max:255',
         ]);
 
-        DB::transaction(function () use ($transfer, $validated) {
+        $outcome = DB::transaction(function () use ($id, $validated) {
+            $transfer = SafeTransfer::lockForUpdate()->findOrFail($id);
+
+            if ($transfer->status !== 'pending') {
+                return [
+                    'error' => true,
+                    'status' => 422,
+                    'message' => 'لا يمكن إلغاء حوالة غير معلقة.',
+                ];
+            }
+
             $transfer->update([
                 'status' => 'cancelled',
                 'rejection_reason' => $validated['reason'],
@@ -540,10 +623,19 @@ class TreasuryController extends Controller
                 $transfer->from_safe_id,
                 'debit',
                 'reversal_entry',
-                $transfer->sent_amount + $transfer->transfer_fee,
+                round((float) $transfer->sent_amount + (float) ($transfer->transfer_fee ?? 0), 2),
                 "رد واسترجاع حوالة مرفوضة رقم [{$transfer->transfer_number}] - السبب: {$validated['reason']}"
             );
+
+            return ['error' => false];
         });
+
+        if ($outcome['error']) {
+            return response()->json([
+                'success' => false,
+                'message' => $outcome['message'],
+            ], $outcome['status']);
+        }
 
         return response()->json([
             'success' => true,
@@ -746,6 +838,10 @@ class TreasuryController extends Controller
      */
     public function closeShiftReconciliation(Request $request)
     {
+        if ($denied = $this->ensurePosTreasuryOperator($request)) {
+            return $denied;
+        }
+
         $tenantId = $this->currentTenantId();
         $validated = $request->validate([
             'shift_id' => [
@@ -757,11 +853,13 @@ class TreasuryController extends Controller
                 Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
             ],
             'denominations' => 'required|array', // [{"value": 200, "count": 10}, {"value": 100, "count": 5}...]
+            'denominations.*.value' => 'required|numeric|min:0|max:1000000',
+            'denominations.*.count' => 'required|integer|min:0|max:1000000',
             'destination_safe_id' => [
                 'nullable',
                 Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
             ], // Main safe to transfer cash to
-            'retain_float_amount' => 'nullable|numeric|min:0', // Float cash to keep in drawer
+            'retain_float_amount' => 'nullable|numeric|min:0|max:999999999', // Float cash to keep in drawer
             'shortage_action' => 'nullable|in:deduct_from_salary,company_expense,pending_investigation',
             'notes' => 'nullable|string',
         ]);
@@ -775,7 +873,10 @@ class TreasuryController extends Controller
         }
         $totalActualCash = round($totalActualCash, 2);
 
-        $result = DB::transaction(function () use ($validated, $totalActualCash, $tenantId) {
+        $user = $request->user();
+        $isTreasuryManager = $this->isTreasuryManager($user);
+
+        $result = DB::transaction(function () use ($validated, $totalActualCash, $tenantId, $user, $isTreasuryManager) {
             $shiftQuery = CashierShift::query()->lockForUpdate();
             $safeQuery = Safe::query()->lockForUpdate();
             if ($tenantId) {
@@ -785,11 +886,48 @@ class TreasuryController extends Controller
 
             $shift = $shiftQuery->findOrFail($validated['shift_id']);
 
+            if (!$isTreasuryManager && (int) $shift->user_id !== (int) $user?->id) {
+                return [
+                    'error' => true,
+                    'status' => 403,
+                    'code' => 'SHIFT_OWNERSHIP_DENIED',
+                    'message' => 'غير مصرح لك بإغلاق وردية تخص مستخدمًا آخر.',
+                ];
+            }
+
             if ($shift->status === 'closed') {
                 return ['already_closed' => true];
             }
 
             $safe = $safeQuery->findOrFail($validated['safe_id']);
+
+            if ($safe->type !== 'pos_drawer') {
+                return [
+                    'error' => true,
+                    'status' => 422,
+                    'code' => 'INVALID_SHIFT_SAFE_TYPE',
+                    'message' => 'إغلاق وتسوية الوردية مسموح فقط على خزائن درج نقطة البيع (pos_drawer).',
+                ];
+            }
+
+            // Validate destination safe before mutating shift/denominations
+            $destSafeId = $validated['destination_safe_id'] ?? null;
+            $destSafe = null;
+            if ($destSafeId && (int) $destSafeId !== (int) $safe->id) {
+                $destQuery = Safe::query()->lockForUpdate();
+                if ($tenantId) {
+                    $destQuery->where('tenant_id', $tenantId);
+                }
+                $destSafe = $destQuery->findOrFail($destSafeId);
+                if (!$isTreasuryManager && $destSafe->type !== 'main_safe') {
+                    return [
+                        'error' => true,
+                        'status' => 422,
+                        'code' => 'INVALID_DESTINATION_SAFE_TYPE',
+                        'message' => 'ترحيل نقدية إغلاق الوردية يجب أن يكون إلى الخزينة الرئيسية (main_safe) فقط.',
+                    ];
+                }
+            }
 
             // Expected balance computed from locked safe inside the transaction
             $expectedCash = round((float) $safe->current_balance, 2);
@@ -820,9 +958,10 @@ class TreasuryController extends Controller
                 'notes' => $validated['notes'] ?? 'إغلاق الوردية وتسوية الخزينة بالعد الأعمى',
             ]);
 
-            // Always settle count variance before any cash transfer so the drawer balance equals
-            // the actual physical count first and safe_transactions running balances stay unbroken.
-            if (abs($variance) >= 0.005) {
+            // Step 1: Settle verified variance in drawer ledger before transferring out.
+            // Never allow a non-manager cashier to mint unverified positive cash surplus into the drawer.
+            $isUnverifiedCashierSurplus = !$isTreasuryManager && $variance > 0.005 && $totalActualCash > 0.005;
+            if (abs($variance) >= 0.005 && !$isUnverifiedCashierSurplus) {
                 $this->treasuryService->recordTransaction(
                     (int) $safe->id,
                     $variance > 0 ? 'debit' : 'credit',
@@ -841,20 +980,15 @@ class TreasuryController extends Controller
                 $safe->refresh();
             }
 
-            // If destination safe provided, transfer counted cash (minus retained float)
-            $destSafeId = $validated['destination_safe_id'] ?? null;
-            $retainedFloat = min($totalActualCash, max(0.0, round((float) ($validated['retain_float_amount'] ?? 0.00), 2)));
+            // Step 2: If destination safe provided, transfer ONLY available book cash (minus retained float)
+            // as a PENDING SafeTransfer requiring treasury manager verification via confirmTransfer().
+            if ($destSafe) {
+                $availableBookCash = max(0.0, round((float) $safe->current_balance, 2));
+                $requestedFloat = max(0.0, round((float) ($validated['retain_float_amount'] ?? 0.00), 2));
+                $retainedFloat = min($availableBookCash, $requestedFloat);
+                $transferAmount = max(0.0, round($availableBookCash - $retainedFloat, 2));
 
-            if ($destSafeId && (int) $destSafeId !== (int) $safe->id) {
-                $destQuery = Safe::query()->lockForUpdate();
-                if ($tenantId) {
-                    $destQuery->where('tenant_id', $tenantId);
-                }
-                $destSafe = $destQuery->findOrFail($destSafeId);
-                $transferAmount = max(0.0, round($totalActualCash - $retainedFloat, 2));
-
-                if ($transferAmount > 0) {
-                    // Transfer from drawer to main safe using collision-free reference number
+                if ($transferAmount > 0.005) {
                     $trNo = 'TR-SHIFT-' . date('Ymd') . '-' . strtoupper(Str::random(6));
 
                     $transfer = SafeTransfer::create([
@@ -864,12 +998,12 @@ class TreasuryController extends Controller
                         'from_safe_id' => $safe->id,
                         'to_safe_id' => $destSafe->id,
                         'sent_amount' => $transferAmount,
-                        'received_amount' => $transferAmount,
-                        'status' => 'completed',
-                        'notes' => "ترحيل نقدية إغلاق الوردية [{$shift->shift_number}]",
+                        'received_amount' => null,
+                        'status' => 'pending',
+                        'notes' => "ترحيل نقدية إغلاق الوردية [{$shift->shift_number}] - بانتظار اعتماد مدير الخزينة",
                         'created_by' => $this->currentUserId(),
-                        'confirmed_by' => $this->currentUserId(),
-                        'confirmed_at' => now(),
+                        'confirmed_by' => null,
+                        'confirmed_at' => null,
                     ]);
 
                     $this->treasuryService->recordTransaction(
@@ -877,41 +1011,36 @@ class TreasuryController extends Controller
                         'credit',
                         'transfer_out',
                         $transferAmount,
-                        "ترحيل نقدية إغلاق الوردية [{$shift->shift_number}]",
+                        "ترحيل نقدية إغلاق الوردية [{$shift->shift_number}] (معلّق لاعتماد الخزينة)",
                         [
                             'shift_id' => $shift->id,
                             'source_document_type' => 'SafeTransfer',
                             'source_document_id' => $transfer->id,
                             'source_document_number' => $trNo,
                             'created_by' => $this->currentUserId(),
-                        ]
-                    );
-
-                    $this->treasuryService->recordTransaction(
-                        (int) $destSafe->id,
-                        'debit',
-                        'transfer_in',
-                        $transferAmount,
-                        "استلام نقدية إغلاق الوردية [{$shift->shift_number}] من [{$safe->name_ar}]",
-                        [
-                            'shift_id' => $shift->id,
-                            'source_document_type' => 'SafeTransfer',
-                            'source_document_id' => $transfer->id,
-                            'source_document_number' => $trNo,
-                            'created_by' => $this->currentUserId(),
+                            'allow_overdraft' => false,
                         ]
                     );
                 }
             }
 
             return [
+                'error' => false,
                 'already_closed' => false,
                 'expected_cash' => $expectedCash,
                 'variance' => $variance,
             ];
         });
 
-        if ($result['already_closed']) {
+        if (!empty($result['error'])) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['message'],
+                'code' => $result['code'] ?? 'SHIFT_CLOSE_REJECTED',
+            ], (int) $result['status']);
+        }
+
+        if (!empty($result['already_closed'])) {
             return response()->json([
                 'success' => false,
                 'message' => 'الوردية مغلقة ومسوّاة مسبقاً.',
@@ -1043,6 +1172,10 @@ class TreasuryController extends Controller
      */
     public function executeSafeDrop(Request $request)
     {
+        if ($denied = $this->ensurePosTreasuryOperator($request)) {
+            return $denied;
+        }
+
         $tenantId = $this->currentTenantId();
         $validated = $request->validate([
             'from_safe_id' => [
@@ -1054,59 +1187,75 @@ class TreasuryController extends Controller
                 Rule::exists('safes', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
             ],
             'amount' => 'required|numeric|min:1',
-            'shift_id' => 'nullable|exists:cashier_shifts,id',
+            'shift_id' => [
+                'nullable',
+                Rule::exists('cashier_shifts', 'id')->where(fn ($q) => $tenantId ? $q->where('tenant_id', $tenantId) : $q),
+            ],
             'notes' => 'nullable|string',
         ]);
 
-        $fromSafe = Safe::findOrFail($validated['from_safe_id']);
-        $amount = (float) $validated['amount'];
-
-        if ($fromSafe->current_balance < $amount && !$fromSafe->allow_overdraft) {
-            $sym = CurrencyHelper::symbol($fromSafe->currency_code ?: $fromSafe->tenant_id);
-            return response()->json([
-                'success' => false,
-                'message' => "رصيد الدرج لا يكفي لإخلاء هذا المبلغ ({$fromSafe->current_balance} {$sym})."
-            ], 422);
-        }
-
-        // Target safe: default to first active main safe
-        $toSafeId = $validated['to_safe_id'] ?? null;
-        if (!$toSafeId) {
-            $mainSafe = Safe::where('type', 'main_safe')->where('status', 'active')->first();
-            if (!$mainSafe) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'تعذر إيجاد الخزينة الرئيسية لتحويل نقدية الإخلاء إليها.'
-                ], 422);
-            }
-            $toSafeId = $mainSafe->id;
-        }
-
-        $toSafe = Safe::findOrFail($toSafeId);
+        $amount = round((float) $validated['amount'], 2);
 
         try {
-            $transfer = DB::transaction(function () use ($validated, $fromSafe, $toSafe, $amount) {
-                $count = SafeTransfer::count() + 1;
-                $trNumber = 'DROP-' . date('Ymd') . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+            $outcome = DB::transaction(function () use ($validated, $amount, $tenantId) {
+                $fromSafe = Safe::whereKey($validated['from_safe_id'])->lockForUpdate()->firstOrFail();
 
-                // Safe transaction: credit drawer (safe_drop)
+                if ($fromSafe->type !== 'pos_drawer') {
+                    return [
+                        'error' => true,
+                        'status' => 422,
+                        'message' => 'إخلاء النقدية (Safe-Drop) مسموح فقط من درج نقطة البيع (pos_drawer).',
+                    ];
+                }
+
+                // Target safe: default to first active main safe
+                $toSafeId = $validated['to_safe_id'] ?? null;
+                if (!$toSafeId) {
+                    $mainSafe = Safe::where('type', 'main_safe')->where('status', 'active')->lockForUpdate()->first();
+                    if (!$mainSafe) {
+                        return [
+                            'error' => true,
+                            'status' => 422,
+                            'message' => 'تعذر إيجاد الخزينة الرئيسية لتحويل نقدية الإخلاء إليها.',
+                        ];
+                    }
+                    $toSafe = $mainSafe;
+                } else {
+                    $toSafe = Safe::whereKey($toSafeId)->lockForUpdate()->firstOrFail();
+                }
+
+                if ($toSafe->type !== 'main_safe' || (int) $toSafe->id === (int) $fromSafe->id) {
+                    return [
+                        'error' => true,
+                        'status' => 422,
+                        'message' => 'وجهة إخلاء النقدية (Safe-Drop) يجب أن تكون الخزينة الرئيسية (main_safe) فقط.',
+                    ];
+                }
+
+                if ((float) $fromSafe->current_balance < $amount && !$fromSafe->allow_overdraft) {
+                    $sym = CurrencyHelper::symbol($fromSafe->currency_code ?: $fromSafe->tenant_id);
+                    return [
+                        'error' => true,
+                        'status' => 422,
+                        'message' => "رصيد الدرج لا يكفي لإخلاء هذا المبلغ ({$fromSafe->current_balance} {$sym}).",
+                    ];
+                }
+
+                $trNumber = 'DROP-' . date('Ymd') . '-' . strtoupper(Str::random(6));
+
+                // Debit drawer immediately; main_safe is credited only upon manager confirmation via confirmTransfer()
                 $this->treasuryService->recordTransaction(
                     $fromSafe->id,
                     'credit',
                     'safe_drop',
                     $amount,
                     "إخلاء نقدية أمان (Safe-Drop) إلى [{$toSafe->name_ar}] - رقم: {$trNumber}",
-                    ['shift_id' => $validated['shift_id'] ?? null]
-                );
-
-                // Safe transaction: debit main safe
-                $this->treasuryService->recordTransaction(
-                    $toSafe->id,
-                    'debit',
-                    'transfer_in',
-                    $amount,
-                    "توريد نقدية إخلاء أمان (Safe-Drop) واردة من درج [{$fromSafe->name_ar}] - رقم: {$trNumber}",
-                    ['shift_id' => $validated['shift_id'] ?? null]
+                    [
+                        'shift_id' => $validated['shift_id'] ?? null,
+                        'source_document_type' => 'SafeTransfer',
+                        'source_document_number' => $trNumber,
+                        'created_by' => $this->currentUserId(),
+                    ]
                 );
 
                 $transfer = SafeTransfer::create([
@@ -1116,24 +1265,35 @@ class TreasuryController extends Controller
                     'from_safe_id' => $fromSafe->id,
                     'to_safe_id' => $toSafe->id,
                     'sent_amount' => $amount,
-                    'received_amount' => $amount,
+                    'received_amount' => null,
                     'transfer_fee' => 0.00,
-                    'status' => 'completed',
-                    'notes' => $validated['notes'] ?? 'إخلاء نقدية أمان (Safe-Drop) لتفادي تراكم النقدية بالدرج',
+                    'status' => 'pending',
+                    'notes' => $validated['notes'] ?? 'إخلاء نقدية أمان (Safe-Drop) - بانتظار تأكيد استلام الخزينة الرئيسية',
                     'created_by' => $this->currentUserId(),
-                    'confirmed_by' => $this->currentUserId(),
-                    'confirmed_at' => now(),
+                    'confirmed_by' => null,
+                    'confirmed_at' => null,
                 ]);
 
-                return $transfer;
+                return [
+                    'error' => false,
+                    'transfer' => $transfer,
+                    'new_drawer_balance' => (float) Safe::find($fromSafe->id)->current_balance,
+                ];
             });
+
+            if ($outcome['error']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $outcome['message'],
+                ], $outcome['status']);
+            }
 
             return response()->json([
                 'success' => true,
-                'message' => 'تم إخلاء النقدية بنجاح وتوريدها للخزينة الرئيسية',
+                'message' => 'تم تسجيل إخلاء النقدية بنجاح وبانتظار تأكيد الاستلام في الخزينة الرئيسية',
                 'data' => [
-                    'transfer' => $transfer,
-                    'new_drawer_balance' => (float) Safe::find($fromSafe->id)->current_balance
+                    'transfer' => $outcome['transfer'],
+                    'new_drawer_balance' => $outcome['new_drawer_balance'],
                 ]
             ], 201);
         } catch (Exception $e) {

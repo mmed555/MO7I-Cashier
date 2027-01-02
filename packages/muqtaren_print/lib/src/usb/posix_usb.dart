@@ -52,23 +52,38 @@ List<UsbPrinterDevice> scanPosixUsbPrinters({
   );
 }
 
-/// Raw write to a device node. Mirrors the Linux arm of legacy `printer.rs`.
-Future<void> writePosixDevice(String path, Uint8List data) async {
-  final kind = FileSystemEntity.typeSync(path);
+/// Raw write to a validated USB printer device node. Mirrors the Linux arm of legacy `printer.rs`.
+Future<void> writePosixDevice(
+  String path,
+  Uint8List data, {
+  String? operatingSystem,
+}) async {
+  final os = operatingSystem ?? Platform.operatingSystem;
+  final validated = validateUsbDevicePath(path, operatingSystem: os);
+  final kind = FileSystemEntity.typeSync(validated, followLinks: false);
+  if (kind == FileSystemEntityType.link) {
+    throw PrinterTransportException(
+      'USB printer path must not be a symlink: $validated',
+    );
+  }
   if (kind == FileSystemEntityType.directory) {
-    throw PrinterTransportException('USB printer path is a directory: $path');
+    throw PrinterTransportException(
+      'USB printer path is a directory: $validated',
+    );
   }
   if (kind == FileSystemEntityType.notFound) {
-    throw PrinterTransportException("Could not open USB printer at '$path'");
+    throw PrinterTransportException(
+      "Could not open USB printer at '$validated'",
+    );
   }
   RandomAccessFile? handle;
   try {
-    handle = await File(path).open(mode: FileMode.writeOnly);
+    handle = await File(validated).open(mode: FileMode.writeOnly);
     await handle.writeFrom(data);
     await handle.flush();
   } on FileSystemException catch (error) {
     throw PrinterTransportException(
-      "Could not open USB printer at '$path': ${error.message}",
+      "Could not open USB printer at '$validated': ${error.message}",
     );
   } finally {
     await handle?.close();

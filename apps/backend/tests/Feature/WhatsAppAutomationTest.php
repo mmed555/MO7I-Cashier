@@ -431,11 +431,13 @@ class WhatsAppAutomationTest extends TestCase
             'status' => 'connected',
         ]);
 
+        app()->instance('current_tenant_id', $this->otherTenant->id);
         WhatsAppSession::create([
             'tenant_id' => $this->otherTenant->id,
             'session_name' => 'جلسة الجيزة',
             'status' => 'connected',
         ]);
+        app()->instance('current_tenant_id', $this->tenant->id);
 
         $resp1 = $this->getJson('/api/whatsapp/sessions');
         $resp1->assertStatus(200)

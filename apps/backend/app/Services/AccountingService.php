@@ -47,18 +47,38 @@ class AccountingService
             $entryDate = $data['entry_date'] ?? date('Y-m-d');
             $year = date('Y', strtotime($entryDate));
 
-            // Check active fiscal year lock date
+            // Check active fiscal year lock date under lock
             $fiscalYear = FiscalYear::where('start_date', '<=', $entryDate)
                 ->where('end_date', '>=', $entryDate)
+                ->lockForUpdate()
                 ->first();
 
             if ($fiscalYear && $fiscalYear->lock_date && $entryDate <= $fiscalYear->lock_date->format('Y-m-d')) {
                 throw new Exception("لا يمكن تسجيل قيود في هذه الفترة المالية، حيث تم إقفال العمليات حتى تاريخ {$fiscalYear->lock_date->format('Y-m-d')}.");
             }
 
-            // Generate sequential entry number
-            $count = JournalEntry::whereYear('entry_date', $year)->count() + 1;
-            $entryNumber = $data['entry_number'] ?? ('JE-' . $year . '-' . str_pad($count, 5, '0', STR_PAD_LEFT));
+            // Lock all affected accounts in deterministic order to prevent race conditions and deadlocks
+            $accountIds = array_values(array_unique(array_map(
+                fn ($line) => (int) $line['account_id'],
+                $lines
+            )));
+            sort($accountIds);
+
+            $lockedAccounts = ChartOfAccount::whereIn('id', $accountIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            foreach ($accountIds as $accId) {
+                if (!$lockedAccounts->has($accId)) {
+                    throw new \Illuminate\Database\Eloquent\ModelNotFoundException("ChartOfAccount [{$accId}] not found.");
+                }
+            }
+
+            // Generate sequential entry number (avoid aggregate + FOR UPDATE on PostgreSQL)
+            $count = JournalEntry::whereYear('entry_date', $year)->lockForUpdate()->pluck('id')->count() + 1;
+            $entryNumber = $data['entry_number'] ?? ('JE-' . $year . '-' . str_pad((string) $count, 5, '0', STR_PAD_LEFT));
 
             $entry = JournalEntry::create([
                 'entry_number' => $entryNumber,
@@ -79,7 +99,8 @@ class AccountingService
             ]);
 
             foreach ($lines as $line) {
-                $account = ChartOfAccount::findOrFail($line['account_id']);
+                /** @var ChartOfAccount $account */
+                $account = $lockedAccounts->get((int) $line['account_id']);
                 $debit = round((float) ($line['debit'] ?? 0), 2);
                 $credit = round((float) ($line['credit'] ?? 0), 2);
 
@@ -92,12 +113,9 @@ class AccountingService
                     'cost_center' => $line['cost_center'] ?? 'الفرع الرئيسي',
                 ]);
 
-                // Update Account Balance according to its nature
-                if ($account->nature === 'debit') {
-                    $account->current_balance += ($debit - $credit);
-                } else {
-                    $account->current_balance += ($credit - $debit);
-                }
+                // Update Account Balance according to its nature (account row is locked)
+                $delta = $account->nature === 'debit' ? ($debit - $credit) : ($credit - $debit);
+                $account->current_balance = round((float) $account->current_balance + $delta, 2);
                 $account->save();
             }
 
@@ -116,43 +134,47 @@ class AccountingService
     ): ?JournalEntry {
         $reversalType = $sourceType . 'Reversal';
 
-        $alreadyReversed = JournalEntry::where('source_document_type', $reversalType)
-            ->where('source_document_id', $sourceId)
-            ->exists();
-        if ($alreadyReversed) {
-            return null;
-        }
+        return DB::transaction(function () use ($sourceType, $sourceId, $reversalType, $reason, $userId) {
+            $original = JournalEntry::with('lines')
+                ->where('source_document_type', $sourceType)
+                ->where('source_document_id', $sourceId)
+                ->where('status', 'posted')
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
 
-        $original = JournalEntry::with('lines')
-            ->where('source_document_type', $sourceType)
-            ->where('source_document_id', $sourceId)
-            ->where('status', 'posted')
-            ->latest('id')
-            ->first();
+            if (!$original || $original->lines->count() < 2) {
+                return null;
+            }
 
-        if (!$original || $original->lines->count() < 2) {
-            return null;
-        }
+            $alreadyReversed = JournalEntry::where('source_document_type', $reversalType)
+                ->where('source_document_id', $sourceId)
+                ->lockForUpdate()
+                ->exists();
+            if ($alreadyReversed) {
+                return null;
+            }
 
-        $reversedLines = $original->lines->map(function ($line) use ($reason) {
-            return [
-                'account_id' => $line->account_id,
-                'debit' => round((float) $line->credit, 2),
-                'credit' => round((float) $line->debit, 2),
-                'description' => "عكس قيد: {$reason}",
-                'cost_center' => $line->cost_center ?? 'الفرع الرئيسي',
-            ];
-        })->values()->all();
+            $reversedLines = $original->lines->map(function ($line) use ($reason) {
+                return [
+                    'account_id' => $line->account_id,
+                    'debit' => round((float) $line->credit, 2),
+                    'credit' => round((float) $line->debit, 2),
+                    'description' => "عكس قيد: {$reason}",
+                    'cost_center' => $line->cost_center ?? 'الفرع الرئيسي',
+                ];
+            })->values()->all();
 
-        return $this->postEntry([
-            'entry_date' => date('Y-m-d'),
-            'type' => 'automated',
-            'source_document_type' => $reversalType,
-            'source_document_id' => $sourceId,
-            'source_document_number' => $original->source_document_number,
-            'notes' => "قيد عكسي آلي للقيد [{$original->entry_number}] - {$reason}",
-            'lines' => $reversedLines,
-        ], $userId);
+            return $this->postEntry([
+                'entry_date' => date('Y-m-d'),
+                'type' => 'automated',
+                'source_document_type' => $reversalType,
+                'source_document_id' => $sourceId,
+                'source_document_number' => $original->source_document_number,
+                'notes' => "قيد عكسي آلي للقيد [{$original->entry_number}] - {$reason}",
+                'lines' => $reversedLines,
+            ], $userId);
+        });
     }
 
     /**

@@ -147,7 +147,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
         $this->asGuest()->getJson('/api/super-admin/plans')->assertStatus(401);
         $this->asBearer($merchantToken)->getJson('/api/super-admin/plans')->assertStatus(403);
 
-        $superAdmin = $this->createSuperAdmin('admin');
+        $superAdmin = $this->createSuperAdmin('owner');
         $adminToken = $this->issueToken($superAdmin);
 
         $listRes = $this->asBearer($adminToken)->getJson('/api/super-admin/plans');
@@ -225,7 +225,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
 
     public function test_tenant_override_crud_supports_key_aliases_and_audit_logging(): void
     {
-        $superAdmin = $this->createSuperAdmin('admin');
+        $superAdmin = $this->createSuperAdmin('owner');
         $adminToken = $this->issueToken($superAdmin);
         $tenant = $this->createTenant('override-store');
 
@@ -297,7 +297,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
         $tenant = $this->createTenant('quota-store', ['plan_id' => $restrictedPlan->id]);
         $merchant = $this->createTenantUser($tenant);
         $merchantToken = $this->issueToken($merchant);
-        $superAdmin = $this->createSuperAdmin('admin');
+        $superAdmin = $this->createSuperAdmin('owner');
         $adminToken = $this->issueToken($superAdmin);
 
         // 1. Employees quota (max 1)
@@ -451,7 +451,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
 
         $tenant = $this->createTenant('device-store', ['plan_id' => $plan->id]);
         $cashier = $this->createTenantUser($tenant, ['email' => 'cashier@device-store.test']);
-        $superAdmin = $this->createSuperAdmin('admin');
+        $superAdmin = $this->createSuperAdmin('owner');
         $adminToken = $this->issueToken($superAdmin);
 
         // 1. Login binds device 1
@@ -472,7 +472,8 @@ class SuperAdminPlansAndDevicesTest extends TestCase
             'device_name' => 'Front Desk POS',
             'platform' => 'tauri-windows',
             'is_revoked' => false,
-            'is_approved' => true,
+            'is_approved' => false,
+            'status' => 'pending',
         ]);
 
         // Re-login with same fingerprint touches existing seat instead of failing
@@ -513,7 +514,30 @@ class SuperAdminPlansAndDevicesTest extends TestCase
             ->assertJsonPath('code', 'PLAN_LIMIT_REACHED')
             ->assertJsonPath('resource', 'devices');
 
-        // Sync batch with registered fingerprint succeeds and touches device
+        // Pending device cannot sync until approved by administrator
+        $this->asBearer($posToken, ['X-Tenant-ID' => (string) $tenant->id])
+            ->postJson('/api/sync/batch', [
+                'terminal_id' => 'term-1',
+                'device_fingerprint' => 'fp-pos-001',
+                'events' => [
+                    [
+                        'event_id' => (string) Str::uuid(),
+                        'event_type' => 'sale_created',
+                        'payload' => ['items' => [['product_name' => 'Tea', 'quantity' => 1, 'unit_price' => 5]], 'total' => 5],
+                        'timestamp' => now()->toIso8601String(),
+                    ],
+                ],
+            ])
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'DEVICE_PENDING_APPROVAL');
+
+        // Approve device 1 via RegisteredDevice update, then sync succeeds
+        \App\Models\RegisteredDevice::withoutGlobalScopes()
+            ->where('tenant_id', $tenant->id)
+            ->where('device_fingerprint', 'fp-pos-001')
+            ->update(['status' => 'approved', 'is_approved' => true]);
+
+        // Sync batch with approved fingerprint succeeds and touches device
         $this->asBearer($posToken, ['X-Tenant-ID' => (string) $tenant->id])
             ->postJson('/api/sync/batch', [
                 'terminal_id' => 'term-1',
@@ -638,7 +662,7 @@ class SuperAdminPlansAndDevicesTest extends TestCase
 
     public function test_custom_domain_update_normalization_uniqueness_and_cname_verification(): void
     {
-        $superAdmin = $this->createSuperAdmin('admin');
+        $superAdmin = $this->createSuperAdmin('owner');
         $adminToken = $this->issueToken($superAdmin);
 
         $tenantA = $this->createTenant('domain-a');

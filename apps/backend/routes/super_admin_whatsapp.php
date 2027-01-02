@@ -4,7 +4,11 @@ use App\Http\Controllers\Api\SuperAdmin\WhatsAppController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('whatsapp')->group(function () {
-    Route::get('overview', [WhatsAppController::class, 'overview']);
+    Route::middleware('super_admin:owner,support')->group(function () {
+        Route::get('overview', [WhatsAppController::class, 'overview']);
+        // Tenant kill switch / override toggle (owner & support)
+        Route::post('tenants/{tenantId}/toggle', [WhatsAppController::class, 'toggleTenantAccess'])->whereNumber('tenantId');
+    });
 
     // Dynamic platform provider settings & live test
     Route::middleware('super_admin:owner')->group(function () {
@@ -23,7 +27,4 @@ Route::prefix('whatsapp')->group(function () {
         Route::delete('sessions/{id}', [WhatsAppController::class, 'destroyCentralSession'])->whereNumber('id');
         Route::post('test-send', [WhatsAppController::class, 'testCentralSend']);
     });
-
-    // Tenant kill switch / override toggle (owner & support)
-    Route::post('tenants/{tenantId}/toggle', [WhatsAppController::class, 'toggleTenantAccess'])->whereNumber('tenantId');
 });

@@ -206,14 +206,19 @@ class SuperAdminAuthTest extends TestCase
             ->assertStatus(403)
             ->assertJsonPath('code', 'INSUFFICIENT_PLATFORM_ROLE');
 
-        // Support & billing CAN access general super_admin routes
+        // Support & billing CAN access general read-only super_admin routes, but billing is denied owner-only audit-logs
         $this->asBearer($supportToken)
             ->getJson('/api/tenants')
             ->assertStatus(200);
 
         $this->asBearer($billingToken)
-            ->getJson('/api/super-admin/audit-logs')
+            ->getJson('/api/super-admin/analytics')
             ->assertStatus(200);
+
+        $this->asBearer($billingToken)
+            ->getJson('/api/super-admin/audit-logs')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'INSUFFICIENT_PLATFORM_ROLE');
 
         // Owner creates new billing staff
         $createRes = $this->asBearer($ownerToken)
@@ -479,14 +484,11 @@ class SuperAdminAuthTest extends TestCase
             ->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.data.0.name', 'Tenant 1 Milk');
 
-        // Unauthenticated public storefront with X-Tenant-ID for tenant2 returns tenant2's product (no hardcoded tenant=1)
-        $tenant2PublicRes = $this->asGuest([
+        // Unauthenticated requests to internal /api/products are now rejected (MO7I-SEC-012)
+        $this->asGuest([
             'X-Tenant-ID' => $tenant2->id,
-        ])->getJson('/api/products');
-
-        $tenant2PublicRes->assertStatus(200)
-            ->assertJsonPath('data.total', 1)
-            ->assertJsonPath('data.data.0.name', 'Tenant 2 Coffee');
+        ])->getJson('/api/products')
+            ->assertStatus(401);
 
         // Active SuperAdmin CAN pass X-Tenant-ID to inspect tenant2
         $superAdmin = $this->createSuperAdmin('support');
@@ -500,10 +502,9 @@ class SuperAdminAuthTest extends TestCase
             ->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.data.0.name', 'Tenant 2 Coffee');
 
-        // Unauthenticated request with no tenant context must not leak cross-tenant products
+        // Unauthenticated request with no tenant context is rejected (MO7I-SEC-012)
         $this->asGuest()->getJson('/api/products')
-            ->assertStatus(200)
-            ->assertJsonPath('data.total', 0);
+            ->assertStatus(401);
 
         // Subdomain host spoofing by tenant1 user targeting tenant2 slug must be rejected
         $this->asBearer($tenant1Token, [
@@ -521,10 +522,11 @@ class SuperAdminAuthTest extends TestCase
         $ownerToken = $owner->createToken('web')->plainTextToken;
         $nullRoleToken = $nullRoleAdmin->createToken('web')->plainTextToken;
 
-        // SuperAdmin with null platform_role passes general super_admin routes, but is denied owner-only staff routes
+        // SuperAdmin with null platform_role fails closed across all super_admin routes (deny-by-default)
         $this->asBearer($nullRoleToken)
             ->getJson('/api/tenants')
-            ->assertStatus(200);
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'INSUFFICIENT_PLATFORM_ROLE');
 
         $this->asBearer($nullRoleToken)
             ->getJson('/api/super-admin/staff')

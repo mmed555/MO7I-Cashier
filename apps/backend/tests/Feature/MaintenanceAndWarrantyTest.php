@@ -379,6 +379,7 @@ class MaintenanceAndWarrantyTest extends TestCase
         ]);
 
         // Ticket for Tenant 2
+        app()->instance('current_tenant_id', $this->otherTenant->id);
         $ticket2 = MaintenanceTicket::create([
             'tenant_id' => $this->otherTenant->id,
             'ticket_number' => 'MT-T2-0001',

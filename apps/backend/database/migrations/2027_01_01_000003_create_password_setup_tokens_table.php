@@ -1,0 +1,33 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('password_setup_tokens', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('tenant_id')->constrained('tenants')->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->string('email_lower', 255);
+            $table->char('token_hash', 64)->unique('password_setup_tokens_hash_unique');
+            $table->timestampTz('expires_at');
+            $table->timestampTz('used_at')->nullable();
+            $table->timestampTz('created_at')->useCurrent();
+
+            $table->index(['email_lower', 'used_at'], 'password_setup_tokens_email_used_idx');
+            $table->index(['user_id', 'tenant_id'], 'password_setup_tokens_user_tenant_idx');
+            $table->index(['expires_at'], 'password_setup_tokens_expires_idx');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('password_setup_tokens');
+    }
+};

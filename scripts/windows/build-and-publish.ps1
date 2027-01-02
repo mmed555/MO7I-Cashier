@@ -23,7 +23,8 @@ param(
   [switch]$SkipCdn,
   [switch]$SkipGitHub,
   [switch]$SkipInno,
-  [switch]$SkipCatalog
+  [switch]$SkipCatalog,
+  [switch]$AllowUnsigned
 )
 
 $ErrorActionPreference = 'Stop'
@@ -462,11 +463,20 @@ function Build-FlutterAndroid {
     Die ("Missing apps\mobile scaffold at {0}" -f $MobileDir)
   }
 
+  $androidDartDefines = @('--dart-define=MUQTAREN_API_BASE=https://cashier.muqtaren.com/api')
+  if ($env:MUQTAREN_UPDATE_MANIFEST_PUBKEY) {
+    $androidDartDefines += ('--dart-define=MUQTAREN_UPDATE_MANIFEST_PUBKEY={0}' -f $env:MUQTAREN_UPDATE_MANIFEST_PUBKEY.Trim())
+  } elseif (-not $AllowUnsigned) {
+    Die 'MUQTAREN_UPDATE_MANIFEST_PUBKEY is required in publish.env for signed update verification (MO7I-SEC-029). Pass -AllowUnsigned only for local dev.'
+  } else {
+    Write-WarnLine 'AllowUnsigned: building Android without MUQTAREN_UPDATE_MANIFEST_PUBKEY (auto-updates will fail closed).'
+  }
+
   Push-Location $MobileDir
   try {
     & $flutter pub get
     if ($LASTEXITCODE -ne 0) { Die-FlutterStep 'flutter pub get (mobile)' }
-    & $flutter build apk --release --dart-define=MUQTAREN_API_BASE=https://cashier.muqtaren.com/api
+    & $flutter build apk --release @androidDartDefines
     if ($LASTEXITCODE -ne 0) { Die-FlutterStep 'flutter build apk --release' }
   } finally {
     Pop-Location
@@ -517,11 +527,20 @@ function Build-FlutterWindows {
   if (-not (Find-InnoCompiler)) {
     Write-WarnLine 'Inno Setup ISCC.exe not found yet - install from https://jrsoftware.org/isdl.php before publish finishes.'
   }
+  $winDartDefines = @('--dart-define=MUQTAREN_API_BASE=https://cashier.muqtaren.com/api')
+  if ($env:MUQTAREN_UPDATE_MANIFEST_PUBKEY) {
+    $winDartDefines += ('--dart-define=MUQTAREN_UPDATE_MANIFEST_PUBKEY={0}' -f $env:MUQTAREN_UPDATE_MANIFEST_PUBKEY.Trim())
+  } elseif (-not $AllowUnsigned) {
+    Die 'MUQTAREN_UPDATE_MANIFEST_PUBKEY is required in publish.env for signed update verification (MO7I-SEC-029). Pass -AllowUnsigned only for local dev.'
+  } else {
+    Write-WarnLine 'AllowUnsigned: building Windows without MUQTAREN_UPDATE_MANIFEST_PUBKEY (auto-updates will fail closed).'
+  }
+
   Push-Location $DesktopDir
   try {
     & $flutter pub get
     if ($LASTEXITCODE -ne 0) { Die-FlutterStep 'flutter pub get (windows)' }
-    & $flutter build windows --release --dart-define=MUQTAREN_API_BASE=https://cashier.muqtaren.com/api
+    & $flutter build windows --release @winDartDefines
     if ($LASTEXITCODE -ne 0) { Die-FlutterStep 'flutter build windows --release' }
   } finally {
     Pop-Location
@@ -584,6 +603,128 @@ function Build-InnoSetup([string]$Version) {
 
 function Get-FileSha256([string]$Path) {
   return (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLowerInvariant()
+}
+
+function Find-SignTool {
+  $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  $kitRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+  if (Test-Path -LiteralPath $kitRoot) {
+    $hit = Get-ChildItem -Path $kitRoot -Filter 'signtool.exe' -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -match '\\x64\\' } |
+      Sort-Object FullName -Descending |
+      Select-Object -First 1
+    if ($hit) { return $hit.FullName }
+  }
+  return $null
+}
+
+function Invoke-AuthenticodeSign([string]$BinaryPath) {
+  Write-Step ('Authenticode sign + verify: {0}' -f (Split-Path $BinaryPath -Leaf))
+  Import-PublishEnvSoft
+
+  $pfx = $env:SIGNING_PFX_PATH
+  $pfxPass = $env:SIGNING_PFX_PASSWORD
+  $thumbprint = $env:SIGNING_CERT_THUMBPRINT
+  $timestampUrl = $env:SIGNING_TIMESTAMP_URL
+  if (-not $timestampUrl) { $timestampUrl = 'http://timestamp.digicert.com' }
+
+  if (-not $pfx -and -not $thumbprint) {
+    if ($AllowUnsigned) {
+      Write-WarnLine 'AllowUnsigned: skipping Authenticode signing for admin Windows installer (DO NOT distribute in production).'
+      return
+    }
+    Die 'Windows Authenticode signing is required for PrivilegesRequired=admin installer (MO7I-SEC-029). Set SIGNING_PFX_PATH (+ SIGNING_PFX_PASSWORD) or SIGNING_CERT_THUMBPRINT in publish.env, or pass -AllowUnsigned for local dev only.'
+  }
+
+  $signtool = Find-SignTool
+  if (-not $signtool) {
+    Die 'signtool.exe not found. Install Windows SDK Signing Tools.'
+  }
+
+  $signArgs = @('sign', '/fd', 'SHA256', '/tr', $timestampUrl, '/td', 'SHA256')
+  if ($pfx) {
+    if (-not (Test-Path -LiteralPath $pfx)) {
+      Die ("SIGNING_PFX_PATH not found: {0}" -f $pfx)
+    }
+    $signArgs += @('/f', $pfx)
+    if ($pfxPass) { $signArgs += @('/p', $pfxPass) }
+  } else {
+    $signArgs += @('/sha1', $thumbprint)
+  }
+  $signArgs += $BinaryPath
+
+  & $signtool @signArgs
+  if ($LASTEXITCODE -ne 0) {
+    Die 'signtool failed to sign Windows installer'
+  }
+
+  $sig = Get-AuthenticodeSignature -LiteralPath $BinaryPath
+  if ($sig.Status -ne 'Valid') {
+    Die ("Authenticode verification failed for {0}: Status={1}" -f $BinaryPath, $sig.Status)
+  }
+  Write-Ok ('Authenticode signature Valid ({0})' -f $sig.SignerCertificate.Subject)
+}
+
+function Get-ManifestCanonicalPayload {
+  param(
+    [Parameter(Mandatory = $true)][string]$Channel,
+    [Parameter(Mandatory = $true)][string]$Version,
+    [Parameter(Mandatory = $true)][int]$Build,
+    [Parameter(Mandatory = $true)][string]$AssetName,
+    [Parameter(Mandatory = $true)][string]$DownloadUrl,
+    [Parameter(Mandatory = $true)][string]$Sha256
+  )
+  # Must match canonicalUpdateManifestPayload() in packages/muqtaren_updates/lib/src/manifest.dart byte-for-byte.
+  return (@(
+    'muqtaren-update-v1',
+    ('channel={0}' -f $Channel),
+    ('version={0}' -f $Version),
+    ('build={0}' -f $Build),
+    ('asset_name={0}' -f $AssetName),
+    ('download_url={0}' -f $DownloadUrl),
+    ('sha256={0}' -f $Sha256.ToLowerInvariant())
+  ) -join "`n")
+}
+
+function Invoke-Ed25519SignPayload([string]$CanonicalPayload) {
+  Import-PublishEnvSoft
+  $keyPath = $env:UPDATE_SIGNING_KEY_PATH
+  if (-not $keyPath) {
+    if ($AllowUnsigned) {
+      Write-WarnLine 'AllowUnsigned: writing unsigned update.json manifest (clients will reject it unless signed).'
+      return $null
+    }
+    Die 'UPDATE_SIGNING_KEY_PATH (offline Ed25519 PEM private key) is required to sign update.json (MO7I-SEC-029). Pass -AllowUnsigned only for local dev.'
+  }
+  if (-not (Test-Path -LiteralPath $keyPath)) {
+    Die ("UPDATE_SIGNING_KEY_PATH not found: {0}" -f $keyPath)
+  }
+  $openssl = Get-Command openssl -ErrorAction SilentlyContinue
+  if (-not $openssl) {
+    Die 'openssl not found on PATH (required for Ed25519 manifest signing).'
+  }
+
+  $tmpDir = [System.IO.Path]::GetTempPath()
+  $nonce = [guid]::NewGuid().ToString('N')
+  $payloadFile = Join-Path $tmpDir ('muqtaren-manifest-' + $nonce + '.txt')
+  $sigFile = Join-Path $tmpDir ('muqtaren-manifest-' + $nonce + '.sig')
+  try {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($payloadFile, $CanonicalPayload, $utf8)
+    & $openssl.Source pkeyutl -sign -rawin -inkey $keyPath -in $payloadFile -out $sigFile
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $sigFile)) {
+      Die 'openssl Ed25519 signing failed'
+    }
+    $sigBytes = [System.IO.File]::ReadAllBytes($sigFile)
+    if ($sigBytes.Length -ne 64) {
+      Die ("Expected 64-byte Ed25519 signature, got {0} bytes" -f $sigBytes.Length)
+    }
+    return ([System.BitConverter]::ToString($sigBytes) -replace '-', '').ToLowerInvariant()
+  } finally {
+    if (Test-Path -LiteralPath $payloadFile) { Remove-Item -LiteralPath $payloadFile -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $sigFile) { Remove-Item -LiteralPath $sigFile -Force -ErrorAction SilentlyContinue }
+  }
 }
 
 function Publish-GitHubRelease([string]$Version, [string]$SetupPath) {
@@ -714,6 +855,15 @@ function Write-UpdateManifestFile {
   if (-not $Notes) {
     $Notes = ('MUQTAREN Cashier {0} {1}' -f $Channel, $Version)
   }
+  $canonicalPayload = Get-ManifestCanonicalPayload `
+    -Channel $Channel `
+    -Version $Version `
+    -Build $Build `
+    -AssetName $AssetName `
+    -DownloadUrl $DownloadUrl `
+    -Sha256 $Sha256
+  $sigHex = Invoke-Ed25519SignPayload -CanonicalPayload $canonicalPayload
+
   $published = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
   $obj = [ordered]@{
     schema       = 1
@@ -726,6 +876,10 @@ function Write-UpdateManifestFile {
     sha256       = $Sha256
     published_at = $published
     notes        = $Notes
+  }
+  if ($sigHex) {
+    $obj['signature_alg'] = 'ed25519'
+    $obj['signature'] = $sigHex
   }
   $json = $obj | ConvertTo-Json -Depth 5
   $dir = Split-Path -Parent $OutPath
@@ -914,6 +1068,7 @@ if ($doWindows) {
   }
 
   $setup = Build-InnoSetup -Version $winInfo.Version
+  Invoke-AuthenticodeSign -BinaryPath $setup
   $sha = Get-FileSha256 $setup
   $sizeMb = '{0:N1}' -f ((Get-Item -LiteralPath $setup).Length / 1MB)
   Write-Ok ('SHA-256: {0}' -f $sha)

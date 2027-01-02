@@ -16,6 +16,10 @@ class MaintenanceTicket extends Model
 
     protected $guarded = [];
 
+    protected $hidden = [
+        'passcode',
+    ];
+
     protected $casts = [
         'accessories_received' => 'array',
         'cost_estimate' => 'decimal:2',

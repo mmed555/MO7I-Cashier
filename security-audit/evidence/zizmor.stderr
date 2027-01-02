@@ -1,0 +1,5 @@
+ INFO zizmor: 🌈 zizmor v1.34.0
+ WARN audit: zizmor: zizmor is running in offline mode by default; some audits and auto-fixes will not be available. see https://docs.zizmor.sh/usage/#operating-modes for details
+ INFO audit: zizmor: 🌈 completed .github/workflows/backend.yml
+ INFO audit: zizmor: 🌈 completed .github/workflows/deploy.yml
+ INFO audit: zizmor: 🌈 completed .github/workflows/monorepo.yml

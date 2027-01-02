@@ -285,7 +285,7 @@ class AuthController extends Controller
     {
         $value = SystemSetting::where('setting_key', 'enforce_super_admin_2fa')->value('setting_value');
         if ($value === null) {
-            return false;
+            return app()->isProduction();
         }
 
         return in_array(strtolower(trim((string) $value)), ['1', 'true', 'yes', 'on'], true);

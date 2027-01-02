@@ -67,9 +67,25 @@ class LoyaltyPointsTest extends TestCase
 
     public function test_earn_loyalty_points_updates_customer_balance_and_ledger(): void
     {
+        $invoice = \App\Models\SalesInvoice::create([
+            'tenant_id' => $this->tenant->id,
+            'invoice_no' => 'INV-LOY-001',
+            'customer_id' => $this->customer->id,
+            'cashier_id' => $this->user->id,
+            'subtotal' => 250.00,
+            'tax_amount' => 0,
+            'discount_amount' => 0,
+            'total_net' => 250.00,
+            'paid_amount' => 250.00,
+            'remaining_amount' => 0,
+            'payment_method' => 'cash',
+            'status' => 'completed',
+        ]);
+
         // Spend 250 SAR -> 25 points earned (1 point per 10 SAR)
         $response = $this->postJson('/api/loyalty/earn', [
             'customer_id' => $this->customer->id,
+            'sales_invoice_id' => $invoice->id,
             'amount_spent' => 250.00,
             'notes' => 'فاتورة مشتريات نقاط بيع',
         ]);

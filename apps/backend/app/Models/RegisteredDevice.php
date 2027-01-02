@@ -98,10 +98,74 @@ class RegisteredDevice extends Model
             'device_fingerprint' => $fingerprint,
             'platform' => $platform,
             'app_version' => $appVersion,
-            'status' => 'approved',
-            'is_approved' => true,
+            'status' => 'pending',
+            'is_approved' => false,
             'is_revoked' => false,
             'last_seen_at' => now(),
         ]);
     }
+
+    /**
+     * Require an already-approved, non-revoked RegisteredDevice for offline POS synchronization.
+     * Unknown devices within quota are created in `pending` state (is_approved = false) and rejected
+     * with 403 DEVICE_PENDING_APPROVAL until explicitly approved by an administrator.
+     */
+    public static function assertApprovedForSync(
+        int $tenantId,
+        string $fingerprint,
+        ?int $userId = null,
+        ?string $deviceName = null,
+        ?string $platform = null,
+        ?string $appVersion = null,
+        ?QuotaGuardService $quotaGuard = null,
+    ): self {
+        $existing = self::assertCanAuthenticate($tenantId, $fingerprint, $quotaGuard);
+
+        if ($existing) {
+            if (!$existing->is_approved || $existing->status !== 'approved') {
+                throw new HttpResponseException(response()->json([
+                    'message' => 'هذا الجهاز بانتظار اعتماد الإدارة قبل السماح بالمزامنة.',
+                    'code' => 'DEVICE_PENDING_APPROVAL',
+                    'device_id' => $existing->id,
+                ], 403));
+            }
+
+            $updates = ['last_seen_at' => now()];
+            if ($userId !== null) {
+                $updates['user_id'] = $userId;
+            }
+            if ($deviceName !== null && $deviceName !== '' && $deviceName !== 'default_client') {
+                $updates['device_name'] = $deviceName;
+            }
+            if ($platform !== null && $platform !== '') {
+                $updates['platform'] = $platform;
+            }
+            if ($appVersion !== null && $appVersion !== '') {
+                $updates['app_version'] = $appVersion;
+            }
+            $existing->update($updates);
+
+            return $existing;
+        }
+
+        $pending = self::withoutGlobalScopes()->create([
+            'tenant_id' => $tenantId,
+            'user_id' => $userId,
+            'device_name' => ($deviceName !== null && $deviceName !== '') ? $deviceName : 'POS Terminal',
+            'device_fingerprint' => $fingerprint,
+            'platform' => $platform,
+            'app_version' => $appVersion,
+            'status' => 'pending',
+            'is_approved' => false,
+            'is_revoked' => false,
+            'last_seen_at' => now(),
+        ]);
+
+        throw new HttpResponseException(response()->json([
+            'message' => 'تم تسجيل الجهاز بحالة قيد الاعتماد. يرجى اعتماد الجهاز من لوحة الإدارة قبل المزامنة.',
+            'code' => 'DEVICE_PENDING_APPROVAL',
+            'device_id' => $pending->id,
+        ], 403));
+    }
 }
+

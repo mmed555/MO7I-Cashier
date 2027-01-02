@@ -4,41 +4,116 @@ declare(strict_types=1);
 
 namespace App\Services\Nova;
 
+use App\Models\Product;
 use InvalidArgumentException;
 
 final class NovaToolRegistry
 {
+    public const string PROFILE_INTERNAL_ADMIN = 'internal_admin';
+
+    public const string PROFILE_CUSTOMER_SUPPORT = 'customer_support';
+
+    /** @var array<string, array<int, string>> */
+    private const array PROFILE_TOOLS = [
+        self::PROFILE_INTERNAL_ADMIN => [
+            'sales_summary',
+            'top_products',
+            'treasury',
+            'stock',
+            'dead_stock',
+            'anomalies',
+            'customer_debts',
+        ],
+        self::PROFILE_CUSTOMER_SUPPORT => [
+            'public_catalog_search',
+        ],
+    ];
+
     public function __construct(
         private readonly NovaOperationalInsights $insights,
     ) {}
 
     /**
+     * Resolve effective permitted tool names for a profile (fail-closed for unknown profiles).
+     * When $allowedTools is provided, only the intersection with the profile allowlist is permitted.
+     *
+     * @param  array<int, string>|null  $allowedTools
+     * @return array<int, string>
+     */
+    public function allowedTools(
+        ?array $allowedTools = null,
+        string $profile = self::PROFILE_INTERNAL_ADMIN,
+    ): array {
+        $profileTools = self::PROFILE_TOOLS[$profile] ?? [];
+        if ($allowedTools === null) {
+            return $profileTools;
+        }
+
+        $requested = array_map(static fn (mixed $v): string => (string) $v, $allowedTools);
+
+        return array_values(array_intersect($profileTools, $requested));
+    }
+
+    /**
+     * @param  array<int, string>|null  $allowedTools
      * @return array<int, array<string, mixed>>
      */
-    public function openAiToolDefinitions(): array
-    {
-        return [
-            $this->toolDef('sales_summary', 'ملخص مبيعات وأرباح يوم محدد (افتراضي اليوم) للمتجر.', []),
-            $this->toolDef('top_products', 'أكثر الأصناف مبيعاً حسب كمية المبيعات المسجلة.', [
-                'limit' => ['type' => 'integer', 'description' => 'عدد الأصناف (1-10)', ],
+    public function openAiToolDefinitions(
+        ?array $allowedTools = null,
+        string $profile = self::PROFILE_INTERNAL_ADMIN,
+    ): array {
+        $permitted = $this->allowedTools($allowedTools, $profile);
+        if ($permitted === []) {
+            return [];
+        }
+
+        $all = [
+            'sales_summary' => $this->toolDef('sales_summary', 'ملخص مبيعات وأرباح يوم محدد (افتراضي اليوم) للمتجر.', []),
+            'top_products' => $this->toolDef('top_products', 'أكثر الأصناف مبيعاً حسب كمية المبيعات المسجلة.', [
+                'limit' => ['type' => 'integer', 'description' => 'عدد الأصناف (1-10)'],
             ]),
-            $this->toolDef('treasury', 'أرصدة الخزائن النقدية الحالية.', []),
-            $this->toolDef('stock', 'أصناف منخفضة المخزون أو قريبة من النفاد.', [
+            'treasury' => $this->toolDef('treasury', 'أرصدة الخزائن النقدية الحالية.', []),
+            'stock' => $this->toolDef('stock', 'أصناف منخفضة المخزون أو قريبة من النفاد.', [
                 'limit' => ['type' => 'integer', 'description' => 'عدد الأصناف'],
             ]),
-            $this->toolDef('dead_stock', 'بضائع راكدة لم تُبع خلال 30 يوماً.', []),
-            $this->toolDef('anomalies', 'تنبيهات تشغيلية ومشبوهات (خصومات، مخزون سالب، ورديات...).', []),
-            $this->toolDef('customer_debts', 'أعلى العملاء مديونية والمستحقات.', []),
+            'dead_stock' => $this->toolDef('dead_stock', 'بضائع راكدة لم تُبع خلال 30 يوماً.', []),
+            'anomalies' => $this->toolDef('anomalies', 'تنبيهات تشغيلية ومشبوهات (خصومات، مخزون سالب، ورديات...).', []),
+            'customer_debts' => $this->toolDef('customer_debts', 'أعلى العملاء مديونية والمستحقات.', []),
+            'public_catalog_search' => $this->toolDef('public_catalog_search', 'البحث في المنتجات العامة المتاحة في المتجر لمعرفة الاسم والسعر وتوفر الصنف فقط.', [
+                'query' => ['type' => 'string', 'description' => 'اسم المنتج أو جزء منه'],
+                'limit' => ['type' => 'integer', 'description' => 'الحد الأقصى للنتائج (1-10)'],
+            ]),
         ];
+
+        $definitions = [];
+        foreach ($permitted as $name) {
+            if (isset($all[$name])) {
+                $definitions[] = $all[$name];
+            }
+        }
+
+        return $definitions;
     }
 
     /**
      * @param  array<string, mixed>  $arguments
+     * @param  array<int, string>|null  $allowedTools
      * @return array{query_type: string, data: array<string, mixed>, widget_data: array<string, mixed>|null, suggested_actions: array<int, array<string, string>>}
      */
-    public function execute(int $tenantId, string $toolName, array $arguments = []): array
-    {
+    public function execute(
+        int $tenantId,
+        string $toolName,
+        array $arguments = [],
+        ?array $allowedTools = null,
+        string $profile = self::PROFILE_INTERNAL_ADMIN,
+    ): array {
+        $permitted = $this->allowedTools($allowedTools, $profile);
+        if (! in_array($toolName, $permitted, true)) {
+            throw new InvalidArgumentException("Nova tool '{$toolName}' is not permitted in profile '{$profile}'.");
+        }
+
         return match ($toolName) {
+            'public_catalog_search' => $this->executePublicCatalogSearch($tenantId, $arguments),
             'sales_summary' => $this->wrap(
                 'sales_summary',
                 $this->insights->salesSummary($tenantId),
@@ -118,6 +193,50 @@ final class NovaToolRegistry
             ),
             default => throw new InvalidArgumentException("Unknown Nova tool: {$toolName}"),
         };
+    }
+
+    /**
+     * Public storefront-safe catalog lookup: exposes ONLY active product name, public selling price,
+     * and boolean availability (never purchase_price, cost, exact stock counts, or financial metrics).
+     *
+     * @param  array<string, mixed>  $arguments
+     * @return array{query_type: string, data: array<string, mixed>, widget_data: array<string, mixed>|null, suggested_actions: array<int, array<string, string>>}
+     */
+    private function executePublicCatalogSearch(int $tenantId, array $arguments): array
+    {
+        $limit = min(10, max(1, (int) ($arguments['limit'] ?? 5)));
+        $rawQuery = isset($arguments['query']) && is_scalar($arguments['query'])
+            ? trim((string) $arguments['query'])
+            : '';
+        $rawQuery = mb_substr($rawQuery, 0, 100);
+
+        $builder = Product::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('is_active', true);
+
+        if ($rawQuery !== '') {
+            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $rawQuery);
+            $builder->where('name', 'like', "%{$escaped}%");
+        }
+
+        $products = $builder
+            ->orderBy('name')
+            ->limit($limit)
+            ->get(['name', 'selling_price', 'price', 'stock_quantity'])
+            ->map(static fn (Product $product): array => [
+                'name' => (string) $product->name,
+                'price' => round((float) ($product->selling_price ?? $product->price ?? 0.0), 2),
+                'in_stock' => ((float) ($product->stock_quantity ?? 0.0)) > 0.0,
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'query_type' => 'public_catalog_search',
+            'data' => ['products' => $products],
+            'widget_data' => null,
+            'suggested_actions' => [],
+        ];
     }
 
     /**

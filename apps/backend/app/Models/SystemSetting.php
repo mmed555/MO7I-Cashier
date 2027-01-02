@@ -8,6 +8,7 @@ use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Log;
 
 class SystemSetting extends Model
 {
@@ -39,7 +40,10 @@ class SystemSetting extends Model
             try {
                 return Crypt::decryptString($value);
             } catch (DecryptException) {
-                return $value;
+                Log::alert('system_setting.decrypt_failed', [
+                    'setting_key' => $key,
+                ]);
+                return null;
             }
         }
 

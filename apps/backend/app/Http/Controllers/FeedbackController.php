@@ -66,7 +66,7 @@ class FeedbackController extends Controller
 
         $query = CustomerFeedback::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
-            ->with(['tenant', 'user', 'publicUpdates', 'attachments']);
+            ->with(['tenant:id,name', 'user:id,name', 'publicUpdates', 'attachments']);
 
         if ($request->filled('status')) {
             $query->where('status', $this->normalizeStatusFilter((string) $request->query('status')));
@@ -89,7 +89,7 @@ class FeedbackController extends Controller
     private function superAdminIndex(Request $request): JsonResponse
     {
         $query = CustomerFeedback::withoutGlobalScopes()
-            ->with(['tenant', 'user', 'attachments', 'duplicateOf'])
+            ->with(['tenant:id,name,slug', 'user:id,name,email', 'attachments', 'duplicateOf:id,title,status,visibility'])
             ->withCount(['allUpdates', 'attachments']);
 
         if ($request->filled('status')) {
@@ -286,7 +286,7 @@ class FeedbackController extends Controller
         );
 
         return response()->json(
-            $feedback->fresh(['tenant', 'user', 'publicUpdates', 'attachments']),
+            $feedback->fresh(['tenant:id,name', 'user:id,name', 'publicUpdates', 'attachments']),
             201,
         );
     }
@@ -320,7 +320,7 @@ class FeedbackController extends Controller
 
         if ($isSuperAdminRoute) {
             $feedback = CustomerFeedback::withoutGlobalScopes()
-                ->with(['tenant', 'user', 'allUpdates.author', 'attachments', 'duplicateOf', 'webhookEvents'])
+                ->with(['tenant:id,name,slug', 'user:id,name,email', 'allUpdates.author:id,name', 'attachments', 'duplicateOf:id,title,status,visibility', 'webhookEvents'])
                 ->findOrFail($id);
 
             return response()->json($feedback);
@@ -332,7 +332,7 @@ class FeedbackController extends Controller
         }
 
         $feedback = CustomerFeedback::withoutGlobalScopes()
-            ->with(['tenant', 'user', 'publicUpdates', 'attachments', 'duplicateOf'])
+            ->with(['tenant:id,name', 'user:id,name', 'publicUpdates', 'attachments', 'duplicateOf:id,title,status,visibility'])
             ->find($id);
 
         if (! $feedback || ! Gate::forUser($user)->allows('view', $feedback)) {

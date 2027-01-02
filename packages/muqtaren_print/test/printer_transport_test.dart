@@ -87,34 +87,41 @@ void main() {
     );
   });
 
-  test('posix write sends bytes to a device-like file', () async {
+  test('posix write rejects arbitrary non-device file paths', () async {
     final dir = await Directory.systemTemp.createTemp('muqtaren-usb');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/lp0');
     await file.create();
     final data = Uint8List.fromList([0x1B, 0x40]);
-    await writePosixDevice(file.path, data);
-    expect(await file.readAsBytes(), data);
+    expect(
+      () => writePosixDevice(file.path, data, operatingSystem: 'linux'),
+      throwsA(isA<PrinterTransportException>()),
+    );
+    expect(await file.readAsBytes(), isEmpty);
   });
 
-  test('posix write reports a missing device', () async {
+  test('posix write reports a missing allowlisted device', () async {
     expect(
       () => writePosixDevice(
-        '/tmp/muqtaren-missing-usb-lp0',
+        '/dev/usb/lp999',
         Uint8List.fromList([1]),
+        operatingSystem: 'linux',
       ),
       throwsA(isA<PrinterTransportException>()),
     );
   });
 
-  test('platform port writes a file path on this host', () async {
+  test('platform port rejects an arbitrary file path on this host', () async {
     final dir = await Directory.systemTemp.createTemp('muqtaren-usb-port');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/lp0');
     await file.create();
     final data = Uint8List.fromList(EscPos.cashDrawerKick);
-    await PlatformUsbRawPort().write(file.path, data);
-    expect(await file.readAsBytes(), data);
+    expect(
+      () => PlatformUsbRawPort().write(file.path, data),
+      throwsA(isA<PrinterTransportException>()),
+    );
+    expect(await file.readAsBytes(), isEmpty);
   });
 
   test('a Windows device path is not opened on a non-Windows host', () async {

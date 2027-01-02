@@ -227,6 +227,7 @@ class CouponsTest extends TestCase
             'is_active' => true,
         ]);
 
+        app()->instance('current_tenant_id', $this->otherTenant->id);
         Coupon::create([
             'tenant_id' => $this->otherTenant->id,
             'code' => 'VIP10',

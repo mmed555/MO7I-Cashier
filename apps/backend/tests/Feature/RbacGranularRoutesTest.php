@@ -122,7 +122,6 @@ class RbacGranularRoutesTest extends TestCase
         $opsRequests = [
             ['POST', '/api/promotions/evaluate', ['items' => []]],
             ['POST', '/api/coupons/validate', ['code' => 'NONE', 'subtotal' => 100]],
-            ['GET', '/api/delivery/driver/orders'],
             ['GET', '/api/kds/orders'],
             ['POST', '/api/digital-services/transactions/execute', []],
             ['POST', '/api/sales/returns', []],

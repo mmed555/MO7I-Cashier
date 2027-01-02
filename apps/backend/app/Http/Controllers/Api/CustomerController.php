@@ -300,6 +300,32 @@ class CustomerController extends Controller
         ]);
 
         $hasOpeningUpdate = array_key_exists('opening_balance', $validated) || array_key_exists('balance_type', $validated);
+        $sensitiveFields = ['opening_balance', 'balance_type', 'credit_limit', 'credit_status', 'discount_percentage', 'monthly_payment_day'];
+        $touchesSensitiveFields = false;
+        foreach ($sensitiveFields as $field) {
+            if (array_key_exists($field, $validated)) {
+                $touchesSensitiveFields = true;
+                break;
+            }
+        }
+
+        if ($touchesSensitiveFields) {
+            $user = $request->user();
+            $role = $user?->role;
+            $userType = strtolower((string) ($user?->user_type ?? ''));
+            $isPrivilegedUserType = in_array($userType, ['admin', 'tenant_admin', 'owner', 'manager', 'store_manager'], true);
+            $hasCreditPermission = $isPrivilegedUserType || ($role && (
+                $role->hasActionPermission('customers_manage_credit')
+                || $role->hasActionPermission('customers_manage')
+                || (is_null($role->tenant_id) && in_array($role->name_en, ['Super Admin', 'Store Admin', 'Store Manager'], true))
+            ));
+            if (! $hasCreditPermission && ! ($user?->is_super_admin ?? false)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'غير مصرح لك بتعديل الرصيد أو الحد الائتماني أو نسبة الخصم للعميل',
+                ], 403);
+            }
+        }
 
         if ($hasOpeningUpdate) {
             DB::transaction(function () use (&$customer, $validated) {
@@ -376,6 +402,13 @@ class CustomerController extends Controller
         $amount = (float) $validated['amount'];
         $paymentMethod = $validated['payment_method'] ?? 'cash';
         $isWalletPayment = $paymentMethod === 'wallet';
+
+        if ($isWalletPayment) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'التحصيل عبر المحفظة غير متاح مباشرة بدون خصم فعلي من رصيد المحفظة',
+            ], 422);
+        }
         $receiptNumber = 'REC-' . date('Ymd') . '-' . str_pad(CustomerCollection::count() + 1, 4, '0', STR_PAD_LEFT);
 
         DB::beginTransaction();

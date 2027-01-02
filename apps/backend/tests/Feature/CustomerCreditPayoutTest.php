@@ -370,6 +370,8 @@ class CustomerCreditPayoutTest extends TestCase
         $mySafe = $this->createSafe('main_safe', 1000.00);
         $myCustomer = $this->createCustomer(['current_balance' => -500.00]);
 
+        $prevTenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : null;
+        app()->instance('current_tenant_id', $otherTenant->id);
         $otherSafe = $this->createSafe('main_safe', 1000.00, [], $otherTenant);
         $otherCustomer = $this->createCustomer(['name' => 'عميل متجر آخر', 'current_balance' => -500.00], $otherTenant);
         $otherCategory = SafeVoucherCategory::withoutGlobalScopes()->create([
@@ -383,6 +385,11 @@ class CustomerCreditPayoutTest extends TestCase
             'shift_number' => 'SH-OTHER-' . uniqid(),
             'status' => 'active',
         ]);
+        if ($prevTenantId !== null) {
+            app()->instance('current_tenant_id', $prevTenantId);
+        } else {
+            app()->forgetInstance('current_tenant_id');
+        }
 
         // Cross-tenant customer_id rejected on voucher endpoint
         $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)

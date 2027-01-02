@@ -190,8 +190,6 @@ class TenantController extends Controller
 
     public function update(Request $request, int|string $id): JsonResponse
     {
-        $tenant = Tenant::findOrFail($id);
-
         if ($request->filled('slug')) {
             $request->merge(['slug' => Str::slug((string) $request->input('slug'))]);
         }
@@ -201,9 +199,9 @@ class TenantController extends Controller
 
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
-            'slug' => ['sometimes', 'required', 'string', 'max:120', Rule::unique('tenants', 'slug')->ignore($tenant->id)],
-            'subdomain' => ['sometimes', 'required', 'string', 'max:120', Rule::unique('tenants', 'subdomain')->ignore($tenant->id)],
-            'domain' => ['nullable', 'string', 'max:255', Rule::unique('tenants', 'domain')->ignore($tenant->id)],
+            'slug' => ['sometimes', 'required', 'string', 'max:120', Rule::unique('tenants', 'slug')->ignore($id)],
+            'subdomain' => ['sometimes', 'required', 'string', 'max:120', Rule::unique('tenants', 'subdomain')->ignore($id)],
+            'domain' => ['nullable', 'string', 'max:255', Rule::unique('tenants', 'domain')->ignore($id)],
             'plan_id' => ['nullable', 'integer', 'exists:subscription_plans,id'],
             'subscription_plan' => ['nullable', 'string', 'max:100'],
             'is_active' => ['sometimes', 'boolean'],
@@ -223,22 +221,68 @@ class TenantController extends Controller
             }
         }
 
-        if (
-            array_key_exists('domain', $validated)
-            && $validated['domain'] !== $tenant->domain
-            && Schema::hasColumn('tenants', 'domain_verified_at')
-        ) {
-            $validated['domain_verified_at'] = null;
+        $attempts = 0;
+        while (true) {
+            $attempts++;
+            try {
+                [$tenant, $previous] = DB::transaction(function () use ($id, $validated): array {
+                    $tenant = Tenant::lockForUpdate()->findOrFail($id);
+
+                    $payload = $validated;
+                    if (
+                        array_key_exists('domain', $payload)
+                        && $payload['domain'] !== $tenant->domain
+                        && Schema::hasColumn('tenants', 'domain_verified_at')
+                    ) {
+                        $payload['domain_verified_at'] = null;
+                    }
+
+                    // ADR-0034 Rev 2.2.2 (ADR34-V221-003): evaluate effective post-update values AFTER lock.
+                    $effectiveIsActive = array_key_exists('is_active', $payload)
+                        ? (bool) $payload['is_active']
+                        : (bool) $tenant->is_active;
+                    $effectiveStatus = array_key_exists('subscription_status', $payload)
+                        ? (string) $payload['subscription_status']
+                        : (string) $tenant->subscription_status;
+
+                    if (! $effectiveIsActive || in_array($effectiveStatus, ['suspended', 'cancelled'], true)) {
+                        $payload['is_active'] = false;
+                        $payload['grace_period_expires_at'] = null;
+                        if (Schema::hasColumn('tenants', 'suspended_reason')) {
+                            $payload['suspended_reason'] = 'admin_manual';
+                        }
+                    } elseif (
+                        $effectiveIsActive
+                        && $effectiveStatus === 'active'
+                        && (! $tenant->is_active || in_array($tenant->subscription_status, ['suspended', 'cancelled'], true))
+                    ) {
+                        $payload['grace_period_expires_at'] = null;
+                        if (Schema::hasColumn('tenants', 'suspended_reason')) {
+                            $payload['suspended_reason'] = null;
+                        }
+                    }
+
+                    $previous = [
+                        'is_active' => $tenant->is_active,
+                        'plan_id' => $tenant->plan_id,
+                        'subscription_status' => $tenant->subscription_status,
+                        'domain' => $tenant->domain,
+                    ];
+
+                    $tenant->update($payload);
+
+                    return [$tenant->fresh()->load('plan'), $previous];
+                });
+                break;
+            } catch (\Illuminate\Database\QueryException $e) {
+                $sqlState = $e->errorInfo[0] ?? '';
+                if (in_array($sqlState, ['40001', '40P01'], true) && $attempts < 3) {
+                    usleep($attempts * 50_000);
+                    continue;
+                }
+                throw $e;
+            }
         }
-
-        $previous = [
-            'is_active' => $tenant->is_active,
-            'plan_id' => $tenant->plan_id,
-            'subscription_status' => $tenant->subscription_status,
-            'domain' => $tenant->domain,
-        ];
-
-        $tenant->update($validated);
 
         $this->auditLogService->record(
             action: 'tenant.updated',
@@ -253,13 +297,23 @@ class TenantController extends Controller
             request: $request,
         );
 
-        return response()->json($tenant->fresh()->load('plan'));
+        return response()->json($tenant);
     }
 
     public function destroy(Request $request, int|string $id): JsonResponse
     {
         $tenant = Tenant::findOrFail($id);
         $tenantId = $tenant->id;
+
+        $hasBillingRecords = (Schema::hasTable('platform_invoices') && DB::table('platform_invoices')->where('tenant_id', $tenantId)->exists())
+            || (Schema::hasTable('pending_platform_checkouts') && DB::table('pending_platform_checkouts')->where('tenant_id', $tenantId)->exists());
+
+        if ($hasBillingRecords) {
+            return response()->json([
+                'message' => 'لا يمكن حذف متجر مرتبط بسجلات فوترة أو مدفوعات.',
+                'code' => 'TENANT_HAS_BILLING_RECORDS',
+            ], 409);
+        }
         $metadata = [
             'name' => $tenant->name,
             'slug' => $tenant->slug,

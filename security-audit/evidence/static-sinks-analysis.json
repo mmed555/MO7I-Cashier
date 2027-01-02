@@ -1,0 +1,3485 @@
+{
+  "counts": {
+    "withoutGlobalScopes": 339,
+    "bypass_tenant_scope": 1,
+    "DB_raw_or_whereRaw": 227,
+    "DB_table": 60,
+    "shell_exec_process": 3,
+    "unserialize_eval": 0,
+    "blade_unescaped": 3,
+    "dangerouslySetInnerHTML": 0,
+    "innerHTML_outerHTML": 1,
+    "http_outbound": 30,
+    "zip_archive": 16,
+    "storage_disk_public": 9
+  },
+  "matches": {
+    "withoutGlobalScopes": [
+      {
+        "file": "apps/backend/app/Console/Commands/FlushQueuedWhatsAppMessagesCommand.php",
+        "line": 31,
+        "snippet": "$queuedLogs = WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Console/Commands/PurgeAuditWasteRecords.php",
+        "line": 48,
+        "snippet": "$query = DamagedGoods::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Console/Commands/PurgeAuditWasteRecords.php",
+        "line": 92,
+        "snippet": "return DamagedGoods::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Console/Commands/SendWhatsAppRemindersCommand.php",
+        "line": 70,
+        "snippet": "$customers = Customer::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BarcodeController.php",
+        "line": 83,
+        "snippet": "$unit = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BranchController.php",
+        "line": 35,
+        "snippet": "$codes = Branch::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BranchController.php",
+        "line": 132,
+        "snippet": "$hasAny = Branch::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BranchController.php",
+        "line": 138,
+        "snippet": "Branch::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BranchController.php",
+        "line": 204,
+        "snippet": "Branch::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BranchController.php",
+        "line": 250,
+        "snippet": "$hasWarehouses = Warehouse::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 50,
+        "snippet": "$exists = Brand::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 100,
+        "snippet": "$query = Brand::withoutGlobalScopes()->where('tenant_id', $tenantId);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 103,
+        "snippet": "$query->withCount(['products' => fn ($q) => $q->withoutGlobalScopes()->where('tenant_id', $tenantId)]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 107,
+        "snippet": "$query->withCount(['families' => fn ($q) => $q->withoutGlobalScopes()->where('tenant_id', $tenantId)]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 175,
+        "snippet": "$brand = Brand::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 204,
+        "snippet": "$brand = Brand::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 224,
+        "snippet": "$brand = Brand::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 302,
+        "snippet": "$brand = Brand::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CustomerController.php",
+        "line": 232,
+        "snippet": "$seq = Customer::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CustomerController.php",
+        "line": 238,
+        "snippet": "$exists = Customer::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CycleCountController.php",
+        "line": 48,
+        "snippet": "$products = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CycleCountController.php",
+        "line": 67,
+        "snippet": "$stockByProduct = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CycleCountController.php",
+        "line": 75,
+        "snippet": "$outboundByProduct = StockTransaction::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 414,
+        "snippet": "$products = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 423,
+        "snippet": "$products = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 436,
+        "snippet": "$stockByProduct = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 448,
+        "snippet": "$unitsByProduct = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 552,
+        "snippet": "$product = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 563,
+        "snippet": "$unit = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 586,
+        "snippet": "$inv = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 747,
+        "snippet": "$products = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 766,
+        "snippet": "$unitsById = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 839,
+        "snippet": "$inventories = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 1029,
+        "snippet": "Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 1035,
+        "snippet": "$inv = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 1250,
+        "snippet": "$productsById = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 1265,
+        "snippet": "$inventories = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 1427,
+        "snippet": "Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DigitalWalletController.php",
+        "line": 336,
+        "snippet": "$latestNumber = DigitalWalletTopup::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DigitalWalletController.php",
+        "line": 347,
+        "snippet": "$exists = DigitalWalletTopup::withoutGlobalScopes()->where('invoice_number', $candidate)->exists();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DigitalWalletController.php",
+        "line": 700,
+        "snippet": "$latestNumber = CustomerCollection::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DigitalWalletController.php",
+        "line": 713,
+        "snippet": "$exists = CustomerCollection::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/GlobalCatalogController.php",
+        "line": 217,
+        "snippet": "$product = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MaintenanceTicketController.php",
+        "line": 557,
+        "snippet": "$ticket = MaintenanceTicket::withoutGlobalScope(TenantScope::class)"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MetaWebhookController.php",
+        "line": 30,
+        "snippet": "$session = WhatsAppSession::withoutGlobalScopes()->find($sessionId);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MetaWebhookController.php",
+        "line": 49,
+        "snippet": "$session = WhatsAppSession::withoutGlobalScopes()->find($sessionId);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 176,
+        "snippet": "$session = StockAuditMobileSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 259,
+        "snippet": "$session = StockAuditMobileSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 297,
+        "snippet": "$audit = StockAudit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 425,
+        "snippet": "$auditItem = StockAuditItem::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 430,
+        "snippet": "$inv = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 464,
+        "snippet": "$auditItemsByProduct = StockAuditItem::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 472,
+        "snippet": "$unitsByProduct = \\App\\Models\\ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 534,
+        "snippet": "$product = \\App\\Models\\Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 545,
+        "snippet": "$inv = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 550,
+        "snippet": "$auditItem = StockAuditItem::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 605,
+        "snippet": "$allItems = StockAuditItem::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 656,
+        "snippet": "$countedItems = StockAuditItem::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 694,
+        "snippet": "$session = StockAuditMobileSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 731,
+        "snippet": "$audit = StockAudit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 773,
+        "snippet": "$itemsQuery = StockAuditItem::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 778,
+        "snippet": "$totalItems = $allItems ? $allItems->count() : StockAuditItem::withoutGlobalScopes()->where('stock_audit_id', $audit->id)->count();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 781,
+        "snippet": ": StockAuditItem::withoutGlobalScopes()->where('stock_audit_id', $audit->id)->whereNotNull('counted_quantity')->count();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MobileStockAuditController.php",
+        "line": 797,
+        "snippet": "$unitsByProduct = \\App\\Models\\ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/NotificationController.php",
+        "line": 571,
+        "snippet": "$exists = \\App\\Models\\Branch::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/NotificationController.php",
+        "line": 647,
+        "snippet": "&& \\App\\Models\\Branch::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/PrintController.php",
+        "line": 76,
+        "snippet": "SalesInvoice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/PrintController.php",
+        "line": 161,
+        "snippet": "$invoice = SalesInvoice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductAttributeController.php",
+        "line": 277,
+        "snippet": "while (ProductAttribute::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductBatchController.php",
+        "line": 499,
+        "snippet": "$product = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductBatchController.php",
+        "line": 505,
+        "snippet": "$inv = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 425,
+        "snippet": "$auditItem = StockAuditItem::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 430,
+        "snippet": "$inv = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 464,
+        "snippet": "$auditItemsByProduct = StockAuditItem::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 472,
+        "snippet": "$unitsByProduct = \\App\\Models\\ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 1224,
+        "snippet": "$unitsByProduct = \\App\\Models\\ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/CatalogModerationController.php",
+        "line": 323,
+        "snippet": "$query = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/CatalogModerationController.php",
+        "line": 384,
+        "snippet": "$product = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/RegisteredDeviceController.php",
+        "line": 29,
+        "snippet": "$devices = RegisteredDevice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/RegisteredDeviceController.php",
+        "line": 42,
+        "snippet": "$device = RegisteredDevice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/RegisteredDeviceController.php",
+        "line": 75,
+        "snippet": "$device = RegisteredDevice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/RegisteredDeviceController.php",
+        "line": 107,
+        "snippet": "$device = RegisteredDevice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/TenantOverrideController.php",
+        "line": 25,
+        "snippet": "$overrides = TenantOverride::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/TenantOverrideController.php",
+        "line": 49,
+        "snippet": "$override = TenantOverride::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/TenantOverrideController.php",
+        "line": 79,
+        "snippet": "$override = TenantOverride::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 57,
+        "snippet": "$totals['total_sessions'] = WhatsAppSession::withoutGlobalScopes()->count();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 58,
+        "snippet": "$totals['connected_sessions'] = WhatsAppSession::withoutGlobalScopes()->where('status', 'connected')->count();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 59,
+        "snippet": "$totals['disconnected_sessions'] = WhatsAppSession::withoutGlobalScopes()->where('status', '!=', 'connected')->count();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 60,
+        "snippet": "$totals['central_connected'] = WhatsAppSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 67,
+        "snippet": "$monthLogs = WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 76,
+        "snippet": "$topErrors = WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 96,
+        "snippet": "? WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 103,
+        "snippet": "? WhatsAppSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 237,
+        "snippet": "$override = TenantOverride::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 271,
+        "snippet": "$sessions = WhatsAppSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 321,
+        "snippet": "$session = WhatsAppSession::withoutEvents(fn () => WhatsAppSession::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 343,
+        "snippet": "WhatsAppSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 504,
+        "snippet": "$query = WhatsAppSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 526,
+        "snippet": "WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 543,
+        "snippet": "$log = WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 563,
+        "snippet": "return WhatsAppSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TemplateCenterController.php",
+        "line": 47,
+        "snippet": "$query = Branch::withoutGlobalScopes()->where('id', $branchId);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TemplateCenterController.php",
+        "line": 66,
+        "snippet": "return Branch::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TemplateCenterController.php",
+        "line": 324,
+        "snippet": "$templateQuery = WhatsAppTemplate::withoutGlobalScopes()->where('id', (int) $rev->template_key);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ThemeMarketplaceController.php",
+        "line": 79,
+        "snippet": "->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ThemeMarketplaceController.php",
+        "line": 92,
+        "snippet": "->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ThemeMarketplaceController.php",
+        "line": 96,
+        "snippet": "$entitlement = ThemeEntitlement::query()->withoutGlobalScopes()->find($instance->entitlement_id);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ThemeMarketplaceController.php",
+        "line": 112,
+        "snippet": "->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ThemeMarketplaceController.php",
+        "line": 127,
+        "snippet": "->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ThemeMarketplaceController.php",
+        "line": 138,
+        "snippet": "->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ThemeMarketplaceController.php",
+        "line": 158,
+        "snippet": "->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 57,
+        "snippet": "$query = Warehouse::withoutGlobalScopes();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 74,
+        "snippet": "$exists = Warehouse::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 449,
+        "snippet": "Warehouse::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 556,
+        "snippet": "Warehouse::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 620,
+        "snippet": "Warehouse::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1559,
+        "snippet": "Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WasenderWebhookController.php",
+        "line": 26,
+        "snippet": "$session = WhatsAppSession::withoutGlobalScopes()->find($sessionId);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/FeedbackController.php",
+        "line": 26,
+        "snippet": "? CustomerFeedback::withoutGlobalScopes()->with(['tenant', 'user'])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/FeedbackController.php",
+        "line": 81,
+        "snippet": "? CustomerFeedback::withoutGlobalScopes()->with(['tenant', 'user'])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/FeedbackController.php",
+        "line": 89,
+        "snippet": "$feedback = CustomerFeedback::withoutGlobalScopes()->findOrFail($id);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/FeedbackController.php",
+        "line": 129,
+        "snippet": "$feedback = CustomerFeedback::withoutGlobalScopes()->findOrFail($id);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 54,
+        "snippet": "return (int) Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 62,
+        "snippet": "$existingSkus = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 77,
+        "snippet": "$count = (int) Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 84,
+        "snippet": "$exists = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 128,
+        "snippet": "$ids = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 975,
+        "snippet": "$warehouse = Warehouse::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 980,
+        "snippet": "?? Warehouse::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1181,
+        "snippet": "$used = ProductCategory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1187,
+        "snippet": "$next = ProductCategory::withoutGlobalScopes()->where('tenant_id', $tenantId)->count() + 1;"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1216,
+        "snippet": "ProductCategory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1339,
+        "snippet": "$products = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1341,
+        "snippet": "->with(['units' => fn ($q) => $q->withoutGlobalScopes()->where('tenant_id', $tenantId)])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1478,
+        "snippet": "$existingQuery = ProductImage::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Jobs/DispatchWhatsAppCampaignJob.php",
+        "line": 65,
+        "snippet": "$campaign = WhatsAppCampaign::withoutGlobalScopes()->find($this->campaignId);"
+      },
+      {
+        "file": "apps/backend/app/Jobs/DispatchWhatsAppCampaignJob.php",
+        "line": 74,
+        "snippet": "$session = WhatsAppSession::withoutGlobalScopes()->find($this->sessionId);"
+      },
+      {
+        "file": "apps/backend/app/Jobs/DispatchWhatsAppCampaignJob.php",
+        "line": 94,
+        "snippet": "$optedOutPhones = \\App\\Models\\WhatsAppOptOut::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Jobs/SendUnifiedWhatsAppJob.php",
+        "line": 59,
+        "snippet": "$existing = WhatsAppMessageLog::withoutGlobalScopes()->find($this->logId);"
+      },
+      {
+        "file": "apps/backend/app/Jobs/SendUnifiedWhatsAppJob.php",
+        "line": 136,
+        "snippet": "$log = WhatsAppMessageLog::withoutGlobalScopes()->find($this->logId);"
+      },
+      {
+        "file": "apps/backend/app/Jobs/SendUnifiedWhatsAppJob.php",
+        "line": 161,
+        "snippet": "WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Jobs/SendUnifiedWhatsAppJob.php",
+        "line": 185,
+        "snippet": "$existing = WhatsAppMessageLog::withoutGlobalScopes()->find($this->logId);"
+      },
+      {
+        "file": "apps/backend/app/Jobs/SendUnifiedWhatsAppJob.php",
+        "line": 198,
+        "snippet": "WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Jobs/SendWhatsAppCampaignMessageJob.php",
+        "line": 50,
+        "snippet": "$campaign = WhatsAppCampaign::withoutGlobalScopes()->find($this->campaignId);"
+      },
+      {
+        "file": "apps/backend/app/Jobs/SendWhatsAppCampaignMessageJob.php",
+        "line": 55,
+        "snippet": "$session = WhatsAppSession::withoutGlobalScopes()->find($this->sessionId);"
+      },
+      {
+        "file": "apps/backend/app/Jobs/SendWhatsAppCampaignMessageJob.php",
+        "line": 104,
+        "snippet": "WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Jobs/SendWhatsAppCampaignMessageJob.php",
+        "line": 135,
+        "snippet": "$campaign = WhatsAppCampaign::withoutGlobalScopes()->find($this->campaignId);"
+      },
+      {
+        "file": "apps/backend/app/Jobs/SendWhatsAppCampaignMessageJob.php",
+        "line": 149,
+        "snippet": "WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Models/MaintenanceTicket.php",
+        "line": 90,
+        "snippet": "$lastTicket = self::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Models/RegisteredDevice.php",
+        "line": 43,
+        "snippet": "$existing = self::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Models/RegisteredDevice.php",
+        "line": 94,
+        "snippet": "return self::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Models/SalesInvoice.php",
+        "line": 41,
+        "snippet": "} while (static::withoutGlobalScopes()->where('public_token', $token)->exists());"
+      },
+      {
+        "file": "apps/backend/app/Models/ThemeInstance.php",
+        "line": 55,
+        "snippet": "->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Models/ThemeInstance.php",
+        "line": 99,
+        "snippet": "->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Models/ThemePackageVersion.php",
+        "line": 98,
+        "snippet": "return $query->withoutGlobalScope('tenant_custom_packages');"
+      },
+      {
+        "file": "apps/backend/app/Models/WhatsAppOptOut.php",
+        "line": 25,
+        "snippet": "return static::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Providers/AppServiceProvider.php",
+        "line": 66,
+        "snippet": "$templateQuery = WhatsAppTemplate::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Providers/AppServiceProvider.php",
+        "line": 97,
+        "snippet": "WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Providers/AppServiceProvider.php",
+        "line": 117,
+        "snippet": "WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 877,
+        "snippet": "$byCatalogId = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 885,
+        "snippet": "$prodBarcodes = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 899,
+        "snippet": "$unitBarcodes = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 957,
+        "snippet": "$existingById = ProductCategory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 970,
+        "snippet": "$existingByName = ProductCategory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 990,
+        "snippet": "$existingSkus = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 1005,
+        "snippet": "$count = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 1012,
+        "snippet": "$exists = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 1026,
+        "snippet": "$warehouse = Warehouse::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 1031,
+        "snippet": "?? Warehouse::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 24,
+        "snippet": "$record = ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 62,
+        "snippet": "$query = ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 170,
+        "snippet": "ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 198,
+        "snippet": "ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 205,
+        "snippet": "ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 212,
+        "snippet": "$existing = ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 224,
+        "snippet": "ProductBarcode::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 288,
+        "snippet": "$hasExisting = ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 296,
+        "snippet": "ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 302,
+        "snippet": "$created = ProductBarcode::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 325,
+        "snippet": "$record = ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 338,
+        "snippet": "$unit = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 346,
+        "snippet": "$nextPrimary = ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 456,
+        "snippet": "$family = ProductFamily::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 529,
+        "snippet": ": ($family->brand_id ? Brand::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($family->brand_id) : null);"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 533,
+        "snippet": ": ($family->category_id ? ProductCategory::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($family->category_id) : null);"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 596,
+        "snippet": "$existingProducts = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 749,
+        "snippet": "Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 786,
+        "snippet": "$attrValue = ProductAttributeValue::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 822,
+        "snippet": "$products = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 922,
+        "snippet": "Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 934,
+        "snippet": "Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 959,
+        "snippet": "$exists = ProductFamily::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 981,
+        "snippet": "$brand = Brand::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1000,
+        "snippet": "$category = ProductCategory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1027,
+        "snippet": "$validAttrCount = ProductAttribute::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1063,
+        "snippet": ": ProductAttributeValue::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1301,
+        "snippet": "$product = Product::withoutGlobalScopes()->create($productAttrs);"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1446,
+        "snippet": "$existingDefault = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1454,
+        "snippet": "$existingDefault = ProductUnit::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1497,
+        "snippet": "$unit = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1503,
+        "snippet": "$unit = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1548,
+        "snippet": "$unit = ProductUnit::withoutGlobalScopes()->create($attributes);"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1562,
+        "snippet": "ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1731,
+        "snippet": "Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1764,
+        "snippet": "$existingSkus = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1779,
+        "snippet": "$count = (int) Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1786,
+        "snippet": "$exists = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1924,
+        "snippet": "ProductImage::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1931,
+        "snippet": "ProductImage::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/DigitalWalletPlanService.php",
+        "line": 144,
+        "snippet": "return round((float) DigitalServiceTransaction::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/DigitalWalletPlanService.php",
+        "line": 184,
+        "snippet": "? DigitalWallet::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/DigitalWalletPlanService.php",
+        "line": 193,
+        "snippet": "? DigitalWalletDeduction::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/DigitalWalletPlanService.php",
+        "line": 278,
+        "snippet": "$wallets = DigitalWallet::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/DigitalWalletPlanService.php",
+        "line": 322,
+        "snippet": "$alreadyExists = DigitalWalletDeduction::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 61,
+        "snippet": "$hasAnySafe = Safe::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 66,
+        "snippet": "Safe::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 81,
+        "snippet": "$hasPosDrawer = Safe::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 88,
+        "snippet": "$codeTaken = Safe::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 93,
+        "snippet": "Safe::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 116,
+        "snippet": "$exists = FiscalYear::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 125,
+        "snippet": "FiscalYear::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 140,
+        "snippet": "$exists = ChartOfAccount::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 159,
+        "snippet": "$acc = ChartOfAccount::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 197,
+        "snippet": "ChartOfAccount::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 223,
+        "snippet": "$alreadyExists = ChartOfAccount::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 232,
+        "snippet": "$parent = ChartOfAccount::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 241,
+        "snippet": "ChartOfAccount::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 264,
+        "snippet": "$exists = ExpenseCategory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 279,
+        "snippet": "ExpenseCategory::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 296,
+        "snippet": "$exists = SafeVoucherCategory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 311,
+        "snippet": "SafeVoucherCategory::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 329,
+        "snippet": "$hasRoles = Role::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 358,
+        "snippet": "Role::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 368,
+        "snippet": "$roles = Role::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 374,
+        "snippet": "$existingCodes = ActionPermission::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/EnsureTenantDefaultsService.php",
+        "line": 391,
+        "snippet": "ActionPermission::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/GuidedTourService.php",
+        "line": 334,
+        "snippet": "$statsRows = UserTourProgress::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryAccessService.php",
+        "line": 85,
+        "snippet": "$hasExplicitRow = ActionPermission::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 37,
+        "snippet": "$pb = ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 44,
+        "snippet": "$product = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 65,
+        "snippet": "$unit = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 71,
+        "snippet": "$product = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 91,
+        "snippet": "$product = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 133,
+        "snippet": "$unitProductIds = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 143,
+        "snippet": "$unitIds = ProductBarcode::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 150,
+        "snippet": "$barcodeProductIds = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 168,
+        "snippet": "$productsQuery = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 248,
+        "snippet": "$units = ProductUnit::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryLedgerService.php",
+        "line": 96,
+        "snippet": "$product = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryLedgerService.php",
+        "line": 119,
+        "snippet": "$inventory = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryLedgerService.php",
+        "line": 126,
+        "snippet": "$hasOtherWarehouseRows = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryLedgerService.php",
+        "line": 251,
+        "snippet": "$product = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryLedgerService.php",
+        "line": 261,
+        "snippet": "$inventory = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryLedgerService.php",
+        "line": 293,
+        "snippet": "$warehouseSum = (float) WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryLedgerService.php",
+        "line": 362,
+        "snippet": "$product = Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryLedgerService.php",
+        "line": 376,
+        "snippet": "$fromInv = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryLedgerService.php",
+        "line": 398,
+        "snippet": "$toInv = WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryLedgerService.php",
+        "line": 421,
+        "snippet": "$warehouseSum = (float) WarehouseInventory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/MediaSearch/ImageSearchPlanGate.php",
+        "line": 45,
+        "snippet": "$override = TenantOverride::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/MediaSearch/ImageSearchPlanGate.php",
+        "line": 85,
+        "snippet": "return ImageSearchLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/NotificationEventRegistry.php",
+        "line": 675,
+        "snippet": "$invQuery = SalesInvoice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/NotificationEventRegistry.php",
+        "line": 706,
+        "snippet": "$ordQuery = DeliveryOrder::withoutGlobalScopes()->where('tenant_id', $tenantId);"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/NotificationEventRegistry.php",
+        "line": 720,
+        "snippet": "$tktQuery = MaintenanceTicket::withoutGlobalScopes()->where('tenant_id', $tenantId);"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/NotificationEventRegistry.php",
+        "line": 731,
+        "snippet": "$shiftQuery = CashierShift::withoutGlobalScopes()->where('tenant_id', $tenantId);"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/NotificationEventRegistry.php",
+        "line": 791,
+        "snippet": "$waQuery = WhatsAppTemplate::withoutGlobalScopes()->where('is_active', true);"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/NotificationEventRegistry.php",
+        "line": 862,
+        "snippet": "$waQuery = WhatsAppTemplate::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/NotificationEventRegistry.php",
+        "line": 898,
+        "snippet": "$existingQuery = WhatsAppTemplate::withoutGlobalScopes()->where('code', $waCode);"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/NotificationEventRegistry.php",
+        "line": 924,
+        "snippet": "WhatsAppTemplate::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/Nova/NovaPlanGate.php",
+        "line": 87,
+        "snippet": "$override = TenantOverride::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Nova/NovaPlanGate.php",
+        "line": 120,
+        "snippet": "return NovaAiLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/DocumentDataBuilder.php",
+        "line": 549,
+        "snippet": "$invoice = SalesInvoice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/DocumentDataBuilder.php",
+        "line": 556,
+        "snippet": "$customer = Customer::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/DocumentDataBuilder.php",
+        "line": 674,
+        "snippet": "$ret = SalesReturnsInvoice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/DocumentDataBuilder.php",
+        "line": 778,
+        "snippet": "$purchase = PurchaseInvoice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/DocumentDataBuilder.php",
+        "line": 882,
+        "snippet": "$ret = PurchaseReturn::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/DocumentDataBuilder.php",
+        "line": 986,
+        "snippet": "$quote = PriceQuotation::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/DocumentDataBuilder.php",
+        "line": 1090,
+        "snippet": "$ticket = MaintenanceTicket::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/DocumentDataBuilder.php",
+        "line": 1225,
+        "snippet": "$shift = CashierShift::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/QuotaGuardService.php",
+        "line": 46,
+        "snippet": "$override = TenantOverride::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/QuotaGuardService.php",
+        "line": 82,
+        "snippet": "'employees' => Employee::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/QuotaGuardService.php",
+        "line": 88,
+        "snippet": "'products' => Product::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/QuotaGuardService.php",
+        "line": 91,
+        "snippet": "'warehouses' => Warehouse::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/QuotaGuardService.php",
+        "line": 94,
+        "snippet": "'monthly_invoices' => SalesInvoice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/QuotaGuardService.php",
+        "line": 98,
+        "snippet": "'devices' => RegisteredDevice::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/QuotaGuardService.php",
+        "line": 150,
+        "snippet": "$override = TenantOverride::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoicePlanGate.php",
+        "line": 113,
+        "snippet": "$override = TenantOverride::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoicePlanGate.php",
+        "line": 150,
+        "snippet": "return (int) SaqrVoiceSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoiceSessionService.php",
+        "line": 120,
+        "snippet": "$session = SaqrVoiceSession::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoiceSessionService.php",
+        "line": 177,
+        "snippet": "$session = SaqrVoiceSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageStorage.php",
+        "line": 46,
+        "snippet": "$package = ThemePackageVersion::query()->withoutGlobalScopes()->updateOrCreate("
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageStorage.php",
+        "line": 94,
+        "snippet": "$package = ThemePackageVersion::query()->withoutGlobalScopes()->updateOrCreate("
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 129,
+        "snippet": "->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 136,
+        "snippet": "$entitlement = ThemeEntitlement::query()->withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 146,
+        "snippet": "$instance = ThemeInstance::query()->withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 179,
+        "snippet": "$entitlement = ThemeEntitlement::query()->withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 188,
+        "snippet": "$instance = ThemeInstance::query()->withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 222,
+        "snippet": "$query = ThemeEntitlement::query()->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 248,
+        "snippet": "return ThemeEntitlement::query()->withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 276,
+        "snippet": "$fallbackEntitlement = ThemeEntitlement::query()->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 295,
+        "snippet": "$instance = ThemeInstance::query()->withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 302,
+        "snippet": "$instance = ThemeInstance::query()->withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 338,
+        "snippet": "return ThemeInstance::query()->withoutGlobalScopes()->find($payload['instance_id'] ?? null);"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/ThemeMarketplaceService.php",
+        "line": 370,
+        "snippet": "$package = ThemePackageVersion::query()->withoutGlobalScopes()->find($instance->package_version_id);"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 105,
+        "snippet": "$customer = Customer::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 117,
+        "snippet": "$categoryExists = SafeVoucherCategory::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 127,
+        "snippet": "$shiftExists = CashierShift::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 221,
+        "snippet": "$alreadyPosted = JournalEntry::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 236,
+        "snippet": "$safeAccount = ChartOfAccount::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 240,
+        "snippet": "?? ChartOfAccount::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 250,
+        "snippet": "$arAccount = ChartOfAccount::withoutGlobalScopes()->firstOrCreate("
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 257,
+        "snippet": "'parent_id' => ChartOfAccount::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 298,
+        "snippet": "$seq = SafeTransaction::withoutGlobalScopes()->count() + 1;"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 301,
+        "snippet": "$exists = SafeTransaction::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 313,
+        "snippet": "$seq = CashVoucher::withoutGlobalScopes()->where('type', $type)->count() + 1;"
+      },
+      {
+        "file": "apps/backend/app/Services/TreasuryService.php",
+        "line": 316,
+        "snippet": "$exists = CashVoucher::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAntiBanGuard.php",
+        "line": 145,
+        "snippet": "$baseQuery = WhatsAppSession::withoutGlobalScopes()->where('status', 'connected');"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAntiBanGuard.php",
+        "line": 227,
+        "snippet": "$todayCount = WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAntiBanGuard.php",
+        "line": 233,
+        "snippet": "$hourCount = WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAntiBanGuard.php",
+        "line": 251,
+        "snippet": "$row = WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 177,
+        "snippet": "WhatsAppOptOut::withoutGlobalScopes()->updateOrCreate("
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 195,
+        "snippet": "$existing = WhatsAppMessage::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 207,
+        "snippet": "$conversation = WhatsAppConversation::withoutGlobalScopes()->firstOrCreate("
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 233,
+        "snippet": "$message = WhatsAppMessage::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 281,
+        "snippet": "$logs = WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 301,
+        "snippet": "$messages = WhatsAppMessage::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 358,
+        "snippet": "WhatsAppMessage::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 370,
+        "snippet": "WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 638,
+        "snippet": "WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 730,
+        "snippet": "? WhatsAppMessageLog::withoutGlobalScopes()->find($logId)"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 860,
+        "snippet": "$log = WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 905,
+        "snippet": "$failedLog = WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 975,
+        "snippet": "return WhatsAppMessageLog::withoutGlobalScopes()->create(["
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 1025,
+        "snippet": "$template = WhatsAppTemplate::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAutomationService.php",
+        "line": 1056,
+        "snippet": "return Customer::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppMessageComposer.php",
+        "line": 471,
+        "snippet": "? WhatsAppTemplate::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppMessageComposer.php",
+        "line": 617,
+        "snippet": "return WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppPlanGate.php",
+        "line": 240,
+        "snippet": "return WhatsAppMessageLog::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppPlanGate.php",
+        "line": 253,
+        "snippet": "return WhatsAppSession::withoutGlobalScopes()"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppPlanGate.php",
+        "line": 285,
+        "snippet": "return TenantOverride::withoutGlobalScopes()"
+      }
+    ],
+    "bypass_tenant_scope": [
+      {
+        "file": "apps/backend/app/Models/Scopes/TenantScope.php",
+        "line": 26,
+        "snippet": "if (app()->bound('bypass_tenant_scope') && app('bypass_tenant_scope') === true) {"
+      }
+    ],
+    "DB_raw_or_whereRaw": [
+      {
+        "file": "apps/backend/app/Console/Commands/PurgeAuditWasteRecords.php",
+        "line": 60,
+        "snippet": "->selectRaw('source_audit_id, COUNT(*) as cnt, COALESCE(SUM(COALESCE(base_quantity, quantity)), 0) as total_qty, COALESCE(SUM(total_cost), 0) as total_loss')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/AccountingController.php",
+        "line": 52,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(code, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/AccountingController.php",
+        "line": 53,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(name_ar, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/AccountingController.php",
+        "line": 54,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(name_en, '')) LIKE ?\", [\"%{$term}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/AccountingController.php",
+        "line": 211,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(entry_number, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/AccountingController.php",
+        "line": 212,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(notes, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/AccountingController.php",
+        "line": 213,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(source_document_number, '')) LIKE ?\", [\"%{$term}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 119,
+        "snippet": "$sub->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ?\", [$like])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 120,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(name_en, '')) LIKE ?\", [$like])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 121,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(slug, '')) LIKE ?\", [$like]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CustomerController.php",
+        "line": 53,
+        "snippet": "$q->whereRaw('LOWER(COALESCE(name, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CustomerController.php",
+        "line": 54,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(phone_1, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CustomerController.php",
+        "line": 55,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(phone_2, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CustomerController.php",
+        "line": 56,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(code, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CustomerController.php",
+        "line": 57,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(national_id, \\'\\')) LIKE ?', [\"%{$term}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CycleCountController.php",
+        "line": 229,
+        "snippet": "->orderByRaw('CASE WHEN next_due_at IS NULL THEN 1 ELSE 0 END ASC')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CycleCountController.php",
+        "line": 438,
+        "snippet": "$invQuery->whereRaw('1 = 0');"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/CycleCountController.php",
+        "line": 447,
+        "snippet": "$invQuery->whereRaw(\"LOWER(COALESCE(location_bin, '')) LIKE ? ESCAPE '!'\", [$pattern]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 115,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(tracking_number, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 116,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(voucher_number, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 117,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(voucher_notes, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 118,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 120,
+        "snippet": "$pq->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 121,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(barcode, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 122,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(sku, '')) LIKE ? ESCAPE '!'\", [$needle]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 125,
+        "snippet": "$wq->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 126,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(code, '')) LIKE ? ESCAPE '!'\", [$needle]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 238,
+        "snippet": "'highest_qty' => $query->orderByRaw('COALESCE(base_quantity, quantity) DESC')->orderBy('id', 'desc'),"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 269,
+        "snippet": "$matchingKeysSub->selectRaw(\"DISTINCT {$voucherKeyExpr} AS voucher_key\");"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 273,
+        "snippet": "$join->whereRaw(\"{$voucherKeyExpr} = matched_vouchers.voucher_key\");"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 279,
+        "snippet": "$groupQuery->selectRaw(\"{$voucherKeyExpr} AS voucher_key\")"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 280,
+        "snippet": "->selectRaw('MIN(damaged_goods.id) AS first_id')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 281,
+        "snippet": "->selectRaw('MAX(damaged_goods.id) AS last_id')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 282,
+        "snippet": "->selectRaw('COUNT(*) AS items_count')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 283,
+        "snippet": "->selectRaw('COALESCE(SUM(CASE WHEN damaged_goods.reversed_at IS NULL THEN damaged_goods.total_cost ELSE 0 END), 0) AS active_loss')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 284,
+        "snippet": "->selectRaw('COALESCE(SUM(CASE WHEN damaged_goods.reversed_at IS NULL THEN COALESCE(damaged_goods.base_quantity, damaged_goods.quantity) ELSE 0 END), 0) AS active_qty')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 285,
+        "snippet": "->groupByRaw($voucherKeyExpr);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 289,
+        "snippet": "'oldest' => $groupQuery->orderByRaw('MIN(damaged_goods.id) ASC'),"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 290,
+        "snippet": "'highest_loss' => $groupQuery->orderByRaw('active_loss DESC, MAX(damaged_goods.id) DESC'),"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 291,
+        "snippet": "'lowest_loss' => $groupQuery->orderByRaw('active_loss ASC, MAX(damaged_goods.id) DESC'),"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 292,
+        "snippet": "'highest_qty' => $groupQuery->orderByRaw('active_qty DESC, MAX(damaged_goods.id) DESC'),"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 293,
+        "snippet": "default => $groupQuery->orderByRaw('MAX(damaged_goods.id) DESC'),"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 1513,
+        "snippet": "->selectRaw(\""
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 1524,
+        "snippet": "->selectRaw('reason, COUNT(*) AS cnt, COALESCE(SUM(total_cost), 0) AS total_loss, COALESCE(SUM(COALESCE(base_quantity, quantity)), 0) AS total_qty')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DamagedGoodsController.php",
+        "line": 1554,
+        "snippet": "->selectRaw('COUNT(DISTINCT COALESCE(voucher_number, tracking_number)) AS cnt')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/DeliveryController.php",
+        "line": 842,
+        "snippet": "->orderByRaw(\"CASE"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/GlobalCatalogController.php",
+        "line": 84,
+        "snippet": "->selectRaw('category_name, COUNT(*) as products_count')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/KdsController.php",
+        "line": 30,
+        "snippet": "->orderByRaw(\"CASE WHEN priority = 'urgent' THEN 0 WHEN priority = 'vip' THEN 1 ELSE 2 END\")"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/KdsController.php",
+        "line": 38,
+        "snippet": "->orderByRaw(\"CASE WHEN priority = 'urgent' THEN 0 WHEN priority = 'vip' THEN 1 ELSE 2 END\")"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/KdsController.php",
+        "line": 62,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(order_number, '')) LIKE ?\", [\"%{$search}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/KdsController.php",
+        "line": 63,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(table_number, '')) LIKE ?\", [\"%{$search}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/KdsController.php",
+        "line": 64,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(waiter_name, '')) LIKE ?\", [\"%{$search}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/KdsController.php",
+        "line": 98,
+        "snippet": "->orderByRaw(\"CASE WHEN priority = 'urgent' THEN 0 WHEN priority = 'vip' THEN 1 ELSE 2 END\")"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/NovaAiController.php",
+        "line": 333,
+        "snippet": "DB::raw('SUM(quantity) as total_sold_30d')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/OnboardingController.php",
+        "line": 248,
+        "snippet": "->orderByRaw(\"CASE WHEN code LIKE 'WH-MAIN-%' THEN 0 ELSE 1 END\")"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductBatchController.php",
+        "line": 146,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(batch_number, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductBatchController.php",
+        "line": 147,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(supplier_name, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductBatchController.php",
+        "line": 148,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductBatchController.php",
+        "line": 150,
+        "snippet": "$pq->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$needle])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductBatchController.php",
+        "line": 151,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(barcode, '')) LIKE ? ESCAPE '!'\", [$needle]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductBatchController.php",
+        "line": 218,
+        "snippet": "->orderByRaw('CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END ASC')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductFamilyController.php",
+        "line": 73,
+        "snippet": "$q->whereRaw('LOWER(COALESCE(name, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductFamilyController.php",
+        "line": 74,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(name_en, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductFamilyController.php",
+        "line": 75,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(slug, \\'\\')) LIKE ?', [\"%{$term}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/PublicStorefrontController.php",
+        "line": 113,
+        "snippet": "$q->whereRaw('LOWER(name) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/PublicStorefrontController.php",
+        "line": 114,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(barcode, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/PublicStorefrontController.php",
+        "line": 115,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(sku, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/PublicStorefrontController.php",
+        "line": 117,
+        "snippet": "$uq->whereRaw('LOWER(COALESCE(barcode, \\'\\')) LIKE ?', [\"%{$term}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 147,
+        "snippet": "$itemCogs = round((float) SalesInvoiceItem::whereIn('invoice_id', $fallbackIds)->selectRaw('SUM(quantity * cost_price) as c')->value('c'), 2);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 194,
+        "snippet": "->select('payment_method', DB::raw('count(*) as count'), DB::raw('sum(total_net) as total'))"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 208,
+        "snippet": "->select('cashier_id', DB::raw('count(*) as invoices_count'), DB::raw('sum(total_net) as total_sales'))"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 301,
+        "snippet": "->select(DB::raw('EXTRACT(HOUR FROM created_at) as hour'), DB::raw('count(*) as count'), DB::raw('sum(total_net) as total'))"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 302,
+        "snippet": "->groupBy(DB::raw('EXTRACT(HOUR FROM created_at)'))"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 487,
+        "snippet": "->select('payment_status', DB::raw('count(*) as count'), DB::raw('sum(total_amount) as total'))"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 501,
+        "snippet": "DB::raw('count(*) as invoices_count'),"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 502,
+        "snippet": "DB::raw('sum(total_amount) as total_amount'),"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 503,
+        "snippet": "DB::raw('sum(paid_amount) as total_paid'),"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 504,
+        "snippet": "DB::raw('sum(remaining_amount) as total_remaining')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 570,
+        "snippet": "->select('product_id', DB::raw('sum(quantity) as units_sold'), DB::raw('sum(total_price) as revenue'))"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 707,
+        "snippet": "->select('category_id', DB::raw('sum(total_amount) as total_amount'), DB::raw('count(*) as count'))"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 817,
+        "snippet": "->select('client_name as name', 'client_phone as phone', DB::raw('count(*) as invoices_count'), DB::raw('sum(total_net) as total_spent'))"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 973,
+        "snippet": "->select('status', DB::raw('count(*) as count'))"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ReportEngineController.php",
+        "line": 1126,
+        "snippet": "$itemCogs = round((float) SalesInvoiceItem::whereIn('invoice_id', $fallbackIds)->selectRaw('SUM(quantity * cost_price) as c')->value('c'), 2);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 126,
+        "snippet": "->selectRaw('COUNT(*) as invoices_count')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 127,
+        "snippet": "->selectRaw('COALESCE(SUM(total_net), 0) as total_sales')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 128,
+        "snippet": "->selectRaw(\"COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN (CASE WHEN paid_amount < total_net THEN paid_amount ELSE total_net END) ELSE 0 END), 0) as total_cash\")"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 129,
+        "snippet": "->selectRaw(\"COALESCE(SUM(CASE WHEN payment_method IN ('card', 'visa', 'mastercard', 'instapay', 'bank_transfer') THEN (CASE WHEN paid_amount < total_net THEN paid_amount ELSE tota"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 130,
+        "snippet": "->selectRaw(\"COALESCE(SUM(CASE WHEN payment_method IN ('wallet', 'vodafone_cash') THEN (CASE WHEN paid_amount < total_net THEN paid_amount ELSE total_net END) ELSE 0 END), 0) as to"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 131,
+        "snippet": "->selectRaw(\"COALESCE(SUM(CASE WHEN payment_method IN ('mixed', 'split') THEN (CASE WHEN paid_amount < total_net THEN paid_amount ELSE total_net END) ELSE 0 END), 0) as total_split"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 132,
+        "snippet": "->selectRaw(\"COALESCE(SUM(CASE WHEN payment_method = 'credit' OR remaining_amount > 0 THEN remaining_amount ELSE 0 END), 0) as total_credit\")"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 203,
+        "snippet": "$q->whereRaw('LOWER(COALESCE(invoice_no, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 204,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(client_name, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 205,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(client_phone, \\'\\')) LIKE ?', [\"%{$term}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 1023,
+        "snippet": "$q->whereRaw('LOWER(COALESCE(return_no, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 1024,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(original_invoice_no, \\'\\')) LIKE ?', [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 1025,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(client_name, \\'\\')) LIKE ?', [\"%{$term}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 2116,
+        "snippet": "->whereRaw('LOWER(COALESCE(sku, \\'\\')) = ?', [mb_strtolower($trimmed, 'UTF-8')])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 58,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(audit_number, '')) LIKE ? ESCAPE '!'\", [$pattern])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 59,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(scope_value, '')) LIKE ? ESCAPE '!'\", [$pattern])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 61,
+        "snippet": "$wq->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$pattern])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 62,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(code, '')) LIKE ? ESCAPE '!'\", [$pattern]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 65,
+        "snippet": "$uq->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$pattern]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 74,
+        "snippet": "->selectRaw("
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockAuditController.php",
+        "line": 205,
+        "snippet": "$invQuery->whereRaw(\"LOWER(COALESCE(location_bin, '')) LIKE ? ESCAPE '!'\", [$this->escapeLikePattern($scopeValue)]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockTransferController.php",
+        "line": 57,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(transfer_number, '')) LIKE ? ESCAPE '!'\", [$pattern])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockTransferController.php",
+        "line": 58,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '!'\", [$pattern])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockTransferController.php",
+        "line": 60,
+        "snippet": "$wq->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$pattern])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockTransferController.php",
+        "line": 61,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(code, '')) LIKE ? ESCAPE '!'\", [$pattern]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockTransferController.php",
+        "line": 64,
+        "snippet": "$wq->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$pattern])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockTransferController.php",
+        "line": 65,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(code, '')) LIKE ? ESCAPE '!'\", [$pattern]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockTransferController.php",
+        "line": 68,
+        "snippet": "$pq->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$pattern])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockTransferController.php",
+        "line": 69,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(barcode, '')) LIKE ? ESCAPE '!'\", [$pattern]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockTransferController.php",
+        "line": 76,
+        "snippet": "->selectRaw("
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/StockTransferController.php",
+        "line": 87,
+        "snippet": "->selectRaw('COALESCE(SUM(COALESCE(received_quantity, quantity)), 0) as total')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/CatalogModerationController.php",
+        "line": 29,
+        "snippet": "->selectRaw('status, COUNT(*) as cnt')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/CatalogModerationController.php",
+        "line": 92,
+        "snippet": "$query->orderByRaw(\"CASE status WHEN 'pending_review' THEN 0 WHEN 'approved' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END\");"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/PlatformStaffController.php",
+        "line": 34,
+        "snippet": "$q->whereRaw('LOWER(name) LIKE ?', [\"%{$search}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/PlatformStaffController.php",
+        "line": 35,
+        "snippet": "->orWhereRaw('LOWER(email) LIKE ?', [\"%{$search}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/PlatformStaffController.php",
+        "line": 36,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(phone, \\'\\')) LIKE ?', [\"%{$search}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/WhatsAppController.php",
+        "line": 80,
+        "snippet": "->select('error_message', DB::raw('COUNT(*) as occurrences'))"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SupplierController.php",
+        "line": 59,
+        "snippet": "$totalReceivables = (float) Supplier::where('current_balance', '<', 0)->sum(DB::raw('ABS(current_balance)'));"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TreasuryController.php",
+        "line": 222,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(transaction_number, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TreasuryController.php",
+        "line": 223,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(description, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TreasuryController.php",
+        "line": 224,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(entity_name, '')) LIKE ?\", [\"%{$term}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TreasuryController.php",
+        "line": 261,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(voucher_number, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TreasuryController.php",
+        "line": 262,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(person_name, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TreasuryController.php",
+        "line": 263,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(notes, '')) LIKE ?\", [\"%{$term}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TreasuryController.php",
+        "line": 352,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(transfer_number, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TreasuryController.php",
+        "line": 353,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(courier_name, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TreasuryController.php",
+        "line": 354,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(notes, '')) LIKE ?\", [\"%{$term}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/TreasuryController.php",
+        "line": 355,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(rejection_reason, '')) LIKE ?\", [\"%{$term}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 110,
+        "snippet": "->selectRaw("
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 194,
+        "snippet": "->selectRaw(\"src.product_id, SUM({$srcAvail}) as source_available, SUM(src.quantity) as source_total\");"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 208,
+        "snippet": "->selectRaw("
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 294,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$term])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 295,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(code, '')) LIKE ? ESCAPE '!'\", [$term])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 296,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(address, '')) LIKE ? ESCAPE '!'\", [$term]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 318,
+        "snippet": "->selectRaw("
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 354,
+        "snippet": "->selectRaw('warehouse_id, COUNT(*) as cnt')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 773,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(products.name, '')) LIKE ? ESCAPE '!'\", [$term])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 774,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(products.barcode, '')) LIKE ? ESCAPE '!'\", [$term])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 775,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(warehouse_inventory.location_bin, '')) LIKE ? ESCAPE '!'\", [$term]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 784,
+        "snippet": "$query->whereRaw(\"({$availExpr}) <= 0\");"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 786,
+        "snippet": "$query->whereRaw(\"{$effectiveMin} > 0 AND ({$availExpr}) <= {$effectiveMin}\");"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 788,
+        "snippet": "$query->whereRaw(\"{$effectiveReorder} > 0 AND ({$availExpr}) <= {$effectiveReorder}\");"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 792,
+        "snippet": "$query->whereRaw(\"({$availExpr}) > 0\");"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 800,
+        "snippet": "'value_desc' => $query->orderByRaw('warehouse_inventory.quantity * COALESCE(products.purchase_price, products.price, 0) DESC')->orderBy('warehouse_inventory.id'),"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1050,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$term])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1051,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(barcode, '')) LIKE ? ESCAPE '!'\", [$term]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1139,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '!'\", [$term])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1140,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(reference_type, '')) LIKE ? ESCAPE '!'\", [$term])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1142,
+        "snippet": "$pq->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$term])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1143,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(barcode, '')) LIKE ? ESCAPE '!'\", [$term]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1164,
+        "snippet": "->selectRaw("
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1308,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'\", [$term])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1309,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(barcode, '')) LIKE ? ESCAPE '!'\", [$term]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1700,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(product_name, '')) LIKE ? ESCAPE '!'\", [$term])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1701,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(product_barcode, '')) LIKE ? ESCAPE '!'\", [$term]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1710,
+        "snippet": "->selectRaw("
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1729,
+        "snippet": "->whereRaw('NOT (effective_min > 0 AND display_available <= effective_min)')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1736,
+        "snippet": "->orderByRaw('CASE WHEN display_available <= 0 THEN 0 WHEN effective_min > 0 AND display_available <= effective_min THEN 1 ELSE 2 END ASC')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1758,
+        "snippet": "->selectRaw(\"wi.product_id, w.id as warehouse_id, w.code, w.name, w.warehouse_type, ({$srcAvailExpr}) as available_stock\")"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1909,
+        "snippet": "->selectRaw($selectColumns);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1920,
+        "snippet": "->whereRaw('COALESCE(p.min_stock_level, 0) <= 0 AND COALESCE(p.reorder_point, 0) <= 0')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1925,
+        "snippet": "->selectRaw($selectColumns);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1944,
+        "snippet": "->orderByRaw('CASE WHEN available_stock <= 0 THEN 0 WHEN effective_min > 0 AND available_stock <= effective_min THEN 1 ELSE 2 END ASC')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 769,
+        "snippet": "$q->whereRaw('LOWER(COALESCE(name, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 770,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(barcode, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 771,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(sku, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 773,
+        "snippet": "$uq->whereRaw('LOWER(COALESCE(barcode, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 775,
+        "snippet": "$bq->whereRaw('LOWER(COALESCE(barcode, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 861,
+        "snippet": "$fq->whereRaw('LOWER(COALESCE(name, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 862,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(name_en, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 864,
+        "snippet": "$pq->whereRaw('LOWER(COALESCE(name, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 865,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(barcode, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 866,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(sku, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 868,
+        "snippet": "$uq->whereRaw('LOWER(COALESCE(barcode, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 870,
+        "snippet": "$bq->whereRaw('LOWER(COALESCE(barcode, \\'\\')) LIKE ?', [\"%{$searchTerm}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/SystemHealthController.php",
+        "line": 52,
+        "snippet": "DB::select('SELECT 1');"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/TenantController.php",
+        "line": 40,
+        "snippet": "->selectRaw('COUNT(*)')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/TenantController.php",
+        "line": 48,
+        "snippet": "$subQuery->whereRaw('LOWER(name) LIKE ?', [\"%{$search}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/TenantController.php",
+        "line": 49,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(slug, \\'\\')) LIKE ?', [\"%{$search}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/TenantController.php",
+        "line": 50,
+        "snippet": "->orWhereRaw('LOWER(subdomain) LIKE ?', [\"%{$search}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/TenantController.php",
+        "line": 51,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(owner_name, \\'\\')) LIKE ?', [\"%{$search}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/TenantController.php",
+        "line": 52,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(email, \\'\\')) LIKE ?', [\"%{$search}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/TenantController.php",
+        "line": 53,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(domain, \\'\\')) LIKE ?', [\"%{$search}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/TenantController.php",
+        "line": 181,
+        "snippet": "->selectRaw('COUNT(*)')"
+      },
+      {
+        "file": "apps/backend/app/Models/Coupon.php",
+        "line": 48,
+        "snippet": "->orWhereRaw('times_used < usage_limit');"
+      },
+      {
+        "file": "apps/backend/app/Models/Scopes/TenantScope.php",
+        "line": 70,
+        "snippet": "$builder->whereRaw('1 = 0');"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/GlobalCatalogService.php",
+        "line": 972,
+        "snippet": "->whereRaw('LOWER(name) = ?', [mb_strtolower($cleanName, 'UTF-8')])"
+      },
+      {
+        "file": "apps/backend/app/Services/DigitalWalletPlanService.php",
+        "line": 53,
+        "snippet": "->selectRaw('wallet_id, SUM(service_amount) as total_out')"
+      },
+      {
+        "file": "apps/backend/app/Services/DigitalWalletPlanService.php",
+        "line": 64,
+        "snippet": "->selectRaw('wallet_id, SUM(service_amount) as total_out')"
+      },
+      {
+        "file": "apps/backend/app/Services/GuidedTourService.php",
+        "line": 335,
+        "snippet": "->selectRaw('tour_key')"
+      },
+      {
+        "file": "apps/backend/app/Services/GuidedTourService.php",
+        "line": 336,
+        "snippet": "->selectRaw('COUNT(*) as unique_users')"
+      },
+      {
+        "file": "apps/backend/app/Services/GuidedTourService.php",
+        "line": 337,
+        "snippet": "->selectRaw('COALESCE(SUM(views_count), 0) as total_views')"
+      },
+      {
+        "file": "apps/backend/app/Services/GuidedTourService.php",
+        "line": 338,
+        "snippet": "->selectRaw('COALESCE(SUM(replayed_count), 0) as total_replays')"
+      },
+      {
+        "file": "apps/backend/app/Services/GuidedTourService.php",
+        "line": 339,
+        "snippet": "->selectRaw(\"SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed_count\")"
+      },
+      {
+        "file": "apps/backend/app/Services/GuidedTourService.php",
+        "line": 340,
+        "snippet": "->selectRaw(\"SUM(CASE WHEN status IN ('skipped', 'dismissed') THEN 1 ELSE 0 END) as skipped_count\")"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 135,
+        "snippet": "->whereRaw(\"LOWER(COALESCE(barcode, '')) LIKE ?\", [\"%{$lowerTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 145,
+        "snippet": "->whereRaw(\"LOWER(COALESCE(barcode, '')) LIKE ?\", [\"%{$lowerTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 171,
+        "snippet": "$q->whereRaw(\"LOWER(COALESCE(name, '')) LIKE ?\", [\"%{$lowerTerm}%\"])"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 172,
+        "snippet": "->orWhereRaw(\"LOWER(COALESCE(barcode, '')) LIKE ?\", [\"%{$lowerTerm}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 175,
+        "snippet": "$q->orWhereRaw(\"LOWER(COALESCE(sku, '')) LIKE ?\", [\"%{$lowerTerm}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 179,
+        "snippet": "$q->orWhereRaw(\"LOWER(COALESCE(name_en, '')) LIKE ?\", [\"%{$lowerTerm}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 183,
+        "snippet": "$q->orWhereRaw(\"{$normalizedNameExpr} LIKE ?\", [\"%{$normalizedTerm}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 186,
+        "snippet": "$q->orWhereRaw(\"{$normalizedNameEnExpr} LIKE ?\", [\"%{$normalizedTerm}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 193,
+        "snippet": "$singleTokenQuery->whereRaw(\"{$normalizedNameExpr} LIKE ?\", [\"%{$token}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 195,
+        "snippet": "$singleTokenQuery->orWhereRaw(\"{$normalizedNameEnExpr} LIKE ?\", [\"%{$token}%\"]);"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/InventoryBarcodeService.php",
+        "line": 216,
+        "snippet": "->orderByRaw($orderSql, $orderBindings)"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/StockAuditAccountingService.php",
+        "line": 46,
+        "snippet": "->orderByRaw(\"CASE code WHEN '1201' THEN 0 WHEN '1210' THEN 1 ELSE 2 END\")"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/StockAuditAccountingService.php",
+        "line": 51,
+        "snippet": "->orderByRaw(\"CASE code WHEN '5208' THEN 0 WHEN '5100' THEN 1 ELSE 2 END\")"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/WasteAccountingService.php",
+        "line": 69,
+        "snippet": "->orderByRaw(\"CASE code WHEN '1201' THEN 0 WHEN '1210' THEN 1 ELSE 2 END\")"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/WasteAccountingService.php",
+        "line": 74,
+        "snippet": "->orderByRaw(\"CASE code WHEN '5208' THEN 0 WHEN '5100' THEN 1 ELSE 2 END\")"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/OperationalAlertService.php",
+        "line": 63,
+        "snippet": "->whereRaw(\"{$minStockExpr} > 0\")"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/OperationalAlertService.php",
+        "line": 64,
+        "snippet": "->whereRaw(\"({$availExpr}) <= {$minStockExpr}\");"
+      },
+      {
+        "file": "apps/backend/app/Services/Nova/NovaOperationalInsights.php",
+        "line": 122,
+        "snippet": "DB::raw('SUM(quantity) as total_qty'),"
+      },
+      {
+        "file": "apps/backend/app/Services/Nova/NovaOperationalInsights.php",
+        "line": 123,
+        "snippet": "DB::raw('SUM(total_price) as total_revenue'),"
+      },
+      {
+        "file": "apps/backend/app/Services/Nova/NovaOperationalInsights.php",
+        "line": 124,
+        "snippet": "DB::raw('SUM(profit_amount) as total_profit'),"
+      },
+      {
+        "file": "apps/backend/app/Services/Nova/NovaOperationalInsights.php",
+        "line": 269,
+        "snippet": "->whereRaw('(discount_amount / subtotal) > 0.25')"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoiceToolService.php",
+        "line": 355,
+        "snippet": "$q->whereRaw('LOWER(name) LIKE ?', [$like])"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoiceToolService.php",
+        "line": 356,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(name_en, \\'\\')) LIKE ?', [$like])"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoiceToolService.php",
+        "line": 357,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(sku, \\'\\')) LIKE ?', [$like])"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoiceToolService.php",
+        "line": 358,
+        "snippet": "->orWhereRaw('LOWER(COALESCE(barcode, \\'\\')) LIKE ?', [$like]);"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAntiBanGuard.php",
+        "line": 230,
+        "snippet": "->whereRaw('COALESCE(sent_at, created_at) >= ?', [$now->copy()->startOfDay()->toDateTimeString()])"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAntiBanGuard.php",
+        "line": 236,
+        "snippet": "->whereRaw('COALESCE(sent_at, created_at) >= ?', [$now->copy()->subHour()->toDateTimeString()])"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAntiBanGuard.php",
+        "line": 254,
+        "snippet": "->whereRaw('COALESCE(sent_at, created_at) >= ?', [$now->copy()->subHour()->toDateTimeString()])"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/WhatsAppAntiBanGuard.php",
+        "line": 255,
+        "snippet": "->orderByRaw('COALESCE(sent_at, created_at) ASC')"
+      }
+    ],
+    "DB_table": [
+      {
+        "file": "apps/backend/app/Console/Commands/SyncOperationalNotificationsCommand.php",
+        "line": 27,
+        "snippet": "$query = DB::table('tenants');"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BarcodeController.php",
+        "line": 154,
+        "snippet": "$conflicts = DB::table('barcode_backfill_conflicts as c')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 68,
+        "snippet": "? (int) DB::table('products')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 75,
+        "snippet": "? (int) DB::table('product_families')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 275,
+        "snippet": "DB::table('products')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 310,
+        "snippet": "? (int) DB::table('products')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 317,
+        "snippet": "? (int) DB::table('product_families')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 335,
+        "snippet": "DB::table('products')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/BrandController.php",
+        "line": 345,
+        "snippet": "DB::table('product_families')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/PasswordResetController.php",
+        "line": 30,
+        "snippet": "DB::table('password_reset_tokens')->updateOrInsert("
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/PasswordResetController.php",
+        "line": 79,
+        "snippet": "$record = DB::table('password_reset_tokens')->where('email', $email)->first();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/PasswordResetController.php",
+        "line": 89,
+        "snippet": "DB::table('password_reset_tokens')->where('email', $email)->delete();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/PasswordResetController.php",
+        "line": 108,
+        "snippet": "DB::table('password_reset_tokens')->where('email', $email)->delete();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductAttributeController.php",
+        "line": 238,
+        "snippet": "$inUse = DB::table('product_family_attributes')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/ProductAttributeController.php",
+        "line": 242,
+        "snippet": "|| DB::table('product_attribute_value_assignments')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SalesController.php",
+        "line": 1628,
+        "snippet": "$invRow = \\Illuminate\\Support\\Facades\\DB::table('warehouse_inventory')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/KillSwitchController.php",
+        "line": 230,
+        "snippet": "$deviceQuery = DB::table('registered_devices');"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/QueueManagementController.php",
+        "line": 32,
+        "snippet": "$rows = DB::table('failed_jobs')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/QueueManagementController.php",
+        "line": 67,
+        "snippet": "$query = DB::table('failed_jobs');"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/QueueManagementController.php",
+        "line": 105,
+        "snippet": "$count = Schema::hasTable('failed_jobs') ? DB::table('failed_jobs')->count() : 0;"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/QueueManagementController.php",
+        "line": 128,
+        "snippet": "$count = Schema::hasTable('failed_jobs') ? DB::table('failed_jobs')->count() : 0;"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 102,
+        "snippet": "$totals = DB::table('warehouse_inventory as wi')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 186,
+        "snippet": "$sourceTotals = DB::table('warehouse_inventory as src')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 196,
+        "snippet": "return DB::table('products as p')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 314,
+        "snippet": "$aggregates = DB::table('warehouse_inventory as wi')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 331,
+        "snippet": "$openTransfers = DB::table('warehouse_transfers')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 350,
+        "snippet": "$openAudits = DB::table('stock_audits')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 732,
+        "snippet": "$hasDamaged = DB::table('damaged_goods')->where('warehouse_id', $warehouse->id)->exists();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1747,
+        "snippet": "$breakdowns = DB::table('warehouse_inventory as wi')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1893,
+        "snippet": "$globalBase = DB::table('warehouses as w')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/WarehouseController.php",
+        "line": 1911,
+        "snippet": "$overrideBase = DB::table('warehouse_inventory as wi')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/SystemHealthController.php",
+        "line": 75,
+        "snippet": "$pendingJobs = DB::table('jobs')->count();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/SystemHealthController.php",
+        "line": 79,
+        "snippet": "$failedJobsCount = DB::table('failed_jobs')->count();"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/TenantController.php",
+        "line": 39,
+        "snippet": "'devices_count' => DB::table('registered_devices')"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/TenantController.php",
+        "line": 180,
+        "snippet": "'devices_count' => DB::table('registered_devices')"
+      },
+      {
+        "file": "apps/backend/app/Http/Middleware/IdentifyTenant.php",
+        "line": 181,
+        "snippet": "$deviceQuery = DB::table('registered_devices')->where('device_fingerprint', $deviceFingerprint);"
+      },
+      {
+        "file": "apps/backend/app/Http/Middleware/IdentifyTenant.php",
+        "line": 281,
+        "snippet": "$branchExists = DB::table('branches')"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 363,
+        "snippet": "DB::table('product_units')"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductBarcodeService.php",
+        "line": 374,
+        "snippet": "DB::table('products')"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 126,
+        "snippet": "$rows = DB::table('product_attribute_value_assignments as pava')"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 172,
+        "snippet": "$barcodeRows = DB::table('product_barcodes')"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 675,
+        "snippet": ": DB::table('product_family_attributes')"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 802,
+        "snippet": "$matchingProductIds = DB::table('product_attribute_value_assignments as pava')"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1214,
+        "snippet": "DB::table('product_family_attributes')"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1229,
+        "snippet": "DB::table('product_family_attributes')->insert($rows);"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1419,
+        "snippet": "DB::table('product_attribute_value_assignments')"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1435,
+        "snippet": "DB::table('product_attribute_value_assignments')->insert($rows);"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/ProductFamilyService.php",
+        "line": 1707,
+        "snippet": "$exists = DB::table($table)"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/DocumentSequenceService.php",
+        "line": 32,
+        "snippet": "$query = DB::table('document_sequences')"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/DocumentSequenceService.php",
+        "line": 46,
+        "snippet": "DB::table('document_sequences')"
+      },
+      {
+        "file": "apps/backend/app/Services/Inventory/DocumentSequenceService.php",
+        "line": 57,
+        "snippet": "DB::table('document_sequences')->insert(["
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/OperationalAlertService.php",
+        "line": 59,
+        "snippet": "$lowStockQuery = DB::table('warehouse_inventory as wi')"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/OperationalAlertService.php",
+        "line": 85,
+        "snippet": "$expiredQuery = DB::table('product_batches')"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/OperationalAlertService.php",
+        "line": 92,
+        "snippet": "$expiringQuery = DB::table('product_batches')"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/OperationalAlertService.php",
+        "line": 122,
+        "snippet": "$pendingDeliveryQuery = DB::table('delivery_orders')->where('status', 'pending');"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/OperationalAlertService.php",
+        "line": 126,
+        "snippet": "$failedDeliveryQuery = DB::table('delivery_orders')->where('status', 'failed');"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/OperationalAlertService.php",
+        "line": 153,
+        "snippet": "$suspendedQuery = DB::table('sales_invoices')->where('status', 'suspended');"
+      },
+      {
+        "file": "apps/backend/app/Services/Notifications/OperationalAlertService.php",
+        "line": 170,
+        "snippet": "$fraudQuery = DB::table('fraud_alerts')->where('is_resolved', false);"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/DocumentDataBuilder.php",
+        "line": 1339,
+        "snippet": "$profile = DB::table('tenant_store_profiles')->where('tenant_id', $tenant->id)->first();"
+      },
+      {
+        "file": "apps/backend/app/Services/QuotaGuardService.php",
+        "line": 86,
+        "snippet": "? DB::table('branches')->where('tenant_id', $tenantId)->count()"
+      }
+    ],
+    "shell_exec_process": [
+      {
+        "file": "apps/backend/app/Services/Printing/Renderers/ChromiumPdfRenderer.php",
+        "line": 53,
+        "snippet": "$proc = proc_open($cmd, $descriptors, $pipes);"
+      },
+      {
+        "file": "apps/web/src/lib/hr-utils.ts",
+        "line": 59,
+        "snippet": "const match = /^(\\d{4}-\\d{2}-\\d{2})/.exec(value);"
+      },
+      {
+        "file": "apps/web/src/lib/saqr-live-drivers.ts",
+        "line": 145,
+        "snippet": "const match = /rate=(\\d+)/i.exec(mimeType);"
+      }
+    ],
+    "unserialize_eval": [],
+    "blade_unescaped": [
+      {
+        "file": "apps/backend/resources/views/printing/document.blade.php",
+        "line": 269,
+        "snippet": "{!! $customCss ?? '' !!}"
+      },
+      {
+        "file": "apps/web/src/app/super-admin/pages/page.tsx",
+        "line": 585,
+        "snippet": "disabled={!!editingPage}"
+      },
+      {
+        "file": "apps/web/src/app/super-admin/plans/page.tsx",
+        "line": 751,
+        "snippet": "checked={!!formData.features[feat.key]}"
+      }
+    ],
+    "dangerouslySetInnerHTML": [],
+    "innerHTML_outerHTML": [
+      {
+        "file": "apps/web/src/components/whatsapp/QrCodeDisplay.tsx",
+        "line": 32,
+        "snippet": "el.innerHTML = \"\";"
+      }
+    ],
+    "http_outbound": [
+      {
+        "file": "apps/backend/app/Console/Commands/GenerateTourAudioCommand.php",
+        "line": 97,
+        "snippet": "$response = Http::timeout(45)"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/SaqrSettingsTestController.php",
+        "line": 152,
+        "snippet": "$http = Http::timeout(20)"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/SaqrSettingsTestController.php",
+        "line": 221,
+        "snippet": "$response = Http::timeout(20)"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/SaqrSettingsTestController.php",
+        "line": 298,
+        "snippet": "$response = Http::timeout(20)"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/SuperAdmin/SaqrSettingsTestController.php",
+        "line": 370,
+        "snippet": "$response = Http::timeout(20)"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1524,
+        "snippet": "$csvRaw = file_get_contents($request->file('csv_file')->getRealPath()) ?: '';"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/CatalogMediaService.php",
+        "line": 52,
+        "snippet": "$raw = @file_get_contents($file->getRealPath() ?: '');"
+      },
+      {
+        "file": "apps/backend/app/Services/MediaSearch/ProductImageSearchService.php",
+        "line": 290,
+        "snippet": "$res = Http::timeout(4)"
+      },
+      {
+        "file": "apps/backend/app/Services/MediaSearch/ProductImageSearchService.php",
+        "line": 321,
+        "snippet": "$res = Http::timeout(5)"
+      },
+      {
+        "file": "apps/backend/app/Services/MediaSearch/ProductImageSearchService.php",
+        "line": 372,
+        "snippet": "$res = Http::timeout(8)"
+      },
+      {
+        "file": "apps/backend/app/Services/MediaSearch/RemoteUrlSecurityGuard.php",
+        "line": 55,
+        "snippet": "if (app()->runningUnitTests() && Http::getFacadeRoot() && method_exists(Http::getFacadeRoot(), 'recorded')) {"
+      },
+      {
+        "file": "apps/backend/app/Services/MediaSearch/RemoteUrlSecurityGuard.php",
+        "line": 88,
+        "snippet": "$response = Http::timeout(10)"
+      },
+      {
+        "file": "apps/backend/app/Services/Nova/OpenAiCompatibleClient.php",
+        "line": 38,
+        "snippet": "$request = Http::timeout(self::TIMEOUT_SECONDS)"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/Renderers/ChromiumPdfRenderer.php",
+        "line": 84,
+        "snippet": "$binary = file_get_contents($pdfPath);"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/Renderers/GotenbergPdfRenderer.php",
+        "line": 34,
+        "snippet": "$response = Http::timeout($this->timeoutSeconds)"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrElevenLabsSyncService.php",
+        "line": 190,
+        "snippet": "$listResp = Http::timeout(20)->withHeaders($headers)->get('https://api.elevenlabs.io/v1/convai/tools');"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrElevenLabsSyncService.php",
+        "line": 210,
+        "snippet": "$resp = Http::timeout(20)"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrElevenLabsSyncService.php",
+        "line": 225,
+        "snippet": "$resp = Http::timeout(20)"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrElevenLabsSyncService.php",
+        "line": 257,
+        "snippet": "$patchResp = Http::timeout(20)"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoiceSessionService.php",
+        "line": 229,
+        "snippet": "$response = Http::timeout(20)"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoiceSessionService.php",
+        "line": 280,
+        "snippet": "$response = Http::timeout(20)"
+      },
+      {
+        "file": "apps/backend/app/Services/Saqr/SaqrVoiceSessionService.php",
+        "line": 323,
+        "snippet": "$response = Http::timeout(20)"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageStorage.php",
+        "line": 141,
+        "snippet": "$disk->put(rtrim($storagePath, '/').'/package.zip', file_get_contents($zipPath) ?: '');"
+      },
+      {
+        "file": "apps/backend/app/Services/WebPushService.php",
+        "line": 119,
+        "snippet": "$response = Http::timeout(10)"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/Providers/MetaCloudProvider.php",
+        "line": 103,
+        "snippet": "$response = Http::withToken($accessToken)"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/Providers/MetaCloudProvider.php",
+        "line": 182,
+        "snippet": "$response = Http::withToken($accessToken)"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/Providers/WasenderProvider.php",
+        "line": 390,
+        "snippet": "$response = Http::baseUrl($url)"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/Providers/WasenderProvider.php",
+        "line": 425,
+        "snippet": "$response = Http::baseUrl($url)"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/Providers/WasenderProvider.php",
+        "line": 461,
+        "snippet": "return Http::baseUrl($this->config->wasenderBaseUrl())"
+      },
+      {
+        "file": "apps/backend/app/Services/WhatsApp/Providers/WasenderProvider.php",
+        "line": 469,
+        "snippet": "return Http::baseUrl($this->config->wasenderBaseUrl())"
+      }
+    ],
+    "zip_archive": [
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1370,
+        "snippet": "if (!class_exists(\\ZipArchive::class)) {"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1373,
+        "snippet": "'message' => 'PHP ZipArchive extension is not available.',"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1377,
+        "snippet": "$zip = new \\ZipArchive();"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageStorage.php",
+        "line": 11,
+        "snippet": "use ZipArchive;"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageStorage.php",
+        "line": 135,
+        "snippet": "$zip = new ZipArchive;"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageStorage.php",
+        "line": 136,
+        "snippet": "if ($zip->open($zipPath, ZipArchive::RDONLY) !== true) {"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageValidator.php",
+        "line": 7,
+        "snippet": "use ZipArchive;"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageValidator.php",
+        "line": 93,
+        "snippet": "if (! class_exists(ZipArchive::class)) {"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageValidator.php",
+        "line": 95,
+        "snippet": "new ThemePackageValidationError('zip_extension_missing', 'PHP ZipArchive extension is not available.'),"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageValidator.php",
+        "line": 99,
+        "snippet": "$zip = new ZipArchive;"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageValidator.php",
+        "line": 100,
+        "snippet": "$opened = $zip->open($zipPath, ZipArchive::RDONLY);"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageZipper.php",
+        "line": 11,
+        "snippet": "use ZipArchive;"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageZipper.php",
+        "line": 25,
+        "snippet": "if (! class_exists(ZipArchive::class)) {"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageZipper.php",
+        "line": 26,
+        "snippet": "throw new RuntimeException('PHP ZipArchive extension is not available.');"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageZipper.php",
+        "line": 35,
+        "snippet": "$zip = new ZipArchive;"
+      },
+      {
+        "file": "apps/backend/app/Services/StorefrontThemes/StorefrontThemePackageZipper.php",
+        "line": 36,
+        "snippet": "$opened = $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);"
+      }
+    ],
+    "storage_disk_public": [
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MediaController.php",
+        "line": 143,
+        "snippet": "$disk = Storage::disk('public');"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MediaController.php",
+        "line": 206,
+        "snippet": "$storedPath = Storage::disk('public')->putFileAs($directory, $file, $filename);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MediaController.php",
+        "line": 216,
+        "snippet": "$thumbnailPath = Storage::disk('public')->putFileAs($directory, $thumbFile, $thumbFilename);"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MediaController.php",
+        "line": 244,
+        "snippet": "$disk = Storage::disk('public');"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/Api/MediaController.php",
+        "line": 280,
+        "snippet": "$disk = Storage::disk('public');"
+      },
+      {
+        "file": "apps/backend/app/Http/Controllers/ProductController.php",
+        "line": 1469,
+        "snippet": "Storage::disk('public')->put($storedPath, $bytes);"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/CatalogMediaService.php",
+        "line": 41,
+        "snippet": "$disk = Storage::disk('public');"
+      },
+      {
+        "file": "apps/backend/app/Services/Catalog/CatalogMediaService.php",
+        "line": 91,
+        "snippet": "$disk = Storage::disk('public');"
+      },
+      {
+        "file": "apps/backend/app/Services/Printing/DocumentDataBuilder.php",
+        "line": 1453,
+        "snippet": "$disk = Storage::disk('public');"
+      }
+    ]
+  }
+}
