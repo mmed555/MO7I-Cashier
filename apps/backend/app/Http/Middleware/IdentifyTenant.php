@@ -37,9 +37,9 @@ class IdentifyTenant
             'tenant.current_branch_id' => null,
         ]);
 
-        // Payment provider webhooks bypass tenant resolution and blocking (ADR-0034 Rev 2.2.2).
+        // Payment provider & Orca triage webhooks bypass tenant resolution and blocking (ADR-0034 Rev 2.2.2, ADR-0035).
         // Authentication is enforced strictly via fail-closed HMAC signature verification.
-        if ($request->is('api/webhooks/stripe', 'api/webhooks/paymob')) {
+        if ($request->is('api/webhooks/stripe', 'api/webhooks/paymob', 'api/integrations/orca/feedback-callback')) {
             return $next($request);
         }
 

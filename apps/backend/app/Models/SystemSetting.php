@@ -25,7 +25,7 @@ class SystemSetting extends Model
 
     public static function isSecretKey(string $key): bool
     {
-        return preg_match('/(secret|password|token|api_key|private_key|hmac)/i', $key) === 1;
+        return preg_match('/(secret|password|token|api_key|private_key|hmac|webhook_url)/i', $key) === 1;
     }
 
     public static function getDecrypted(string $key, ?string $default = null): ?string

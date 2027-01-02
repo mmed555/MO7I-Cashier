@@ -38,6 +38,13 @@ Route::middleware('super_admin:owner,support')->group(function (): void {
     Route::apiResource('feedbacks', FeedbackController::class)
         ->only(['index', 'show', 'update', 'destroy'])
         ->names('super-admin.feedbacks');
+    Route::post('feedbacks/{id}/updates', [FeedbackController::class, 'storeUpdate'])
+        ->whereNumber('id')
+        ->name('super-admin.feedbacks.updates.store');
+    Route::post('feedbacks/{id}/resend-webhook', [FeedbackController::class, 'resendWebhook'])
+        ->whereNumber('id')
+        ->middleware('throttle:feedback-resend-webhook')
+        ->name('super-admin.feedbacks.resend-webhook');
 });
 
 // Sensitive platform settings, CMS mutations, AI integration tests & Theme Engine CRUD (owner only)

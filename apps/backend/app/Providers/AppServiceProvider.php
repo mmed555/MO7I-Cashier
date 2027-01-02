@@ -2,19 +2,25 @@
 
 namespace App\Providers;
 
+use App\Models\CustomerFeedback;
 use App\Models\User;
 use App\Models\WhatsAppMessageLog;
 use App\Models\WhatsAppSession;
 use App\Models\WhatsAppTemplate;
+use App\Policies\ProductFeedbackPolicy;
 use App\Services\OtpDispatcher;
 use App\Services\Printing\Contracts\PdfRendererInterface;
 use App\Services\Printing\PdfRendererManager;
 use App\Services\WhatsApp\WhatsAppProviderFactory;
 use App\Support\PhoneNormalizer;
 use Carbon\Carbon;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Queue\Jobs\SyncJob;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -32,6 +38,34 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Gate::policy(CustomerFeedback::class, ProductFeedbackPolicy::class);
+
+        RateLimiter::for('feedback-submit', static function (Request $request): Limit {
+            $user = $request->user('sanctum') ?? $request->user();
+
+            return Limit::perHour(5)->by('feedback-submit:'.($user?->id ?? $request->ip()));
+        });
+
+        RateLimiter::for('feedback-vote', static function (Request $request): Limit {
+            $user = $request->user('sanctum') ?? $request->user();
+
+            return Limit::perMinute(20)->by('feedback-vote:'.($user?->id ?? $request->ip()));
+        });
+
+        RateLimiter::for('feedback-public', static function (Request $request): Limit {
+            return Limit::perMinute(60)->by('feedback-public:'.$request->ip());
+        });
+
+        RateLimiter::for('feedback-resend-webhook', static function (Request $request): Limit {
+            $user = $request->user('sanctum') ?? $request->user();
+
+            return Limit::perMinute(10)->by('feedback-resend-webhook:'.($user?->id ?? $request->ip()));
+        });
+
+        RateLimiter::for('orca-callback', static function (Request $request): Limit {
+            return Limit::perMinute(60)->by('orca-callback:'.$request->ip());
+        });
+
         $clearTenantContext = static function (object $event): void {
             if (isset($event->job) && $event->job instanceof SyncJob) {
                 return;

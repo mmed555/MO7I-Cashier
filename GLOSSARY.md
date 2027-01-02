@@ -184,3 +184,15 @@ _Avoid_: Raw unit quantity deduction, manual stock math
 A rare mixed-flavor or multi-SKU carton sold under one barcode. Deferred to a dedicated bundle/kit model (`product_bundles`), never forced into single-SKU `product_units`.
 _Avoid_: Mixed `ProductUnit` hack
 
+**ProductFeedback**:
+A merchant-submitted platform bug report, feature request, or improvement suggestion stored in `customer_feedbacks` with private-by-default visibility, state-machine triage, priority scoring, separate `feedback_updates` (`public` vs `internal_note`), private image attachments, and an optional two-way Orca triage bridge. Completely distinct from `MaintenanceTicket` (repairing a tenant's customer devices) and `Nova` AI log feedback (thumbs up/down on AI responses).
+_Avoid_: Support ticket, MaintenanceTicket, Nova feedback, customer complaint (when referring to platform product reports)
+
+**FeedbackUpdate**:
+An append-only timeline entry in `feedback_updates` belonging to a `ProductFeedback` item, strictly partitioned between `public` (visible to the owning merchant and on public items) and `internal_note` (SuperAdmin/internal triage only; never exposed to merchants or public endpoints and never triggers merchant notifications).
+_Avoid_: Admin reply blob, mixed comment thread
+
+**FeedbackWebhookEvent**:
+An idempotency and replay-protection ledger row in `feedback_webhook_events` keyed by `UNIQUE(direction, event_id)` and `UNIQUE(direction, idempotency_key)` for outbound and inbound Orca triage bridge deliveries.
+_Avoid_: Raw webhook log, unchecked callback delivery
+

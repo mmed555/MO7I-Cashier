@@ -254,6 +254,11 @@ export function canAccessAdminPath(rawPath: string | undefined, ctx: AccessConte
     return hasPerm(ctx, "settings_general");
   }
 
+  // ProductFeedback submission & tracking: available to all authenticated store users
+  if (matchesPrefix(pathname, "/admin/feedback")) {
+    return true;
+  }
+
   // Accounting
   if (matchesPrefix(pathname, "/admin/accounting")) {
     return (

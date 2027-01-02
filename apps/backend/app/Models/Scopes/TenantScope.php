@@ -50,8 +50,6 @@ class TenantScope implements Scope
             'api/system-pages/*',
             'api/page-sections',
             'api/page-sections/*',
-            'api/feedbacks',
-            'api/feedbacks/*',
             'api/media/*',
             'api/mobile-audit/*'
         )) {

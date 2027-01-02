@@ -83,6 +83,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Orca ProductFeedback Triage Bridge (ADR-0035)
+    |--------------------------------------------------------------------------
+    */
+    'orca' => [
+        'webhook_url' => env('ORCA_WEBHOOK_URL'),
+        'webhook_allowed_hosts' => env('ORCA_WEBHOOK_ALLOWED_HOSTS', ''),
+        'callback_hmac_secret' => env('ORCA_CALLBACK_HMAC_SECRET'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Stripe Billing (ADR-0034 Rev 2.2.2)
     |--------------------------------------------------------------------------
     */

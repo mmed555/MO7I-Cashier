@@ -23,6 +23,8 @@ const RESERVED_SUBDOMAIN_LABELS = [
   'super-admin',
   'app',
   'landing',
+  'feedback',
+  'roadmap',
 ] as const;
 
 function parseCsvEnv(value: string | undefined): string[] {
@@ -229,6 +231,10 @@ export function middleware(request: NextRequest) {
 
   // Custom domain storefront routing (runs only after protected route guards pass)
   if (isCustomDomain) {
+    // Custom Domain (e.g., storename.com) — never expose platform /feedback board
+    if (url.pathname === '/feedback' || url.pathname.startsWith('/feedback/')) {
+      return new NextResponse('Not Found', { status: 404 });
+    }
     requestHeaders.set('x-tenant-custom-domain', hostWithoutPort);
     return NextResponse.next({
       request: {
@@ -294,6 +300,11 @@ export function middleware(request: NextRequest) {
 
   // Handle Tenant Storefront Host (e.g. elbasha.muqtaren.com / elbasha.casher.app)
   if (subdomain && !isReservedSubdomainLabel(subdomain) && !isAdminRoute && !isSuperAdminRoute && !isSuperAdminLogin) {
+    // Public platform /feedback roadmap must never render under a Tenant Storefront Host
+    if (url.pathname === '/feedback' || url.pathname.startsWith('/feedback/')) {
+      return new NextResponse('Not Found', { status: 404 });
+    }
+
     requestHeaders.set('x-tenant-slug', subdomain);
 
     const response = NextResponse.next({
