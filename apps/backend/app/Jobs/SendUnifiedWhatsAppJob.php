@@ -53,76 +53,86 @@ class SendUnifiedWhatsAppJob implements ShouldQueue
 
     public function handle(WhatsAppAutomationService $whatsapp): void
     {
+        $hadTenant = app()->bound('current_tenant_id');
+        $previousTenant = $hadTenant ? app('current_tenant_id') : null;
         app()->instance('current_tenant_id', $this->tenantId);
 
-        if ($this->logId !== null) {
-            $existing = WhatsAppMessageLog::withoutGlobalScopes()->find($this->logId);
-            if ($existing && $existing->status !== 'queued') {
-                return;
-            }
-        }
-
         try {
-            $result = $whatsapp->dispatchAutomatedMessage(
-                tenantId: $this->tenantId,
-                rawPhone: $this->phone,
-                recipientName: $this->recipientName,
-                body: $this->message,
-                messageType: $this->messageType,
-                mediaUrl: $this->mediaUrl,
-                logId: $this->logId,
-                deferViaJob: false,
-                rethrowProviderFailure: true,
-                alreadyDecorated: $this->alreadyDecorated,
-            );
-        } catch (WhatsAppProviderException $e) {
-            if ($e->isRateLimited()) {
-                if ($this->isAsyncJob()) {
-                    $delay = max(10, min((int) ($e->retryAfter ?? 60), 3600));
-                    $this->release($delay);
-                } else {
-                    $this->markLogFailed($e->getMessage());
-                }
-
-                return;
-            }
-
-            $this->handleProviderFailure($e);
-
-            return;
-        } catch (\Throwable $e) {
-            $this->handleProviderFailure($e);
-
-            return;
-        }
-
-        if ($result['outcome'] === 'queued') {
-            if (! $this->isAsyncJob()) {
-                return;
-            }
-
-            $delay = max(60, min((int) ($result['retry_after_seconds'] ?? 60), 86400 + 600));
-
             if ($this->logId !== null) {
-                $this->release($delay);
-
-                return;
+                $existing = WhatsAppMessageLog::withoutGlobalScopes()->find($this->logId);
+                if ($existing && $existing->status !== 'queued') {
+                    return;
+                }
             }
 
-            // First deferral created the log row; dispatch a continuation carrying logId
-            // so retries update the same row instead of creating duplicates.
-            if ($result['log_id'] !== null) {
-                self::dispatch(
+            try {
+                $result = $whatsapp->dispatchAutomatedMessage(
                     tenantId: $this->tenantId,
-                    phone: $this->phone,
+                    rawPhone: $this->phone,
                     recipientName: $this->recipientName,
-                    message: $result['message_body'],
+                    body: $this->message,
                     messageType: $this->messageType,
                     mediaUrl: $this->mediaUrl,
-                    logId: $result['log_id'],
-                    providerAttempts: $this->providerAttempts,
-                    alreadyDecorated: true,
-                )->delay(Carbon::now()->addSeconds($delay));
+                    logId: $this->logId,
+                    deferViaJob: false,
+                    rethrowProviderFailure: true,
+                    alreadyDecorated: $this->alreadyDecorated,
+                );
+            } catch (WhatsAppProviderException $e) {
+                if ($e->isRateLimited()) {
+                    if ($this->isAsyncJob()) {
+                        $delay = max(10, min((int) ($e->retryAfter ?? 60), 3600));
+                        $this->release($delay);
+                    } else {
+                        $this->markLogFailed($e->getMessage());
+                    }
+
+                    return;
+                }
+
+                $this->handleProviderFailure($e);
+
+                return;
+            } catch (\Throwable $e) {
+                $this->handleProviderFailure($e);
+
+                return;
+            }
+
+            if ($result['outcome'] === 'queued') {
+                if (! $this->isAsyncJob()) {
+                    return;
+                }
+
+                $delay = max(60, min((int) ($result['retry_after_seconds'] ?? 60), 86400 + 600));
+
+                if ($this->logId !== null) {
+                    $this->release($delay);
+
+                    return;
+                }
+
+                // First deferral created the log row; dispatch a continuation carrying logId
+                // so retries update the same row instead of creating duplicates.
+                if ($result['log_id'] !== null) {
+                    self::dispatch(
+                        tenantId: $this->tenantId,
+                        phone: $this->phone,
+                        recipientName: $this->recipientName,
+                        message: $result['message_body'],
+                        messageType: $this->messageType,
+                        mediaUrl: $this->mediaUrl,
+                        logId: $result['log_id'],
+                        providerAttempts: $this->providerAttempts,
+                        alreadyDecorated: true,
+                    )->delay(Carbon::now()->addSeconds($delay));
+                }
+            }
+        } finally {
+            if ($hadTenant) {
+                app()->instance('current_tenant_id', $previousTenant);
+            } else {
+                app()->forgetInstance('current_tenant_id');
             }
         }
     }

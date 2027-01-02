@@ -5,458 +5,469 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\PendingPlatformCheckout;
 use App\Models\PlatformInvoice;
-use App\Models\SubscriptionPlan;
-use App\Models\SystemSetting;
 use App\Models\Tenant;
-use App\Services\TenantProvisioningService;
-use Carbon\Carbon;
+use App\Services\Billing\BillingFulfillmentService;
+use App\Services\Billing\Exceptions\MalformedWebhookPayloadException;
+use App\Services\Billing\PaymobInquiryClient;
+use App\Services\Billing\StripeRefundClient;
+use App\Services\Billing\Webhooks\NormalizedWebhookEvent;
+use App\Services\Billing\Webhooks\PaymobWebhookVerifier;
+use App\Services\Billing\Webhooks\StripeWebhookVerifier;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 
+/**
+ * Thin, fail-closed Billing Webhook Orchestrator (ADR-0034 Rev 2.2.2).
+ *
+ * Protected Path: AGENTS.md:133 — modified under explicit owner authorization
+ * for MO7I-SEC-007 Stage 3 cutover.
+ */
 class BillingWebhookController extends Controller
 {
-    private const STRIPE_TOLERANCE_SECONDS = 300;
+    private const MAX_PAYLOAD_BYTES = 262_144; // 256 KB
 
     public function __construct(
-        private readonly TenantProvisioningService $provisioningService,
+        private readonly StripeWebhookVerifier $stripeVerifier,
+        private readonly PaymobWebhookVerifier $paymobVerifier,
+        private readonly BillingFulfillmentService $fulfillmentService,
+        private readonly StripeRefundClient $stripeRefundClient,
+        private readonly PaymobInquiryClient $paymobInquiryClient,
     ) {}
 
-    /**
-     * Handle incoming Stripe Webhook events.
-     */
     public function handleStripe(Request $request): JsonResponse
     {
-        if (! $this->verifyStripeSignature($request)) {
+        $rawBody = $request->getContent();
+        if (strlen($rawBody) > self::MAX_PAYLOAD_BYTES) {
+            return response()->json([
+                'message' => 'Webhook payload exceeds maximum allowed size.',
+                'code' => 'PAYLOAD_TOO_LARGE',
+            ], 413);
+        }
+
+        if (! $this->stripeVerifier->verify($request)) {
             return response()->json([
                 'message' => 'Invalid Stripe webhook signature.',
                 'code' => 'INVALID_WEBHOOK_SIGNATURE',
             ], 401);
         }
 
-        $payload = $request->all();
-        $event = $payload['type'] ?? '';
-
-        switch ($event) {
-            case 'checkout.session.completed':
-                $session = $payload['data']['object'] ?? [];
-                $metadata = $session['metadata'] ?? [];
-                $billingPeriod = (string) ($metadata['billing_period'] ?? 'monthly');
-
-                $tenant = $this->provisionTenantFromPayment([
-                    'name' => $metadata['store_name'] ?? 'متجر جديد',
-                    'slug' => $metadata['store_slug'] ?? Str::slug($metadata['store_name'] ?? ('store-'.Str::random(6))),
-                    'owner_name' => $metadata['owner_name'] ?? ($session['customer_details']['name'] ?? 'مالك المتجر'),
-                    'email' => $metadata['owner_email'] ?? ($session['customer_details']['email'] ?? 'store@example.com'),
-                    'phone' => $metadata['owner_phone'] ?? ($session['customer_details']['phone'] ?? null),
-                    'plan_id' => $metadata['plan_id'] ?? 1,
-                    'stripe_customer_id' => $session['customer'] ?? null,
-                    'stripe_subscription_id' => $session['subscription'] ?? null,
-                    'billing_period' => $billingPeriod,
-                ]);
-
-                $now = Carbon::now();
-                $periodEnd = $billingPeriod === 'yearly' ? $now->copy()->addYear() : $now->copy()->addMonth();
-                $plan = $tenant->plan_id ? SubscriptionPlan::find($tenant->plan_id) : null;
-                $amount = isset($session['amount_total'])
-                    ? round(((float) $session['amount_total']) / 100, 2)
-                    : (float) ($billingPeriod === 'yearly' ? ($plan?->yearly_price ?? $plan?->monthly_price ?? 0) : ($plan?->monthly_price ?? 0));
-
-                $externalReference = $session['payment_intent'] ?? $session['invoice'] ?? $session['id'] ?? null;
-
-                $this->recordInvoiceIdempotently(
-                    tenant: $tenant,
-                    planId: $tenant->plan_id,
-                    amount: $amount,
-                    currency: (string) ($session['currency'] ?? $plan?->currency ?? $tenant->currency ?? 'SAR'),
-                    status: 'paid',
-                    gateway: 'stripe',
-                    externalReference: $externalReference !== null ? (string) $externalReference : null,
-                    periodStart: $now,
-                    periodEnd: $periodEnd,
-                    paidAt: $now,
-                );
-
-                return response()->json([
-                    'status' => 'success',
-                    'message' => 'Tenant provisioned successfully',
-                    'tenant_id' => $tenant->id,
-                    'slug' => $tenant->slug,
-                ]);
-
-            case 'invoice.payment_succeeded':
-                $invoice = $payload['data']['object'] ?? [];
-                $subscriptionId = $invoice['subscription'] ?? null;
-
-                if ($subscriptionId) {
-                    $tenant = Tenant::with('plan')->where('stripe_subscription_id', $subscriptionId)->first();
-                    if ($tenant) {
-                        $now = Carbon::now();
-                        $periodEnd = $now->copy()->addMonth();
-
-                        $tenant->update([
-                            'subscription_status' => 'active',
-                            'is_active' => true,
-                            'subscription_expires_at' => $periodEnd,
-                            'grace_period_expires_at' => null,
-                        ]);
-
-                        $amount = isset($invoice['amount_paid'])
-                            ? round(((float) $invoice['amount_paid']) / 100, 2)
-                            : (isset($invoice['amount_due'])
-                                ? round(((float) $invoice['amount_due']) / 100, 2)
-                                : (float) ($tenant->plan?->monthly_price ?? 0));
-
-                        $externalReference = $invoice['id'] ?? $invoice['payment_intent'] ?? null;
-
-                        $this->recordInvoiceIdempotently(
-                            tenant: $tenant,
-                            planId: $tenant->plan_id,
-                            amount: $amount,
-                            currency: (string) ($invoice['currency'] ?? $tenant->currency ?? 'SAR'),
-                            status: 'paid',
-                            gateway: 'stripe',
-                            externalReference: $externalReference !== null ? (string) $externalReference : null,
-                            periodStart: $now,
-                            periodEnd: $periodEnd,
-                            paidAt: $now,
-                        );
-                    }
-                }
-
-                return response()->json(['status' => 'success', 'message' => 'Subscription renewed']);
-
-            case 'invoice.payment_failed':
-                $invoice = $payload['data']['object'] ?? [];
-                $subscriptionId = $invoice['subscription'] ?? null;
-
-                if ($subscriptionId) {
-                    $tenant = Tenant::with('plan')->where('stripe_subscription_id', $subscriptionId)->first();
-                    if ($tenant) {
-                        $tenant->update([
-                            'subscription_status' => 'grace_period',
-                            'grace_period_expires_at' => Carbon::now()->addDays(3),
-                        ]);
-
-                        $amount = isset($invoice['amount_due'])
-                            ? round(((float) $invoice['amount_due']) / 100, 2)
-                            : (float) ($tenant->plan?->monthly_price ?? 0);
-
-                        $externalReference = $invoice['id'] ?? $invoice['payment_intent'] ?? null;
-
-                        $this->recordInvoiceIdempotently(
-                            tenant: $tenant,
-                            planId: $tenant->plan_id,
-                            amount: $amount,
-                            currency: (string) ($invoice['currency'] ?? $tenant->currency ?? 'SAR'),
-                            status: 'failed',
-                            gateway: 'stripe',
-                            externalReference: $externalReference !== null ? (string) $externalReference : null,
-                        );
-                    }
-                }
-
-                return response()->json(['status' => 'success', 'message' => 'Grace period applied']);
-
-            default:
-                return response()->json(['status' => 'ignored', 'event' => $event]);
+        $payload = json_decode($rawBody, true);
+        if (! is_array($payload)) {
+            return response()->json([
+                'message' => 'Malformed Stripe webhook JSON payload.',
+                'code' => 'MALFORMED_PAYLOAD',
+            ], 400);
         }
+
+        $eventId = $payload['id'] ?? null;
+        $eventType = $payload['type'] ?? null;
+        if (! is_string($eventId) || $eventId === '' || ! is_string($eventType) || $eventType === '') {
+            return response()->json([
+                'message' => 'Missing required Stripe event id or type.',
+                'code' => 'MALFORMED_PAYLOAD',
+            ], 400);
+        }
+
+        $object = is_array($payload['data']['object'] ?? null) ? $payload['data']['object'] : [];
+        $createdAt = isset($payload['created']) && is_numeric($payload['created'])
+            ? CarbonImmutable::createFromTimestampUTC((int) $payload['created'])
+            : null;
+        $sha256 = hash('sha256', $rawBody);
+
+        if ($eventType === 'checkout.session.completed') {
+            if (($object['payment_status'] ?? null) !== 'paid') {
+                return response()->json([
+                    'status' => 'awaiting_async_payment',
+                ], 200);
+            }
+
+            $checkoutRef = $object['metadata']['checkout_reference']
+                ?? $object['client_reference_id']
+                ?? null;
+
+            if (! is_string($checkoutRef) || $checkoutRef === '') {
+                return response()->json([
+                    'status' => 'needs_reconciliation',
+                    'reason_code' => 'MISSING_CHECKOUT',
+                ], 200);
+            }
+
+            $invoiceId = is_string($object['invoice'] ?? null) ? $object['invoice'] : null;
+            $sessionId = (string) ($object['id'] ?? '');
+            $businessKey = $invoiceId !== null && $invoiceId !== ''
+                ? "stripe:{$invoiceId}:invoice_paid"
+                : "stripe:{$sessionId}:checkout_paid";
+
+            $event = new NormalizedWebhookEvent(
+                gateway: 'stripe',
+                providerEventId: $eventId,
+                eventType: $eventType,
+                providerObjectId: $sessionId !== '' ? $sessionId : null,
+                businessKey: $businessKey,
+                payloadSha256: $sha256,
+                providerCreatedAt: $createdAt,
+                periodEndAt: null,
+                payload: $payload,
+            );
+
+            $result = $this->fulfillmentService->fulfillCheckoutPayment(
+                event: $event,
+                checkoutReference: $checkoutRef,
+                paidAmountCents: (int) ($object['amount_total'] ?? 0),
+                paidCurrency: strtoupper((string) ($object['currency'] ?? '')),
+                externalReference: $invoiceId ?: ($sessionId ?: null),
+                stripePaymentIntentId: is_string($object['payment_intent'] ?? null) ? $object['payment_intent'] : null,
+            );
+
+            return response()->json([
+                'status' => $result['status'],
+                'reason_code' => $result['reason_code'] ?? null,
+            ], $result['http_status']);
+        }
+
+        if (in_array($eventType, ['invoice.paid', 'invoice.payment_succeeded'], true)) {
+            $invoiceId = (string) ($object['id'] ?? '');
+            if ($invoiceId === '' || ($object['status'] ?? null) !== 'paid') {
+                return response()->json(['status' => 'ignored'], 200);
+            }
+
+            $checkoutRef = $object['parent']['subscription_details']['metadata']['checkout_reference']
+                ?? $object['subscription_details']['metadata']['checkout_reference']
+                ?? null;
+
+            if (! is_string($checkoutRef) || $checkoutRef === '') {
+                return response()->json([
+                    'status' => 'needs_reconciliation',
+                    'reason_code' => 'MISSING_CHECKOUT',
+                ], 200);
+            }
+
+            $periodEnd = isset($object['period_end']) && is_numeric($object['period_end'])
+                ? CarbonImmutable::createFromTimestampUTC((int) $object['period_end'])
+                : null;
+
+            $event = new NormalizedWebhookEvent(
+                gateway: 'stripe',
+                providerEventId: $eventId,
+                eventType: $eventType,
+                providerObjectId: $invoiceId,
+                businessKey: "stripe:{$invoiceId}:invoice_paid",
+                payloadSha256: $sha256,
+                providerCreatedAt: $createdAt,
+                periodEndAt: $periodEnd,
+                payload: $payload,
+            );
+
+            $result = $this->fulfillmentService->fulfillCheckoutPayment(
+                event: $event,
+                checkoutReference: $checkoutRef,
+                paidAmountCents: (int) ($object['amount_paid'] ?? 0),
+                paidCurrency: strtoupper((string) ($object['currency'] ?? '')),
+                externalReference: $invoiceId,
+                stripePaymentIntentId: is_string($object['payment_intent'] ?? null) ? $object['payment_intent'] : null,
+                stripeChargeId: is_string($object['charge'] ?? null) ? $object['charge'] : null,
+            );
+
+            return response()->json([
+                'status' => $result['status'],
+                'reason_code' => $result['reason_code'] ?? null,
+            ], $result['http_status']);
+        }
+
+        if ($eventType === 'invoice.payment_failed') {
+            $subscriptionId = $object['parent']['subscription_details']['subscription']
+                ?? $object['subscription']
+                ?? null;
+
+            if (! is_string($subscriptionId) || $subscriptionId === '') {
+                return response()->json(['status' => 'ignored'], 200);
+            }
+
+            $periodEnd = isset($object['period_end']) && is_numeric($object['period_end'])
+                ? CarbonImmutable::createFromTimestampUTC((int) $object['period_end'])
+                : null;
+
+            $status = DB::transaction(function () use ($subscriptionId, $periodEnd): string {
+                $tenant = Tenant::query()
+                    ->where('stripe_subscription_id', $subscriptionId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $tenant) {
+                    return 'ignored';
+                }
+
+                if (
+                    $periodEnd !== null
+                    && $tenant->last_paid_period_end !== null
+                    && $periodEnd->lessThanOrEqualTo(CarbonImmutable::parse($tenant->last_paid_period_end)->utc())
+                ) {
+                    return 'ignored';
+                }
+
+                $tenant->update([
+                    'subscription_status' => 'grace_period',
+                    'is_active' => true,
+                    'grace_period_expires_at' => CarbonImmutable::now('UTC')->addDays(3),
+                ]);
+
+                return 'success';
+            });
+
+            return response()->json(['status' => $status], 200);
+        }
+
+        if (in_array($eventType, ['refund.created', 'refund.updated', 'refund.failed', 'charge.refunded'], true)) {
+            $chargeId = is_string($object['charge'] ?? null)
+                ? $object['charge']
+                : ($eventType === 'charge.refunded' && is_string($object['id'] ?? null) ? $object['id'] : null);
+            $paymentIntentId = is_string($object['payment_intent'] ?? null) ? $object['payment_intent'] : null;
+
+            $invoice = PlatformInvoice::query()
+                ->where(static function ($q) use ($chargeId, $paymentIntentId): void {
+                    if ($paymentIntentId !== null && $paymentIntentId !== '') {
+                        $q->orWhere('stripe_payment_intent_id', $paymentIntentId);
+                    }
+                    if ($chargeId !== null && $chargeId !== '') {
+                        $q->orWhere('stripe_charge_id', $chargeId);
+                    }
+                })
+                ->first();
+
+            if (! $invoice) {
+                return response()->json([
+                    'status' => 'needs_reconciliation',
+                    'reason_code' => 'INVOICE_NOT_FOUND',
+                ], 200);
+            }
+
+            $resolvedChargeId = $chargeId ?: ($invoice->stripe_charge_id ?: null);
+            if (! is_string($resolvedChargeId) || $resolvedChargeId === '') {
+                return response()->json([
+                    'status' => 'needs_reconciliation',
+                    'reason_code' => 'MISSING_CHARGE_ID',
+                ], 200);
+            }
+
+            try {
+                $recomputedCents = $this->stripeRefundClient->fetchCumulativeSucceededRefundCents($resolvedChargeId);
+            } catch (\RuntimeException) {
+                return response()->json([
+                    'status' => 'RETRY_LATER',
+                    'reason_code' => 'STRIPE_REFUNDS_API_UNAVAILABLE',
+                ], 503);
+            }
+
+            $objectId = is_string($object['id'] ?? null) ? $object['id'] : null;
+            $refundStatus = is_string($object['status'] ?? null) ? $object['status'] : 'unknown';
+            $businessKey = $eventType === 'charge.refunded'
+                ? "stripe:charge:{$resolvedChargeId}:refunded_total:{$recomputedCents}"
+                : ($objectId !== null && $objectId !== '' ? "stripe:refund:{$objectId}:{$refundStatus}" : null);
+
+            $refundEvent = new NormalizedWebhookEvent(
+                gateway: 'stripe',
+                providerEventId: $eventId,
+                eventType: $eventType,
+                providerObjectId: $objectId ?: $resolvedChargeId,
+                businessKey: $businessKey,
+                payloadSha256: $sha256,
+                providerCreatedAt: $createdAt,
+                periodEndAt: null,
+                payload: $payload,
+            );
+
+            $result = $this->fulfillmentService->applyStripeRefundRecompute($invoice->id, $recomputedCents, $createdAt, $refundEvent);
+
+            return response()->json([
+                'status' => $result['status'],
+                'reason_code' => $result['reason_code'] ?? null,
+            ], $result['http_status']);
+        }
+
+        return response()->json(['status' => 'ignored'], 200);
     }
 
-    /**
-     * Handle incoming Paymob Webhook events.
-     */
     public function handlePaymob(Request $request): JsonResponse
     {
-        if (! $this->verifyPaymobHmac($request)) {
+        $rawBody = $request->getContent();
+        if (strlen($rawBody) > self::MAX_PAYLOAD_BYTES) {
             return response()->json([
-                'message' => 'Invalid Paymob HMAC signature.',
+                'message' => 'Webhook payload exceeds maximum allowed size.',
+                'code' => 'PAYLOAD_TOO_LARGE',
+            ], 413);
+        }
+
+        try {
+            $verified = $this->paymobVerifier->verify($request);
+        } catch (MalformedWebhookPayloadException) {
+            return response()->json([
+                'message' => 'Malformed Paymob webhook payload.',
+                'code' => 'MALFORMED_PAYLOAD',
+            ], 400);
+        }
+
+        if (! $verified) {
+            return response()->json([
+                'message' => 'Invalid Paymob webhook signature.',
                 'code' => 'INVALID_WEBHOOK_SIGNATURE',
             ], 401);
         }
 
-        $payload = $request->all();
-        $obj = $payload['obj'] ?? [];
-        $isSuccess = (bool) ($obj['success'] ?? false);
-        $orderId = $obj['order']['id'] ?? null;
-
-        if ($isSuccess) {
-            $metadata = $obj['order']['data'] ?? [];
-            $billingPeriod = (string) ($metadata['billing_period'] ?? 'monthly');
-
-            $tenant = $this->provisionTenantFromPayment([
-                'name' => $metadata['store_name'] ?? 'متجر بيموب',
-                'slug' => $metadata['store_slug'] ?? ('paymob-'.Str::random(6)),
-                'owner_name' => $metadata['owner_name'] ?? 'المالك',
-                'email' => $metadata['owner_email'] ?? ($obj['order']['shipping_data']['email'] ?? 'owner@example.com'),
-                'phone' => $metadata['owner_phone'] ?? ($obj['order']['shipping_data']['phone_number'] ?? null),
-                'plan_id' => $metadata['plan_id'] ?? 1,
-                'paymob_order_id' => $orderId !== null ? (string) $orderId : null,
-                'billing_period' => $billingPeriod,
-            ]);
-
-            $now = Carbon::now();
-            $periodEnd = $billingPeriod === 'yearly' ? $now->copy()->addYear() : $now->copy()->addMonth();
-            $plan = $tenant->plan_id ? SubscriptionPlan::find($tenant->plan_id) : null;
-            $amount = isset($obj['amount_cents'])
-                ? round(((float) $obj['amount_cents']) / 100, 2)
-                : (float) ($plan?->monthly_price ?? 0);
-
-            $transactionId = $obj['id'] ?? null;
-            $externalReference = $transactionId !== null
-                ? 'paymob_tx_'.$transactionId
-                : ($orderId !== null ? 'paymob_order_'.$orderId : null);
-
-            $this->recordInvoiceIdempotently(
-                tenant: $tenant,
-                planId: $tenant->plan_id,
-                amount: $amount,
-                currency: (string) ($obj['currency'] ?? $plan?->currency ?? $tenant->currency ?? 'SAR'),
-                status: 'paid',
-                gateway: 'paymob',
-                externalReference: $externalReference,
-                periodStart: $now,
-                periodEnd: $periodEnd,
-                paidAt: $now,
-            );
-
-            return response()->json(['status' => 'success', 'tenant_id' => $tenant->id]);
+        $payload = json_decode($rawBody, true);
+        if (! is_array($payload)) {
+            return response()->json([
+                'message' => 'Malformed Paymob webhook JSON payload.',
+                'code' => 'MALFORMED_PAYLOAD',
+            ], 400);
         }
 
-        return response()->json(['status' => 'payment_failed'], 400);
-    }
-
-    /**
-     * Delegate new tenant provisioning to TenantProvisioningService.
-     */
-    public function provisionTenantFromPayment(array $data): Tenant
-    {
-        $slug = Str::slug((string) ($data['slug'] ?? ''));
-
-        $tenant = Tenant::where('slug', $slug)
-            ->orWhere(function ($query) use ($data) {
-                if (! empty($data['stripe_subscription_id'])) {
-                    $query->where('stripe_subscription_id', $data['stripe_subscription_id']);
-                }
-            })
-            ->first();
-
-        $expiresAt = ($data['billing_period'] ?? 'monthly') === 'yearly'
-            ? Carbon::now()->addYear()
-            : Carbon::now()->addMonth();
-
-        if ($tenant) {
-            $tenant->update([
-                'subscription_status' => 'active',
-                'is_active' => true,
-                'subscription_expires_at' => $expiresAt,
-                'grace_period_expires_at' => null,
-                'stripe_customer_id' => $data['stripe_customer_id'] ?? $tenant->stripe_customer_id,
-                'stripe_subscription_id' => $data['stripe_subscription_id'] ?? $tenant->stripe_subscription_id,
-                'paymob_order_id' => $data['paymob_order_id'] ?? $tenant->paymob_order_id,
-            ]);
-
-            return $tenant;
+        if (($payload['type'] ?? null) !== 'TRANSACTION') {
+            return response()->json(['status' => 'ignored'], 200);
         }
 
-        return $this->provisioningService->provision([
-            'name' => $data['name'],
-            'slug' => $slug !== '' ? $slug : null,
-            'subdomain' => $slug !== '' ? $slug : null,
-            'owner_name' => $data['owner_name'],
-            'owner_email' => $data['email'],
-            'owner_phone' => $data['phone'] ?? null,
-            'owner_password' => $data['password'] ?? Str::random(12),
-            'currency' => $data['currency'] ?? 'SAR',
-            'plan_id' => $data['plan_id'] ?? 1,
-            'is_active' => true,
-            'subscription_status' => 'active',
-            'subscription_expires_at' => $expiresAt,
-            'stripe_customer_id' => $data['stripe_customer_id'] ?? null,
-            'stripe_subscription_id' => $data['stripe_subscription_id'] ?? null,
-            'paymob_order_id' => $data['paymob_order_id'] ?? null,
-        ]);
-    }
-
-    private function verifyStripeSignature(Request $request): bool
-    {
-        $secret = $this->resolveSecret(
-            'stripe_webhook_secret',
-            config('services.stripe.webhook_secret'),
-            env('STRIPE_WEBHOOK_SECRET'),
-        );
-
-        if ($secret === null || $secret === '') {
-            return ! app()->isProduction();
-        }
-
-        $header = $request->header('Stripe-Signature');
-        if (! is_string($header) || trim($header) === '') {
-            return false;
-        }
-
-        $timestamp = null;
-        $signatures = [];
-        foreach (explode(',', $header) as $part) {
-            $kv = explode('=', trim($part), 2);
-            if (count($kv) !== 2) {
-                continue;
-            }
-            if ($kv[0] === 't') {
-                $timestamp = $kv[1];
-            } elseif ($kv[0] === 'v1') {
-                $signatures[] = $kv[1];
-            }
-        }
-
-        if ($timestamp === null || ! ctype_digit($timestamp) || empty($signatures)) {
-            return false;
-        }
-
-        if (abs(time() - (int) $timestamp) > self::STRIPE_TOLERANCE_SECONDS) {
-            return false;
-        }
-
-        $signedPayload = $timestamp.'.'.$request->getContent();
-        $expected = hash_hmac('sha256', $signedPayload, $secret);
-
-        foreach ($signatures as $candidate) {
-            if (hash_equals($expected, $candidate)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function verifyPaymobHmac(Request $request): bool
-    {
-        $secret = $this->resolveSecret(
-            'paymob_hmac_secret',
-            config('services.paymob.hmac_secret'),
-            env('PAYMOB_HMAC_SECRET'),
-        );
-
-        if ($secret === null || $secret === '') {
-            return ! app()->isProduction();
-        }
-
-        $providedHmac = $request->query('hmac')
-            ?? $request->header('X-Paymob-Hmac')
-            ?? $request->input('hmac');
-
-        if (! is_string($providedHmac) || trim($providedHmac) === '') {
-            return false;
-        }
-
-        $provided = strtolower(trim($providedHmac));
-        $payload = $request->all();
         $obj = is_array($payload['obj'] ?? null) ? $payload['obj'] : [];
 
-        $concatenated = $this->buildPaymobConcatenatedString($obj);
-        $expectedConcat512 = hash_hmac('sha512', $concatenated, $secret);
-        $expectedRaw512 = hash_hmac('sha512', $request->getContent(), $secret);
+        // Paymob child refund handling (ADR-0034 Rev 2.2.2 — outside-TX 8-field HTTPS verification).
+        $isChildRefundCandidate = ($obj['has_parent_transaction'] ?? null) === true
+            && ($obj['is_capture'] ?? null) === false
+            && ($obj['is_auth'] ?? null) === false
+            && ($obj['success'] ?? null) === true
+            && ($obj['pending'] ?? null) === false
+            && ($obj['error_occured'] ?? null) === false;
 
-        return hash_equals($expectedConcat512, $provided)
-            || hash_equals($expectedRaw512, $provided);
-    }
+        if ($isChildRefundCandidate) {
+            $childTxnId = isset($obj['id']) && is_scalar($obj['id']) ? trim((string) $obj['id']) : '';
+            $orderId = isset($obj['order']['id']) && is_scalar($obj['order']['id']) ? trim((string) $obj['order']['id']) : '';
+            if ($childTxnId === '' || $orderId === '') {
+                return response()->json(['status' => 'rejected', 'reason_code' => 'MALFORMED_CHILD_REFUND'], 400);
+            }
 
-    private function buildPaymobConcatenatedString(array $obj): string
-    {
-        $fields = [
-            $obj['amount_cents'] ?? '',
-            $obj['created_at'] ?? '',
-            $obj['currency'] ?? '',
-            $this->formatPaymobScalar($obj['error_occured'] ?? ''),
-            $this->formatPaymobScalar($obj['has_parent_transaction'] ?? ''),
-            $obj['id'] ?? '',
-            $obj['integration_id'] ?? '',
-            $this->formatPaymobScalar($obj['is_3d_secure'] ?? ''),
-            $this->formatPaymobScalar($obj['is_auth'] ?? ''),
-            $this->formatPaymobScalar($obj['is_capture'] ?? ''),
-            $this->formatPaymobScalar($obj['is_refunded'] ?? ''),
-            $this->formatPaymobScalar($obj['is_standalone_payment'] ?? ''),
-            $this->formatPaymobScalar($obj['is_voided'] ?? ''),
-            $obj['order']['id'] ?? '',
-            $obj['owner'] ?? '',
-            $this->formatPaymobScalar($obj['pending'] ?? ''),
-            $obj['source_data']['pan'] ?? '',
-            $obj['source_data']['sub_type'] ?? '',
-            $obj['source_data']['type'] ?? '',
-            $this->formatPaymobScalar($obj['success'] ?? ''),
-        ];
-
-        return implode('', array_map(fn ($value): string => (string) $value, $fields));
-    }
-
-    private function formatPaymobScalar(mixed $value): string
-    {
-        if (is_bool($value)) {
-            return $value ? 'true' : 'false';
-        }
-
-        return (string) $value;
-    }
-
-    private function resolveSecret(string $settingKey, mixed $configValue, mixed $envValue): ?string
-    {
-        $fromSetting = SystemSetting::getDecrypted($settingKey);
-        if ($fromSetting !== null && trim($fromSetting) !== '') {
-            return trim($fromSetting);
-        }
-
-        if (is_string($configValue) && trim($configValue) !== '') {
-            return trim($configValue);
-        }
-
-        if (is_string($envValue) && trim($envValue) !== '') {
-            return trim($envValue);
-        }
-
-        return null;
-    }
-
-    private function recordInvoiceIdempotently(
-        Tenant $tenant,
-        ?int $planId,
-        float $amount,
-        string $currency,
-        string $status,
-        string $gateway,
-        ?string $externalReference = null,
-        ?Carbon $periodStart = null,
-        ?Carbon $periodEnd = null,
-        ?Carbon $paidAt = null,
-    ): PlatformInvoice {
-        if ($externalReference !== null && $externalReference !== '') {
-            $existing = PlatformInvoice::where('gateway', $gateway)
-                ->where('external_reference', $externalReference)
+            $invoice = PlatformInvoice::query()
+                ->where('gateway', 'paymob')
+                ->where('paymob_order_id', $orderId)
                 ->first();
 
-            if ($existing) {
-                return $existing;
+            if (! $invoice) {
+                return response()->json(['status' => 'needs_reconciliation', 'reason_code' => 'INVOICE_NOT_FOUND'], 200);
             }
+
+            try {
+                $apiTx = $this->paymobInquiryClient->fetchTransaction($childTxnId);
+            } catch (\RuntimeException) {
+                return response()->json(['status' => 'RETRY_LATER', 'reason_code' => 'PAYMOB_INQUIRY_UNAVAILABLE'], 503);
+            }
+
+            $apiOrderId = isset($apiTx['order']['id']) && is_scalar($apiTx['order']['id']) ? (string) $apiTx['order']['id'] : '';
+            $apiParent = isset($apiTx['parent_transaction']) && is_scalar($apiTx['parent_transaction']) ? (string) $apiTx['parent_transaction'] : '';
+            $apiCurrency = strtoupper((string) ($apiTx['currency'] ?? ''));
+            $apiAmount = isset($apiTx['amount_cents']) ? (int) $apiTx['amount_cents'] : -1;
+
+            $matches8Fields = ($apiTx['is_refund'] ?? null) === true
+                && ($apiTx['is_capture'] ?? null) === false
+                && ($apiTx['is_auth'] ?? null) === false
+                && ($apiTx['success'] ?? null) === true
+                && ($apiTx['pending'] ?? null) === false
+                && ($apiTx['error_occured'] ?? null) === false
+                && $apiOrderId === $orderId
+                && $apiOrderId === (string) $invoice->paymob_order_id
+                && $apiParent !== ''
+                && $apiParent === (string) $invoice->paymob_transaction_id
+                && $apiAmount === (int) ($obj['amount_cents'] ?? -2)
+                && $apiCurrency === strtoupper((string) $invoice->currency)
+                && $this->paymobVerifier->isAllowedIntegrationId($apiTx['integration_id'] ?? null);
+
+            if (! $matches8Fields) {
+                return response()->json([
+                    'status' => 'rejected',
+                    'reason_code' => 'PAYMOB_CHILD_REFUND_MISMATCH',
+                ], 200);
+            }
+
+            $event = new NormalizedWebhookEvent(
+                gateway: 'paymob',
+                providerEventId: "txn:{$childTxnId}:refund",
+                eventType: 'TRANSACTION_REFUND',
+                providerObjectId: $childTxnId,
+                businessKey: "paymob:txn:{$childTxnId}:refund",
+                payloadSha256: hash('sha256', $rawBody),
+                providerCreatedAt: isset($obj['created_at']) && is_string($obj['created_at'])
+                    ? CarbonImmutable::parse($obj['created_at'])->utc()
+                    : null,
+                periodEndAt: null,
+                payload: $payload,
+            );
+
+            $result = $this->fulfillmentService->applyPaymobChildRefund($event, $invoice->id, $apiAmount);
+
+            return response()->json([
+                'status' => $result['status'],
+                'reason_code' => $result['reason_code'] ?? null,
+            ], $result['http_status']);
         }
 
-        $validPlanId = $planId && SubscriptionPlan::whereKey($planId)->exists() ? $planId : null;
+        if (! $this->paymobVerifier->isSuccessfulPayment($payload)) {
+            return response()->json(['status' => 'ignored'], 200);
+        }
 
-        do {
-            $invoiceNumber = 'INV-'.Carbon::now()->format('Ymd').'-'.strtoupper(Str::random(4));
-        } while (PlatformInvoice::where('invoice_number', $invoiceNumber)->exists());
+        $orderId = isset($obj['order']['id']) && is_scalar($obj['order']['id'])
+            ? trim((string) $obj['order']['id'])
+            : '';
+        $txnId = isset($obj['id']) && is_scalar($obj['id'])
+            ? trim((string) $obj['id'])
+            : '';
 
-        return PlatformInvoice::create([
-            'invoice_number' => $invoiceNumber,
-            'tenant_id' => $tenant->id,
-            'plan_id' => $validPlanId,
-            'amount' => $amount,
-            'currency' => strtoupper(substr($currency, 0, 10)) ?: 'SAR',
-            'status' => $status,
-            'gateway' => $gateway,
-            'external_reference' => $externalReference,
-            'period_start' => $periodStart,
-            'period_end' => $periodEnd,
-            'paid_at' => $paidAt,
-        ]);
+        if ($orderId === '' || $txnId === '') {
+            return response()->json([
+                'message' => 'Missing required Paymob order or transaction id.',
+                'code' => 'MALFORMED_PAYLOAD',
+            ], 400);
+        }
+
+        $checkout = PendingPlatformCheckout::query()
+            ->where('gateway', 'paymob')
+            ->where('paymob_order_id', $orderId)
+            ->first();
+
+        if (! $checkout) {
+            return response()->json([
+                'status' => 'RETRY_LATER',
+                'reason_code' => 'MISSING_CHECKOUT',
+            ], 503);
+        }
+
+        $createdAt = isset($obj['created_at']) && is_string($obj['created_at'])
+            ? CarbonImmutable::parse($obj['created_at'])->utc()
+            : null;
+
+        $event = new NormalizedWebhookEvent(
+            gateway: 'paymob',
+            providerEventId: "txn:{$txnId}",
+            eventType: 'TRANSACTION',
+            providerObjectId: $txnId,
+            businessKey: "paymob:order:{$orderId}:paid",
+            payloadSha256: hash('sha256', $rawBody),
+            providerCreatedAt: $createdAt,
+            periodEndAt: null,
+            payload: $payload,
+        );
+
+        $result = $this->fulfillmentService->fulfillCheckoutPayment(
+            event: $event,
+            checkoutReference: $checkout->checkout_reference,
+            paidAmountCents: (int) ($obj['amount_cents'] ?? 0),
+            paidCurrency: strtoupper((string) ($obj['currency'] ?? '')),
+            externalReference: $orderId,
+            paymobOrderId: $orderId,
+            paymobTransactionId: $txnId,
+        );
+
+        return response()->json([
+            'status' => $result['status'],
+            'reason_code' => $result['reason_code'] ?? null,
+        ], $result['http_status']);
     }
 }

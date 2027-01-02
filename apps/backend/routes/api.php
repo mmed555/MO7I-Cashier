@@ -7,15 +7,18 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-// Public catalog for storefront / X-Tenant-ID; writes require a store manager.
-Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
-Route::get('/products/{id}', [\App\Http\Controllers\ProductController::class, 'show'])->whereNumber('id');
+// Public catalog metadata for storefront / X-Tenant-ID; internal products & families require auth:sanctum.
 Route::get('/product-categories', [\App\Http\Controllers\ProductController::class, 'indexCategories']);
 Route::get('/brands', [\App\Http\Controllers\Api\BrandController::class, 'index']);
 Route::get('/brands/{id}', [\App\Http\Controllers\Api\BrandController::class, 'show'])->whereNumber('id');
-Route::get('/product-families', [\App\Http\Controllers\Api\ProductFamilyController::class, 'index']);
-Route::get('/product-families/{id}', [\App\Http\Controllers\Api\ProductFamilyController::class, 'show'])->whereNumber('id');
 Route::get('/product-attributes', [\App\Http\Controllers\Api\ProductAttributeController::class, 'index']);
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/products', [\App\Http\Controllers\ProductController::class, 'index']);
+    Route::get('/products/{id}', [\App\Http\Controllers\ProductController::class, 'show'])->whereNumber('id');
+    Route::get('/product-families', [\App\Http\Controllers\Api\ProductFamilyController::class, 'index']);
+    Route::get('/product-families/{id}', [\App\Http\Controllers\Api\ProductFamilyController::class, 'show'])->whereNumber('id');
+});
 
 Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
     Route::get('/catalog/search', [\App\Http\Controllers\Api\GlobalCatalogController::class, 'search']);
@@ -64,6 +67,9 @@ Route::middleware(['auth:sanctum', 'store_manager'])->group(function () {
     Route::post('/product-families/{id}/bulk-price', [\App\Http\Controllers\Api\ProductFamilyController::class, 'bulkPrice'])->whereNumber('id');
     Route::delete('/product-families/{id}', [\App\Http\Controllers\Api\ProductFamilyController::class, 'destroy'])->whereNumber('id');
 });
+Route::middleware('auth:sanctum')
+    ->get('/media/{path}', [\App\Http\Controllers\Api\MediaController::class, 'show'])
+    ->where('path', '(?:tenants/\d+|catalog)/stamps/.*');
 Route::get('/media/{path}', [\App\Http\Controllers\Api\MediaController::class, 'show'])->where('path', '(?:tenants|catalog)/.*');
 
 Route::middleware('auth:sanctum')->prefix('store')->group(function () {
@@ -103,21 +109,25 @@ Route::middleware(['auth:sanctum', 'store_manager'])->prefix('storefront-themes'
 // Public marketing & read-only APIs (no auth)
 Route::get('public/plans', [\App\Http\Controllers\Api\PublicPlansController::class, 'index']);
 Route::get('public/storefront', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'show']);
-Route::post('public/storefront/orders', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'storeOrder']);
+Route::post('public/storefront/orders', [\App\Http\Controllers\Api\PublicStorefrontController::class, 'storeOrder'])
+    ->middleware('throttle:10,1');
 Route::get('public/invoices/{token}.pdf', [\App\Http\Controllers\Api\PrintController::class, 'publicInvoicePdf'])
     ->middleware('throttle:60,1');
 
 // Invoice & Receipt Print Templates + Server-side PDF Rendering Engine
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('invoice-templates', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'index']);
-    Route::post('invoice-templates/preview-html', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'previewHtml']);
-    Route::post('invoice-templates/preview-pdf', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'previewPdf']);
     Route::get('invoice-templates/{id}', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'show'])->whereNumber('id');
 
     Route::get('print/{documentType}/{id}/pdf', [\App\Http\Controllers\Api\PrintController::class, 'documentPdf'])->whereNumber('id');
-    Route::post('print/report/pdf', [\App\Http\Controllers\Api\PrintController::class, 'reportPdf']);
+    Route::post('print/report/pdf', [\App\Http\Controllers\Api\PrintController::class, 'reportPdf'])
+        ->middleware('throttle:30,1');
 
     Route::middleware(['store_manager', 'can_action:settings_general'])->group(function () {
+        Route::post('invoice-templates/preview-html', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'previewHtml'])
+            ->middleware('throttle:30,1');
+        Route::post('invoice-templates/preview-pdf', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'previewPdf'])
+            ->middleware('throttle:15,1');
         Route::post('invoice-templates', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'store']);
         Route::patch('invoice-templates/{id}', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'update'])->whereNumber('id');
         Route::put('invoice-templates/{id}', [\App\Http\Controllers\Api\InvoiceTemplateController::class, 'update'])->whereNumber('id');
@@ -136,11 +146,11 @@ Route::apiResource('system-pages', \App\Http\Controllers\SystemPageController::c
 Route::apiResource('page-sections', \App\Http\Controllers\PageSectionController::class)->only(['index', 'show']);
 
 // Auth APIs
-Route::post('auth/login', [\App\Http\Controllers\AuthController::class, 'login']);
-Route::post('auth/signup-trial', [\App\Http\Controllers\Api\SignupController::class, 'signupTrial']);
-Route::post('auth/verify-otp', [\App\Http\Controllers\AuthController::class, 'verifyOtp']);
-Route::post('auth/forgot-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'forgotPassword']);
-Route::post('auth/reset-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'resetPassword']);
+Route::post('auth/login', [\App\Http\Controllers\AuthController::class, 'login'])->middleware('throttle:10,1,auth_login');
+Route::post('auth/signup-trial', [\App\Http\Controllers\Api\SignupController::class, 'signupTrial'])->middleware('throttle:5,1,auth_signup');
+Route::post('auth/verify-otp', [\App\Http\Controllers\AuthController::class, 'verifyOtp'])->middleware('throttle:10,1,auth_verify_otp');
+Route::post('auth/forgot-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'forgotPassword'])->middleware('throttle:5,1,auth_forgot_password');
+Route::post('auth/reset-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'resetPassword'])->middleware('throttle:5,1,auth_reset_password');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('auth/me', [\App\Http\Controllers\AuthController::class, 'me']);
@@ -151,8 +161,12 @@ Route::middleware('auth:sanctum')->group(function () {
 Route::post('sync/batch', [\App\Http\Controllers\Api\SyncController::class, 'batch']);
 
 // Billing & Subscription Webhooks
-Route::post('webhooks/stripe', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handleStripe']);
-Route::post('webhooks/paymob', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handlePaymob']);
+Route::post('webhooks/stripe', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handleStripe'])
+    ->middleware('throttle:300,1');
+Route::post('webhooks/paymob', [\App\Http\Controllers\Api\BillingWebhookController::class, 'handlePaymob'])
+    ->middleware('throttle:300,1');
+Route::post('auth/setup-password', \App\Http\Controllers\Api\PasswordSetupController::class)
+    ->middleware('throttle:10,1');
 Route::post('webhooks/wasender/{sessionId}', [\App\Http\Controllers\Api\WasenderWebhookController::class, '__invoke'])
     ->whereNumber('sessionId');
 Route::get('webhooks/meta/{sessionId}', [\App\Http\Controllers\Api\MetaWebhookController::class, 'verify'])
@@ -412,7 +426,7 @@ Route::middleware(['auth:sanctum', 'store_manager', 'can_action:marketing_manage
 
 // Module 10 - HR: Employees, Attendance & Payroll APIs
 // POS quick PIN switch remains accessible to any authenticated terminal user.
-Route::middleware('auth:sanctum')->post('employees/verify-pin', [\App\Http\Controllers\Api\EmployeeController::class, 'verifyPin']);
+Route::middleware(['auth:sanctum', 'throttle:10,1,employees_verify_pin'])->post('employees/verify-pin', [\App\Http\Controllers\Api\EmployeeController::class, 'verifyPin']);
 
 Route::middleware(['auth:sanctum', 'can_action:hr_manage_employees'])->prefix('employees')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\EmployeeController::class, 'index']);
@@ -471,7 +485,7 @@ Route::middleware(['auth:sanctum', 'can_action:hr_manage_payroll'])->prefix('pay
 Route::middleware('auth:sanctum')->prefix('rbac')->group(function () {
     Route::get('my-permissions', [\App\Http\Controllers\Api\RbacController::class, 'myPermissions']);
     Route::post('check', [\App\Http\Controllers\Api\RbacController::class, 'checkPermission']);
-    Route::post('supervisor-overrides/authorize', [\App\Http\Controllers\Api\RbacController::class, 'authorizeSupervisorOverride']);
+    Route::post('supervisor-overrides/authorize', [\App\Http\Controllers\Api\RbacController::class, 'authorizeSupervisorOverride'])->middleware('throttle:10,1,supervisor_override_rbac');
 });
 
 Route::middleware(['auth:sanctum', 'can_action:settings_manage_roles'])->prefix('rbac')->group(function () {
@@ -495,7 +509,7 @@ Route::middleware(['auth:sanctum', 'can_action:settings_manage_roles'])->prefix(
 Route::middleware('auth:sanctum')->prefix('permissions')->group(function () {
     Route::get('my-permissions', [\App\Http\Controllers\Api\PermissionController::class, 'myPermissions']);
     Route::post('check', [\App\Http\Controllers\Api\PermissionController::class, 'checkPermission']);
-    Route::post('supervisor-override', [\App\Http\Controllers\Api\PermissionController::class, 'authorizeSupervisorOverride']);
+    Route::post('supervisor-override', [\App\Http\Controllers\Api\PermissionController::class, 'authorizeSupervisorOverride'])->middleware('throttle:10,1,supervisor_override');
 });
 
 Route::middleware(['auth:sanctum', 'can_action:settings_manage_roles'])->prefix('permissions')->group(function () {
@@ -516,33 +530,35 @@ Route::middleware(['auth:sanctum', 'can_action:settings_manage_roles'])->prefix(
     Route::post('shift-lockout/unlock', [\App\Http\Controllers\Api\PermissionController::class, 'unlockShift']);
 });
 
-// Protected action testing routes guarded by can_action middleware
-Route::middleware('auth:sanctum')->prefix('rbac-test')->group(function () {
-    Route::middleware('can_action:void_item_after_print')->post('void-item', function () {
-        return response()->json(['success' => true, 'message' => 'تم إلغاء الصنف بنجاح']);
+// Protected action testing routes guarded by can_action middleware (local/testing only)
+if (app()->environment(['local', 'testing'])) {
+    Route::middleware('auth:sanctum')->prefix('rbac-test')->group(function () {
+        Route::middleware('can_action:void_item_after_print')->post('void-item', function () {
+            return response()->json(['success' => true, 'message' => 'تم إلغاء الصنف بنجاح']);
+        });
+        Route::middleware('can_action:reprint_receipt')->post('reprint-receipt', function () {
+            return response()->json(['success' => true, 'message' => 'تم إعادة طباعة الإيصال بنجاح']);
+        });
+        Route::middleware('can_action:open_cash_drawer_manual')->post('open-drawer', function () {
+            return response()->json(['success' => true, 'message' => 'تم فتح درج النقدية بنجاح']);
+        });
+        Route::middleware('can_action:apply_custom_discount')->post('custom-discount', function () {
+            return response()->json(['success' => true, 'message' => 'تم تطبيق الخصم بنجاح']);
+        });
+        Route::middleware('can_action:view_cost_price')->get('cost-price', function () {
+            return response()->json(['success' => true, 'cost_price' => 150.00]);
+        });
+        Route::middleware('can_action:edit_completed_invoice')->post('edit-invoice', function () {
+            return response()->json(['success' => true, 'message' => 'تم تعديل الفاتورة بنجاح']);
+        });
+        Route::middleware('can_action:override_credit_limit')->post('override-credit', function () {
+            return response()->json(['success' => true, 'message' => 'تم تجاوز الحد الائتماني بنجاح']);
+        });
+        Route::middleware('can_action:delete_transaction')->delete('delete-transaction', function () {
+            return response()->json(['success' => true, 'message' => 'تم حذف المعاملة بنجاح']);
+        });
     });
-    Route::middleware('can_action:reprint_receipt')->post('reprint-receipt', function () {
-        return response()->json(['success' => true, 'message' => 'تم إعادة طباعة الإيصال بنجاح']);
-    });
-    Route::middleware('can_action:open_cash_drawer_manual')->post('open-drawer', function () {
-        return response()->json(['success' => true, 'message' => 'تم فتح درج النقدية بنجاح']);
-    });
-    Route::middleware('can_action:apply_custom_discount')->post('custom-discount', function () {
-        return response()->json(['success' => true, 'message' => 'تم تطبيق الخصم بنجاح']);
-    });
-    Route::middleware('can_action:view_cost_price')->get('cost-price', function () {
-        return response()->json(['success' => true, 'cost_price' => 150.00]);
-    });
-    Route::middleware('can_action:edit_completed_invoice')->post('edit-invoice', function () {
-        return response()->json(['success' => true, 'message' => 'تم تعديل الفاتورة بنجاح']);
-    });
-    Route::middleware('can_action:override_credit_limit')->post('override-credit', function () {
-        return response()->json(['success' => true, 'message' => 'تم تجاوز الحد الائتماني بنجاح']);
-    });
-    Route::middleware('can_action:delete_transaction')->delete('delete-transaction', function () {
-        return response()->json(['success' => true, 'message' => 'تم حذف المعاملة بنجاح']);
-    });
-});
+}
 
 // Module 11 - Delivery Agents & Courier Logistics APIs
 Route::middleware('auth:sanctum')->prefix('delivery')->group(function () {
@@ -606,8 +622,10 @@ Route::middleware(['auth:sanctum', 'store_manager', 'can_action:purchases_manage
 });
 
 // Ticket 13: Maintenance, Repair Operations & Warranty Tracking APIs
-Route::get('maintenance-tickets/track/{ticketNumber}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'track']);
-Route::get('warranties/check', [\App\Http\Controllers\Api\WarrantyController::class, 'check']);
+Route::get('maintenance-tickets/track/{ticketNumber}', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'track'])
+    ->middleware('throttle:10,1,public_ticket_track');
+Route::get('warranties/check', [\App\Http\Controllers\Api\WarrantyController::class, 'check'])
+    ->middleware('throttle:10,1,public_warranty_check');
 
 Route::middleware(['auth:sanctum', 'can_action:maintenance_manage'])->prefix('maintenance-tickets')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\MaintenanceTicketController::class, 'index']);
@@ -750,20 +768,19 @@ Route::middleware(['auth:sanctum', 'can_action:reports_view_financial'])->prefix
 });
 
 // Ticket 19: Nova AI Assistant & Operational Automation
-Route::middleware(['auth:sanctum'])->prefix('nova')->group(function () {
+Route::middleware(['auth:sanctum', 'store_manager', 'throttle:30,1'])->prefix('nova')->group(function () {
     Route::post('voice-command', [\App\Http\Controllers\Api\NovaAiController::class, 'voiceCommand']);
-
-    Route::middleware('store_manager')->group(function () {
+    Route::middleware('throttle:15,1')->group(function () {
         Route::post('chat', [\App\Http\Controllers\Api\NovaAiController::class, 'chat']);
         Route::post('query', [\App\Http\Controllers\Api\NovaAiController::class, 'chat']);
-        Route::get('replenishment-suggestions', [\App\Http\Controllers\Api\NovaAiController::class, 'replenishmentSuggestions']);
         Route::post('generate-po', [\App\Http\Controllers\Api\NovaAiController::class, 'generatePurchaseOrder']);
-        Route::get('anomalies', [\App\Http\Controllers\Api\NovaAiController::class, 'anomalies']);
         Route::post('ocr-document', [\App\Http\Controllers\Api\NovaAiController::class, 'ocrDocument']);
         Route::post('ocr-document/{id}/convert', [\App\Http\Controllers\Api\NovaAiController::class, 'convertOcrToPurchaseInvoice']);
-        Route::get('logs', [\App\Http\Controllers\Api\NovaAiController::class, 'listLogs']);
-        Route::post('logs/{id}/feedback', [\App\Http\Controllers\Api\NovaAiController::class, 'giveFeedback']);
     });
+    Route::get('replenishment-suggestions', [\App\Http\Controllers\Api\NovaAiController::class, 'replenishmentSuggestions']);
+    Route::get('anomalies', [\App\Http\Controllers\Api\NovaAiController::class, 'anomalies']);
+    Route::get('logs', [\App\Http\Controllers\Api\NovaAiController::class, 'listLogs']);
+    Route::post('logs/{id}/feedback', [\App\Http\Controllers\Api\NovaAiController::class, 'giveFeedback']);
 });
 
 // Saqr 3D Companion Live Voice AI (OpenAI Realtime / ElevenLabs Realtime / Gemini Live)
@@ -777,7 +794,7 @@ Route::middleware(['auth:sanctum'])->prefix('saqr/voice')->group(function () {
 // Operational Notifications & Unified Multi-Channel Hub (In-App + Web Push + WhatsApp)
 Route::middleware(['auth:sanctum'])->prefix('notifications')->group(function () {
     Route::get('overview', [\App\Http\Controllers\Api\NotificationController::class, 'overview']);
-    Route::get('stream', [\App\Http\Controllers\Api\NotificationController::class, 'stream']);
+    Route::get('stream', [\App\Http\Controllers\Api\NotificationController::class, 'stream'])->middleware('throttle:12,1,notif_stream');
     Route::get('/', [\App\Http\Controllers\Api\NotificationController::class, 'index']);
     Route::post('read-all', [\App\Http\Controllers\Api\NotificationController::class, 'markAllRead']);
     Route::delete('clear-read', [\App\Http\Controllers\Api\NotificationController::class, 'clearRead']);
@@ -794,7 +811,7 @@ Route::middleware(['auth:sanctum'])->prefix('notifications')->group(function () 
     Route::put('preferences', [\App\Http\Controllers\Api\NotificationController::class, 'updatePreferences']);
     Route::post('push-subscriptions', [\App\Http\Controllers\Api\NotificationController::class, 'storePushSubscription']);
     Route::delete('push-subscriptions', [\App\Http\Controllers\Api\NotificationController::class, 'destroyPushSubscription']);
-    Route::post('test', [\App\Http\Controllers\Api\NotificationController::class, 'sendTest']);
+    Route::post('test', [\App\Http\Controllers\Api\NotificationController::class, 'sendTest'])->middleware('throttle:5,1,notif_test');
 });
 
 // Unified Templates Center APIs (variables catalog, real-data preview, revisions & rollback)

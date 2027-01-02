@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { BrowserQRCodeSvgWriter } from "@zxing/browser";
 import { FileText, Printer, X } from "lucide-react";
 import type { MaintenanceTicket } from "@mo7i/shared-types";
 import { API_BASE, getAuthHeaders, getStoredUser } from "@/lib/api";
@@ -22,6 +23,7 @@ interface StoreMeta {
 
 export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: ThermalSlipProps) {
   const printAreaRef = useRef<HTMLDivElement>(null);
+  const qrContainerRef = useRef<HTMLDivElement>(null);
   const { symbol } = useStoreCurrency();
   const [storeMeta, setStoreMeta] = useState<StoreMeta>(() => {
     const user = getStoredUser<{ tenant?: { name?: string; phone?: string; tax_number?: string } }>();
@@ -60,12 +62,31 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
     }
   };
 
+  const safeTicketNumber = encodeURIComponent(ticket.ticket_number);
   const trackingUrl =
     typeof window !== "undefined"
-      ? `${window.location.origin}/track/${ticket.ticket_number}`
-      : `/track/${ticket.ticket_number}`;
+      ? `${window.location.origin}/track/${safeTicketNumber}`
+      : `/track/${safeTicketNumber}`;
 
-  const qrSvgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(trackingUrl)}`;
+  useEffect(() => {
+    const el = qrContainerRef.current;
+    if (!el) return;
+    el.innerHTML = "";
+    try {
+      const writer = new BrowserQRCodeSvgWriter();
+      const svg = writer.write(trackingUrl, 150, 150);
+      svg.setAttribute("width", "80");
+      svg.setAttribute("height", "80");
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", `QR Code ${ticket.ticket_number}`);
+      svg.style.display = "block";
+      svg.style.width = "100%";
+      svg.style.height = "100%";
+      el.appendChild(svg);
+    } catch {
+      // Leave container empty if QR rendering fails
+    }
+  }, [trackingUrl, ticket.ticket_number]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
@@ -243,10 +264,9 @@ export function ThermalSlipModal({ ticket, onClose, slipType = "intake" }: Therm
             {/* QR Code For Live Customer Status Tracking */}
             <div className="my-2.5 text-center">
               <div className="inline-block p-1 bg-white border border-neutral-200 rounded-sm">
-                <img
-                  src={qrSvgUrl}
-                  alt={`QR Code ${ticket.ticket_number}`}
-                  className="w-20 h-20 mx-auto"
+                <div
+                  ref={qrContainerRef}
+                  className="w-20 h-20 mx-auto flex items-center justify-center"
                 />
               </div>
               <p className="text-[10px] font-bold text-neutral-700 mt-1">امسح الكود لتتبع حالة الإصلاح مباشرة</p>

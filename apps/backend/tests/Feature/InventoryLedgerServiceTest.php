@@ -290,6 +290,27 @@ class InventoryLedgerServiceTest extends TestCase
             'stock_quantity' => 5.00,
         ]);
 
+        \App\Models\RegisteredDevice::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $user->id,
+            'device_name' => 'POS-OFFLINE-1',
+            'device_fingerprint' => 'fp-ledger-sync-1',
+            'status' => 'approved',
+            'is_approved' => true,
+            'is_revoked' => false,
+            'last_seen_at' => now(),
+        ]);
+
+        $cartonUnit = \App\Models\ProductUnit::create([
+            'tenant_id' => $tenant->id,
+            'product_id' => $product->id,
+            'name' => 'كرتونة',
+            'unit_type' => 'package',
+            'factor' => 12,
+            'selling_price' => 110.00,
+            'purchase_price' => 90.00,
+        ]);
+
         WarehouseInventory::create([
             'tenant_id' => $tenant->id,
             'warehouse_id' => $warehouse->id,
@@ -302,6 +323,7 @@ class InventoryLedgerServiceTest extends TestCase
             ->postJson('/api/sync/batch', [
                 'terminal_id' => 'POS-OFFLINE-1',
                 'tenant_id' => $tenant->id,
+                'device_fingerprint' => 'fp-ledger-sync-1',
                 'events' => [
                     [
                         'event_id' => $eventId,
@@ -318,6 +340,7 @@ class InventoryLedgerServiceTest extends TestCase
                             'items' => [
                                 [
                                     'product_id' => $product->id,
+                                    'product_unit_id' => $cartonUnit->id,
                                     'product_name' => $product->name,
                                     'unit_name' => 'كرتونة',
                                     'conversion_factor' => 12,

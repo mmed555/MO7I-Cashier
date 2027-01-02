@@ -96,6 +96,25 @@ class WebPushService
             return ['ok' => false, 'status' => null, 'expired' => false, 'error' => 'endpoint_must_be_https'];
         }
 
+        $host = strtolower((string) $parts['host']);
+        $allowedHost = str_ends_with($host, '.googleapis.com')
+            || $host === 'fcm.googleapis.com'
+            || str_ends_with($host, '.push.services.mozilla.com')
+            || $host === 'push.services.mozilla.com'
+            || str_ends_with($host, '.push.apple.com')
+            || $host === 'web.push.apple.com'
+            || str_ends_with($host, '.notify.windows.com');
+
+        if (! $allowedHost) {
+            return ['ok' => false, 'status' => null, 'expired' => true, 'error' => 'endpoint_host_not_allowed'];
+        }
+
+        try {
+            app(\App\Services\MediaSearch\RemoteUrlSecurityGuard::class)->assertSafePublicUrl($endpoint);
+        } catch (RuntimeException) {
+            return ['ok' => false, 'status' => null, 'expired' => true, 'error' => 'endpoint_blocked_ssrf'];
+        }
+
         $audience = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
 
         try {
@@ -117,6 +136,7 @@ class WebPushService
             }
 
             $response = Http::timeout(10)
+                ->withoutRedirecting()
                 ->withHeaders($headers)
                 ->withBody($body, $headers['Content-Type'] ?? 'application/octet-stream')
                 ->post($endpoint);

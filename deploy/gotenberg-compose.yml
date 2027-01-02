@@ -1,15 +1,20 @@
 services:
   gotenberg:
-    image: gotenberg/gotenberg:8
+    image: gotenberg/gotenberg:8.29
     container_name: mo7i-gotenberg
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:3001:3000"
+    networks:
+      - gotenberg_internal
+    security_opt:
+      - "no-new-privileges:true"
     command:
       - "gotenberg"
       - "--chromium-auto-start=true"
       - "--chromium-max-queue-size=25"
       - "--chromium-restart-after=100"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=^(file:///tmp/|data:image/).*"
+      - "--chromium-deny-list=(?i)^(?:https?|ftp|ws|wss|gopher|dict|ldap|ldaps)://.*|(?i)^file:(?!///tmp/).*"
       - "--api-timeout=30s"
     deploy:
       resources:
@@ -21,3 +26,38 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # Loopback-only TCP forwarder: Docker silently drops `ports:` on services attached
+  # exclusively to `internal: true` networks, so this minimal proxy bridges host
+  # 127.0.0.1:3001 -> gotenberg:3000 while keeping Chromium completely egress-isolated.
+  gotenberg-proxy:
+    image: alpine/socat:1.8.0.3
+    container_name: mo7i-gotenberg-proxy
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
+    depends_on:
+      - gotenberg
+    ports:
+      - "127.0.0.1:3001:3000"
+    networks:
+      - gotenberg_ingress
+      - gotenberg_internal
+    command:
+      - "TCP-LISTEN:3000,fork,reuseaddr"
+      - "TCP:gotenberg:3000"
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+    mem_limit: 64m
+
+networks:
+  gotenberg_internal:
+    driver: bridge
+    internal: true
+  gotenberg_ingress:
+    driver: bridge

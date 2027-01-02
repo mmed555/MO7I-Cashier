@@ -130,19 +130,24 @@ final class InvoiceTemplateRenderer
     ): string {
         $dir = $isRtl ? 'rtl' : 'ltr';
         $lang = $isRtl ? 'ar' : 'en';
-        $paper = $meta['paper_size'];
-        $orientation = strtolower($meta['orientation']) === 'landscape' ? 'landscape' : 'portrait';
+        $rawPaper = (string) ($meta['paper_size'] ?? 'A4');
+        $paper = in_array($rawPaper, ['A4', 'A5', '58mm', '80mm', 'Letter'], true) ? $rawPaper : 'A4';
+        $orientation = strtolower((string) ($meta['orientation'] ?? 'portrait')) === 'landscape' ? 'landscape' : 'portrait';
         $pageSizeRule = in_array(strtolower($paper), ['58mm', '80mm'], true)
             ? "{$paper} auto"
             : "{$paper} {$orientation}";
 
         $pageCfg = $config['page'] ?? [];
-        $mt = (float) ($pageCfg['margin_top_mm'] ?? 8);
-        $mr = (float) ($pageCfg['margin_right_mm'] ?? 8);
-        $mb = (float) ($pageCfg['margin_bottom_mm'] ?? 8);
-        $ml = (float) ($pageCfg['margin_left_mm'] ?? 8);
-        $fontSize = (int) ($config['branding']['font_size_base'] ?? 11);
-        $textColor = (string) ($config['branding']['text_color'] ?? '#0f172a');
+        $mt = max(0.0, min(40.0, (float) ($pageCfg['margin_top_mm'] ?? 8)));
+        $mr = max(0.0, min(40.0, (float) ($pageCfg['margin_right_mm'] ?? 8)));
+        $mb = max(0.0, min(40.0, (float) ($pageCfg['margin_bottom_mm'] ?? 8)));
+        $ml = max(0.0, min(40.0, (float) ($pageCfg['margin_left_mm'] ?? 8)));
+        $fontSize = max(7, min(24, (int) ($config['branding']['font_size_base'] ?? 11)));
+        $rawTextColor = $config['branding']['text_color'] ?? '#0f172a';
+        $textColor = (is_string($rawTextColor) && preg_match('/^#[0-9a-fA-F]{3,8}$/', trim($rawTextColor)))
+            ? trim($rawTextColor)
+            : '#0f172a';
+        $safeCss = $this->sanitizer->sanitizeCss($safeCss);
         $title = e((string) ($data['document']['number'] ?? $meta['name']));
 
         return <<<HTML

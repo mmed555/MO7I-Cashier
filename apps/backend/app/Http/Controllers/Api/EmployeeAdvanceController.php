@@ -150,10 +150,12 @@ class EmployeeAdvanceController extends Controller
         ]);
 
         $employee = Employee::findOrFail($validated['employee_id']);
-        $safe = !empty($validated['safe_id']) ? Safe::findOrFail($validated['safe_id']) : null;
         $amount = round((float) $validated['amount'], 2);
 
-        return DB::transaction(function () use ($validated, $employee, $safe, $amount, $tenantId, $request) {
+        return DB::transaction(function () use ($validated, $employee, $amount, $tenantId, $request) {
+            $safe = !empty($validated['safe_id'])
+                ? Safe::lockForUpdate()->findOrFail($validated['safe_id'])
+                : null;
             $advanceNumber = $this->generateAdvanceNumber($tenantId);
 
             $advance = EmployeeAdvance::create([
@@ -190,24 +192,37 @@ class EmployeeAdvanceController extends Controller
      */
     public function approve(int $id): JsonResponse
     {
-        $advance = EmployeeAdvance::with(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code'])
-            ->findOrFail($id);
+        return DB::transaction(function () use ($id) {
+            $advance = EmployeeAdvance::with(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code'])
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        if ($advance->status !== 'pending') {
+            if ($advance->status !== 'pending') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'لا يمكن اعتماد سلفة إلا إذا كانت قيد الانتظار',
+                ], 422);
+            }
+
+            $updated = EmployeeAdvance::where('id', $advance->id)
+                ->where('status', 'pending')
+                ->update(['status' => 'approved', 'updated_at' => now()]);
+
+            if ($updated !== 1) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'تم تغيير حالة السلفة بالفعل من طلب آخر',
+                ], 422);
+            }
+
+            $advance->refresh();
+
             return response()->json([
-                'success' => false,
-                'message' => 'لا يمكن اعتماد سلفة إلا إذا كانت قيد الانتظار',
-            ], 422);
-        }
-
-        $advance->status = 'approved';
-        $advance->save();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'تمت الموافقة على طلب السلفة بنجاح وجاهزة للصرف',
-            'data' => $advance,
-        ]);
+                'success' => true,
+                'message' => 'تمت الموافقة على طلب السلفة بنجاح وجاهزة للصرف',
+                'data' => $advance,
+            ]);
+        });
     }
 
     /**
@@ -215,22 +230,6 @@ class EmployeeAdvanceController extends Controller
      */
     public function disburse(int $id, Request $request): JsonResponse
     {
-        $advance = EmployeeAdvance::with(['employee', 'safe'])->findOrFail($id);
-
-        if (in_array($advance->status, ['disbursed', 'partially_deducted', 'deducted'], true)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'هذه السلفة تم صرفها بالفعل مسبقاً',
-            ], 422);
-        }
-
-        if ($advance->status === 'rejected') {
-            return response()->json([
-                'success' => false,
-                'message' => 'لا يمكن صرف سلفة تم رفضها',
-            ], 422);
-        }
-
         $tenantId = $this->resolveTenantId($request);
         if ($request->filled('safe_id')) {
             $request->validate([
@@ -245,31 +244,51 @@ class EmployeeAdvanceController extends Controller
             ]);
         }
 
-        $safeId = $request->input('safe_id', $advance->safe_id);
-        if (!$safeId) {
-            return response()->json([
-                'success' => false,
-                'message' => 'يرجى تحديد الخزينة المراد صرف السلفة منها',
-            ], 422);
-        }
-        $safe = Safe::findOrFail($safeId);
-
         try {
-            DB::transaction(function () use ($advance, $safe) {
+            $result = DB::transaction(function () use ($id, $request) {
+                $advance = EmployeeAdvance::with(['employee', 'safe'])
+                    ->lockForUpdate()
+                    ->findOrFail($id);
+
+                if (in_array($advance->status, ['disbursed', 'partially_deducted', 'deducted'], true)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'هذه السلفة تم صرفها بالفعل مسبقاً',
+                    ], 422);
+                }
+
+                if ($advance->status === 'rejected') {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'لا يمكن صرف سلفة تم رفضها',
+                    ], 422);
+                }
+
+                $safeId = $request->input('safe_id', $advance->safe_id);
+                if (!$safeId) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'يرجى تحديد الخزينة المراد صرف السلفة منها',
+                    ], 422);
+                }
+
+                $safe = Safe::lockForUpdate()->findOrFail($safeId);
                 $this->executeDisbursement($advance, $safe, $advance->employee);
+
+                $advance->refresh();
+                $advance->load(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code', 'disbursedBy:id,name']);
+
+                $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
+                $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
+
+                return response()->json([
+                    'success' => true,
+                    'message' => "تم صرف السلفة بقيمة {$advance->amount} {$sym} وخصمها من خزينة ({$safeLabel}) بنجاح",
+                    'data' => $advance,
+                ]);
             });
 
-            $advance->refresh();
-            $advance->load(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code', 'disbursedBy:id,name']);
-
-            $sym = \App\Support\CurrencyHelper::symbol($safe->currency_code ?: $safe->tenant_id);
-            $safeLabel = $safe->name_ar ?? $safe->name ?? 'الخزينة';
-
-            return response()->json([
-                'success' => true,
-                'message' => "تم صرف السلفة بقيمة {$advance->amount} {$sym} وخصمها من خزينة ({$safeLabel}) بنجاح",
-                'data' => $advance,
-            ]);
+            return $result;
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
@@ -283,35 +302,74 @@ class EmployeeAdvanceController extends Controller
      */
     public function reject(int $id, Request $request): JsonResponse
     {
-        $advance = EmployeeAdvance::findOrFail($id);
+        return DB::transaction(function () use ($id, $request) {
+            $advance = EmployeeAdvance::lockForUpdate()->findOrFail($id);
 
-        if ($advance->status === 'disbursed' || $advance->status === 'deducted') {
+            if (in_array($advance->status, ['disbursed', 'partially_deducted', 'deducted'], true)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'لا يمكن رفض سلفة تم صرفها من الخزينة بالفعل',
+                ], 422);
+            }
+
+            if ($advance->status === 'rejected') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'تم رفض طلب السلفة بالفعل مسبقاً',
+                ], 422);
+            }
+
+            $notes = $advance->notes;
+            if ($request->filled('notes')) {
+                $notes = trim(($notes ? $notes . ' | ' : '') . 'سبب الرفض: ' . $request->notes);
+            }
+
+            $updated = EmployeeAdvance::where('id', $advance->id)
+                ->whereIn('status', ['pending', 'approved'])
+                ->update([
+                    'status' => 'rejected',
+                    'notes' => $notes,
+                    'updated_at' => now(),
+                ]);
+
+            if ($updated !== 1) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'تم تغيير حالة السلفة بالفعل من طلب آخر',
+                ], 422);
+            }
+
+            $advance->refresh();
+            $advance->load(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code', 'disbursedBy:id,name']);
+
             return response()->json([
-                'success' => false,
-                'message' => 'لا يمكن رفض سلفة تم صرفها من الخزينة بالفعل',
-            ], 422);
-        }
-
-        $advance->status = 'rejected';
-        if ($request->filled('notes')) {
-            $advance->notes = trim(($advance->notes ? $advance->notes . ' | ' : '') . 'سبب الرفض: ' . $request->notes);
-        }
-        $advance->save();
-        $advance->load(['employee:id,name,code,department,job_title', 'safe:id,name_ar,name_en,code', 'disbursedBy:id,name']);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'تم رفض طلب السلفة بنجاح',
-            'data' => $advance,
-        ]);
+                'success' => true,
+                'message' => 'تم رفض طلب السلفة بنجاح',
+                'data' => $advance,
+            ]);
+        });
     }
 
     /**
-     * Internal disbursement execution: deduct safe and book double entry
+     * Internal disbursement execution: atomic status claim, deduct safe and book double entry
      */
     protected function executeDisbursement(EmployeeAdvance $advance, Safe $safe, Employee $employee): void
     {
         $userId = auth()->id();
+
+        $claimed = EmployeeAdvance::where('id', $advance->id)
+            ->whereIn('status', ['pending', 'approved'])
+            ->update([
+                'status' => 'disbursed',
+                'safe_id' => $safe->id,
+                'disbursed_at' => now(),
+                'disbursed_by' => $userId,
+                'updated_at' => now(),
+            ]);
+
+        if ($claimed !== 1) {
+            throw new Exception('هذه السلفة تم صرفها أو تغيير حالتها بالفعل مسبقاً.');
+        }
 
         $this->treasuryService->recordTransaction(
             safeId: $safe->id,
@@ -332,11 +390,7 @@ class EmployeeAdvanceController extends Controller
 
         $this->postAdvanceJournalEntry($advance, $safe, $employee, $userId);
 
-        $advance->status = 'disbursed';
-        $advance->safe_id = $safe->id;
-        $advance->disbursed_at = now();
-        $advance->disbursed_by = $userId;
-        $advance->save();
+        $advance->refresh();
     }
 
     /**

@@ -21,16 +21,61 @@ class ActionPermissionMiddleware
     public function handle(Request $request, Closure $next, string $actionCode): Response
     {
         $user = $request->user();
-        $tenantId = app()->bound('current_tenant_id')
-            ? (int) app('current_tenant_id')
-            : ($user?->tenant_id ? (int) $user->tenant_id : null);
+        $boundTenantId = app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null;
+        $impersonationSession = $request->attributes->get('impersonation_session');
+
+        if ($user) {
+            if (!$user->is_active) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'حساب المستخدم غير نشط.',
+                    'code' => 'ACCOUNT_INACTIVE',
+                ], 403);
+            }
+
+            if ($impersonationSession) {
+                if ($boundTenantId === null || (int) $impersonationSession->tenant_id !== $boundTenantId) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
+                        'code' => 'TENANT_MISMATCH',
+                    ], 403);
+                }
+            } elseif (!$user->isSuperAdmin()) {
+                if (empty($user->tenant_id)) {
+                    if ($boundTenantId !== null) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
+                            'code' => 'TENANT_MISMATCH',
+                        ], 403);
+                    }
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'سياق المتجر مطلوب لتنفيذ هذا الإجراء.',
+                        'code' => 'TENANT_REQUIRED',
+                    ], 403);
+                }
+
+                if ($boundTenantId !== null && (int) $user->tenant_id !== $boundTenantId) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
+                        'code' => 'TENANT_MISMATCH',
+                    ], 403);
+                }
+            }
+        }
+
+        $tenantId = $boundTenantId ?? ($user?->tenant_id ? (int) $user->tenant_id : null);
 
         // 1. Check if supervisor override token is present, valid, tenant-scoped, and unused (consumed atomically once)
         $overrideToken = $request->header('X-Supervisor-Override-Token')
             ?? $request->input('override_token')
             ?? $request->input('supervisor_override_token');
 
-        if ($overrideToken) {
+        if ($overrideToken && $tenantId !== null) {
             $override = SupervisorOverride::consumeToken(
                 token: is_string($overrideToken) ? $overrideToken : null,
                 allowedActions: $actionCode,
@@ -47,7 +92,7 @@ class ActionPermissionMiddleware
 
         // 2. Identify the active authenticated actor (User)
         if ($user) {
-            if ($user->isSuperAdmin()) {
+            if ($user->isSuperAdmin() && $user->is_active) {
                 return $next($request);
             }
 
@@ -57,7 +102,7 @@ class ActionPermissionMiddleware
                 if (
                     $role
                     && $role->is_active
-                    && ($role->tenant_id === null || !$tenantId || (int) $role->tenant_id === $tenantId)
+                    && ($role->tenant_id === null || ($tenantId !== null && (int) $role->tenant_id === $tenantId))
                     && $role->hasActionPermission($actionCode)
                 ) {
                     return $next($request);

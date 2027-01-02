@@ -133,11 +133,12 @@ export function setAuthSession(
   }
 
   const userType = typeof user.user_type === 'string' ? user.user_type : '';
-  document.cookie = `casher_token=${encodeURIComponent(token)}; path=/; max-age=86400; SameSite=Lax`;
+  const secureAttr = window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `casher_token=${encodeURIComponent(token)}; path=/; max-age=86400; SameSite=Lax${secureAttr}`;
   if (userType) {
-    document.cookie = `casher_role=${encodeURIComponent(userType)}; path=/; max-age=86400; SameSite=Lax`;
+    document.cookie = `casher_role=${encodeURIComponent(userType)}; path=/; max-age=86400; SameSite=Lax${secureAttr}`;
   } else {
-    document.cookie = 'casher_role=; path=/; max-age=0; SameSite=Lax';
+    document.cookie = `casher_role=; path=/; max-age=0; SameSite=Lax${secureAttr}`;
   }
 
   // Invalidate cached permissions whenever user identity, role_id, or user_type changes.
@@ -169,8 +170,9 @@ export function clearAuthSession(options?: { preserveImpersonation?: boolean }):
   if (!options?.preserveImpersonation) {
     localStorage.removeItem(IMPERSONATION_STORAGE_KEY);
   }
-  document.cookie = 'casher_token=; path=/; max-age=0; SameSite=Lax';
-  document.cookie = 'casher_role=; path=/; max-age=0; SameSite=Lax';
+  const secureAttr = window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `casher_token=; path=/; max-age=0; SameSite=Lax${secureAttr}`;
+  document.cookie = `casher_role=; path=/; max-age=0; SameSite=Lax${secureAttr}`;
   window.dispatchEvent(new CustomEvent(PERMISSIONS_INVALIDATE_EVENT));
   window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT, { detail: { user: null } }));
 }

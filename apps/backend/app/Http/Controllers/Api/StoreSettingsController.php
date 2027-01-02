@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\PlatformInvoice;
 use App\Models\SubscriptionPlan;
 use App\Models\SystemSetting;
 use App\Models\Tenant;
@@ -16,6 +17,7 @@ use App\Support\CurrencyHelper;
 use App\Support\VatCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class StoreSettingsController extends Controller
@@ -247,6 +249,17 @@ class StoreSettingsController extends Controller
             ], 403);
         }
 
+        if (
+            app()->bound('current_tenant_id')
+            && (int) app('current_tenant_id') !== (int) $user->tenant_id
+            && !$user->isSuperAdmin()
+        ) {
+            return response()->json([
+                'message' => 'غير مصرح بتغيير باقة متجر آخر.',
+                'code' => 'TENANT_MISMATCH',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'plan_id' => ['nullable', 'integer', 'exists:subscription_plans,id'],
             'plan_slug' => ['nullable', 'string', 'max:64'],
@@ -263,7 +276,8 @@ class StoreSettingsController extends Controller
         $planQuery = SubscriptionPlan::query()->where('is_active', true);
         if (!empty($validated['plan_id'])) {
             $planQuery->whereKey((int) $validated['plan_id']);
-        } else {
+        }
+        if (!empty($validated['plan_slug'])) {
             $planQuery->where('slug', (string) $validated['plan_slug']);
         }
         $plan = $planQuery->first();
@@ -275,10 +289,73 @@ class StoreSettingsController extends Controller
             ], 422);
         }
 
-        $tenant = Tenant::findOrFail($user->tenant_id);
-        $tenant->plan_id = $plan->id;
-        $tenant->subscription_plan = $plan->slug ?: $plan->name;
-        $tenant->save();
+        $billingCycle = (string) ($validated['billing_cycle'] ?? 'monthly');
+        $monthlyPrice = round((float) ($plan->monthly_price ?? 0.0), 2);
+        $yearlyPrice = round((float) ($plan->yearly_price ?? 0.0), 2);
+        $isFreePlan = $monthlyPrice <= 0.0 && $yearlyPrice <= 0.0;
+
+        $requiredAmount = $billingCycle === 'yearly'
+            ? ($yearlyPrice > 0.0 ? $yearlyPrice : round($monthlyPrice * 12, 2))
+            : ($monthlyPrice > 0.0 ? $monthlyPrice : $yearlyPrice);
+        $requiredAmount = round(max(0.0, $requiredAmount), 2);
+        $expectedCurrency = strtoupper(trim((string) ($plan->currency ?: 'SAR')));
+
+        $outcome = DB::transaction(function () use ($user, $plan, $isFreePlan, $requiredAmount, $expectedCurrency, $billingCycle): array {
+            $tenant = Tenant::whereKey($user->tenant_id)->lockForUpdate()->firstOrFail();
+
+            if ((int) $tenant->plan_id === (int) $plan->id) {
+                return ['status' => 'unchanged', 'tenant' => $tenant];
+            }
+
+            if (!$isFreePlan) {
+                $fallbackWindowDays = $billingCycle === 'yearly' ? 365 : 31;
+                $hasVerifiedPayment = PlatformInvoice::query()
+                    ->where('tenant_id', $tenant->id)
+                    ->where('plan_id', $plan->id)
+                    ->where('status', 'paid')
+                    ->where('has_open_dispute', false)
+                    ->where('refunded_amount_cents', 0)
+                    ->where('amount', '>=', round(max(0.01, $requiredAmount - 0.01), 2))
+                    ->whereRaw('UPPER(currency) = ?', [$expectedCurrency])
+                    ->whereNotNull('paid_at')
+                    ->where(function ($q) use ($fallbackWindowDays): void {
+                        $q->where('period_end', '>', now())
+                            ->orWhere(function ($manualQ) use ($fallbackWindowDays): void {
+                                $manualQ->whereNull('period_end')
+                                    ->where('paid_at', '>=', now()->subDays($fallbackWindowDays));
+                            });
+                    })
+                    ->exists();
+
+                if (!$hasVerifiedPayment) {
+                    return ['status' => 'payment_required', 'tenant' => $tenant];
+                }
+            }
+
+            $tenant->plan_id = $plan->id;
+            $tenant->subscription_plan = $plan->slug ?: $plan->name;
+            $tenant->save();
+
+            return ['status' => 'updated', 'tenant' => $tenant];
+        });
+
+        if ($outcome['status'] === 'payment_required') {
+            return response()->json([
+                'status' => 'error',
+                'code' => 'PAYMENT_REQUIRED',
+                'message' => 'تتطلب الترقية إلى هذه الباقة المدفوعة إتمام الدفع وتأكيده أولاً عبر بوابة الدفع المعتمدة.',
+                'data' => [
+                    'required_amount' => $requiredAmount,
+                    'currency' => $expectedCurrency,
+                    'billing_cycle' => $billingCycle,
+                    'plan_id' => $plan->id,
+                    'plan_slug' => $plan->slug,
+                ],
+            ], 402);
+        }
+
+        /** @var Tenant $tenant */
+        $tenant = $outcome['tenant'];
         $tenant->load(['plan', 'storeProfile']);
 
         return response()->json([

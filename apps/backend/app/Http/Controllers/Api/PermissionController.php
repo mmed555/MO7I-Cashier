@@ -422,6 +422,13 @@ class PermissionController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
+        if (in_array(strtolower(trim($validated['name_en'])), ['super admin', 'store admin'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن استخدام أسماء الأدوار النظامية المحجوزة.',
+            ], 422);
+        }
+
         $role = Role::create([
             'tenant_id' => $tenantId,
             'name_ar' => $validated['name_ar'],
@@ -458,6 +465,13 @@ class PermissionController extends Controller
             'description' => 'nullable|string|max:255',
             'is_active' => 'nullable|boolean',
         ]);
+
+        if (isset($validated['name_en']) && in_array(strtolower(trim($validated['name_en'])), ['super admin', 'store admin'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن استخدام أسماء الأدوار النظامية المحجوزة.',
+            ], 422);
+        }
 
         $wasActive = (bool) $role->is_active;
         $before = $role->only(['name_ar', 'name_en', 'description', 'is_active']);
@@ -861,6 +875,7 @@ class PermissionController extends Controller
         }
 
         $tenantId = $this->resolveTenantId();
+        $authenticatedCashierId = $request->user()?->id;
         $actionCode = $validated['action_code'] ?? $validated['action_name'] ?? 'void_item_after_print';
         $def = collect(self::$actionDefinitions)->firstWhere('code', $actionCode);
         $actionName = $def['name_ar'] ?? $validated['action_name'] ?? $actionCode;
@@ -869,9 +884,9 @@ class PermissionController extends Controller
         $supervisor = null;
         $supervisorType = 'employee';
 
-        // Check if cashier shift is locked out due to fraud guard
-        if (!empty($validated['cashier_id'])) {
-            $activeLock = FraudAlert::where('cashier_id', $validated['cashier_id'])
+        // Check if cashier shift is locked out due to fraud guard (always derive from auth()->id())
+        if ($authenticatedCashierId) {
+            $activeLock = FraudAlert::where('cashier_id', $authenticatedCashierId)
                 ->where('shift_locked', true)
                 ->where('is_resolved', false)
                 ->first();
@@ -988,7 +1003,7 @@ class PermissionController extends Controller
         $recentWindow = $now->copy()->subMinutes(15);
         $hourWindow = $now->copy()->subHour();
 
-        $cashierId = $validated['cashier_id'] ?? null;
+        $cashierId = $request->user()?->id;
         $recentCount = 0;
         $isSuspicious = false;
         $suspicionReason = null;

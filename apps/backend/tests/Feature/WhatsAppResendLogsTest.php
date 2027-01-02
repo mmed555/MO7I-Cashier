@@ -297,6 +297,7 @@ class WhatsAppResendLogsTest extends TestCase
             'status' => 'failed',
         ]);
 
+        app()->instance('current_tenant_id', $this->otherTenant->id);
         $foreignLog = WhatsAppMessageLog::withoutGlobalScopes()->create([
             'tenant_id' => $this->otherTenant->id,
             'session_id' => $this->otherSession->id,
@@ -305,6 +306,7 @@ class WhatsAppResendLogsTest extends TestCase
             'message_type' => 'invoice',
             'status' => 'failed',
         ]);
+        app()->instance('current_tenant_id', $this->tenant->id);
 
         $this->postJson('/api/whatsapp/logs/resend', [
             'log_ids' => [$marketingLog->id, $foreignLog->id],

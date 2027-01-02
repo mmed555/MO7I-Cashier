@@ -12,7 +12,9 @@ use App\Services\Printing\PdfRendererManager;
 use App\Services\WhatsApp\WhatsAppProviderFactory;
 use App\Support\PhoneNormalizer;
 use Carbon\Carbon;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -30,6 +32,21 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $clearTenantContext = static function (object $event): void {
+            if (isset($event->job) && $event->job instanceof SyncJob) {
+                return;
+            }
+
+            app()->forgetInstance('current_tenant_id');
+            app()->forgetInstance('bypass_tenant_scope');
+            config(['tenant.current_id' => null]);
+        };
+
+        Queue::before($clearTenantContext);
+        Queue::after($clearTenantContext);
+        Queue::failing($clearTenantContext);
+        Queue::exceptionOccurred($clearTenantContext);
+
         OtpDispatcher::viaWhatsAppUsing(function (
             User $user,
             string $otpCode,
@@ -89,6 +106,8 @@ class AppServiceProvider extends ServiceProvider
 
             $message = $composer->decorate($rawMessage, $session, $session->tenant_id ? (int) $session->tenant_id : null, 'otp');
 
+            $redactedMessage = preg_replace('/\b\d{4,8}\b/', '******', $message) ?? '******';
+
             try {
                 $dispatch = app(WhatsAppProviderFactory::class)
                     ->forSession($session)
@@ -99,7 +118,7 @@ class AppServiceProvider extends ServiceProvider
                     'session_id' => $session->id,
                     'recipient_phone' => $phone,
                     'recipient_name' => $user->name,
-                    'message_body' => $message,
+                    'message_body' => $redactedMessage,
                     'message_type' => 'otp',
                     'status' => $dispatch['status'],
                     'external_message_id' => $dispatch['external_message_id'],
@@ -119,7 +138,7 @@ class AppServiceProvider extends ServiceProvider
                     'session_id' => $session->id,
                     'recipient_phone' => $phone,
                     'recipient_name' => $user->name,
-                    'message_body' => $message,
+                    'message_body' => $redactedMessage,
                     'message_type' => 'otp',
                     'status' => 'failed',
                     'error_message' => $e->getMessage(),

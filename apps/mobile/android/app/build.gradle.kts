@@ -27,9 +27,12 @@ val hasReleaseSigning = hasKeystoreProperties &&
     !keystoreProperties.getProperty("keyPassword").isNullOrBlank()
 val requireReleaseSigning = (project.findProperty("requireReleaseSigning") as? String)
     ?.equals("true", ignoreCase = true) == true
-if (requireReleaseSigning && !hasReleaseSigning) {
+val isReleaseBuildRequested = gradle.startParameter.taskNames.any { task ->
+    task.contains("Release", ignoreCase = true)
+}
+if ((requireReleaseSigning || isReleaseBuildRequested) && !hasReleaseSigning) {
     throw GradleException(
-        "Release signing is required (-PrequireReleaseSigning=true) but apps/mobile/android/key.properties or its storeFile is missing/incomplete."
+        "MUQTAREN: Release signing is required for release builds, but apps/mobile/android/key.properties or its storeFile is missing/incomplete. Debug signing fallback is disabled (MO7I-SEC-030)."
     )
 }
 
@@ -73,11 +76,6 @@ android {
         release {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
-            } else {
-                logger.warn(
-                    "MUQTAREN: apps/mobile/android/key.properties not configured; falling back to debug signing for release build."
-                )
-                signingConfig = signingConfigs.getByName("debug")
             }
         }
     }

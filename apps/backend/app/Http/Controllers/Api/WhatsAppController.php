@@ -689,6 +689,14 @@ class WhatsAppController extends Controller
         }
 
         $messageType = (string) ($validated['message_type'] ?? 'custom');
+        if (strtolower(trim($messageType)) === 'otp') {
+            return response()->json([
+                'success' => false,
+                'message' => 'نوع الرسالة otp محصور في الاستدعاءات الداخلية للنظام ولا يمكن إرساله عبر واجهة المستخدم.',
+                'code' => 'WHATSAPP_OTP_TYPE_FORBIDDEN',
+            ], 422);
+        }
+
         if (in_array($messageType, ['campaign', 'marketing'], true)
             && Schema::hasTable('whatsapp_opt_outs')
             && WhatsAppOptOut::isOptedOut($tenantId, $phone)

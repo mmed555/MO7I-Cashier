@@ -26,25 +26,34 @@
     $alignStart = $isRtl ? 'right' : 'left';
     $alignEnd = $isRtl ? 'left' : 'right';
 
-    $paperSize = $template['paper_size'] ?? 'A4';
-    $orientation = strtolower($template['orientation'] ?? 'portrait') === 'landscape' ? 'landscape' : 'portrait';
+    $rawPaperSize = (string) ($template['paper_size'] ?? 'A4');
+    $paperSize = in_array($rawPaperSize, ['A4', 'A5', '58mm', '80mm', 'Letter'], true) ? $rawPaperSize : 'A4';
+    $orientation = strtolower((string) ($template['orientation'] ?? 'portrait')) === 'landscape' ? 'landscape' : 'portrait';
     $pageSizeRule = $isThermal ? "{$paperSize} auto" : "{$paperSize} {$orientation}";
 
-    $primaryColor = $branding['primary_color'] ?? ($store['primary_color'] ?? '#0f766e');
-    $accentColor = $branding['accent_color'] ?? '#14b8a6';
-    $textColor = $branding['text_color'] ?? '#0f172a';
-    $mutedColor = $branding['muted_color'] ?? '#64748b';
-    $headerBg = $tableCfg['header_bg'] ?? $primaryColor;
-    $headerTextColor = $tableCfg['header_text_color'] ?? '#ffffff';
-    $fontSizeBase = (int) ($branding['font_size_base'] ?? ($isThermal ? 10 : 11));
-    $logoHeightPx = (int) ($branding['logo_height_px'] ?? ($isThermal ? 42 : 60));
-    $logoPosition = $branding['logo_position'] ?? ($isThermal ? 'center' : 'right');
-    $borderStyle = ($branding['border_style'] ?? 'solid') === 'none' ? 'none' : ($branding['border_style'] ?? 'solid');
+    $safeHex = static fn (mixed $val, string $fallback): string => (is_string($val) && preg_match('/^#[0-9a-fA-F]{3,8}$/', trim($val))) ? trim($val) : $fallback;
+    $primaryColor = $safeHex($branding['primary_color'] ?? ($store['primary_color'] ?? null), '#0f766e');
+    $accentColor = $safeHex($branding['accent_color'] ?? null, '#14b8a6');
+    $textColor = $safeHex($branding['text_color'] ?? null, '#0f172a');
+    $mutedColor = $safeHex($branding['muted_color'] ?? null, '#64748b');
+    $headerBg = $safeHex($tableCfg['header_bg'] ?? null, $primaryColor);
+    $headerTextColor = $safeHex($tableCfg['header_text_color'] ?? null, '#ffffff');
+    $fontSizeBase = max(7, min(24, (int) ($branding['font_size_base'] ?? ($isThermal ? 10 : 11))));
+    $logoHeightPx = max(20, min(180, (int) ($branding['logo_height_px'] ?? ($isThermal ? 42 : 60))));
+    $logoPosition = in_array($branding['logo_position'] ?? '', ['right', 'center', 'left'], true)
+        ? $branding['logo_position']
+        : ($isThermal ? 'center' : 'right');
+    $rawBorderStyle = (string) ($branding['border_style'] ?? 'solid');
+    $borderStyle = in_array($rawBorderStyle, ['solid', 'dashed', 'none'], true) ? $rawBorderStyle : 'solid';
 
-    $mt = (float) ($page['margin_top_mm'] ?? ($isThermal ? 2.5 : 10));
-    $mr = (float) ($page['margin_right_mm'] ?? ($isThermal ? 2.5 : 10));
-    $mb = (float) ($page['margin_bottom_mm'] ?? ($isThermal ? 2.5 : 10));
-    $ml = (float) ($page['margin_left_mm'] ?? ($isThermal ? 2.5 : 10));
+    $mt = max(0.0, min(40.0, (float) ($page['margin_top_mm'] ?? ($isThermal ? 2.5 : 10))));
+    $mr = max(0.0, min(40.0, (float) ($page['margin_right_mm'] ?? ($isThermal ? 2.5 : 10))));
+    $mb = max(0.0, min(40.0, (float) ($page['margin_bottom_mm'] ?? ($isThermal ? 2.5 : 10))));
+    $ml = max(0.0, min(40.0, (float) ($page['margin_left_mm'] ?? ($isThermal ? 2.5 : 10))));
+
+    $safeAlign = static fn (mixed $val): string => is_string($val) && in_array(strtolower(trim($val)), ['left', 'right', 'center', 'justify'], true)
+        ? strtolower(trim($val))
+        : $alignStart;
 
     $titleAr = ($header['custom_title_ar'] ?? '') !== '' ? $header['custom_title_ar'] : ($doc['title_ar'] ?? '');
     $titleEn = ($header['custom_title_en'] ?? '') !== '' ? $header['custom_title_en'] : ($doc['title_en'] ?? '');
@@ -57,7 +66,7 @@
     $showLogo = !empty($branding['show_logo']) && !empty($store['logo_data_uri']);
     $showQr = !empty($codesCfg['show_qr']) && !empty($codes['qr_data_uri']);
     $showBarcode = !empty($codesCfg['show_barcode']) && !empty($codes['barcode_data_uri']);
-    $qrSize = (int) ($codesCfg['qr_size_px'] ?? ($isThermal ? 92 : 104));
+    $qrSize = max(48, min(220, (int) ($codesCfg['qr_size_px'] ?? ($isThermal ? 92 : 104))));
     $barcodePosition = $codesCfg['barcode_position'] ?? 'footer';
 @endphp
 <!DOCTYPE html>
@@ -266,7 +275,7 @@
         .text-end { text-align: {{ $alignEnd }}; }
         .fw-bold { font-weight: 700; }
         .nowrap { white-space: nowrap; }
-        {!! $customCss ?? '' !!}
+        {!! app(\App\Services\Printing\CustomHtmlSanitizer::class)->sanitizeCss(is_string($customCss ?? null) ? $customCss : '') !!}
     </style>
 </head>
 <body>
@@ -404,7 +413,7 @@
                     <thead>
                         <tr>
                             @foreach($data['report_columns'] as $col)
-                                <th style="text-align: {{ $col['align'] ?? $alignStart }};">{{ $col['label'] }}</th>
+                                <th style="text-align: {{ $safeAlign($col['align'] ?? null) }};">{{ $col['label'] }}</th>
                             @endforeach
                         </tr>
                     </thead>
@@ -412,7 +421,7 @@
                         @foreach($data['report_rows'] as $row)
                             <tr>
                                 @foreach($data['report_columns'] as $col)
-                                    <td style="text-align: {{ $col['align'] ?? $alignStart }};">{{ $row[$col['key']] ?? '' }}</td>
+                                    <td style="text-align: {{ $safeAlign($col['align'] ?? null) }};">{{ $row[$col['key']] ?? '' }}</td>
                                 @endforeach
                             </tr>
                         @endforeach
@@ -797,7 +806,7 @@
                     <thead>
                         <tr>
                             @foreach($data['report_columns'] as $col)
-                                <th style="text-align: {{ $col['align'] ?? $alignStart }};">{{ $col['label'] }}</th>
+                                <th style="text-align: {{ $safeAlign($col['align'] ?? null) }};">{{ $col['label'] }}</th>
                             @endforeach
                         </tr>
                     </thead>
@@ -805,7 +814,7 @@
                         @foreach($data['report_rows'] as $row)
                             <tr>
                                 @foreach($data['report_columns'] as $col)
-                                    <td style="text-align: {{ $col['align'] ?? $alignStart }};">{{ $row[$col['key']] ?? '' }}</td>
+                                    <td style="text-align: {{ $safeAlign($col['align'] ?? null) }};">{{ $row[$col['key']] ?? '' }}</td>
                                 @endforeach
                             </tr>
                         @endforeach
@@ -823,7 +832,7 @@
                         <thead>
                             <tr>
                                 @foreach($section['columns'] as $col)
-                                    <th style="text-align: {{ is_array($col) ? ($col['align'] ?? $alignStart) : $alignStart }};">
+                                    <th style="text-align: {{ $safeAlign(is_array($col) ? ($col['align'] ?? null) : null) }};">
                                         {{ is_array($col) ? ($col['label'] ?? $col['key'] ?? '') : $col }}
                                     </th>
                                 @endforeach
@@ -834,7 +843,7 @@
                                 <tr>
                                     @foreach($section['columns'] as $col)
                                         @php $key = is_array($col) ? ($col['key'] ?? '') : $col; @endphp
-                                        <td style="text-align: {{ is_array($col) ? ($col['align'] ?? $alignStart) : $alignStart }};">
+                                        <td style="text-align: {{ $safeAlign(is_array($col) ? ($col['align'] ?? null) : null) }};">
                                             {{ is_array($row) ? ($row[$key] ?? '') : '' }}
                                         </td>
                                     @endforeach

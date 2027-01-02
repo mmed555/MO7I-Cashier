@@ -213,11 +213,12 @@ class WhatsAppPhase3And4Test extends TestCase
             ->assertStatus(200)
             ->assertSee('CHALLENGE_OK');
 
-        // Inbound Meta message -> inbox.
-        $this->postJson("/api/webhooks/meta/{$sessionId}", [
+        // Inbound Meta message -> inbox (signed with X-Hub-Signature-256).
+        $metaPayload = [
             'entry' => [[
                 'changes' => [[
                     'value' => [
+                        'metadata' => ['phone_number_id' => '1090011223344'],
                         'contacts' => [['wa_id' => '201055556666', 'profile' => ['name' => 'كريم']]],
                         'messages' => [[
                             'from' => '201055556666',
@@ -228,7 +229,23 @@ class WhatsAppPhase3And4Test extends TestCase
                     ],
                 ]],
             ]],
-        ])->assertStatus(200)->assertJsonPath('received', true);
+        ];
+        $rawMetaBody = json_encode($metaPayload, JSON_THROW_ON_ERROR);
+        $metaSig = 'sha256=' . hash_hmac('sha256', $rawMetaBody, 'meta-verify-123');
+
+        $this->call(
+            'POST',
+            "/api/webhooks/meta/{$sessionId}",
+            [],
+            [],
+            [],
+            [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+                'HTTP_X_HUB_SIGNATURE_256' => $metaSig,
+            ],
+            $rawMetaBody,
+        )->assertStatus(200)->assertJsonPath('received', true);
 
         $this->assertDatabaseHas('whatsapp_messages', [
             'external_message_id' => 'wamid.IN1',

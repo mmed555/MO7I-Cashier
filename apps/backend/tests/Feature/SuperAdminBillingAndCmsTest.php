@@ -215,25 +215,51 @@ class SuperAdminBillingAndCmsTest extends TestCase
             'is_secret' => true,
         ]);
 
+        $stripePlan = SubscriptionPlan::create([
+            'name' => 'Pro Signed',
+            'slug' => 'pro-signed-100',
+            'monthly_price' => 249.00,
+            'yearly_price' => 2490.00,
+            'currency' => 'SAR',
+            'is_active' => true,
+        ]);
+        $signedTenant = Tenant::create([
+            'name' => 'متجر التوقيع',
+            'slug' => 'signed-store',
+            'subdomain' => 'signed-store',
+            'is_active' => true,
+            'subscription_status' => 'active',
+            'stripe_subscription_id' => 'sub_signed_100',
+        ]);
+        $stripeCheckout = \App\Models\PendingPlatformCheckout::create([
+            'checkout_reference' => 'chk_signed_stripe_100',
+            'tenant_id' => $signedTenant->id,
+            'plan_id' => $stripePlan->id,
+            'purpose' => 'upgrade',
+            'gateway' => 'stripe',
+            'billing_period' => 'monthly',
+            'expected_amount_cents' => 24900,
+            'expected_currency' => 'SAR',
+            'status' => 'awaiting_payment',
+            'expires_at' => now()->addHour(),
+        ]);
+
         $stripePayload = [
+            'id' => 'evt_signed_100',
             'type' => 'checkout.session.completed',
+            'created' => time(),
             'data' => [
                 'object' => [
                     'id' => 'cs_signed_100',
+                    'invoice' => 'pi_signed_100',
                     'payment_intent' => 'pi_signed_100',
+                    'payment_status' => 'paid',
                     'amount_total' => 24900,
                     'currency' => 'sar',
                     'customer' => 'cus_signed_100',
                     'subscription' => 'sub_signed_100',
-                    'customer_details' => [
-                        'name' => 'أحمد علي',
-                        'email' => 'ahmed@signed-store.sa',
-                    ],
                     'metadata' => [
-                        'store_name' => 'متجر التوقيع',
-                        'store_slug' => 'signed-store',
-                        'plan_id' => 2,
-                        'billing_period' => 'monthly',
+                        'checkout_reference' => $stripeCheckout->checkout_reference,
                     ],
                 ],
             ],
@@ -275,7 +301,7 @@ class SuperAdminBillingAndCmsTest extends TestCase
                 'HTTP_STRIPE_SIGNATURE' => "t={$nowTs},v1={$validSig}",
             ], $rawStripeBody)
             ->assertStatus(200)
-            ->assertJson(['status' => 'success', 'slug' => 'signed-store']);
+            ->assertJson(['status' => 'success']);
 
         // Replay same event -> idempotent (still 1 invoice for pi_signed_100)
         $this->asGuest()
@@ -283,7 +309,8 @@ class SuperAdminBillingAndCmsTest extends TestCase
                 'CONTENT_TYPE' => 'application/json',
                 'HTTP_STRIPE_SIGNATURE' => "t={$nowTs},v1={$validSig}",
             ], $rawStripeBody)
-            ->assertStatus(200);
+            ->assertStatus(200)
+            ->assertJson(['status' => 'duplicate']);
 
         $this->assertSame(1, PlatformInvoice::where('external_reference', 'pi_signed_100')->count());
         $this->assertDatabaseHas('platform_invoices', [
@@ -293,9 +320,11 @@ class SuperAdminBillingAndCmsTest extends TestCase
             'amount' => 249.00,
         ]);
 
-        // Stripe invoice.payment_failed -> records failed invoice
+        // Stripe invoice.payment_failed -> transitions tenant to grace_period
         $failedPayload = [
+            'id' => 'evt_failed_100',
             'type' => 'invoice.payment_failed',
+            'created' => time(),
             'data' => [
                 'object' => [
                     'id' => 'in_failed_100',
@@ -313,13 +342,10 @@ class SuperAdminBillingAndCmsTest extends TestCase
                 'CONTENT_TYPE' => 'application/json',
                 'HTTP_STRIPE_SIGNATURE' => "t={$nowTs},v1={$failedSig}",
             ], $rawFailedBody)
-            ->assertStatus(200);
+            ->assertStatus(200)
+            ->assertJson(['status' => 'success']);
 
-        $this->assertDatabaseHas('platform_invoices', [
-            'external_reference' => 'in_failed_100',
-            'status' => 'failed',
-            'gateway' => 'stripe',
-        ]);
+        $this->assertSame('grace_period', $signedTenant->fresh()->subscription_status);
 
         // Paymob HMAC verification
         $paymobObj = [
@@ -355,7 +381,29 @@ class SuperAdminBillingAndCmsTest extends TestCase
             ],
             'success' => true,
         ];
-        $paymobPayload = ['obj' => $paymobObj];
+        config(['services.paymob.allowed_integration_ids' => ['123']]);
+        $pmTenant = Tenant::create([
+            'name' => 'متجر بيموب الموثق',
+            'slug' => 'paymob-verified-store',
+            'subdomain' => 'paymob-verified-store',
+            'is_active' => true,
+            'subscription_status' => 'active',
+        ]);
+        \App\Models\PendingPlatformCheckout::create([
+            'checkout_reference' => 'chk_signed_pm_777001',
+            'tenant_id' => $pmTenant->id,
+            'plan_id' => $stripePlan->id,
+            'purpose' => 'upgrade',
+            'gateway' => 'paymob',
+            'paymob_order_id' => '777001',
+            'billing_period' => 'monthly',
+            'expected_amount_cents' => 9900,
+            'expected_currency' => 'SAR',
+            'status' => 'awaiting_payment',
+            'expires_at' => now()->addHour(),
+        ]);
+
+        $paymobPayload = ['type' => 'TRANSACTION', 'obj' => $paymobObj];
 
         // Bad HMAC -> 401
         $this->asGuest()
@@ -394,7 +442,7 @@ class SuperAdminBillingAndCmsTest extends TestCase
             ->assertJson(['status' => 'success']);
 
         $this->assertDatabaseHas('platform_invoices', [
-            'external_reference' => 'paymob_tx_555001',
+            'external_reference' => '777001',
             'gateway' => 'paymob',
             'status' => 'paid',
             'amount' => 99.00,
@@ -531,6 +579,8 @@ class SuperAdminBillingAndCmsTest extends TestCase
             ->assertJsonPath('0.feature_allowed', true);
 
         // TenantOverride grants 'kds' to starter tenant
+        app()->forgetInstance('current_tenant_id');
+        config(['tenant.current_id' => null]);
         TenantOverride::create([
             'tenant_id' => $starterTenant->id,
             'key' => 'kds',

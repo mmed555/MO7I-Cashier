@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\PriceQuotation;
 use App\Models\PriceQuotationItem;
+use App\Rules\TenantExists;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -54,7 +55,7 @@ class PriceQuotationController extends Controller
     {
         $validated = $request->validate([
             'quote_number' => 'nullable|string|max:50',
-            'customer_id' => 'nullable|exists:customers,id',
+            'customer_id' => ['nullable', 'integer', new TenantExists('customers')],
             'customer_name' => 'nullable|string|max:255',
             'customer_phone' => 'nullable|string|max:50',
             'issue_date' => 'nullable|date',
@@ -62,7 +63,7 @@ class PriceQuotationController extends Controller
             'notes' => 'nullable|string',
             'terms_conditions' => 'nullable|string',
             'items' => 'required|array|min:1',
-            'items.*.product_id' => 'nullable|exists:products,id',
+            'items.*.product_id' => ['nullable', 'integer', new TenantExists('products')],
             'items.*.product_name' => 'required|string|max:255',
             'items.*.unit_name' => 'nullable|string|max:50',
             'items.*.quantity' => 'required|numeric|min:0.01',
@@ -156,17 +157,8 @@ class PriceQuotationController extends Controller
      */
     public function update(Request $request, $id): JsonResponse
     {
-        $quotation = PriceQuotation::findOrFail($id);
-
-        if ($quotation->status === 'converted') {
-            return response()->json([
-                'success' => false,
-                'message' => 'لا يمكن تعديل عرض سعر تم تحويله بالفعل إلى فاتورة مبيعات',
-            ], 422);
-        }
-
         $validated = $request->validate([
-            'customer_id' => 'nullable|exists:customers,id',
+            'customer_id' => ['nullable', 'integer', new TenantExists('customers')],
             'customer_name' => 'nullable|string|max:255',
             'customer_phone' => 'nullable|string|max:50',
             'issue_date' => 'nullable|date',
@@ -175,7 +167,7 @@ class PriceQuotationController extends Controller
             'terms_conditions' => 'nullable|string',
             'status' => 'nullable|in:draft,sent,accepted,rejected',
             'items' => 'sometimes|required|array|min:1',
-            'items.*.product_id' => 'nullable|exists:products,id',
+            'items.*.product_id' => ['nullable', 'integer', new TenantExists('products')],
             'items.*.product_name' => 'required_with:items|string|max:255',
             'items.*.unit_name' => 'nullable|string|max:50',
             'items.*.quantity' => 'required_with:items|numeric|min:0.01',
@@ -185,7 +177,16 @@ class PriceQuotationController extends Controller
             'items.*.notes' => 'nullable|string',
         ]);
 
-        DB::transaction(function () use ($quotation, $validated) {
+        return DB::transaction(function () use ($id, $validated) {
+            $quotation = PriceQuotation::lockForUpdate()->findOrFail($id);
+
+            if ($quotation->status === 'converted') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'لا يمكن تعديل عرض سعر تم تحويله بالفعل إلى فاتورة مبيعات',
+                ], 422);
+            }
+
             $updateData = [];
             foreach (['customer_id', 'customer_name', 'customer_phone', 'issue_date', 'valid_until', 'notes', 'terms_conditions', 'status'] as $field) {
                 if (array_key_exists($field, $validated)) {
@@ -226,13 +227,13 @@ class PriceQuotationController extends Controller
                 $quotation->load('items');
                 $quotation->recalculateTotals();
             }
-        });
 
-        return response()->json([
-            'success' => true,
-            'message' => 'تم تحديث عرض السعر بنجاح',
-            'data' => $quotation->fresh(['items', 'customer']),
-        ]);
+            return response()->json([
+                'success' => true,
+                'message' => 'تم تحديث عرض السعر بنجاح',
+                'data' => $quotation->fresh(['items', 'customer']),
+            ]);
+        });
     }
 
     /**
@@ -240,21 +241,23 @@ class PriceQuotationController extends Controller
      */
     public function destroy($id): JsonResponse
     {
-        $quotation = PriceQuotation::findOrFail($id);
+        return DB::transaction(function () use ($id) {
+            $quotation = PriceQuotation::lockForUpdate()->findOrFail($id);
 
-        if ($quotation->status === 'converted') {
+            if ($quotation->status === 'converted') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'لا يمكن حذف عرض سعر محول لفاتورة مبيعات',
+                ], 422);
+            }
+
+            $quotation->delete();
+
             return response()->json([
-                'success' => false,
-                'message' => 'لا يمكن حذف عرض سعر محول لفاتورة مبيعات',
-            ], 422);
-        }
-
-        $quotation->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'تم حذف عرض السعر بنجاح',
-        ]);
+                'success' => true,
+                'message' => 'تم حذف عرض السعر بنجاح',
+            ]);
+        });
     }
 
     /**
@@ -294,25 +297,38 @@ class PriceQuotationController extends Controller
      */
     public function updateStatus(Request $request, $id): JsonResponse
     {
-        $quotation = PriceQuotation::findOrFail($id);
-
         $validated = $request->validate([
             'status' => 'required|in:draft,sent,accepted,rejected',
         ]);
 
-        if ($quotation->status === 'converted') {
+        return DB::transaction(function () use ($id, $validated) {
+            $quotation = PriceQuotation::lockForUpdate()->findOrFail($id);
+
+            if ($quotation->status === 'converted') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'لا يمكن تغيير حالة عرض سعر محول بالفعل',
+                ], 422);
+            }
+
+            $updated = PriceQuotation::where('id', $quotation->id)
+                ->where('status', '!=', 'converted')
+                ->update(['status' => $validated['status'], 'updated_at' => now()]);
+
+            if ($updated !== 1) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'لا يمكن تغيير حالة عرض سعر محول بالفعل',
+                ], 422);
+            }
+
+            $quotation->refresh();
+
             return response()->json([
-                'success' => false,
-                'message' => 'لا يمكن تغيير حالة عرض سعر محول بالفعل',
-            ], 422);
-        }
-
-        $quotation->update(['status' => $validated['status']]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'تم تحديث حالة عرض السعر بنجاح',
-            'data' => $quotation,
-        ]);
+                'success' => true,
+                'message' => 'تم تحديث حالة عرض السعر بنجاح',
+                'data' => $quotation,
+            ]);
+        });
     }
 }

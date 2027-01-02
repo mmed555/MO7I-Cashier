@@ -395,7 +395,16 @@ class DeliveryLogisticsTest extends TestCase
     public function test_mobile_driver_orders_and_quick_status_update(): void
     {
         app()->instance('current_tenant_id', $this->tenant1->id);
+        $driverEmp = \App\Models\Employee::create([
+            'tenant_id' => $this->tenant1->id,
+            'user_id' => $this->user1->id,
+            'code' => 'DRV-TEST-01',
+            'name' => 'Captain Ali',
+            'phone' => '01066667777',
+            'status' => 'active',
+        ]);
         $agent = DeliveryAgent::create([
+            'employee_id' => $driverEmp->id,
             'name' => 'Captain Ali',
             'phone' => '01066667777',
             'vehicle_type' => 'motorcycle',

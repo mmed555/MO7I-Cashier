@@ -147,7 +147,7 @@ class ProductController extends Controller
         $thumbUrl = $primaryImg?->thumbnail_url ?? $primaryUrl;
         $factor = max(0.0001, (float) ($unit->factor ?? 1));
 
-        return [
+        $data = [
             'id' => $unit->id,
             'product_id' => $unit->product_id,
             'name' => $unit->name,
@@ -177,6 +177,8 @@ class ProductController extends Controller
             'available_stock' => round($stockQty / $factor, 3),
             'sort_order' => (int) $unit->sort_order,
         ];
+
+        return $this->stripCostFieldsIfUnauthorized($data);
     }
 
     private function formatProduct(Product $product, ?int $precomputedSequence = null, bool $compact = false): array
@@ -257,7 +259,7 @@ class ProductController extends Controller
         ] : null;
 
         if ($compact) {
-            return [
+            return $this->stripCostFieldsIfUnauthorized([
                 'id' => $product->id,
                 'tenant_id' => $product->tenant_id,
                 'product_family_id' => $product->product_family_id,
@@ -296,10 +298,10 @@ class ProductController extends Controller
                 'thumbnail_url' => $resolvedThumbnailUrl,
                 'images' => [],
                 'units' => $formattedUnits,
-            ];
+            ]);
         }
 
-        return array_merge($product->toArray(), [
+        return $this->stripCostFieldsIfUnauthorized(array_merge($product->toArray(), [
             'brand' => $brandName,
             'brand_id' => $product->brand_id,
             'brand_details' => $brandDetails,
@@ -323,7 +325,53 @@ class ProductController extends Controller
             'thumbnail_url' => $resolvedThumbnailUrl,
             'images' => $productImages,
             'units' => $formattedUnits,
-        ]);
+        ]));
+    }
+
+    /**
+     * Strip commercial cost & margin fields unless the authenticated user holds view_cost_price (MO7I-SEC-012).
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function stripCostFieldsIfUnauthorized(array $payload): array
+    {
+        if ($this->canViewCostPrices()) {
+            return $payload;
+        }
+
+        unset(
+            $payload['purchase_price'],
+            $payload['cost_price'],
+            $payload['wholesale_price'],
+            $payload['half_wholesale_price'],
+            $payload['min_price'],
+        );
+
+        return $payload;
+    }
+
+    private function canViewCostPrices(): bool
+    {
+        $user = auth()->user();
+        if (!$user || !$user->is_active) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        if (!empty($user->role_id)) {
+            $role = \App\Models\Role::find($user->role_id);
+
+            return $role !== null
+                && $role->is_active
+                && ($role->tenant_id === null || (int) $role->tenant_id === (int) $user->tenant_id)
+                && $role->hasActionPermission('view_cost_price');
+        }
+
+        return in_array($user->user_type, ['admin', 'owner', 'tenant_admin'], true);
     }
 
     /**
@@ -1383,8 +1431,26 @@ class ProductController extends Controller
                 ], 422);
             }
 
+            $maxEntries = 200;
+            $maxFileBytes = 10 * 1024 * 1024;
+            $maxTotalUncompressedBytes = 50 * 1024 * 1024;
+            $maxCompressionRatio = 100.0;
+
+            if ($zip->numFiles > $maxEntries) {
+                $zip->close();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "ملف ZIP يتجاوز الحد الأقصى لعدد الملفات ({$maxEntries}).",
+                ], 422);
+            }
+
+            $totalUncompressedBytes = 0;
             for ($i = 0; $i < $zip->numFiles; $i++) {
-                $entryName = (string) $zip->getNameIndex($i);
+                $stat = $zip->statIndex($i);
+                if ($stat === false) {
+                    continue;
+                }
+                $entryName = (string) ($stat['name'] ?? '');
                 if (str_ends_with($entryName, '/')) {
                     continue;
                 }
@@ -1399,6 +1465,25 @@ class ProductController extends Controller
                         'bytes' => null,
                     ];
                     continue;
+                }
+
+                $entrySize = (int) ($stat['size'] ?? 0);
+                $compSize = (int) ($stat['comp_size'] ?? 0);
+                if ($entrySize > $maxFileBytes || ($compSize > 0 && ($entrySize / $compSize) > $maxCompressionRatio)) {
+                    $zip->close();
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => "أحد ملفات ZIP يتجاوز الحد المسموح للحجم أو نسبة الضغط ({$entryName}).",
+                    ], 422);
+                }
+
+                $totalUncompressedBytes += $entrySize;
+                if ($totalUncompressedBytes > $maxTotalUncompressedBytes) {
+                    $zip->close();
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'إجمالي حجم ملفات ZIP بعد فك الضغط يتجاوز الحد الأقصى المسموح به (50MB).',
+                    ], 422);
                 }
 
                 $bytes = $zip->getFromIndex($i);

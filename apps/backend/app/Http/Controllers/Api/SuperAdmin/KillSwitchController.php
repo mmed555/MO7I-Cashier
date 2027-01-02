@@ -66,22 +66,63 @@ class KillSwitchController extends Controller
         $userId = isset($validated['user_id']) ? (int) $validated['user_id'] : null;
         $deviceId = isset($validated['device_id']) ? (int) $validated['device_id'] : null;
 
-        if ($scope === 'tenant') {
+        $actor = $request->user();
+        $rawTarget = $rawTarget !== null ? trim($rawTarget) : null;
+        if ($rawTarget === '') {
+            $rawTarget = null;
+        }
+
+        if ($scope === 'global') {
+            $tenantId = null;
+            $userId = null;
+            $deviceId = null;
+            $rawTarget = null;
+        } elseif ($scope === 'tenant') {
+            if ($tenantId !== null && $rawTarget !== null && $rawTarget !== (string) $tenantId) {
+                throw ValidationException::withMessages([
+                    'target_id' => ['target_id must match tenant_id when both are provided.'],
+                ]);
+            }
             $tenantId = $tenantId ?? (is_numeric($rawTarget) ? (int) $rawTarget : null);
             if (!$tenantId || !Tenant::whereKey($tenantId)->exists()) {
                 throw ValidationException::withMessages([
                     'tenant_id' => ['A valid tenant_id or numeric target_id is required for tenant scope.'],
                 ]);
             }
-            $rawTarget = $rawTarget ?? (string) $tenantId;
+            $rawTarget = (string) $tenantId;
+            $userId = null;
+            $deviceId = null;
         } elseif ($scope === 'user') {
+            if ($userId !== null && $rawTarget !== null && $rawTarget !== (string) $userId) {
+                throw ValidationException::withMessages([
+                    'target_id' => ['target_id must match user_id when both are provided.'],
+                ]);
+            }
             $userId = $userId ?? (is_numeric($rawTarget) ? (int) $rawTarget : null);
-            if (!$userId || !User::whereKey($userId)->exists()) {
+            $targetUser = $userId ? User::find($userId) : null;
+            if (!$targetUser) {
                 throw ValidationException::withMessages([
                     'user_id' => ['A valid user_id or numeric target_id is required for user scope.'],
                 ]);
             }
-            $rawTarget = $rawTarget ?? (string) $userId;
+
+            if ($targetUser->isSuperAdmin() && $targetUser->platform_role === 'owner') {
+                return response()->json([
+                    'message' => 'غير مصرح بتفعيل مفتاح الإيقاف الطارئ ضد مالك المنصة.',
+                    'code' => 'OWNER_KILL_SWITCH_FORBIDDEN',
+                ], 403);
+            }
+
+            if ($actor && (int) $targetUser->id === (int) $actor->id) {
+                return response()->json([
+                    'message' => 'لا يمكن تفعيل مفتاح الإيقاف الطارئ على حسابك الحالي.',
+                    'code' => 'SELF_LOCKOUT_FORBIDDEN',
+                ], 403);
+            }
+
+            $rawTarget = (string) $userId;
+            $tenantId = null;
+            $deviceId = null;
         } elseif ($scope === 'device') {
             $deviceId = $deviceId ?? (is_numeric($rawTarget) ? (int) $rawTarget : null);
             $rawTarget = $rawTarget ?? ($deviceId ? (string) $deviceId : null);
@@ -90,9 +131,10 @@ class KillSwitchController extends Controller
                     'device_id' => ['A valid device_id or target_id (fingerprint) is required for device scope.'],
                 ]);
             }
+            $tenantId = null;
+            $userId = null;
         }
 
-        $actor = $request->user();
         $now = Carbon::now();
 
         [$killSwitch, $revokedTokensCount] = DB::transaction(function () use (
@@ -192,8 +234,14 @@ class KillSwitchController extends Controller
             return $revokedCount;
         }
 
+        $ownerIds = User::where('user_type', 'super_admin')
+            ->where('platform_role', 'owner')
+            ->pluck('id');
+
         if ($killSwitch->scope === 'tenant' && $killSwitch->tenant_id) {
-            $tenantUserIds = User::where('tenant_id', $killSwitch->tenant_id)->pluck('id');
+            $tenantUserIds = User::where('tenant_id', $killSwitch->tenant_id)
+                ->when($ownerIds->isNotEmpty(), fn ($q) => $q->whereNotIn('id', $ownerIds))
+                ->pluck('id');
             if ($tenantUserIds->isNotEmpty()) {
                 $revokedCount += PersonalAccessToken::where('tokenable_type', User::class)
                     ->whereIn('tokenable_id', $tenantUserIds)
@@ -211,9 +259,11 @@ class KillSwitchController extends Controller
         }
 
         if ($killSwitch->scope === 'user' && $killSwitch->user_id) {
-            $revokedCount += PersonalAccessToken::where('tokenable_type', User::class)
-                ->where('tokenable_id', $killSwitch->user_id)
-                ->delete();
+            if (!$ownerIds->contains($killSwitch->user_id)) {
+                $revokedCount += PersonalAccessToken::where('tokenable_type', User::class)
+                    ->where('tokenable_id', $killSwitch->user_id)
+                    ->delete();
+            }
 
             $revokedCount += $this->endImpersonationSessions(
                 ImpersonationSession::where('actor_id', $killSwitch->user_id)
@@ -226,6 +276,15 @@ class KillSwitchController extends Controller
         }
 
         if ($killSwitch->scope === 'device') {
+            $excludeOwners = static function ($query) use ($ownerIds): void {
+                if ($ownerIds->isNotEmpty()) {
+                    $query->whereNot(function ($nested) use ($ownerIds) {
+                        $nested->where('tokenable_type', User::class)
+                            ->whereIn('tokenable_id', $ownerIds);
+                    });
+                }
+            };
+
             if (Schema::hasTable('registered_devices')) {
                 $deviceQuery = DB::table('registered_devices');
                 $deviceQuery->where(function ($query) use ($killSwitch) {
@@ -241,10 +300,12 @@ class KillSwitchController extends Controller
                 $devices = $deviceQuery->get();
                 foreach ($devices as $device) {
                     if (property_exists($device, 'token_id') && $device->token_id) {
-                        $revokedCount += PersonalAccessToken::where('id', $device->token_id)->delete();
+                        $tokenById = PersonalAccessToken::where('id', $device->token_id);
+                        $excludeOwners($tokenById);
+                        $revokedCount += $tokenById->delete();
                     }
 
-                    if (property_exists($device, 'user_id') && $device->user_id) {
+                    if (property_exists($device, 'user_id') && $device->user_id && !$ownerIds->contains((int) $device->user_id)) {
                         $names = array_values(array_filter([
                             $device->device_name ?? null,
                             $device->device_fingerprint ?? null,
@@ -260,7 +321,9 @@ class KillSwitchController extends Controller
             }
 
             if ($killSwitch->target_id) {
-                $revokedCount += PersonalAccessToken::where('name', $killSwitch->target_id)->delete();
+                $tokenQuery = PersonalAccessToken::where('name', $killSwitch->target_id);
+                $excludeOwners($tokenQuery);
+                $revokedCount += $tokenQuery->delete();
             }
         }
 

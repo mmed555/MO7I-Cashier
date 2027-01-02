@@ -7,6 +7,7 @@ use App\Models\Safe;
 use App\Models\SafeTransaction;
 use App\Models\Supplier;
 use App\Models\SupplierPayment;
+use App\Rules\TenantExists;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -103,8 +104,8 @@ class SupplierPaymentController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'supplier_id' => 'required|integer|exists:suppliers,id',
-            'safe_id' => 'required|integer|exists:safes,id',
+            'supplier_id' => ['required', 'integer', new TenantExists('suppliers')],
+            'safe_id' => ['required', 'integer', new TenantExists('safes')],
             'amount' => 'required|numeric|min:0.01',
             'payment_method' => 'nullable|in:cash,bank_transfer,check,card',
             'payment_date' => 'required|date',
@@ -114,8 +115,8 @@ class SupplierPaymentController extends Controller
         ]);
 
         return DB::transaction(function () use ($validated, $request) {
-            $supplier = Supplier::findOrFail($validated['supplier_id']);
-            $safe = Safe::findOrFail($validated['safe_id']);
+            $supplier = Supplier::lockForUpdate()->findOrFail($validated['supplier_id']);
+            $safe = Safe::lockForUpdate()->findOrFail($validated['safe_id']);
             $amount = round((float) $validated['amount'], 2);
 
             // Check safe balance if overdraft not allowed
@@ -131,7 +132,10 @@ class SupplierPaymentController extends Controller
             $paymentNumber = $validated['payment_number'] ?? null;
             if (empty($paymentNumber)) {
                 $todayPrefix = 'SPAY-' . date('Ymd');
-                $countToday = SupplierPayment::where('payment_number', 'like', "{$todayPrefix}%")->count() + 1;
+                $countToday = SupplierPayment::where('payment_number', 'like', "{$todayPrefix}%")
+                    ->lockForUpdate()
+                    ->pluck('id')
+                    ->count() + 1;
                 $paymentNumber = $todayPrefix . '-' . str_pad((string) $countToday, 4, '0', STR_PAD_LEFT);
             }
 
@@ -148,10 +152,20 @@ class SupplierPaymentController extends Controller
                 'created_by' => $request->user()?->id,
             ]);
 
-            // Deduct from safe
+            // Atomic conditional deduction from safe when overdraft is disabled
             $balanceBefore = (float) $safe->current_balance;
-            $safe->current_balance -= $amount;
-            $safe->save();
+            if (!$safe->allow_overdraft) {
+                $debited = Safe::where('id', $safe->id)
+                    ->where('current_balance', '>=', $amount)
+                    ->decrement('current_balance', $amount);
+                if ($debited !== 1) {
+                    throw new \RuntimeException("رصيد الخزينة [{$safe->name}] غير كافٍ لصرف المبلغ.");
+                }
+                $safe->refresh();
+            } else {
+                Safe::where('id', $safe->id)->decrement('current_balance', $amount);
+                $safe->refresh();
+            }
 
             // Create SafeTransaction ledger
             SafeTransaction::create([
@@ -172,9 +186,9 @@ class SupplierPaymentController extends Controller
                 'created_by' => $request->user()?->id,
             ]);
 
-            // Deduct from supplier payable balance
-            $supplier->current_balance -= $amount;
-            $supplier->save();
+            // Atomic decrement on supplier payable balance
+            Supplier::where('id', $supplier->id)->decrement('current_balance', $amount);
+            $supplier->refresh();
 
             return response()->json([
                 'status' => 'success',

@@ -267,10 +267,10 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
         $executeRes->assertStatus(200)
             ->assertJson(['success' => true, 'message' => 'تم إلغاء الصنف بنجاح']);
 
-        // 4. Verify audit log entry was created
+        // 4. Verify audit log entry was created (cashier_id derived from auth user per MO7I-SEC-016)
         $this->assertDatabaseHas('supervisor_overrides', [
             'tenant_id' => $this->tenant1->id,
-            'cashier_id' => $this->cashier1->id,
+            'cashier_id' => $this->adminUser->id,
             'action_code' => 'void_item_after_print',
             'override_token' => $overrideToken,
             'status' => 'approved',
@@ -329,10 +329,10 @@ class GranularPermissionsSupervisorOverridesTest extends TestCase
         $alertsRes->assertStatus(200);
         $this->assertNotEmpty($alertsRes->json('data'));
 
-        // Unlock shift
+        // Unlock shift (lockout is tracked against authenticated user per MO7I-SEC-016)
         $unlockRes = $this->asStoreAdmin()
             ->postJson('/api/rbac/shift-lockout/unlock', [
-                'cashier_id' => $this->cashier1->id,
+                'cashier_id' => $this->adminUser->id,
                 'unlocked_by' => 'مدير النظام الرئيسي',
             ]);
 

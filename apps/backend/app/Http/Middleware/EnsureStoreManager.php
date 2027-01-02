@@ -29,8 +29,58 @@ class EnsureStoreManager
             return $next($request);
         }
 
-        if ($user->isSuperAdmin()) {
+        if (!$user->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'حساب المستخدم غير نشط.',
+                'code' => 'ACCOUNT_INACTIVE',
+            ], 403);
+        }
+
+        $boundTenantId = app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null;
+        $impersonationSession = $request->attributes->get('impersonation_session');
+
+        // Defense-in-depth: evaluate impersonation binding BEFORE any SuperAdmin early return.
+        if ($impersonationSession) {
+            if ($boundTenantId === null || (int) $impersonationSession->tenant_id !== $boundTenantId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
+                    'code' => 'TENANT_MISMATCH',
+                ], 403);
+            }
+
+            if ($user->isSuperAdmin()) {
+                return $next($request);
+            }
+        } elseif ($user->isSuperAdmin()) {
             return $next($request);
+        }
+
+        // Defense-in-depth: non-super-admin store actors MUST have an authoritative tenant_id
+        // matching the bound tenant context.
+        if (empty($user->tenant_id)) {
+            if ($boundTenantId !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
+                    'code' => 'TENANT_MISMATCH',
+                ], 403);
+            }
+
+            return response()->json([
+                'success' => false,
+                'message' => 'سياق المتجر مطلوب لتنفيذ هذا الإجراء.',
+                'code' => 'TENANT_REQUIRED',
+            ], 403);
+        }
+
+        if ($boundTenantId !== null && (int) $user->tenant_id !== $boundTenantId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'غير مصرح بالوصول إلى بيانات متجر آخر.',
+                'code' => 'TENANT_MISMATCH',
+            ], 403);
         }
 
         $userType = strtolower((string) ($user->user_type ?? ''));
@@ -43,6 +93,10 @@ class EnsureStoreManager
 
         if ($role) {
             if (!$role->is_active) {
+                return $this->deny();
+            }
+
+            if ($role->tenant_id !== null && (!$user->tenant_id || (int) $role->tenant_id !== (int) $user->tenant_id)) {
                 return $this->deny();
             }
 

@@ -276,7 +276,14 @@ class EWalletReceiveSplitCustomerTest extends TestCase
 
         $wallet = $this->createWallet(100.00);
         $drawer = $this->createDrawer(2000.00);
+        $prevTenantId = app()->bound('current_tenant_id') ? app('current_tenant_id') : null;
+        app()->instance('current_tenant_id', $otherTenant->id);
         $otherCustomer = $this->createCustomer(['name' => 'عميل متجر آخر'], $otherTenant);
+        if ($prevTenantId !== null) {
+            app()->instance('current_tenant_id', $prevTenantId);
+        } else {
+            app()->forgetInstance('current_tenant_id');
+        }
 
         $response = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
             ->postJson("/api/digital-wallets/{$wallet->id}/transfer", [
@@ -341,7 +348,7 @@ class EWalletReceiveSplitCustomerTest extends TestCase
         ]);
         $customer = $this->createCustomer(['current_balance' => 1000.00]);
 
-        // 1. Wallet collection must NOT deposit into safe and defaults safe_id to null
+        // 1. Direct wallet collection without actual wallet debit is rejected (MO7I-SEC-008)
         $walletRes = $this->withHeader('X-Tenant-ID', (string) $this->tenant->id)
             ->postJson("/api/customers/{$customer->id}/collect", [
                 'amount' => 400.00,
@@ -349,12 +356,10 @@ class EWalletReceiveSplitCustomerTest extends TestCase
                 'notes' => 'تسوية محفظة',
             ]);
 
-        $walletRes->assertStatus(200)
-            ->assertJsonPath('status', 'success')
-            ->assertJsonPath('data.collection.payment_method', 'wallet')
-            ->assertJsonPath('data.collection.safe_id', null);
+        $walletRes->assertStatus(422)
+            ->assertJsonPath('status', 'error');
 
-        $this->assertEquals(600.00, (float) $customer->fresh()->current_balance);
+        $this->assertEquals(1000.00, (float) $customer->fresh()->current_balance);
         $this->assertEquals(1000.00, (float) $mainSafe->fresh()->current_balance);
         $this->assertEquals(0, SafeTransaction::where('safe_id', $mainSafe->id)->count());
 
@@ -372,7 +377,7 @@ class EWalletReceiveSplitCustomerTest extends TestCase
             ->assertJsonPath('data.collection.payment_method', 'cash')
             ->assertJsonPath('data.collection.safe_id', $mainSafe->id);
 
-        $this->assertEquals(350.00, (float) $customer->fresh()->current_balance);
+        $this->assertEquals(750.00, (float) $customer->fresh()->current_balance);
         $this->assertEquals(1250.00, (float) $mainSafe->fresh()->current_balance);
         $this->assertEquals(1, SafeTransaction::where('safe_id', $mainSafe->id)->count());
     }

@@ -71,27 +71,36 @@ class PriceQuotation extends Model
     }
 
     /**
-     * Convert this quotation into an official Sales Invoice.
+     * Convert this quotation into an official Sales Invoice (locked & idempotent).
      */
     public function convertToSalesInvoice(?int $cashierId = null, ?int $shiftId = null): SalesInvoice
     {
-        if ($this->status === 'converted' || $this->converted_sales_invoice_id) {
-            throw new Exception("عرض السعر رقم {$this->quote_number} تم تحويله مسبقاً لفاتورة مبيعات.");
-        }
-
         return DB::transaction(function () use ($cashierId, $shiftId) {
-            // Eager load items
-            $this->loadMissing('items');
+            /** @var self $locked */
+            $locked = self::query()
+                ->with(['items', 'customer'])
+                ->whereKey($this->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
 
-            if ($this->items->isEmpty()) {
+            if ($locked->status === 'converted' || $locked->converted_sales_invoice_id) {
+                throw new Exception("عرض السعر رقم {$locked->quote_number} تم تحويله مسبقاً لفاتورة مبيعات.");
+            }
+
+            if ($locked->items->isEmpty()) {
                 throw new Exception("لا يمكن تحويل عرض سعر فارغ بدون أصناف.");
+            }
+
+            $tenantId = $locked->tenant_id ?? (app()->bound('current_tenant_id') ? (int) app('current_tenant_id') : null);
+            if (!$tenantId) {
+                throw new Exception("سياق المتجر مطلوب لتحويل عرض السعر إلى فاتورة مبيعات.");
             }
 
             // Generate invoice number
             $invoiceNumber = 'INV-' . date('Ymd') . '-' . strtoupper(substr(uniqid(), -5));
 
             $salesInvoice = SalesInvoice::create([
-                'tenant_id' => $this->tenant_id ?? app('current_tenant_id'),
+                'tenant_id' => $tenantId,
                 'invoice_no' => $invoiceNumber,
                 'invoice_type' => 'quotation_converted',
                 'status' => 'completed',
@@ -99,21 +108,21 @@ class PriceQuotation extends Model
                 'payment_method' => 'credit', // Default converted quotation payment method
                 'shift_id' => $shiftId,
                 'cashier_id' => $cashierId,
-                'customer_id' => $this->customer_id,
-                'client_name' => $this->customer_name ?: ($this->customer?->name ?? 'عميل عرض أسعار'),
-                'client_phone' => $this->customer_phone ?: ($this->customer?->phone_1 ?? null),
-                'subtotal' => $this->subtotal,
-                'discount_amount' => $this->discount_amount,
-                'tax_amount' => $this->tax_amount,
+                'customer_id' => $locked->customer_id,
+                'client_name' => $locked->customer_name ?: ($locked->customer?->name ?? 'عميل عرض أسعار'),
+                'client_phone' => $locked->customer_phone ?: ($locked->customer?->phone_1 ?? null),
+                'subtotal' => $locked->subtotal,
+                'discount_amount' => $locked->discount_amount,
+                'tax_amount' => $locked->tax_amount,
                 'delivery_fee' => 0.00,
-                'total_net' => $this->total_amount,
+                'total_net' => $locked->total_amount,
                 'paid_amount' => 0.00,
-                'remaining_amount' => $this->total_amount,
-                'notes' => "محولة من عرض السعر رقم: {$this->quote_number}. " . ($this->notes ? "ملاحظات: {$this->notes}" : ''),
+                'remaining_amount' => $locked->total_amount,
+                'notes' => "محولة من عرض السعر رقم: {$locked->quote_number}. " . ($locked->notes ? "ملاحظات: {$locked->notes}" : ''),
             ]);
 
             // Create sales invoice items
-            foreach ($this->items as $item) {
+            foreach ($locked->items as $item) {
                 SalesInvoiceItem::create([
                     'invoice_id' => $salesInvoice->id,
                     'product_id' => $item->product_id,
@@ -127,11 +136,23 @@ class PriceQuotation extends Model
                 ]);
             }
 
-            // Update quotation status
-            $this->update([
-                'status' => 'converted',
-                'converted_sales_invoice_id' => $salesInvoice->id,
-            ]);
+            // Atomic conditional status guard prevents duplicate conversion under concurrency
+            $claimed = self::query()
+                ->whereKey($locked->getKey())
+                ->where('status', '!=', 'converted')
+                ->whereNull('converted_sales_invoice_id')
+                ->update([
+                    'status' => 'converted',
+                    'converted_sales_invoice_id' => $salesInvoice->id,
+                    'updated_at' => now(),
+                ]);
+
+            if ($claimed !== 1) {
+                throw new Exception("عرض السعر رقم {$locked->quote_number} تم تحويله مسبقاً لفاتورة مبيعات.");
+            }
+
+            $this->status = 'converted';
+            $this->converted_sales_invoice_id = $salesInvoice->id;
 
             return $salesInvoice;
         });

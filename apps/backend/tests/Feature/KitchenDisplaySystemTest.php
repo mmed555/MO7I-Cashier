@@ -370,12 +370,14 @@ class KitchenDisplaySystemTest extends TestCase
         ]);
 
         // Create order for tenant 2
+        app()->instance('current_tenant_id', $this->otherTenant->id);
         KitchenOrder::create([
             'tenant_id' => $this->otherTenant->id,
             'order_number' => 'KDS-TENANT-2',
             'status' => 'pending',
             'station' => 'kitchen',
         ]);
+        app()->instance('current_tenant_id', $this->tenant->id);
 
         // Tenant 1 request
         $resp1 = $this->getJson('/api/kds/orders');
