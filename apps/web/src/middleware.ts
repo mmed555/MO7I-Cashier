@@ -23,6 +23,8 @@ const RESERVED_SUBDOMAIN_LABELS = [
   'super-admin',
   'app',
   'landing',
+  'feedback',
+  'roadmap',
 ] as const;
 
 function parseCsvEnv(value: string | undefined): string[] {
@@ -148,7 +150,10 @@ export function middleware(request: NextRequest) {
       // Cloudflare tunnel and dev preview proxies default to landing platform
       subdomain = null;
     } else if (!hostWithoutPort.endsWith('.muqtaren.com')) {
-      // Custom Domain (e.g., storename.com) — preserve existing header path
+      // Custom Domain (e.g., storename.com) — never expose platform /feedback board
+      if (url.pathname === '/feedback' || url.pathname.startsWith('/feedback/')) {
+        return new NextResponse('Not Found', { status: 404 });
+      }
       requestHeaders.set('x-tenant-custom-domain', hostWithoutPort);
       return NextResponse.next({
         request: {
@@ -216,6 +221,11 @@ export function middleware(request: NextRequest) {
 
   // Handle Tenant Storefront Host (e.g. elbasha.muqtaren.com / elbasha.casher.app)
   if (subdomain && !isReservedSubdomainLabel(subdomain)) {
+    // Public platform /feedback roadmap must never render under a Tenant Storefront Host
+    if (url.pathname === '/feedback' || url.pathname.startsWith('/feedback/')) {
+      return new NextResponse('Not Found', { status: 404 });
+    }
+
     requestHeaders.set('x-tenant-slug', subdomain);
 
     const response = NextResponse.next({

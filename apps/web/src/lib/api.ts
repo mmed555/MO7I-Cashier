@@ -395,3 +395,13 @@ export async function apiFetch<T = unknown>(
 
   return (parsed ?? (rawText as unknown)) as T;
 }
+
+export {
+  listMerchantFeedbacks,
+  getMerchantFeedback,
+  submitMerchantFeedback,
+  toggleFeedbackVote,
+  listPublicFeedbacks,
+  getPublicFeedback,
+  fetchFeedbackAttachmentObjectUrl,
+} from './feedback-api';

@@ -40,6 +40,7 @@ import {
   ChefHat,
   Zap,
   MessageSquare,
+  MessageSquarePlus,
   QrCode,
   Send,
   Coins,
@@ -392,6 +393,11 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
         url: "/admin/subscription",
         matchPrefixes: ["/admin/settings/subscription"],
         icon: CreditCard,
+      },
+      {
+        title: "البلاغات والاقتراحات",
+        url: "/admin/feedback",
+        icon: MessageSquarePlus,
       },
       {
         title: "إعدادات النظام والفرع",

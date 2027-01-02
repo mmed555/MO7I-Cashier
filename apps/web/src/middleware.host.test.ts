@@ -32,7 +32,7 @@ test('Host: muqtaren.com and www.muqtaren.com are Platform Hosts', () => {
 });
 
 test('reserved labels on muqtaren.com are not Tenant slugs', () => {
-  for (const label of ['api', 'app', 'landing', 'cashier', 'www']) {
+  for (const label of ['api', 'app', 'landing', 'cashier', 'www', 'feedback', 'roadmap']) {
     const response = middleware(requestFor(`${label}.muqtaren.com`));
     assert.equal(
       response.headers.get('x-tenant-slug'),
@@ -40,6 +40,18 @@ test('reserved labels on muqtaren.com are not Tenant slugs', () => {
       `expected ${label}.muqtaren.com to omit x-tenant-slug`
     );
   }
+});
+
+test('/feedback is blocked on Tenant Storefront Hosts and allowed on Platform Host', () => {
+  const tenantRes = middleware(requestFor('elbasha.muqtaren.com', '/feedback'));
+  assert.equal(tenantRes.status, 404);
+
+  const customRes = middleware(requestFor('boutique.merchant-brand.test', '/feedback'));
+  assert.equal(customRes.status, 404);
+
+  const platformRes = middleware(requestFor('cashier.muqtaren.com', '/feedback'));
+  assert.notEqual(platformRes.status, 404);
+  assert.equal(platformRes.headers.get('x-tenant-slug'), null);
 });
 
 test('casher.app and mo7i-cashier.com Tenant hosts still set x-tenant-slug', () => {
