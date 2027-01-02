@@ -147,15 +147,70 @@ pm2 delete mo7i-cashier-api >/dev/null 2>&1 || true
 if [ -f "$APP/deploy/ecosystem.config.cjs" ]; then
   cp "$APP/deploy/ecosystem.config.cjs" "$APP/ecosystem.config.cjs"
 fi
-APP_ROOT="$APP" WEB_USER="$WEB_USER" APP_USER="$APP_USER" NODE_BIN="$NODE_BIN" PHP_BIN="$PHP_BIN" \
-  pm2 startOrReload "$APP/ecosystem.config.cjs" --update-env
+
+# Detect PM2 script/interpreter/cwd drift: `pm2 startOrReload` updates `args` while
+# keeping the old `pm_exec_path` (e.g. running `next -u www` -> crash). Recreate any
+# managed app whose live definition no longer matches ecosystem.config.cjs.
+DRIFTED_APPS=$(APP_ROOT="$APP" WEB_USER="$WEB_USER" APP_USER="$APP_USER" NODE_BIN="$NODE_BIN" PHP_BIN="$PHP_BIN" \
+  node -e '
+    const { execSync } = require("child_process");
+    const cfg = require(process.env.APP_ROOT + "/ecosystem.config.cjs");
+    let live = [];
+    try {
+      live = JSON.parse(execSync("pm2 jlist", { encoding: "utf8" }) || "[]");
+    } catch (_) {
+      live = [];
+    }
+    const byName = new Map(live.map((p) => [p.name, p.pm2_env || {}]));
+    const drifted = [];
+    for (const app of cfg.apps || []) {
+      const cur = byName.get(app.name);
+      if (!cur) continue;
+      const curScript = cur.pm_exec_path || "";
+      const curCwd = cur.pm_cwd || "";
+      const curInterp = cur.exec_interpreter || "none";
+      const wantInterp = app.interpreter || "none";
+      if (curScript !== app.script || curCwd !== app.cwd || curInterp !== wantInterp) {
+        drifted.push(app.name);
+      }
+    }
+    if (drifted.length) console.log(drifted.join(" "));
+  ' || true)
+
+if [ -n "$DRIFTED_APPS" ]; then
+  echo "[deploy] PM2 definition changed for: ${DRIFTED_APPS} -> recreating"
+  for app_name in $DRIFTED_APPS; do
+    pm2 delete "$app_name" >/dev/null 2>&1 || true
+  done
+  APP_ROOT="$APP" WEB_USER="$WEB_USER" APP_USER="$APP_USER" NODE_BIN="$NODE_BIN" PHP_BIN="$PHP_BIN" \
+    pm2 start "$APP/ecosystem.config.cjs" --update-env
+else
+  APP_ROOT="$APP" WEB_USER="$WEB_USER" APP_USER="$APP_USER" NODE_BIN="$NODE_BIN" PHP_BIN="$PHP_BIN" \
+    pm2 startOrReload "$APP/ecosystem.config.cjs" --update-env
+fi
 pm2 save
 
 cleanup_maintenance
 echo "[deploy] maintenance page OFF"
 
 echo "[deploy] health"
-curl -s -o /dev/null -w "web:%{http_code}\n" http://127.0.0.1:3100/super-admin || true
-curl -s -o /dev/null -w "api:%{http_code}\n" http://127.0.0.1:8101/up || true
+WEB_CODE="000"
+API_CODE="000"
+for attempt in $(seq 1 10); do
+  WEB_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 http://127.0.0.1:3100/super-admin/login || true)
+  API_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 http://127.0.0.1:8101/up || true)
+  if [ "$WEB_CODE" = "200" ] && [ "$API_CODE" = "200" ]; then
+    break
+  fi
+  sleep 2
+done
+echo "web:${WEB_CODE}"
+echo "api:${API_CODE}"
+if [ "$WEB_CODE" != "200" ] || [ "$API_CODE" != "200" ]; then
+  echo "[deploy] ERROR: health check failed (web:${WEB_CODE}, api:${API_CODE})"
+  pm2 status || true
+  pm2 logs mo7i-cashier-web --lines 20 --nostream || true
+  exit 1
+fi
 
 echo "[deploy] done $(date -u +%Y-%m-%dT%H:%M:%SZ)"
